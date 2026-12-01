@@ -6,18 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *nativeApp) transcriptWithPlan(c *ui.Context, p palette) {
-	plan := a.activePlanMessage()
-	if plan == nil {
-		a.transcript(c, p)
-		return
-	}
-	ui.Row(c).Grow(1).Children(func() {
-		ui.Column(c).Grow(1).FillHeight().Children(func() { a.transcript(c, p) })
-		a.planProgressPanel(c, p, plan)
-	})
-}
-
 func (a *nativeApp) activePlanMessage() *chatMessage {
 	if a.planMessageID == "" {
 		return nil
@@ -64,84 +52,6 @@ func (a *nativeApp) transcript(c *ui.Context, p palette) {
 		ui.List(c, &a.list, len(window), func(i int) {
 			a.messageRow(c, p, window[i])
 		}).Grow(1).Padding(22, 24, 10, 24).Gap(18)
-	})
-}
-
-// planPanelWidth is the width reserved by the progress panel, shared with the
-// transcript's inline-image width estimate.
-const (
-	nativePlanPanelWidth          float32 = 288
-	nativePlanPanelCollapsedWidth float32 = 200
-)
-
-func (a *nativeApp) planPanelWidth(plan *chatMessage) float32 {
-	if plan != nil && a.planCollapsed && a.planCollapsedID == plan.ID {
-		return nativePlanPanelCollapsedWidth
-	}
-	return nativePlanPanelWidth
-}
-
-func (a *nativeApp) planProgressPanel(c *ui.Context, p palette, plan *chatMessage) {
-	entries := plan.Plan
-	completed := 0
-	for _, entry := range entries {
-		if entry.Status == "completed" {
-			completed++
-		}
-	}
-	title := plan.PlanTitle
-	if title == "" {
-		title = T("计划进度")
-	}
-	collapsed := a.planCollapsed && a.planCollapsedID == plan.ID
-	width := a.planPanelWidth(plan)
-	ui.Column(c).Width(width).FillHeight().Padding(12, 12).Gap(8).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.T.Border).Background(p.T.Background).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, iconSpark).FontSize(13).TextColor(p.T.Accent)
-			ui.Text(c, title).FontSize(11).FontWeight(650).TextColor(p.T.Text).Grow(1).SingleLine()
-			ui.Text(c, Tf("%d/%d 已完成", completed, len(entries))).FontSize(9.5).TextColor(p.T.TextMuted)
-			icon := iconChevronDown
-			label := T("收起计划进度")
-			if collapsed {
-				icon = iconChevronRight
-				label = T("展开计划进度")
-			}
-			toggle := ui.ButtonBase(c.Key("plan-toggle")).Size(20, 20).Radius(5).
-				Justify(ui.Center).AlignItems(ui.Center)
-			if toggle.Hovered() {
-				toggle.Background(p.Hover)
-			}
-			toggle.Children(func() {
-				ui.Icon(c, icon).FontSize(11).TextColor(p.T.TextMuted)
-			})
-			toggle.Label(label).Tooltip(label)
-			if toggle.Clicked() {
-				a.planCollapsed = !collapsed
-				a.planCollapsedID = plan.ID
-			}
-		})
-		if collapsed {
-			return
-		}
-		if plan.PlanNote != "" {
-			ui.Text(c, plan.PlanNote).FontSize(10).TextColor(p.T.TextMuted).LineHeight(1.35)
-		}
-		planProgressBar(c, p, completed, len(entries))
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Gap(7).Children(func() {
-				for _, entry := range entries {
-					entry := entry
-					ui.Row(c).AlignItems(ui.Start).Gap(6).Children(func() {
-						planStepMarker(c, p, entry.Status)
-						t := ui.Text(c, entry.Content).FontSize(10.5).TextColor(p.T.Text).Grow(1).LineHeight(1.35)
-						if entry.Status == "completed" {
-							t.Strikethrough().TextColor(p.T.TextMuted)
-						}
-					})
-				}
-			})
-		})
 	})
 }
 

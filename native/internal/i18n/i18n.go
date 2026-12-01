@@ -649,6 +649,7 @@ var nativeEnglish = map[string]string{
 	"后台待处理":                   "Background attention",
 	"后台会话需要确认，切换到该任务处理": "A background session needs confirmation; switch to that task to handle it",
 	"计划进度":         "Plan progress",
+	"关闭计划进度":       "Close plan progress",
 	"仅显示最近 %d 条消息": "Showing the most recent %d messages only",
 	"可重试":          "Retryable",
 	"缓存":           "cache",

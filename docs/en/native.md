@@ -46,8 +46,9 @@ make native-dist-windows # windows/amd64
   pagination, pinning, project grouping, rename, fork, delete, and workdir
   changes; a paginated History view with search and scope filters.
 - **Chat:** streaming markdown, reasoning with a live preview while collapsed,
-  tool cards with input/diff/output, plan cards and a plan progress side panel
-  (including the Runtime-provided plan title/note), inline approval/question
+  tool cards with input/diff/output, plan cards, and a header-toggled floating
+  plan progress panel pinned to the top-right corner with a nonlinear
+  enter/exit motion (including the Runtime-provided plan title/note), inline approval/question
   cards with deadlines (multi-property elicitation forms render one field per
   schema property and answer as content keyed by property name), inline
   sub-agent lifecycle cards with a live running/total header count, structured

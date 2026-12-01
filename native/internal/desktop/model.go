@@ -197,6 +197,7 @@ func (a *nativeApp) resetTranscript() {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	a.planMessageID = ""
+	a.planOpen = false
 	a.awaitingUserEcho = false
 	a.localUserMessageID = ""
 	a.list = ui.ListState{}

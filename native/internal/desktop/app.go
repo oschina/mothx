@@ -112,11 +112,12 @@ type nativeApp struct {
 	lastWorkspace    string
 	recentWorkspaces []string
 
-	messages             []*chatMessage
-	messageIndex         map[string]*chatMessage
-	planMessageID        string
-	planCollapsed        bool
-	planCollapsedID      string
+	messages      []*chatMessage
+	messageIndex  map[string]*chatMessage
+	planMessageID string
+	// planOpen is the floating plan panel's visibility. It is presentation
+	// state only; the plan itself stays in the canonical plan message.
+	planOpen             bool
 	statusMessageID      string
 	transcriptNextCursor string
 	transcriptLoading    bool

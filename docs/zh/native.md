@@ -41,7 +41,8 @@ make native-dist-windows # windows/amd64
 - **任务：** 项目/最近/未归类侧栏与会话菜单、cursor 分页、置顶、项目分组、
   重命名、Fork、删除、改工作目录；带搜索与 scope 筛选的分页历史视图。
 - **聊天：** 流式 markdown、折叠时仍带 live 预览的思考、含输入/diff/输出的
-  工具卡、计划卡与计划进度侧栏（含 Runtime 提供的计划标题/备注）、带截止
+  工具卡、计划卡与头部按钮控制的计划进度悬浮窗（固定右上角、带非线性
+  入退场动画，含 Runtime 提供的计划标题/备注）、带截止
   时间的内联审批/提问卡（多 property elicitation form 按 schema 每 property
   渲染一个字段，按 property 名 keyed content 应答）、内联子代理生命周期卡与
   头部运行中/总数计数、结构化错误卡、内联图片、制品预览/保存、完整转录复制

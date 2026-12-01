@@ -6,20 +6,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// nativeChatHeaderHeight is the chat header's fixed height. The floating plan
+// panel anchors just below it.
+const nativeChatHeaderHeight float32 = 46
+
 func (a *nativeApp) mainView(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		a.header(c, p)
 		if len(a.messages) == 0 {
 			a.emptyState(c, p)
 		} else {
-			a.transcriptWithPlan(c, p)
+			a.transcript(c, p)
 		}
 		a.composer(c, p)
 	})
+	a.planFloatingPanel(c, p)
 }
 
 func (a *nativeApp) header(c *ui.Context, p palette) {
-	ui.Row(c).Height(46).Padding(0, 16, 0, 16).AlignItems(ui.Center).Gap(10).
+	ui.Row(c).Height(nativeChatHeaderHeight).Padding(0, 16, 0, 16).AlignItems(ui.Center).Gap(10).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.T.Border).Background(p.T.Background).Children(func() {
 		if label := a.currentSessionStatusLabel(); label != "" {
 			statusPill(c, p, label)
@@ -36,6 +41,9 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 			if _, detail := a.usageCacheSummary(); detail != "" {
 				usage.Tooltip(detail)
 			}
+		}
+		if plan := a.activePlanMessage(); plan != nil {
+			a.planSummaryButton(c, p, plan)
 		}
 		if a.worktreeCapable() && a.worktreeBaseDir() != "" {
 			iconButton(c, p, iconBranch, "隔离工作树", 15, a.openWorktreePanel)

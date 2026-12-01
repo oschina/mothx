@@ -13,6 +13,7 @@ type sessionSnapshot struct {
 	Messages             []*chatMessage
 	MessageIndex         map[string]*chatMessage
 	PlanMessageID        string
+	PlanOpen             bool
 	StatusMessageID      string
 	LocalMessageSeq      int
 	TranscriptNextCursor string
@@ -45,6 +46,7 @@ func (a *nativeApp) snapshotSession() sessionSnapshot {
 		Messages:             a.messages,
 		MessageIndex:         a.messageIndex,
 		PlanMessageID:        a.planMessageID,
+		PlanOpen:             a.planOpen,
 		StatusMessageID:      a.statusMessageID,
 		LocalMessageSeq:      a.localMessageSeq,
 		TranscriptNextCursor: a.transcriptNextCursor,
@@ -80,6 +82,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 		a.messageIndex = make(map[string]*chatMessage)
 	}
 	a.planMessageID = s.PlanMessageID
+	a.planOpen = s.PlanOpen
 	a.statusMessageID = s.StatusMessageID
 	a.localMessageSeq = s.LocalMessageSeq
 	a.transcriptNextCursor = s.TranscriptNextCursor
@@ -111,6 +114,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	a.planMessageID = ""
+	a.planOpen = false
 	a.statusMessageID = ""
 	a.localMessageSeq = 0
 	a.transcriptNextCursor = ""

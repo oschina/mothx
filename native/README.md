@@ -14,8 +14,9 @@ IA (Skills command cards plus a card-grid skill marketplace, Automation rows,
 read-only Library status); and a centered transcript with the same
 markdown/tool/diff/decision language as Desktop, including inline
 approval/question cards, inline sub-agent lifecycle cards with a live
-running/total header count, a 300-message render window, plan progress side
-panel with the Runtime-provided plan title/note, inline status lines,
+running/total header count, a 300-message render window, a header-toggled
+floating plan progress panel pinned to the top-right corner with the
+Runtime-provided plan title/note, inline status lines,
 structured error cards, inline images, a compact live preview of the thought
 that is still streaming, publish_artifact fallback cards, full-transcript
 copy, and file export. The composer

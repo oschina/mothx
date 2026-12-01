@@ -87,13 +87,14 @@ func TestChatInlineImageFitsNarrowTranscript(t *testing.T) {
 	a.planMessageID = "p1"
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0], "p1": a.messages[1]}
 
-	// 860 DIP plus the 288-DIP plan panel leaves ~211 DIP of bubble content.
+	// 860 DIP leaves the transcript ~580 DIP; the plan panel floats above the
+	// rows and no longer narrows them, so the 600×200 image caps at the bubble.
 	tt := ui.NewTester(a.view, 860, 560)
 	rect, ok := tt.Find("图片")
 	if !ok {
 		t.Fatalf("inline image was not projected: %q", tt.Texts())
 	}
-	if rect.W > 240 {
+	if rect.W > 430 {
 		t.Fatalf("inline image width = %v overflows the narrow bubble", rect.W)
 	}
 	if ratio := rect.W / rect.H; math.Abs(float64(ratio-3)) > 0.1 {
