@@ -32,7 +32,7 @@ type Provider struct {
 
 	// Configuration options
 	disableReasoning    bool   // Disable reasoning_content support for incompatible APIs
-	thinkingFormat      string // "", "openai", "deepseek", "xiaomi"
+	thinkingFormat      string // "", "openai", "deepseek", "kimi", "deepseek-v4.1", "stepfun", "xiaomi"
 	useResponsesAPI     bool
 	responsesConfig     *responsesConfig
 	maxImagesPerRequest int
@@ -306,6 +306,7 @@ func (p *Provider) IsReasoningDisabled() bool {
 // SetThinkingFormat sets the thinking format used for reasoning models.
 // "openai" = reasoning_effort, "deepseek" = thinking + reasoning_effort,
 // "kimi" = reasoning_effort with Kimi's low/high/max levels,
+// "stepfun" = reasoning_effort with StepFun's low/medium/high/xhigh/max levels,
 // "doubao-seed" = reasoning_effort with minimal/low/medium/high (minimal = no thinking),
 // "xiaomi" = legacy thinking-only format.
 // "deepseek-v4.1" = reasoning_effort only, passing the full DeepSeek V4.1
@@ -574,6 +575,9 @@ func (p *Provider) chatCompletions(ctx context.Context, params provider.ChatPara
 				case "zai":
 					// GLM-5.3 always reasons. Its thinking.type=disabled value is
 					// rejected, so an explicit off leaves the default enabled mode.
+				case "stepfun":
+					// Step 5 always reasons and documents no off value, so the
+					// explicit off leaves the default enabled mode.
 				}
 			} else {
 				// Determine thinking format: explicit config > URL auto-detect > default
@@ -590,6 +594,10 @@ func (p *Provider) chatCompletions(ctx context.Context, params provider.ChatPara
 				case "deepseek-v4.1":
 					if effortAllowed {
 						reqBody.ReasoningEffort = deepSeekV41ReasoningEffort(params.ThinkingLevel)
+					}
+				case "stepfun":
+					if effortAllowed {
+						reqBody.ReasoningEffort = stepfunReasoningEffort(params.ThinkingLevel)
 					}
 				case "doubao-seed":
 					if effortAllowed {
@@ -1030,6 +1038,26 @@ func kimiReasoningEffort(level provider.ThinkingLevel) string {
 	case provider.ThinkingMedium, provider.ThinkingHigh:
 		return "high"
 	case provider.ThinkingXHigh, provider.ThinkingMax:
+		return "max"
+	default:
+		return ""
+	}
+}
+
+// stepfunReasoningEffort maps a thinking level onto StepFun's documented
+// low/medium/high/xhigh/max effort scale. Step 5 is always a reasoning model
+// and documents no off value; minimal folds onto the lowest accepted level.
+func stepfunReasoningEffort(level provider.ThinkingLevel) string {
+	switch level {
+	case provider.ThinkingMinimal, provider.ThinkingLow:
+		return "low"
+	case provider.ThinkingMedium:
+		return "medium"
+	case provider.ThinkingHigh:
+		return "high"
+	case provider.ThinkingXHigh:
+		return "xhigh"
+	case provider.ThinkingMax:
 		return "max"
 	default:
 		return ""

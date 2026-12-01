@@ -837,6 +837,50 @@ func TestOpenAIKimiThinkingEffort(t *testing.T) {
 	}
 }
 
+func TestOpenAIStepFunThinkingEffort(t *testing.T) {
+	cases := []struct {
+		level provider.ThinkingLevel
+		want  string
+	}{
+		{provider.ThinkingMinimal, "low"},
+		{provider.ThinkingLow, "low"},
+		{provider.ThinkingMedium, "medium"},
+		{provider.ThinkingHigh, "high"},
+		{provider.ThinkingXHigh, "xhigh"},
+		{provider.ThinkingMax, "max"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := stepfunReasoningEffort(tc.level); got != tc.want {
+			t.Errorf("stepfunReasoningEffort(%q) = %q, want %q", tc.level, got, tc.want)
+		}
+	}
+}
+
+func TestOpenAIStepFunModelSendsReasoningEffort(t *testing.T) {
+	bodyCh := make(chan string, 1)
+	p := newMockOpenAIProviderAtURL(t, "https://api.moark.com/v1", []*provider.Model{
+		{ID: "step-5", Reasoning: true, Compat: &provider.ModelCompat{ThinkingFormat: "stepfun"}},
+	}, "data: [DONE]\n", bodyCh)
+	for range p.Chat(context.Background(), provider.ChatParams{
+		ModelID:       "step-5",
+		Messages:      []provider.Message{provider.NewUserMessage("hi")},
+		ThinkingLevel: provider.ThinkingXHigh,
+		Abort:         make(chan struct{}),
+	}) {
+	}
+	var req openAIRequest
+	if err := json.Unmarshal([]byte(capturedRequestBody(t, bodyCh)), &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if req.ReasoningEffort != "xhigh" {
+		t.Fatalf("reasoning_effort = %q, want xhigh", req.ReasoningEffort)
+	}
+	if req.Thinking != nil {
+		t.Fatalf("thinking = %+v, want omitted (effort-only format)", req.Thinking)
+	}
+}
+
 func TestNormalizeToolResultSequenceRepairsMissingKimiResponses(t *testing.T) {
 	messages := []provider.Message{
 		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "toolCall", ToolCall: &provider.ToolCallBlock{

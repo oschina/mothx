@@ -14,6 +14,9 @@
 - **新增 Gitee/Moark 模型：`hy4`**
   - 在 `gitee` 与 `moark` 供应商中新增 `hy4`：推理模型，1M 上下文，仅文本输入，使用 `deepseek-v4.1` 推理强度档位，不发送默认 max_tokens。
 
+- **新增 Gitee/Moark 模型：`step-5`**
+  - 在 `gitee` 与 `moark` 供应商中新增 `step-5`：阶跃星辰旗舰推理模型，支持 1M tokens 上下文、64K 最大输出以及文本+图片+视频输入。思考强度通过已验证的 `reasoning_effort` 参数使用 StepFun 官方 `low`/`medium`/`high`/`xhigh`/`max` 档位（MothX 的 `minimal` 映射为 `low`）；Step 5 始终思考，显式 off 会保留服务端默认开启状态。
+
 - **小米 MiMo Token Plan 新增模型：`mimo-v2.6-pro-ultraspeed`**
   - 三个 MiMo Token Plan 渠道（`xiaomi-token-plan-ams`、`xiaomi-token-plan-cn`、`xiaomi-token-plan-sgp`）均新增 `mimo-v2.6-pro-ultraspeed`，作为 `mimo-v2.6-pro` 的极速版本，保持 1M tokens 上下文窗口、128K tokens 最大输出、思考（reasoning）与多模态（`text,image`）输入。
 

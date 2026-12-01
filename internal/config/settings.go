@@ -620,7 +620,7 @@ type ProviderConfig struct {
 	ForceHTTP11    bool              `json:"forceHTTP11,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"` // optional per-provider HTTP headers
 	API            string            `json:"api,omitempty"`
-	ThinkingFormat string            `json:"thinkingFormat,omitempty"` // "", "openai", "anthropic", "deepseek", "xiaomi", "thinking-only", "deepseek-v4.1", "kimi", "qwen", "doubao-seed" (V4.1 auto-selects deepseek-v4.1)
+	ThinkingFormat string            `json:"thinkingFormat,omitempty"` // "", "openai", "anthropic", "deepseek", "xiaomi", "thinking-only", "deepseek-v4.1", "kimi", "stepfun", "qwen", "doubao-seed" (V4.1 auto-selects deepseek-v4.1)
 	CacheControl   *bool             `json:"cacheControl,omitempty"`   // enable Anthropic prompt caching (nil/false=off, true=on; set true for Claude models)
 	// MaxImagesPerRequest limits image blocks sent to OpenAI-compatible APIs.
 	// Zero uses the provider default; -1 disables the client-side limit.
@@ -1328,6 +1328,7 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		{ID: "glm-5.4", Name: "GLM-5.4", Reasoning: true, ContextWindow: 1000000, MaxTokens: 131072, Input: []string{"text", "image"}},
 		{ID: "MiniMax-M3.1-Flash", Name: "MiniMax-M3.1-Flash", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image", "video"}},
 		{ID: "step-3.7-flash", Name: "Step 3.7 Flash", ContextWindow: 262144, MaxTokens: 16384, Input: []string{"text", "image"}},
+		{ID: "step-5", Name: "Step 5", Reasoning: true, ContextWindow: 1000000, MaxTokens: 65536, Input: []string{"text", "image", "video"}, Compat: &ModelCompat{ThinkingFormat: "stepfun"}},
 		{ID: "auto", Name: "Auto", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		{ID: "deepseek-v4-flash", Name: "DeepSeek-V4-Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Input: []string{"text"}},
 		{ID: "deepseek-v4-flash-0731", Name: "DeepSeek-V4-Flash-0731", Reasoning: true, ContextWindow: 1000000, Input: []string{"text"}},
@@ -1406,6 +1407,7 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		{ID: "glm-5.4", Name: "GLM-5.4", Reasoning: true, ContextWindow: 1000000, MaxTokens: 131072, Input: []string{"text", "image"}},
 		{ID: "MiniMax-M3.1-Flash", Name: "MiniMax-M3.1-Flash", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image", "video"}},
 		{ID: "step-3.7-flash", Name: "Step 3.7 Flash", ContextWindow: 262144, MaxTokens: 16384, Input: []string{"text", "image"}},
+		{ID: "step-5", Name: "Step 5", Reasoning: true, ContextWindow: 1000000, MaxTokens: 65536, Input: []string{"text", "image", "video"}, Compat: &ModelCompat{ThinkingFormat: "stepfun"}},
 		{ID: "auto", Name: "Auto", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		{ID: "deepseek-v4-flash", Name: "DeepSeek-V4-Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Input: []string{"text"}},
 		{ID: "deepseek-v4-flash-0731", Name: "DeepSeek-V4-Flash-0731", Reasoning: true, ContextWindow: 1000000, Input: []string{"text"}},

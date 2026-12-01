@@ -437,6 +437,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"hy4":                      0,
 		"Qwen4-Max":                0,
 		"step-3.7-flash":           16384,
+		"step-5":                   65536,
 		"qwen3.8-flash":            0,
 	}
 
@@ -514,6 +515,28 @@ func TestGiteeMoarkGLM54Defaults(t *testing.T) {
 		}
 		if len(model.Input) != 2 || model.Input[0] != "text" || model.Input[1] != "image" {
 			t.Fatalf("%s glm-5.4 input = %#v, want text,image", providerName, model.Input)
+		}
+	}
+}
+
+func TestGiteeMoarkStep5Defaults(t *testing.T) {
+	s := DefaultSettings()
+	for _, providerName := range []string{"gitee", "moark"} {
+		model := s.GetModelConfig(providerName, "step-5")
+		if model == nil {
+			t.Fatalf("%s missing step-5", providerName)
+		}
+		if !model.Reasoning || model.ContextWindow != 1000000 {
+			t.Fatalf("%s step-5 = %#v, want reasoning model with 1M context", providerName, model)
+		}
+		if model.MaxTokens != 65536 {
+			t.Fatalf("%s step-5 maxTokens = %d, want 65536", providerName, model.MaxTokens)
+		}
+		if len(model.Input) != 3 || model.Input[0] != "text" || model.Input[1] != "image" || model.Input[2] != "video" {
+			t.Fatalf("%s step-5 input = %#v, want text,image,video", providerName, model.Input)
+		}
+		if model.Compat == nil || model.Compat.ThinkingFormat != "stepfun" {
+			t.Fatalf("%s step-5 compat = %#v, want stepfun effort scale", providerName, model.Compat)
 		}
 	}
 }
