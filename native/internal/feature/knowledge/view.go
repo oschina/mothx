@@ -599,7 +599,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 
 func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 	panel := p
-	dialog := ui.DialogBase(c, &panel.PendingDeleteOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "knowledge-delete", &panel.PendingDeleteOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(460).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)
@@ -638,7 +638,7 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 
 func (p *Panel) ClearDialog(h Host, c *ui.Context, pal kit.Palette) {
 	panel := p
-	dialog := ui.DialogBase(c, &panel.PendingClearOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "knowledge-clear", &panel.PendingClearOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(440).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)

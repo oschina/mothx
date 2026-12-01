@@ -625,7 +625,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 }
 
 func (p *Panel) AddMarketDialog(c *ui.Context, pal kit.Palette) {
-	dialog := ui.DialogBase(c, &p.AddMarketOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "skillhub-add-market", &p.AddMarketOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)
@@ -660,7 +660,7 @@ func (p *Panel) AddMarketDialog(c *ui.Context, pal kit.Palette) {
 }
 
 func (p *Panel) DetailDialog(h Host, c *ui.Context, pal kit.Palette) {
-	dialog := ui.DialogBase(c, &p.DetailOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "skillhub-detail", &p.DetailOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(680).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)
@@ -838,7 +838,7 @@ func (p *Panel) DetailActions(h Host, c *ui.Context, pal kit.Palette, detail *De
 }
 
 func (p *Panel) UninstallDialog(h Host, c *ui.Context, pal kit.Palette) {
-	dialog := ui.DialogBase(c, &p.UninstallOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "skillhub-uninstall", &p.UninstallOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(460).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)

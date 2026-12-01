@@ -206,7 +206,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 }
 
 func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
-	dialog := ui.DialogBase(c, &p.PendingDelete, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "mcp-delete", &p.PendingDelete, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)
@@ -243,7 +243,7 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 }
 
 func (p *Panel) EditorDialog(h Host, c *ui.Context, pal kit.Palette) {
-	dialog := ui.DialogBase(c, &p.EditorOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "mcp-editor", &p.EditorOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(620).Padding(18).Radius(14).Background(pal.T.Background).
 			Border(1, pal.T.Border).Gap(10)

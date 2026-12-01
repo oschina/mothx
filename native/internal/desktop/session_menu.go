@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // This file owns the compact session/project action menus shared by the
@@ -29,7 +30,7 @@ func (a *nativeApp) sessionMenu(c *ui.Context, p palette, session listedSession,
 	b.Label(T(label)).Tooltip(T(label))
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		a.buildSessionMenu(m, session)
-	})
+	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanel(c)})
 }
 
 func (a *nativeApp) buildSessionMenu(m *ui.Menu, session listedSession) {
@@ -139,7 +140,7 @@ func (a *nativeApp) projectMenu(c *ui.Context, p palette, project projectView, s
 		if m.Item(T("删除项目…")).ID("project:" + scope + ":" + project.ID + ":delete").Danger().Chosen() {
 			a.openProjectDialog(projectDialogDelete, project.ID)
 		}
-	})
+	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanel(c)})
 }
 
 // sessionStatusDot draws the same per-session run vocabulary Desktop uses.

@@ -1,9 +1,8 @@
 package desktop
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // This file owns the plan-progress projection: the header entry that toggles it
@@ -17,20 +16,6 @@ const (
 	// nativePlanPanelMaxHeight bounds a long plan; the step list scrolls
 	// inside the panel instead of growing past the window.
 	nativePlanPanelMaxHeight float32 = 420
-)
-
-var (
-	// nativePlanPanelAnimation drives both directions of the floating panel.
-	// It is deliberately critically damped enough to avoid overshooting the
-	// opacity target (a spring with a coarse Precision snaps a 0–1 alpha
-	// channel early, which reads as the panel cutting out instead of fading),
-	// and Precision stays fine so the fade and the scale travel together.
-	nativePlanPanelAnimation = ui.Animation{
-		Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.12, Precision: 0.02},
-	}
-	// nativePlanPanelMotion is where the panel comes from and where it goes:
-	// one pose for both directions, so opening and closing mirror each other.
-	nativePlanPanelMotion = ui.Motion{Opacity: 0, Y: -12, Scale: 0.94}
 )
 
 // planSummaryButton is the header entry that controls the floating panel. It
@@ -140,14 +125,10 @@ func (a *nativeApp) planFloatingPanel(c *ui.Context, p palette) {
 			Padding(10, 12).Gap(8).Radius(12).
 			Background(p.Composer).Border(1, p.T.Border).
 			Shadow(0, 14, 36, 0, shadow).TransformOrigin(1, 0).ClipY()
-		panel.Transition(ui.ElementTransition{
-			Animation: &nativePlanPanelAnimation,
-			Position:  true,
-			Size:      true,
-			Colors:    true,
-			Enter:     &nativePlanPanelMotion,
-			Exit:      &nativePlanPanelMotion,
-		})
+		panel.Material(kit.PopupSurface(c, p.Composer))
+		transition := kit.PopupTransition()
+		transition.Enter.Y = -10
+		panel.Transition(transition)
 		panel.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Icon(c, iconSpark).FontSize(13).TextColor(p.T.Accent)

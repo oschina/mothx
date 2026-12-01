@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // worktreeDialog projects the shared worktree manager. It is a chat-header
@@ -14,7 +15,7 @@ func (a *nativeApp) worktreeDialog(c *ui.Context, p palette) {
 		return
 	}
 	panel := &a.worktree
-	dialog := ui.DialogBase(c, &panel.Open, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "worktree", &panel.Open, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(680).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)
@@ -167,7 +168,7 @@ func (a *nativeApp) worktreeConfirmDialog(c *ui.Context, p palette) {
 		desc = T("将把工作树恢复到干净状态；未提交的本地改动可能丢失。")
 		label = T("确认重置工作树")
 	}
-	dialog := ui.DialogBase(c, &panel.ConfirmOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "worktree-confirm", &panel.ConfirmOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(460).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)

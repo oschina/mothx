@@ -47,13 +47,15 @@ make native-dist-windows # windows/amd64
   changes; a paginated History view with search and scope filters.
 - **Chat:** streaming markdown, reasoning with a live preview while collapsed,
   tool cards with input/diff/output, plan cards, and a header-toggled floating
-  plan progress panel pinned to the top-right corner with a nonlinear
-  enter/exit motion (including the Runtime-provided plan title/note), inline approval/question
+  plan progress panel pinned to the top-right corner (including the
+  Runtime-provided plan title/note), inline approval/question
   cards with deadlines (multi-property elicitation forms render one field per
   schema property and answer as content keyed by property name), inline
   sub-agent lifecycle cards with a live running/total header count, structured
   error cards, inline images, artifact preview/save, full-transcript copy and
-  export.
+  export. Every floating panel, dialog, and drawn popover/context menu enters
+  oversized on a non-linear spring, closes by shrinking directly, and fills
+  with a backdrop-filter blur instead of an opaque surface.
 - **Composer:** mode, provider/model/thinking picker with capability badges,
   expert binding (replacement forks), sandbox/browser/web-search capabilities,
   attachments (drag-and-drop from another app, with a dropped folder shown as

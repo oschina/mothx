@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // historyView is the task-library projection corresponding to Desktop's
@@ -238,7 +239,7 @@ func (a *nativeApp) historyEditDialog(c *ui.Context, p palette) {
 		title = "项目归属"
 		desc = "会话归属由 mothx/session/setMeta 持久化；选择“不归属项目”会清除归属。"
 	}
-	dialog := ui.DialogBase(c, &panel.DialogOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "history-edit", &panel.DialogOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(460).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)
@@ -316,7 +317,7 @@ func (a *nativeApp) historyProjectChoice(c *ui.Context, p palette, id, label str
 
 func (a *nativeApp) historyDeleteDialog(c *ui.Context, p palette) {
 	panel := &a.historyPanel
-	dialog := ui.DialogBase(c, &panel.DialogOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "history-delete", &panel.DialogOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(440).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)
@@ -365,7 +366,7 @@ func (a *nativeApp) historyProjectDialog(c *ui.Context, p palette) {
 	} else if deleteMode {
 		title = "删除项目"
 	}
-	dialog := ui.DialogBase(c, &panel.ProjectDialogOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "history-project", &panel.ProjectDialogOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(440).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)

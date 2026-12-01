@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // routerDialog projects the session's external ACP worker selection. Native
@@ -14,7 +15,7 @@ func (a *nativeApp) routerDialog(c *ui.Context, p palette) {
 		return
 	}
 	panel := &a.router
-	dialog := ui.DialogBase(c, &panel.Open, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "router-panel", &panel.Open, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(620).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)
@@ -280,7 +281,7 @@ func (a *nativeApp) subagentDialog(c *ui.Context, p palette) {
 		return
 	}
 	panel := &a.subagent
-	dialog := ui.DialogBase(c, &panel.Open, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "subagent-panel", &panel.Open, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(760).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)
