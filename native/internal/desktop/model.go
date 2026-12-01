@@ -216,6 +216,7 @@ func (a *nativeApp) resetTranscript() {
 	a.list = ui.ListState{}
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
+	a.transcriptOlderArmed = true
 	a.statusMessageID = ""
 	atomic.AddInt64(&a.transcriptSeq, 1)
 	a.usageUsed = 0

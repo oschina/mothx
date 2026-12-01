@@ -17,46 +17,35 @@ func (a *nativeApp) activePlanMessage() *chatMessage {
 	return m
 }
 
-func (a *nativeApp) transcriptWindow() ([]*chatMessage, int) {
-	if len(a.messages) <= transcriptRenderWindow {
-		return a.messages, 0
-	}
-	return a.messages[len(a.messages)-transcriptRenderWindow:], len(a.messages) - transcriptRenderWindow
-}
-
 func (a *nativeApp) transcript(c *ui.Context, p palette) {
-	window, hidden := a.transcriptWindow()
-	a.list.Key = func(i int) any { return window[i].ID }
+	// The List builds only the rows in view, so the whole canonical transcript
+	// can stay in the list: older pages stay visible after they are prepended,
+	// and a page cannot fall outside a render window and strand the user at the
+	// top of it.
+	a.list.Key = func(i int) any { return a.messages[i].ID }
 	a.list.FollowEnd = true
 	a.list.FollowAnimation = &ui.Smooth
 	ui.Column(c).Grow(1).Children(func() {
-		if hidden > 0 {
-			ui.Row(c).Justify(ui.Center).Padding(2, 24).Children(func() {
-				ui.Text(c, Tf("仅显示最近 %d 条消息", transcriptRenderWindow)).
-					FontSize(9.5).TextColor(p.T.TextMuted)
-			})
-		}
-		if a.transcriptPagingEnabled() && (a.transcriptNextCursor != "" || a.transcriptLoading) {
-			ui.Row(c).Justify(ui.Center).Padding(0, 24, 4, 24).Children(func() {
-				label := T("加载更早消息")
+		if a.transcriptPagingEnabled() {
+			// Keep the slot while idle so a page loading or finishing at the top
+			// of the transcript does not shift the rows being read.
+			ui.Row(c).Justify(ui.Center).Height(18).Children(func() {
 				if a.transcriptLoading {
-					label = T("正在加载更早消息…")
-				}
-				b := ui.Button(c.Key("transcript-older"), label).Label(T("加载更早的消息"))
-				b.Disabled(a.transcriptLoading || a.transcriptNextCursor == "")
-				if b.Clicked() && !a.transcriptLoading {
-					a.loadOlderTranscript()
+					ui.Text(c, T("正在加载更早消息…")).FontSize(9.5).TextColor(p.T.TextMuted)
 				}
 			})
 		}
-		ui.List(c, &a.list, len(window), func(i int) {
-			a.messageRow(c, p, window[i])
+		ui.List(c, &a.list, len(a.messages), func(i int) {
+			a.messageRow(c, p, a.messages[i])
 		}).Grow(1).Padding(22, 24, 10, 24).Gap(18)
 	})
+	// Reaching the top of the loaded transcript is the request for older
+	// messages; the list keeps its keyed place as the page is prepended.
+	a.autoloadOlderTranscript()
 }
 
-// transcriptPlainText is the full canonical transcript projection for copying.
-// It includes every message in a.messages, not just the render window.
+// transcriptPlainText renders every message the shell has loaded, including
+// older pages fetched by scrolling, for copying.
 func (a *nativeApp) transcriptPlainText() string {
 	var b strings.Builder
 	for _, m := range a.messages {

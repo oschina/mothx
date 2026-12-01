@@ -84,11 +84,11 @@ func TestArtifactFallbackOpenIsNotAPathRead(t *testing.T) {
 	}
 }
 
-func TestTranscriptExportTextKeepsFullHistoryOutsideRenderWindow(t *testing.T) {
+func TestTranscriptExportTextKeepsFullHistory(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
 	a.currentTitle = "Demo / Session"
-	for i := 0; i < transcriptRenderWindow+25; i++ {
+	for i := 0; i < 325; i++ {
 		a.appendMessage(&chatMessage{
 			ID:   "m:" + string(rune('a'+i%26)) + string(rune('0'+i%10)) + string(rune('0'+i/10)),
 			Kind: messageUser,

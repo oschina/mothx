@@ -11,6 +11,11 @@ import (
 
 const transcriptPageSize = 15
 
+// transcriptOlderLoadThreshold is the topmost row index that counts as the top
+// of the loaded transcript. The user reaches the top row and the next page
+// loads by itself.
+const transcriptOlderLoadThreshold = 0
+
 func (a *nativeApp) transcriptPagingEnabled() bool {
 	return a.featureEnabled("sessionHistoryPaging")
 }
@@ -29,6 +34,7 @@ func (a *nativeApp) applyTranscriptPage(sessionID string, page *transcriptPageRe
 	if !prepend {
 		a.mergeInitialTranscriptPage(sessionID, page)
 		a.transcriptNextCursor = page.NextCursor
+		a.transcriptOlderArmed = true
 		return
 	}
 	temp := &nativeApp{
@@ -168,6 +174,45 @@ func (a *nativeApp) findLiveCounterpart(message *chatMessage, from int) int {
 		return index
 	}
 	return -1
+}
+
+// transcriptOlderPageDue reports whether scrolling has reached the top of the
+// loaded transcript and another older page should load now. armed is cleared
+// when a page starts loading and set again once the list moves away from the
+// top, so a loaded page cannot chain into the next one: the user scrolls up
+// again for it. A transcript shorter than its view stays at its end and keeps
+// filling, so the pages cover the view instead of leaving it half empty.
+func transcriptOlderPageDue(first, last int, atEnd, armed bool, cursor string, loading bool) bool {
+	if cursor == "" || loading || last < first {
+		return false
+	}
+	if first > transcriptOlderLoadThreshold {
+		return false
+	}
+	return armed || atEnd
+}
+
+// autoloadOlderTranscript loads the next older page once the transcript has
+// been scrolled to the top of what is loaded, replacing the old "load older
+// messages" button. The list keeps its place by message key when a page is
+// prepended, so the rows the user is reading stay put and the page they
+// scrolled up for appears above them.
+func (a *nativeApp) autoloadOlderTranscript() {
+	if !a.transcriptPagingEnabled() || a.transcriptLoading || a.transcriptNextCursor == "" {
+		return
+	}
+	first, last := a.list.Visible()
+	atEnd := a.list.AtEnd()
+	if last >= first && first > transcriptOlderLoadThreshold {
+		// The list moved away from the top: the next arrival arms the load.
+		a.transcriptOlderArmed = true
+		return
+	}
+	if !transcriptOlderPageDue(first, last, atEnd, a.transcriptOlderArmed, a.transcriptNextCursor, a.transcriptLoading) {
+		return
+	}
+	a.transcriptOlderArmed = false
+	a.loadOlderTranscript()
 }
 
 func (a *nativeApp) loadOlderTranscript() {

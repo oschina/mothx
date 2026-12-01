@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func transcriptTextUpdate(kind, id, text string) sessionUpdate {
@@ -10,6 +13,87 @@ func transcriptTextUpdate(kind, id, text string) sessionUpdate {
 		SessionUpdate: kind,
 		MessageID:     id,
 		Content:       json.RawMessage(`{"type":"text","text":"` + text + `"}`),
+	}
+}
+
+// Loading older messages is driven by scrolling to the top of the transcript.
+// A page in flight disarms the next load, and only scrolling away from the top
+// arms it again, so one gesture cannot chain through the whole history. A
+// transcript shorter than its view keeps filling.
+func TestTranscriptOlderPageDue(t *testing.T) {
+	cases := []struct {
+		name          string
+		first, last   int
+		atEnd, armed  bool
+		cursor        string
+		loading, want bool
+	}{
+		{name: "at the top", first: 0, last: 12, armed: true, cursor: "c", want: true},
+		{name: "not at the top", first: 1, last: 12, armed: true, cursor: "c"},
+		{name: "disarmed until scrolled away", first: 0, last: 12, cursor: "c"},
+		{name: "short transcript keeps filling", first: 0, last: 4, atEnd: true, cursor: "c", want: true},
+		{name: "no older page", first: 0, last: 12, armed: true},
+		{name: "already loading", first: 0, last: 12, armed: true, cursor: "c", loading: true},
+		{name: "nothing laid out", first: 0, last: -1, armed: true, cursor: "c"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := transcriptOlderPageDue(tc.first, tc.last, tc.atEnd, tc.armed, tc.cursor, tc.loading)
+			if got != tc.want {
+				t.Fatalf("transcriptOlderPageDue = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Scrolling to the top of the visible transcript is what loads the next older
+// page; there is no button to click. The test sees the load gate disarm, which
+// happens before the request (this shell has no ACP client).
+func TestScrollingToTopRequestsOlderTranscript(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.currentSession = "s1"
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.transcriptNextCursor = "cursor"
+	for i := 0; i < 60; i++ {
+		a.appendMessage(&chatMessage{
+			ID:   fmt.Sprintf("m%d", i),
+			Kind: messageUser,
+			Text: fmt.Sprintf("message %d", i),
+			Done: true,
+		})
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !a.transcriptOlderArmed {
+		t.Fatal("a transcript at its end must stay armed for the next scroll to the top")
+	}
+	newest, ok := tt.Find("message 59")
+	if !ok {
+		t.Fatalf("newest message not rendered: %v", tt.Texts())
+	}
+	tt.Scroll(newest.X+newest.W/2, newest.Y+newest.H/2, 0, -20000)
+	tt.Frame()
+	if a.transcriptOlderArmed {
+		t.Fatal("reaching the top of the transcript did not request an older page")
+	}
+	top, ok := tt.Find("message 0")
+	if !ok {
+		t.Fatalf("oldest loaded message not in view after scrolling to the top: %v", tt.Texts())
+	}
+	// The page arrives: the keyed list keeps the row being read where it is,
+	// and scrolling away from the top arms the next load.
+	a.applyTranscriptPage("s1", &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+		transcriptTextUpdate("agent_message_chunk", "older-a", "older a"),
+		transcriptTextUpdate("agent_message_chunk", "older-b", "older b"),
+	}, NextCursor: "older-2"}, true)
+	tt.Frame()
+	tt.Frame()
+	anchored, ok := tt.Find("message 0")
+	if !ok || anchored.Y != top.Y {
+		t.Fatalf("prepending a page moved the transcript: %+v -> %+v", top, anchored)
+	}
+	if !a.transcriptOlderArmed {
+		t.Fatal("a prepended page must not chain into the next one")
 	}
 }
 

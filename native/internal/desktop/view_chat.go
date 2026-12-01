@@ -247,8 +247,3 @@ func (a *nativeApp) connectionError(c *ui.Context, p palette) {
 		})
 	})
 }
-
-// transcriptRenderWindow bounds the live DOM/build cost of very long sessions.
-// Full canonical history remains in a.messages and is reachable through older
-// message paging; only the rendered tail is capped, matching Desktop.
-const transcriptRenderWindow = 300

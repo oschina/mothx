@@ -18,6 +18,9 @@ type sessionSnapshot struct {
 	LocalMessageSeq      int
 	TranscriptNextCursor string
 	TranscriptLoading    bool
+	// TranscriptOlderArmed keeps scroll-to-top paging armed across task
+	// switches; it is shell state, never Runtime state.
+	TranscriptOlderArmed bool
 	Running              bool
 	Status               string
 	AwaitingUserEcho     bool
@@ -51,6 +54,7 @@ func (a *nativeApp) snapshotSession() sessionSnapshot {
 		LocalMessageSeq:      a.localMessageSeq,
 		TranscriptNextCursor: a.transcriptNextCursor,
 		TranscriptLoading:    a.transcriptLoading,
+		TranscriptOlderArmed: a.transcriptOlderArmed,
 		Running:              a.running,
 		Status:               a.status,
 		AwaitingUserEcho:     a.awaitingUserEcho,
@@ -87,6 +91,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.localMessageSeq = s.LocalMessageSeq
 	a.transcriptNextCursor = s.TranscriptNextCursor
 	a.transcriptLoading = s.TranscriptLoading
+	a.transcriptOlderArmed = s.TranscriptOlderArmed
 	a.running = s.Running
 	a.status = s.Status
 	a.awaitingUserEcho = s.AwaitingUserEcho
@@ -119,6 +124,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.localMessageSeq = 0
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
+	a.transcriptOlderArmed = true
 	a.running = false
 	a.status = ""
 	a.awaitingUserEcho = false

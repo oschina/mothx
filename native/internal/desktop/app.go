@@ -122,6 +122,10 @@ type nativeApp struct {
 	transcriptNextCursor string
 	transcriptLoading    bool
 	transcriptSeq        int64
+	// transcriptOlderArmed gates scroll-to-top paging: it is cleared when
+	// an older page starts loading and set again once the list moves away
+	// from the top, so one scroll gesture loads one page.
+	transcriptOlderArmed bool
 	// replayingHistory suppresses wall-clock reasoning timing while canonical
 	// history is replayed through the live reducer.
 	replayingHistory bool
@@ -315,6 +319,7 @@ func newNativeApp() *nativeApp {
 	a.md = markdown.Options{WrapCode: true}
 	a.list.FollowEnd = true
 	a.list.FollowAnimation = &ui.Smooth
+	a.transcriptOlderArmed = true
 	return a
 }
 

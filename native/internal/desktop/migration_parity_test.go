@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,17 +50,22 @@ func TestTTranslatesDynamicErrorPrefix(t *testing.T) {
 	}
 }
 
-func TestTranscriptWindowKeepsNewestMessages(t *testing.T) {
+func TestTranscriptKeepsLoadedOlderPages(t *testing.T) {
 	a := testApp()
-	for i := 0; i < transcriptRenderWindow+5; i++ {
-		a.messages = append(a.messages, &chatMessage{ID: string(rune('a' + i%26))})
+	a.currentSession = "s1"
+	a.applyTranscriptPage("s1", &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+		transcriptTextUpdate("agent_message_chunk", "m2", "newer"),
+	}}, false)
+	for page := 0; page < 40; page++ {
+		a.applyTranscriptPage("s1", &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+			transcriptTextUpdate("agent_message_chunk", fmt.Sprintf("older-%d", page), fmt.Sprintf("older %d", page)),
+		}}, true)
 	}
-	window, hidden := a.transcriptWindow()
-	if len(window) != transcriptRenderWindow || hidden != 5 {
-		t.Fatalf("window = %d hidden = %d", len(window), hidden)
+	if len(a.messages) != 41 {
+		t.Fatalf("loaded pages were dropped: %d messages", len(a.messages))
 	}
-	if window[len(window)-1] != a.messages[len(a.messages)-1] {
-		t.Fatal("window must end at the newest message")
+	if a.messages[0].Text != "older 39" || a.messages[len(a.messages)-1].Text != "newer" {
+		t.Fatalf("transcript order = %q .. %q", a.messages[0].Text, a.messages[len(a.messages)-1].Text)
 	}
 }
 
