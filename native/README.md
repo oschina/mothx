@@ -22,11 +22,8 @@ copy, and file export. The composer
 has mode, provider, model, expert, capabilities, attachment, and command
 controls plus a searchable provider/model picker with capability badges, a
 workspace picker menu backed by the shell's recent-directory history, and a
-usage projection in the workspace header (context, cost, prompt-cache hit
-rate) instead of a separate bottom status bar. The sidebar keeps its collapse
-control plus the language, light/dark, and connection indicators in its footer,
-and collapses to an icon rail that keeps the same navigation (minus search)
-with an expand control and that status trio pinned to its bottom.
+bottom StatusBar with context, cost, prompt-cache hit rate, mode, model, and
+workspace.
 
 Files inside the session workspace stay `resource_link`s; files outside it (and
 images from the composer/clipboard, including direct Ctrl/Cmd+V paste) are

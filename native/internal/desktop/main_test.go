@@ -162,7 +162,7 @@ func TestEmptyViewRendersNativeChatShell(t *testing.T) {
 	if !tt.HasText(nativeChineseSlogan) {
 		t.Fatalf("empty state tagline missing: %q", tt.Texts())
 	}
-	if !tt.HasText("新会话") || !tt.HasText("应用设置") {
+	if !tt.HasText("新会话") || !tt.HasText("NATIVE") {
 		t.Fatalf("sidebar labels missing: %q", tt.Texts())
 	}
 	if !tt.HasText("Enter 发送 · Shift + Enter 换行") {

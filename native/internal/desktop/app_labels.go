@@ -42,24 +42,3 @@ func (a *nativeApp) usageLabel() string {
 func (a *nativeApp) workspaceLabel() string {
 	return a.workspaceName()
 }
-
-// usageCacheSummary projects the Runtime-owned prompt-cache usage as a short
-// label plus its detail. The additive ACP capability gates it, and a zero-value
-// projection stays hidden instead of rendering as “cache 0%”.
-func (a *nativeApp) usageCacheSummary() (label, detail string) {
-	cache := a.usageCache
-	if cache == nil || !a.featureEnabled("usageCacheProjection") || cache.TotalInputTokens <= 0 {
-		return "", ""
-	}
-	percent := int(float64(cache.CacheRead) / float64(cache.TotalInputTokens) * 100)
-	if percent > 100 {
-		percent = 100
-	}
-	if percent <= 0 {
-		return "", ""
-	}
-	label = fmt.Sprintf("%s %d%%", T("缓存"), percent)
-	detail = fmt.Sprintf("%s%d · %s%d · %s%d",
-		T("命中"), cache.CacheRead, T("写入"), cache.CacheWrite, T("输入总量"), cache.TotalInputTokens)
-	return label, detail
-}
