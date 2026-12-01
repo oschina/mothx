@@ -1400,6 +1400,33 @@ func TestManageCronWhitelistAndNormalization(t *testing.T) {
 	}
 }
 
+// TestManageCronListDegradesWithoutProvider keeps the panel usable when the
+// runtime cannot build its scheduler: with no provider in the catalog,
+// cron/list answers an empty list with a reason instead of an RPC error.
+func TestManageCronListDegradesWithoutProvider(t *testing.T) {
+	output := &syncedBuffer{}
+	srv := newManageFixtureServer(output, t.TempDir())
+	// The fixture server has no settings/provider/model, so ensureManageCron
+	// cannot resolve its prerequisites.
+	if srv.settings != nil || srv.p != nil || srv.m != nil {
+		t.Fatal("fixture server must start without a resolved catalog")
+	}
+	result := manageFixtureResult(t, callManageFixture(t, srv, output, 1, "mothx/manage/cron/list", map[string]any{}))
+	if got := result["ready"]; got != false {
+		t.Fatalf("ready = %#v, want false", got)
+	}
+	if got := result["reason"]; got != "cron_unavailable" {
+		t.Fatalf("reason = %#v, want cron_unavailable", got)
+	}
+	if got := result["enabled"]; got != false || result["running"] != false {
+		t.Fatalf("enabled/running = %#v/%#v, want false", got, result["running"])
+	}
+	jobs, ok := result["jobs"].([]any)
+	if !ok || len(jobs) != 0 {
+		t.Fatalf("jobs = %#v, want an empty array", result["jobs"])
+	}
+}
+
 // --- stats query mapping ------------------------------------------------------------
 
 func TestManageStatsQueryMapping(t *testing.T) {

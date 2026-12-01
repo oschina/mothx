@@ -62,6 +62,8 @@
 
 - **TUI 排队消息现在只有一个调度者和稳定的会话绑定。** TUI 不再在 Runtime 的 `SubmissionCoordinator` 之外维护第二套队列/调度：每条交互输入都会在 run 启动前同步注册；首会话创建期间暂存的输入会在会话激活后统一送入 coordinator；运行中的 slash command 会被拒绝，而不是入队后当作普通 prompt 发给模型；暂存附件也不会被后续消息抢走。会话切换会退役旧 coordinator 并清空投影，排队消息不会再跑到另一个会话里。
 
+- **未配置 provider 时打开定时任务面板不再报错。** ACP 调度器需要已解析的 provider 才能执行任务，因此此前 `mothx/manage/cron/list` 会返回 `-32000「cron runtime prerequisites are unavailable」`，但 `initialize` 仍广告了 `manageCron`，面板显示错误卡而不是空列表。现在 list 改为返回空任务数组，带 `ready: false` 和 `cron_unavailable` 原因，面板显示空态与提示；create、update、delete 在配置 provider 之前仍会失败。
+
 ## v1.3.108
 
 ### 💥 行为变更

@@ -200,6 +200,36 @@ func TestCronPanelHeadlessRendersJobsAndActions(t *testing.T) {
 	}
 }
 
+func TestCronPanelShowsNotReadyStateWithoutProvider(t *testing.T) {
+	a := cronTestApp(t, map[string]bool{"manageCron": true})
+	a.applyCronListView(&cronListView{
+		Enabled: false,
+		Running: false,
+		Ready:   false,
+		Reason:  "cron_unavailable",
+		Jobs:    []cronJobView{},
+	})
+	if a.cron.Ready || a.cron.Reason != "cron_unavailable" || a.cron.Err != "" {
+		t.Fatalf("not-ready state = %+v", a.cron)
+	}
+	if !strings.Contains(a.cron.Status, "定时任务未就绪") || a.cron.StatusIsError {
+		t.Fatalf("not-ready status = %q error=%v", a.cron.Status, a.cron.StatusIsError)
+	}
+	if len(a.cron.Jobs) != 0 {
+		t.Fatalf("not-ready jobs = %+v, want empty", a.cron.Jobs)
+	}
+
+	tt := ui.NewTester(a.view, 1180, 900)
+	for _, text := range []string{"定时任务未就绪", "还没有定时任务", "0 个任务"} {
+		if !textPresent(tt, text) {
+			t.Fatalf("not-ready panel missing %q: %q", text, tt.Texts())
+		}
+	}
+	if textPresent(tt, "定时任务管理不可用") {
+		t.Fatal("not-ready panel must not render an error card")
+	}
+}
+
 func TestCronCapabilityGatePreventsLoadAndForm(t *testing.T) {
 	a := testApp()
 	a.setFeatures(nil)

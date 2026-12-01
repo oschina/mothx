@@ -45,10 +45,14 @@ type JobView struct {
 	CreatedAt  string `json:"createdAt,omitempty"`
 }
 
-// ListView mirrors the cron/list response envelope.
+// ListView mirrors the cron/list response envelope. When the Runtime cannot
+// build its scheduler (no provider configured), Ready is false with a Reason
+// and Jobs is an empty list instead of an RPC error.
 type ListView struct {
 	Enabled bool      `json:"enabled"`
 	Running bool      `json:"running"`
+	Ready   bool      `json:"ready"`
+	Reason  string    `json:"reason,omitempty"`
 	Jobs    []JobView `json:"jobs"`
 }
 
@@ -83,6 +87,8 @@ type JobDraft struct {
 type State struct {
 	Enabled bool
 	Running bool
+	Ready   bool
+	Reason  string
 	Jobs    []JobView
 	Loaded  bool
 	Loading bool
@@ -366,6 +372,8 @@ func (p *Panel) Invalidate() {
 	atomic.AddInt64(&p.Seq, 1)
 	p.Enabled = false
 	p.Running = false
+	p.Ready = false
+	p.Reason = ""
 	p.Jobs = nil
 	p.Loaded = false
 	p.Loading = false
@@ -480,10 +488,18 @@ func (p *Panel) ApplyListView(view *ListView) {
 	}
 	p.Enabled = view.Enabled
 	p.Running = view.Running
+	p.Ready = view.Ready
+	p.Reason = view.Reason
 	p.Jobs = jobs
 	p.Loaded = true
 	p.Loading = false
 	p.Err = ""
+	if !view.Ready {
+		// The store answered, but the scheduler cannot execute jobs without a
+		// provider: keep the empty list and explain it in the status banner.
+		p.Status = "定时任务未就绪：配置默认 provider 后任务才会执行。"
+		p.StatusIsError = false
+	}
 }
 
 // ApplySavedJob merges one create/update response into the visible list.

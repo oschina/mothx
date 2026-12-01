@@ -460,6 +460,10 @@ git push --tags
 make build-all
 ```
 
+### Desktop (deprecated)
+
+The Electron Desktop is a deprecated compatibility build, so its `desktop/package.json` version is not bumped on ordinary releases. If a manual Desktop build is cut, bump its version first; once a full release cycle ships with no Desktop assets, remove `desktop/`.
+
 ### Publish to npm
 
 ```bash

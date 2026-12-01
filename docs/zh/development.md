@@ -447,6 +447,10 @@ git push --tags
 make build-all
 ```
 
+### Desktop（已弃用）
+
+Electron Desktop 是已弃用的兼容构建，普通发布不会 bump 它的 `desktop/package.json` 版本。如果切手工 Desktop 构建，先 bump 其版本；完整一个发布周期没有 Desktop 资产后，删除 `desktop/`。
+
 ### 发布到 npm
 
 ```bash

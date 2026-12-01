@@ -62,6 +62,8 @@
 
 - **TUI queued prompts now have one scheduler and a stable session binding.** The TUI no longer keeps a second queue/scheduler next to Runtime's `SubmissionCoordinator`: every interactive prompt is registered synchronously before the run starts, prompts staged during the first-session bootstrap are flushed into the coordinator once the session activates, slash commands are rejected while busy instead of being queued and sent to the model as text, and staged attachments stay with the prompt that owned them. A session change retires the old coordinator and clears its projections, so a queued prompt can never run in a different session.
 
+- **Opening the Cron panel no longer errors before a provider is configured.** The ACP scheduler needs a resolved provider to execute jobs, so `mothx/manage/cron/list` previously answered `-32000 "cron runtime prerequisites are unavailable"` even though `initialize` advertised `manageCron`, and the panel showed an error card instead of an empty list. The list now answers an empty job array with `ready: false` and a `cron_unavailable` reason, and the panel shows an empty state with a hint; create, update, and delete still fail until a provider is configured.
+
 ## v1.3.108
 
 ### 💥 Behavior Changes
