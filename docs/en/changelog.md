@@ -62,6 +62,10 @@
 
 - **TUI queued prompts now have one scheduler and a stable session binding.** The TUI no longer keeps a second queue/scheduler next to Runtime's `SubmissionCoordinator`: every interactive prompt is registered synchronously before the run starts, prompts staged during the first-session bootstrap are flushed into the coordinator once the session activates, slash commands are rejected while busy instead of being queued and sent to the model as text, and staged attachments stay with the prompt that owned them. A session change retires the old coordinator and clears its projections, so a queued prompt can never run in a different session.
 
+- **MothX Native's Linux window now has one title bar and no GTK decoration ring.** The window is frameless and disables GTK's client-side decorations, so a Wayland compositor no longer adds a server-side title bar on top of the app-drawn one (KWin, COSMIC, Sway and friends decorate any window that does not announce self-decoration) and non-GNOME desktops no longer show the transparent shadow and border ring that GTK draws around the page. The app keeps drawing its own title bar and window controls, the window's content edges still resize it, and dragging plus double-click maximize still work. The accepted trade-off is one look on every desktop: a GTK compositor such as GNOME draws neither a window shadow nor rounded corners around the frameless window either.
+
+- **MothX Native inline images and artifact previews no longer overflow or collapse.** Inline chat images stay at or below their intrinsic size and are bounded by the available bubble/card width, and image blocks carried by assistant messages now render at all. With the plan panel open the transcript column gets a definite height, so virtualized rows no longer collapse or clip image content. Artifact previews fit inside the window without upscaling, the home logo shows in full, and the app background veil is skipped at zero opacity.
+
 ## v1.3.108
 
 ### 💥 Behavior Changes
