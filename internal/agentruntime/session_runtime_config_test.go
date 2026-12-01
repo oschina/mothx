@@ -186,6 +186,42 @@ func TestSessionRuntimeProviderSwitchCascadesModels(t *testing.T) {
 	}
 }
 
+func TestSessionRuntimeReloadsAggregatorModelIDsWithSlashes(t *testing.T) {
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	// Aggregator gateways can expose upstream models as "vendor/model", so a
+	// provider model ID may itself contain slashes.
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	model := &provider.Model{ID: rawID, Name: "DeepSeek V4.1 Flash", Provider: "magpie"}
+	p := provider.NewMockProvider("magpie", []*provider.Model{model}, nil)
+	runtime := &SessionRuntime{
+		ID: manager.GetHeader().ID, Source: SourceACP, EntrySource: SourceACP,
+		WorkDir: workDir, Manager: manager, Providers: ProviderCatalog{"magpie": p},
+	}
+	if err := runtime.ConfigureSession(p, "magpie", model, ModeYolo, provider.ThinkingMedium); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AppendModelChange("magpie", rawID); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.reloadPersistedConfig(manager); err != nil {
+		t.Fatalf("reload persisted aggregator model: %v", err)
+	}
+	_, providerName, currentModel, _, _ := runtime.ConfigSnapshot()
+	if providerName != "magpie" || currentModel == nil || currentModel.ID != rawID {
+		t.Fatalf("reloaded binding = provider %q model %#v", providerName, currentModel)
+	}
+	if got := optionCurrentValue(runtime.ConfigOptions(), ConfigOptionModel); got != "magpie/"+rawID {
+		t.Fatalf("aggregator model option = %q", got)
+	}
+	if err := runtime.SetConfigOption(ConfigOptionModel, "magpie/"+rawID); err != nil {
+		t.Fatalf("select aggregator model through config option: %v", err)
+	}
+}
+
 func optionCurrentValue(options []SessionConfigOption, id string) string {
 	for _, option := range options {
 		if option.ID == id {

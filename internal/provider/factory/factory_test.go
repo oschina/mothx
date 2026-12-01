@@ -103,6 +103,28 @@ func TestResolveModelRejectsInvalidAndForeignModels(t *testing.T) {
 	}
 }
 
+func TestResolveModelTreatsSlashModelIDsAsOpaque(t *testing.T) {
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	p := provider.NewMockProvider("magpie", []*provider.Model{{ID: rawID, Provider: "magpie"}}, nil)
+
+	// A persisted session stores the provider's literal model ID, which an
+	// aggregator gateway may prefix with the upstream provider name.
+	model, err := ResolveModel(p, "magpie", rawID)
+	if err != nil || model == nil || model.ID != rawID {
+		t.Fatalf("resolve opaque model ID: %#v, %v", model, err)
+	}
+	// The canonical provider-qualified spelling must still resolve to the same
+	// model without stripping part of the model ID.
+	qualified, err := ResolveModel(p, "magpie", QualifiedModel("magpie", model))
+	if err != nil || qualified == nil || qualified.ID != rawID {
+		t.Fatalf("resolve qualified opaque model ID: %#v, %v", qualified, err)
+	}
+	// A genuinely foreign provider prefix still fails.
+	if _, err := ResolveModel(p, "magpie", "other/"+rawID); err == nil {
+		t.Fatal("expected foreign provider error")
+	}
+}
+
 func TestCreateAppliesExplicitVendorDefaults(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Providers = map[string]*config.ProviderConfig{

@@ -266,6 +266,13 @@ func ParseQualifiedModel(raw string) (providerName, modelID string, err error) {
 // ResolveModel resolves a session model against an already-created provider.
 // A qualified value must refer to the provider owned by that process; model
 // switches never replace the provider or its credentials.
+//
+// Model identifiers are opaque and may themselves contain slashes (aggregator
+// gateways commonly expose upstream models as "vendor/model"). An exact ID
+// match therefore wins before the value is parsed as "provider/model";
+// otherwise a persisted binding such as "mygensou/deepseek/deepseek-v4.1-flash"
+// would be rejected as belonging to provider "mygensou" when the configured
+// provider is actually "magpie".
 func ResolveModel(p provider.Provider, providerName, requested string) (*provider.Model, error) {
 	if p == nil {
 		return nil, fmt.Errorf("provider is required")
@@ -273,6 +280,9 @@ func ResolveModel(p provider.Provider, providerName, requested string) (*provide
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
 		return nil, fmt.Errorf("model is required")
+	}
+	if model := p.GetModel(requested); model != nil {
+		return model, nil
 	}
 	modelID := requested
 	if strings.Contains(requested, "/") {

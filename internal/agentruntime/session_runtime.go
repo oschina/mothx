@@ -1104,21 +1104,21 @@ func (r *SessionRuntime) SetConfigOption(id, value string) error {
 		r.mu.Unlock()
 		return nil
 	case ConfigOptionModel:
-		if strings.Contains(value, "/") {
-			qualifiedProvider, _, err := providerfactory.ParseQualifiedModel(value)
-			if err != nil {
-				return err
-			}
-			if !strings.EqualFold(qualifiedProvider, providerName) {
-				target, switchErr := r.providerByName(qualifiedProvider)
-				if switchErr != nil {
-					return switchErr
+		// Resolve against the current provider first: a model ID may itself
+		// contain slashes (aggregator gateways), so only fall back to the
+		// provider-qualified spelling when the current provider cannot resolve
+		// the literal value. This keeps switching providers with
+		// "provider/model" working without misreading opaque model IDs.
+		model, err := providerfactory.ResolveModel(p, providerName, value)
+		if err != nil && strings.Contains(value, "/") {
+			if qualifiedProvider, _, parseErr := providerfactory.ParseQualifiedModel(value); parseErr == nil && !strings.EqualFold(qualifiedProvider, providerName) {
+				if target, switchErr := r.providerByName(qualifiedProvider); switchErr == nil {
+					p = target
+					providerName = qualifiedProvider
+					model, err = providerfactory.ResolveModel(p, providerName, value)
 				}
-				p = target
-				providerName = qualifiedProvider
 			}
 		}
-		model, err := providerfactory.ResolveModel(p, providerName, value)
 		if err != nil {
 			return err
 		}
