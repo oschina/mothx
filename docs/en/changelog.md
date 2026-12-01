@@ -128,6 +128,8 @@
 
 - **MothX Native's Linux window no longer shows a second title bar, or a transparent shadow ring around the page.** The client asked for a hidden title bar, so on Wayland GTK decorated the window itself — an invisible header bar that drew its client-side shadow and border around the page, so the window resized from just outside it — while some window managers still added their own decoration, and the app-drawn title bar was then drawn on top of both. A Linux window is now frameless with the GTK shadow off: a Wayland compositor is told the app decorates itself and adds no title bar, GTK draws no client-side decoration, and the app draws the only one. A frameless Linux window resizes from its outermost 5 px, so the drawn controls and drag area now keep that strip clear (the bar is 5 px taller and the window controls sit inside it) instead of having clicks on the minimize, maximize, and close buttons resize the window. macOS and Windows keep their existing hidden-title-bar behavior; the bar also reserves its own bottom rule, which previously overlapped macOS's controls by a pixel.
 
+- **MothX Native inline images and artifact previews no longer overflow or collapse.** Inline chat images stay at or below their intrinsic size and are bounded by the available bubble/card width, and image blocks carried by assistant messages now render at all. With the plan panel open the transcript column gets a definite height, so virtualized rows no longer collapse or clip image content. Artifact previews fit inside the window without upscaling, the home logo shows in full, and the app background veil is skipped at zero opacity.
+
 ## v1.3.107
 
 ### ✨ New Features

@@ -50,7 +50,9 @@ func nativeWindowOptions() mygo.WindowOptions {
 		// from drawing its client-side decorations, the transparent shadow and
 		// border ring around the page that resizes the window instead of the
 		// app. The app draws its own title bar and window controls, and the
-		// content edges still resize the window.
+		// content edges still resize the window. The trade-off is one look on
+		// every desktop: a GTK compositor such as GNOME draws neither a window
+		// shadow nor rounded corners around the frameless window either.
 		opts.Frameless = true
 		opts.DisableShadow = true
 	default:

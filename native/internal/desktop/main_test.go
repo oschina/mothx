@@ -219,6 +219,12 @@ func TestNativeWindowOptionsHideSystemTitleBar(t *testing.T) {
 	if linux.TitleBarStyle != "" {
 		t.Fatalf("Linux title bar style = %q, want empty for a frameless window", linux.TitleBarStyle)
 	}
+	if linux.HideWindowButtons {
+		t.Fatal("Linux window must not set HideWindowButtons: a frameless window draws its own controls")
+	}
+	if linux.TitleBarHeight != 0 {
+		t.Fatalf("Linux title bar height = %d, want 0 for a frameless window", linux.TitleBarHeight)
+	}
 
 	nativeIsMac, nativeIsLinux = false, false
 	other := nativeWindowOptions()

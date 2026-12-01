@@ -51,6 +51,7 @@ const wsSockets = new Set();
 let runsSocket = null;
 let approvalResolved = false;
 let terminalConnections = 0;
+let terminalDropped = false;
 let terminalFrames = [];
 let terminalInput = '';
 let terminalDeletes = 0;
@@ -364,20 +365,26 @@ server.on('upgrade', (req, socket) => {
     socket.destroy();
     return;
   }
-  terminalConnections += 1;
-  const connection = terminalConnections;
+  // Number a connection only once the client sends its first frame: a browser
+  // that aborts the WebSocket before the handshake must not consume the
+  // ordinal, or the retry below would get the reconnect greeting too early.
+  let connection = 0;
   let typed = '';
   let pending = Buffer.alloc(0);
   const sendOutput = (text) => socket.write(websocketFrame(Buffer.concat([Buffer.from([0x01]), Buffer.from(text)]), 0x2));
   wsSockets.add(socket);
   socket.on('close', () => wsSockets.delete(socket));
   acceptWebSocket(req, socket);
-  const control = Buffer.from(JSON.stringify({ type: 'attached', cols: 80, rows: 24, throttled: connection === 1 }));
+  const control = Buffer.from(JSON.stringify({ type: 'attached', cols: 80, rows: 24, throttled: !terminalDropped }));
   socket.write(websocketFrame(Buffer.concat([Buffer.from([0x03]), control]), 0x2));
-  sendOutput(connection === 1 ? 'hello from pty\r\n' : 'hello after reconnect\r\n');
+  sendOutput(terminalDropped ? 'hello after reconnect\r\n' : 'hello from pty\r\n');
   socket.on('data', (chunk) => {
     pending = readClientFrames(Buffer.concat([pending, chunk]), (opcode, payload) => {
       if (opcode !== 0x2 || payload.length === 0) return;
+      if (!connection) {
+        terminalConnections += 1;
+        connection = terminalConnections;
+      }
       const type = payload[0];
       const frame = { connection, type };
       if (type === 0x02 && payload.length >= 5) {
@@ -393,7 +400,10 @@ server.on('upgrade', (req, socket) => {
         const release = Buffer.from(JSON.stringify({ type: 'backpressure', active: false }));
         socket.write(websocketFrame(Buffer.concat([Buffer.from([0x03]), release]), 0x2));
         sendOutput('echo e2e\r\ne2e-ok\r\n');
-        setTimeout(() => { try { socket.end(); } catch {} }, 200);
+        setTimeout(() => {
+          terminalDropped = true;
+          try { socket.end(); } catch {}
+        }, 200);
       }
     });
   });
