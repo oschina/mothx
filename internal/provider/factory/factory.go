@@ -263,40 +263,49 @@ func ParseQualifiedModel(raw string) (providerName, modelID string, err error) {
 	return providerName, modelID, nil
 }
 
-// ResolveModel resolves a session model against an already-created provider.
-// A qualified value must refer to the provider owned by that process; model
-// switches never replace the provider or its credentials.
-//
-// Model identifiers are opaque and may themselves contain slashes (aggregator
-// gateways commonly expose upstream models as "vendor/model"). An exact ID
-// match therefore wins before the value is parsed as "provider/model";
-// otherwise a persisted binding such as "mygensou/deepseek/deepseek-v4.1-flash"
-// would be rejected as belonging to provider "mygensou" when the configured
-// provider is actually "magpie".
-func ResolveModel(p provider.Provider, providerName, requested string) (*provider.Model, error) {
+// ResolveModelID resolves a persisted or configured provider model by its raw
+// model identifier. Model IDs are opaque to the factory and may themselves
+// contain slashes (aggregator gateways commonly expose upstream models as
+// "vendor/model"), so this function never interprets a slash as a provider
+// qualifier. Callers that accept a user-facing provider-scoped value must use
+// ResolveQualifiedModel instead.
+func ResolveModelID(p provider.Provider, modelID string) (*provider.Model, error) {
 	if p == nil {
 		return nil, fmt.Errorf("provider is required")
 	}
-	requested = strings.TrimSpace(requested)
-	if requested == "" {
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
 		return nil, fmt.Errorf("model is required")
 	}
-	if model := p.GetModel(requested); model != nil {
-		return model, nil
+	model := p.GetModel(modelID)
+	if model == nil {
+		return nil, fmt.Errorf("model %q is not available for provider %q", modelID, p.Name())
 	}
-	modelID := requested
-	if strings.Contains(requested, "/") {
-		qualifiedProvider, qualifiedModel, err := ParseQualifiedModel(requested)
-		if err != nil {
-			return nil, err
-		}
-		if providerName == "" {
-			providerName = p.Name()
-		}
-		if !strings.EqualFold(qualifiedProvider, providerName) && !strings.EqualFold(qualifiedProvider, p.Name()) {
-			return nil, fmt.Errorf("model %q belongs to provider %q, current provider is %q", requested, qualifiedProvider, providerName)
-		}
-		modelID = qualifiedModel
+	return model, nil
+}
+
+// ResolveQualifiedModel resolves an explicit provider/model value against an
+// already-created provider. The first path segment is always the provider
+// qualifier; the remainder is the complete model ID and may contain further
+// slashes. A qualified value must refer to the provider owned by that process;
+// model switches never replace the provider or its credentials.
+func ResolveQualifiedModel(p provider.Provider, providerName, value string) (*provider.Model, error) {
+	if p == nil {
+		return nil, fmt.Errorf("provider is required")
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+	qualifiedProvider, modelID, err := ParseQualifiedModel(value)
+	if err != nil {
+		return nil, err
+	}
+	if providerName == "" {
+		providerName = p.Name()
+	}
+	if !strings.EqualFold(qualifiedProvider, providerName) && !strings.EqualFold(qualifiedProvider, p.Name()) {
+		return nil, fmt.Errorf("model %q belongs to provider %q, current provider is %q", value, qualifiedProvider, providerName)
 	}
 	model := p.GetModel(modelID)
 	if model == nil {

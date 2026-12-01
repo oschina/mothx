@@ -48,7 +48,7 @@
 
 ### 🐛 问题修复
 
-- **聚合商供应商中带斜杠的模型 ID 重新可以正常载入会话。** 绑定到 `magpie` 这类网关的会话，在上游模型以 `vendor/model` 形式暴露（例如启用网关的 “Provider Name” 后得到 `mygensou/deepseek/deepseek-v4.1-flash`）时，重启后会无法载入会话：保存的模型 ID 被当成 `provider/model` 限定名解析，并报出 `model "mygensou/deepseek/deepseek-v4.1-flash" belongs to provider "mygensou", current provider is "magpie"`。现在供应商/模型解析会先做模型 ID 精确匹配，再判断前缀是否为供应商限定，因此持久化的会话绑定、供应商目录刷新与 ACP `model` 配置项往返都会保留模型名自带的平台前缀；真正用于切换供应商的 `provider/model` 仍然有效，指向其他供应商的前缀也仍会被拒绝。
+- **聚合商供应商中带斜杠的模型 ID 重新可以正常载入会话。** 绑定到 `magpie` 这类网关的会话，在上游模型以 `vendor/model` 形式暴露（例如启用网关的 “Provider Name” 后得到 `mygensou/deepseek/deepseek-v4.1-flash`）时，重启后会无法载入会话：保存的模型 ID 被当成 `provider/model` 限定名解析，并报出 `model "mygensou/deepseek/deepseek-v4.1-flash" belongs to provider "mygensou", current provider is "magpie"`。现在按语义拆成两条解析路径：持久化绑定、派生角色模型与运行时目录刷新按原始模型 ID 解析，不再把斜杠当供应商限定；ACP `model` 配置项则显式按 `provider/model` 解析。聚合商模型会保留自带的上游前缀（`magpie/openai/gpt-4o` 仍留在 Magpie），真正用于切换供应商的 `provider/model` 仍然有效（`openai/gpt-4o` 会切到 OpenAI 供应商），指向其他供应商的前缀也仍会被拒绝。这样聚合商中名为 `openai/gpt-4o` 的模型也不会再遮蔽真正的 `openai` 供应商选择。
 
 - **聚合商提供的 MiMo 模型会随 `tool_calls` 回传 `reasoning_content`。** MiMo 要求携带 `tool_calls` 的 assistant 消息在下一轮请求中原样回传 `reasoning_content`。此前仅根据 `xiaomimimo` base URL 判定，因此 B.AI、Gitee/Moark、OpenRouter 等聚合商提供的 `mimo-*` 模型在会话没有记录到 reasoning 时可能缺少该字段。现在也会按模型 ID 识别 MiMo（包括网关目录中未列出的模型），并在没有记录到 reasoning 的回放 assistant 消息上补空的 `reasoning_content` 占位。
 

@@ -678,7 +678,7 @@ func (r *SessionRuntime) ResolveProviderModel(providerName, modelID string) (pro
 	if err != nil {
 		return nil, "", nil, err
 	}
-	model, err := providerfactory.ResolveModel(p, providerName, modelID)
+	model, err := providerfactory.ResolveModelID(p, modelID)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -945,7 +945,7 @@ func (r *SessionRuntime) reloadPersistedConfig(manager *session.Manager) error {
 			}
 			providerName = entry.Provider
 		}
-		resolved, err := providerfactory.ResolveModel(p, providerName, entry.ModelID)
+		resolved, err := providerfactory.ResolveModelID(p, entry.ModelID)
 		if err != nil {
 			return err
 		}
@@ -1104,23 +1104,35 @@ func (r *SessionRuntime) SetConfigOption(id, value string) error {
 		r.mu.Unlock()
 		return nil
 	case ConfigOptionModel:
-		// Resolve against the current provider first: a model ID may itself
-		// contain slashes (aggregator gateways), so only fall back to the
-		// provider-qualified spelling when the current provider cannot resolve
-		// the literal value. This keeps switching providers with
-		// "provider/model" working without misreading opaque model IDs.
-		model, err := providerfactory.ResolveModel(p, providerName, value)
-		if err != nil && strings.Contains(value, "/") {
-			if qualifiedProvider, _, parseErr := providerfactory.ParseQualifiedModel(value); parseErr == nil && !strings.EqualFold(qualifiedProvider, providerName) {
-				if target, switchErr := r.providerByName(qualifiedProvider); switchErr == nil {
-					p = target
-					providerName = qualifiedProvider
-					model, err = providerfactory.ResolveModel(p, providerName, value)
-				}
+		// The model option value is provider-qualified: the first segment names
+		// the target provider and the remainder is the raw model ID, which may
+		// itself contain slashes (aggregator gateways). A value without a
+		// qualifier keeps the historical raw-ID behavior.
+		var model *provider.Model
+		if strings.Contains(value, "/") {
+			qualifiedProvider, _, parseErr := providerfactory.ParseQualifiedModel(value)
+			if parseErr != nil {
+				return parseErr
 			}
-		}
-		if err != nil {
-			return err
+			if !strings.EqualFold(qualifiedProvider, providerName) {
+				target, switchErr := r.providerByName(qualifiedProvider)
+				if switchErr != nil {
+					return switchErr
+				}
+				p = target
+				providerName = qualifiedProvider
+			}
+			resolved, err := providerfactory.ResolveQualifiedModel(p, providerName, value)
+			if err != nil {
+				return err
+			}
+			model = resolved
+		} else {
+			resolved, err := providerfactory.ResolveModelID(p, value)
+			if err != nil {
+				return err
+			}
+			model = resolved
 		}
 		if manager != nil {
 			if _, err := manager.AppendModelChange(providerName, model.ID); err != nil {
@@ -1694,7 +1706,7 @@ func (r *SessionRuntime) RefreshProviderCatalog(catalog ProviderCatalog) error {
 	}
 	resolvedModel := model
 	if model != nil {
-		resolved, err := providerfactory.ResolveModel(target, resolvedName, model.ID)
+		resolved, err := providerfactory.ResolveModelID(target, model.ID)
 		if err != nil {
 			if current != nil {
 				r.mu.Lock()
