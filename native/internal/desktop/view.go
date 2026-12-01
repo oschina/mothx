@@ -113,24 +113,11 @@ func (a *nativeApp) view(c *ui.Context) {
 		}
 		a.titleBar(c, p, bar)
 		ui.Row(c).Grow(1).Children(func() {
-			if a.sidebar {
-				a.sidebarView(c, p)
-			}
-			if a.settingsOpen {
-				a.settingsPage(c, p)
-			} else if a.historyOpen {
-				a.historyView(c, p)
-			} else if a.page == "home" {
-				a.homePage(c, p)
-			} else if a.page == "skills" {
-				a.skillsPage(c, p)
-			} else if a.page == "automation" {
-				a.automationPage(c, p)
-			} else if a.page == "library" {
-				a.libraryPage(c, p)
-			} else {
-				a.mainView(c, p)
-			}
+			a.sidebarHost(c, p)
+			// Sidebar clicks apply their navigation state while the
+			// sidebar builds, so the surface key is resolved after it.
+			a.syncSurfaceTransition()
+			a.surfaceHost(c, p)
 		})
 	})
 	if a.previewOpen {

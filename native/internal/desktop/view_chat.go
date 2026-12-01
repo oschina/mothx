@@ -19,7 +19,6 @@ func (a *nativeApp) mainView(c *ui.Context, p palette) {
 			a.transcript(c, p)
 		}
 		a.composer(c, p)
-		a.statusBar(c, p)
 	})
 	a.planFloatingPanel(c, p)
 }
@@ -38,7 +37,10 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 		})
 		ui.Spacer(c)
 		if a.usageLabel() != "" {
-			ui.Text(c, a.usageLabel()).FontSize(10).TextColor(p.T.TextMuted).Margin(0, 8, 0, 4)
+			usage := ui.Text(c, a.usageLabel()).FontSize(10).TextColor(p.T.TextMuted).Margin(0, 8, 0, 4)
+			if _, detail := a.usageCacheSummary(); detail != "" {
+				usage.Tooltip(detail)
+			}
 		}
 		if plan := a.activePlanMessage(); plan != nil {
 			a.planSummaryButton(c, p, plan)
@@ -59,13 +61,6 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 			if session, ok := a.sessionByID(a.currentSession); ok {
 				a.sessionMenu(c, p, session, "header")
 			}
-		}
-		iconButton(c, p, iconGlobe, "切换语言", 15, func() { a.toggleLocale() })
-		iconButton(c, p, a.appearanceIcon(), "切换外观", 15, func() { a.toggleTheme() })
-		if a.sidebar {
-			iconButton(c, p, iconPanelLeft, "收起侧栏", 15, func() { a.sidebar = false })
-		} else {
-			iconButton(c, p, iconPanelLeft, "展开侧栏", 15, func() { a.sidebar = true })
 		}
 	})
 }

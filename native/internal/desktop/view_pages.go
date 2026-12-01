@@ -57,7 +57,6 @@ func (a *nativeApp) homePage(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		a.emptyState(c, p)
 		a.composer(c, p)
-		a.statusBar(c, p)
 	})
 }
 

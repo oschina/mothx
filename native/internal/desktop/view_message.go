@@ -312,6 +312,8 @@ func (a *nativeApp) transcriptContentWidth(c *ui.Context) float32 {
 	width, _ := c.Size()
 	if a.sidebar {
 		width -= nativeSidebarWidth
+	} else {
+		width -= nativeSidebarRailWidth
 	}
 	// Transcript list horizontal padding and scrollbar/rounding headroom.
 	width -= 48 + 12
