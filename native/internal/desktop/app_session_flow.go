@@ -10,9 +10,17 @@ import (
 )
 
 func (a *nativeApp) newChat() {
+	a.resetNewChatDraft("")
+}
+
+// resetNewChatDraft detaches the visible task and resets the shell to a
+// new-session draft. A non-empty cwd becomes the next session's working
+// directory without opening the picker; an empty cwd leaves the draft unset.
+// It reports whether the shell was idle enough to reset.
+func (a *nativeApp) resetNewChatDraft(cwd string) bool {
 	if a.creatingSession {
 		a.status = "请等待当前会话创建完成"
-		return
+		return false
 	}
 	if a.settingsOpen {
 		a.closeSettings()
@@ -29,13 +37,14 @@ func (a *nativeApp) newChat() {
 	a.draftConfig = make(map[string]string)
 	a.resetTranscript()
 	// Desktop's New Task draft has no inherited directory: it stays unset
-	// until the native picker (or a worktree action) supplies one, and send
-	// asks again if it is still empty. Only the launch quick-start seeds a
-	// scratch directory without asking.
+	// unless the caller seeds one (Home keeps the visible directory, a worktree
+	// action supplies its own). Send asks again if it is still empty. Only the
+	// launch quick-start seeds a scratch directory without asking.
 	a.draftSource = "new-task"
-	a.workspace = ""
-	a.draftCwd = ""
-	go a.refreshDraftConfig(a.client(), "", a.featureSnapshot())
+	a.workspace = cwd
+	a.draftCwd = cwd
+	go a.refreshDraftConfig(a.client(), cwd, a.featureSnapshot())
+	return true
 }
 
 // startNewTask mirrors Desktop's New Task: reset to an unset draft and ask
@@ -84,18 +93,11 @@ func (a *nativeApp) requestDraftDirectory(onPick func(string)) {
 }
 
 func (a *nativeApp) newChatIn(cwd string) {
-	if a.creatingSession {
-		a.status = "请等待当前会话创建完成"
+	if !a.resetNewChatDraft(cwd) || cwd == "" {
 		return
 	}
-	a.newChat()
-	if cwd != "" {
-		a.recordWorkspace(cwd)
-		a.workspace = cwd
-		a.draftCwd = cwd
-		a.draftSource = "selected"
-		go a.refreshDraftConfig(a.client(), cwd, a.featureSnapshot())
-	}
+	a.recordWorkspace(cwd)
+	a.draftSource = "selected"
 }
 
 func (a *nativeApp) chooseWorkspace() {

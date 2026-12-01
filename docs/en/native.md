@@ -77,7 +77,10 @@ Like Desktop, a fresh process gives the first draft a private
 `~/MothX/mothx_projects_*` quick-start directory; explicitly picked directories
 are remembered only as picker history. A **New Task** draft inherits no
 directory: the shell asks for one when the task is created and asks again at
-send time if it is still unset (cancelling keeps the draft). Until a directory
+send time if it is still unset (cancelling keeps the draft). The **Home** nav
+starts the same new-session draft, so it never continues the previous
+conversation, but it keeps the visible working directory and never opens the
+directory picker. Until a directory
 exists, the provider/model menu is projected from the provider catalog, exactly
 as Desktop does before `draft-config-options` can resolve a cwd. Both are
 presentation state in

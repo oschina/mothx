@@ -160,6 +160,40 @@ func TestNewChatUnsetsDraftUntilPicked(t *testing.T) {
 	}
 }
 
+func TestHomeNavStartsNewDraftWithoutChangingDirectory(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	a.currentTitle = "Open Task"
+	a.workspace = "/work/current"
+	a.draftCwd = "/work/current"
+	a.draftSource = "selected"
+	a.draft = "unsent"
+	a.messageIndex = make(map[string]*chatMessage)
+	a.appendMessage(&chatMessage{ID: "u1", Kind: messageUser, Text: "hello", Done: true})
+	a.configOptions = []configOption{{
+		Type: "select", ID: "model", Name: "Model", CurrentValue: "old",
+		Options: []configChoice{{Value: "old", Name: "Old"}, {Value: "new", Name: "New"}},
+	}}
+
+	a.openHome()
+	if a.page != "home" || a.currentSession != "" || a.currentTitle != "" || len(a.messages) != 0 || a.draft != "" {
+		t.Fatalf("home nav must detach the previous conversation: page=%q session=%q title=%q messages=%d draft=%q",
+			a.page, a.currentSession, a.currentTitle, len(a.messages), a.draft)
+	}
+	if a.workspace != "/work/current" || a.draftCwd != "/work/current" || a.draftSource != "new-task" {
+		t.Fatalf("home nav must keep the working directory: workspace=%q draft=%q source=%q",
+			a.workspace, a.draftCwd, a.draftSource)
+	}
+
+	// A model switch on Home stages the next session only; it must not reach
+	// back into the conversation that was left behind.
+	a.setConfigOption("model", "new")
+	if a.currentSession != "" || a.draftConfig["model"] != "new" {
+		t.Fatalf("home model switch must stay in the draft: session=%q draft=%q",
+			a.currentSession, a.draftConfig["model"])
+	}
+}
+
 func TestBackgroundSessionEventsStayInTheirCache(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"

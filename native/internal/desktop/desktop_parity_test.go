@@ -808,6 +808,7 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 	})
 	a.currentSession = "s1"
 	a.currentTitle = "Open Task"
+	a.workspace = "/work/home"
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "hello", Done: true}}
 
 	tt := ui.NewTester(a.view, 1180, 760)
@@ -819,8 +820,14 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 	if err := tt.Click("首页"); err != nil {
 		t.Fatalf("open home: %v", err)
 	}
-	if a.page != "home" || a.currentSession != "s1" || len(a.messages) != 1 {
-		t.Fatalf("home nav must preserve the active session: page=%q session=%q messages=%d", a.page, a.currentSession, len(a.messages))
+	if a.page != "home" || a.currentSession != "" || len(a.messages) != 0 || a.currentTitle != "" {
+		t.Fatalf("home nav must start a new-session draft: page=%q session=%q messages=%d title=%q",
+			a.page, a.currentSession, len(a.messages), a.currentTitle)
+	}
+	// Home keeps the visible working directory instead of asking for a new one.
+	if a.workspace != "/work/home" || a.draftCwd != "/work/home" || a.draftSource != "new-task" {
+		t.Fatalf("home nav must keep the working directory: workspace=%q draft=%q source=%q",
+			a.workspace, a.draftCwd, a.draftSource)
 	}
 
 	tt = ui.NewTester(a.view, 1180, 760)
