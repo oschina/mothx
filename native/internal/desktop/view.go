@@ -89,6 +89,12 @@ func (a *nativeApp) applyTheme(c *ui.Context) palette {
 func (a *nativeApp) view(c *ui.Context) {
 	p := a.applyTheme(c)
 	appBackground := a.appBackgroundActive()
+	// Keep the background layers in the shell tree whenever a background image
+	// is configured, even while they are invisible. Building them only while the
+	// image is visible shifted every following node's structural identity, which
+	// reset the settings detail pane's scroll to the top when the opacity slider
+	// crossed zero (or the scope changed back to the app-wide background).
+	shellBackground := a.home.backgroundImage != nil
 	var veil ui.Color
 	if appBackground {
 		veil = p.T.Background.Alpha(a.homeVeilAlpha())
@@ -102,8 +108,8 @@ func (a *nativeApp) view(c *ui.Context) {
 		rootBackground = ui.Color{}
 	}
 	ui.Column(c).Fill().Background(rootBackground).Children(func() {
-		if appBackground {
-			a.appBackgroundLayer(c, veil)
+		if shellBackground {
+			a.appBackgroundLayer(c, veil, appBackground)
 		}
 		a.titleBar(c, p, bar)
 		ui.Row(c).Grow(1).Children(func() {
@@ -150,8 +156,11 @@ func (a *nativeApp) view(c *ui.Context) {
 // appBackgroundLayer paints the user background across the whole shell with
 // a theme-colored veil, mirroring Desktop's homeBackgroundScope=app. It is
 // presentation only and never intercepts input.
-func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color) {
+func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color, active bool) {
 	opacity := float32(a.home.backgroundOpacity)
+	if !active {
+		opacity = 0
+	}
 	if opacity < 0 {
 		opacity = 0
 	}
