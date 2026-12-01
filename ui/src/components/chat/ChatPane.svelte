@@ -907,11 +907,14 @@
       // its chosen workDir so this SkillHub preflight cannot materialize the
       // session under the serve-level default before the first run is submitted.
       if (requestedWorkDir) params.set('workDir', requestedWorkDir);
-      const data = await fetch(`/api/skillhub/installed?${params}`).then((r) => r.ok ? r.json() : null);
+      const data = await request(`/api/skillhub/installed?${params}`);
       availableSkills = (data?.installed || []).filter((item) => item?.name).map((item) => ({ name: item.name, description: item.name, active: Boolean(item.active) }));
       const serverActive = data?.session?.activeSkills;
       activeSkills = Array.isArray(serverActive) ? serverActive : availableSkills.filter((item) => item.active).map((item) => item.name);
-    } catch { availableSkills = []; }
+    } catch {
+      availableSkills = [];
+      activeSkills = [];
+    }
   }
 
   function localizedExpertName(value, locale) {

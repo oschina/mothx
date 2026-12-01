@@ -755,7 +755,7 @@ func TestDraftProviderModelProjectionBeforeDirectoryPick(t *testing.T) {
 	}
 	existing := []configOption{{Type: "select", ID: "mode", Name: "Mode", CurrentValue: "yolo"}}
 	options, provider, model := projectDraftProviderModel(catalog, map[string]string{}, existing)
-	if provider != "alpha" || model != "m2" {
+	if provider != "alpha" || model != "alpha/m2" {
 		t.Fatalf("default selection = %q/%q", provider, model)
 	}
 	if len(options) != 3 || options[0].ID != "mode" {
@@ -773,13 +773,14 @@ func TestDraftProviderModelProjectionBeforeDirectoryPick(t *testing.T) {
 	if providerOption == nil || len(providerOption.Options) != 1 || providerOption.Options[0].Value != "alpha" {
 		t.Fatalf("unconfigured providers must be hidden: %+v", providerOption)
 	}
-	if modelOption == nil || len(modelOption.Options) != 2 || modelOption.CurrentValue != "m2" {
+	if modelOption == nil || len(modelOption.Options) != 2 || modelOption.CurrentValue != "alpha/m2" {
 		t.Fatalf("model choices = %+v", modelOption)
 	}
 
-	// An explicit draft selection wins over the catalog default.
+	// An explicit draft selection wins over the catalog default, and the
+	// projected value is provider-qualified like the ACP config option.
 	_, provider, model = projectDraftProviderModel(catalog, map[string]string{"model": "m1"}, nil)
-	if provider != "alpha" || model != "m1" {
+	if provider != "alpha" || model != "alpha/m1" {
 		t.Fatalf("draft selection = %q/%q", provider, model)
 	}
 

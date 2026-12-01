@@ -152,3 +152,76 @@ func TestChatExpertMenuLabelFollowsUILocale(t *testing.T) {
 		t.Fatalf("zh expert menu label leaked into en mode: %q", tt.Texts())
 	}
 }
+
+func TestQualifiedModelChoiceKeepsOpaqueModelIDs(t *testing.T) {
+	// ACP config-option model values are always provider-qualified. An opaque
+	// model ID may itself start with the provider name, so qualification must
+	// not try to detect an existing prefix.
+	cases := []struct{ provider, modelID, want string }{
+		{"magpie", "openai/gpt-4o", "magpie/openai/gpt-4o"},
+		{"magpie", "magpie/foo", "magpie/magpie/foo"},
+		{"", "deepseek-v4.1-flash", "deepseek-v4.1-flash"},
+		{"mygensou", "", ""},
+	}
+	for _, tc := range cases {
+		if got := qualifiedModelChoice(tc.provider, tc.modelID); got != tc.want {
+			t.Errorf("qualifiedModelChoice(%q, %q) = %q, want %q", tc.provider, tc.modelID, got, tc.want)
+		}
+	}
+}
+
+func TestProjectDraftProviderModelQualifiesOpaqueModelIDs(t *testing.T) {
+	catalog := providerCatalogView{
+		Providers: []providerSummary{{Name: "magpie", APIKeyConfigured: true}},
+		Models: []providerCatalogModel{
+			{ID: "openai/gpt-4o", Name: "GPT-4o", Provider: "magpie"},
+			{ID: "plain", Name: "Plain", Provider: "magpie"},
+		},
+		DefaultProvider: "magpie",
+		DefaultModel:    "plain",
+	}
+	options, provider, model := projectDraftProviderModel(catalog, map[string]string{
+		"provider": "magpie",
+		"model":    "openai/gpt-4o",
+	}, nil)
+	if provider != "magpie" {
+		t.Fatalf("provider = %q", provider)
+	}
+	if model != "magpie/openai/gpt-4o" {
+		t.Fatalf("model = %q, want the provider-qualified choice value", model)
+	}
+	option := configOptionByID(options, "model")
+	if option == nil || option.CurrentValue != "magpie/openai/gpt-4o" {
+		t.Fatalf("model option = %+v", option)
+	}
+	for _, choice := range option.Options {
+		if choice.Value == "openai/gpt-4o" {
+			t.Fatalf("raw model ID leaked into draft choices: %+v", option.Options)
+		}
+	}
+}
+
+func TestDraftModelPickerSendsProviderQualifiedValue(t *testing.T) {
+	a := testApp()
+	a.configOptions = []configOption{
+		{Type: "select", ID: "provider", Name: "Provider", CurrentValue: "magpie", Options: []configChoice{{Value: "magpie", Name: "magpie"}}},
+		{Type: "select", ID: "model", Name: "Model", CurrentValue: "magpie/plain", Options: []configChoice{{Value: "magpie/plain", Name: "Plain"}}},
+	}
+	a.selectModelFromPicker("magpie", "openai/gpt-4o")
+	if got := a.draftConfig["model"]; got != "magpie/openai/gpt-4o" {
+		t.Fatalf("draft model = %q, want provider-qualified value", got)
+	}
+	option := a.configOptionByID("model")
+	if option == nil || option.CurrentValue != "magpie/openai/gpt-4o" {
+		t.Fatalf("model option = %+v", option)
+	}
+}
+
+func configOptionByID(options []configOption, id string) *configOption {
+	for i := range options {
+		if options[i].ID == id {
+			return &options[i]
+		}
+	}
+	return nil
+}

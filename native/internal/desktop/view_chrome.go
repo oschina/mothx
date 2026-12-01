@@ -6,22 +6,31 @@ import (
 
 // titleBar draws the window chrome instead of the system title bar. It follows
 // Desktop's projection: macOS keeps its native traffic lights and centers the
-// tagline, while other platforms get app-drawn window controls.
+// tagline, while other platforms get app-drawn window controls. A Linux window
+// is frameless, so its outer pixels resize it and the bar insets its controls
+// and drag area clear of that strip.
 func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
-	height := float32(nativeTitleBarHeightOther)
+	// controlHeight is the room the drawn controls take; the bar is that plus
+	// the inset it keeps from the window's resizing edges and the rule it draws
+	// under itself, so the controls sit clear of both.
+	controlHeight := float32(nativeTitleBarHeightOther)
 	left := float32(12)
-	if nativeIsMac {
-		height = nativeTitleBarHeightMac
-		if bar.Height > height {
-			height = bar.Height
+	var top, right float32
+	switch {
+	case nativeIsMac:
+		controlHeight = nativeTitleBarHeightMac
+		if bar.Height > controlHeight {
+			controlHeight = bar.Height
 		}
 		left = bar.Left
 		if left < 78 {
 			left = 78
 		}
+	case nativeIsLinux:
+		top, right = nativeResizeInset, nativeResizeInset
 	}
-	ui.Row(c).Height(height).Padding(0, 0, 0, left).AlignItems(ui.Center).Gap(8).
-		Background(p.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(p.T.Border).
+	ui.Row(c).Height(controlHeight+top+nativeTitleBarBorder).Padding(top, right, 0, left).AlignItems(ui.Center).Gap(8).
+		Background(p.Sidebar).BorderWidth(0, 0, nativeTitleBarBorder, 0).BorderColor(p.T.Border).
 		DragWindow().Children(func() {
 		mothxLogoView(c, 20)
 		ui.Text(c, "MothX").FontSize(12.5).FontWeight(600).TextColor(p.T.Text)
@@ -38,10 +47,10 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 			})
 			return
 		}
-		ui.Row(c).Height(height).Gap(0).AlignItems(ui.Center).Children(func() {
-			a.windowControlButton(c, p, "titlebar-minimize", iconMinimize, "最小化", height, false, a.minimizeWindow)
-			a.windowControlButton(c, p, "titlebar-maximize", iconMaximize, "最大化", height, false, a.toggleMaximizeWindow)
-			a.windowControlButton(c, p, "titlebar-close", iconX, "关闭窗口", height, true, a.closeWindow)
+		ui.Row(c).Height(controlHeight).Gap(0).AlignItems(ui.Center).Children(func() {
+			a.windowControlButton(c, p, "titlebar-minimize", iconMinimize, "最小化", controlHeight, false, a.minimizeWindow)
+			a.windowControlButton(c, p, "titlebar-maximize", iconMaximize, "最大化", controlHeight, false, a.toggleMaximizeWindow)
+			a.windowControlButton(c, p, "titlebar-close", iconX, "关闭窗口", controlHeight, true, a.closeWindow)
 		})
 	})
 }

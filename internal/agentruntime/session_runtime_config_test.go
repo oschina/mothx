@@ -186,6 +186,86 @@ func TestSessionRuntimeProviderSwitchCascadesModels(t *testing.T) {
 	}
 }
 
+func TestSessionRuntimeReloadsAggregatorModelIDsWithSlashes(t *testing.T) {
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	// Aggregator gateways can expose upstream models as "vendor/model", so a
+	// provider model ID may itself contain slashes.
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	model := &provider.Model{ID: rawID, Name: "DeepSeek V4.1 Flash", Provider: "magpie"}
+	p := provider.NewMockProvider("magpie", []*provider.Model{model}, nil)
+	runtime := &SessionRuntime{
+		ID: manager.GetHeader().ID, Source: SourceACP, EntrySource: SourceACP,
+		WorkDir: workDir, Manager: manager, Providers: ProviderCatalog{"magpie": p},
+	}
+	if err := runtime.ConfigureSession(p, "magpie", model, ModeYolo, provider.ThinkingMedium); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AppendModelChange("magpie", rawID); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.reloadPersistedConfig(manager); err != nil {
+		t.Fatalf("reload persisted aggregator model: %v", err)
+	}
+	_, providerName, currentModel, _, _ := runtime.ConfigSnapshot()
+	if providerName != "magpie" || currentModel == nil || currentModel.ID != rawID {
+		t.Fatalf("reloaded binding = provider %q model %#v", providerName, currentModel)
+	}
+	if got := optionCurrentValue(runtime.ConfigOptions(), ConfigOptionModel); got != "magpie/"+rawID {
+		t.Fatalf("aggregator model option = %q", got)
+	}
+	if err := runtime.SetConfigOption(ConfigOptionModel, "magpie/"+rawID); err != nil {
+		t.Fatalf("select aggregator model through config option: %v", err)
+	}
+}
+
+func TestSessionRuntimeModelOptionPrefersQualifiedProviderOverOpaqueID(t *testing.T) {
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	opaque := &provider.Model{ID: "openai/gpt-4o", Name: "Magpie GPT-4o", Provider: "magpie"}
+	magpie := provider.NewMockProvider("magpie", []*provider.Model{opaque}, nil)
+	gpt := &provider.Model{ID: "gpt-4o", Name: "GPT-4o", Provider: "openai"}
+	openai := provider.NewMockProvider("openai", []*provider.Model{gpt}, nil)
+	runtime := &SessionRuntime{
+		ID: manager.GetHeader().ID, Source: SourceACP, EntrySource: SourceACP,
+		WorkDir: workDir, Manager: manager, Providers: ProviderCatalog{"magpie": magpie, "openai": openai},
+	}
+	if err := runtime.ConfigureSession(magpie, "magpie", opaque, ModeYolo, provider.ThinkingMedium); err != nil {
+		t.Fatal(err)
+	}
+
+	// "openai/gpt-4o" is a provider-qualified selection, not Magpie's opaque
+	// model ID that happens to have the same spelling: it must switch providers.
+	if err := runtime.SetConfigOption(ConfigOptionModel, "openai/gpt-4o"); err != nil {
+		t.Fatalf("switch provider through qualified model: %v", err)
+	}
+	_, providerName, currentModel, _, _ := runtime.ConfigSnapshot()
+	if providerName != "openai" || currentModel == nil || currentModel.ID != "gpt-4o" {
+		t.Fatalf("qualified switch = provider %q model %#v", providerName, currentModel)
+	}
+	if entry, ok := manager.GetLatestModelChange(); !ok || entry.Provider != "openai" || entry.ModelID != "gpt-4o" {
+		t.Fatalf("persisted qualified switch = %#v, ok=%v", entry, ok)
+	}
+
+	// The canonical Magpie option value keeps its own slash-containing model ID.
+	if err := runtime.SetConfigOption(ConfigOptionModel, "magpie/openai/gpt-4o"); err != nil {
+		t.Fatalf("select Magpie opaque model: %v", err)
+	}
+	_, providerName, currentModel, _, _ = runtime.ConfigSnapshot()
+	if providerName != "magpie" || currentModel == nil || currentModel.ID != "openai/gpt-4o" {
+		t.Fatalf("aggregate selection = provider %q model %#v", providerName, currentModel)
+	}
+	if entry, ok := manager.GetLatestModelChange(); !ok || entry.Provider != "magpie" || entry.ModelID != "openai/gpt-4o" {
+		t.Fatalf("persisted aggregate selection = %#v, ok=%v", entry, ok)
+	}
+}
+
 func optionCurrentValue(options []SessionConfigOption, id string) string {
 	for _, option := range options {
 		if option.ID == id {

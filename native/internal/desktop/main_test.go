@@ -162,7 +162,7 @@ func TestEmptyViewRendersNativeChatShell(t *testing.T) {
 	if !tt.HasText(nativeChineseSlogan) {
 		t.Fatalf("empty state tagline missing: %q", tt.Texts())
 	}
-	if !tt.HasText("新会话") || !tt.HasText("应用设置") {
+	if !tt.HasText("新会话") || !tt.HasText("NATIVE") {
 		t.Fatalf("sidebar labels missing: %q", tt.Texts())
 	}
 	if !tt.HasText("Enter 发送 · Shift + Enter 换行") {
@@ -219,6 +219,12 @@ func TestNativeWindowOptionsHideSystemTitleBar(t *testing.T) {
 	if linux.TitleBarStyle != "" {
 		t.Fatalf("Linux title bar style = %q, want empty for a frameless window", linux.TitleBarStyle)
 	}
+	if linux.HideWindowButtons {
+		t.Fatal("Linux window must not set HideWindowButtons: a frameless window draws its own controls")
+	}
+	if linux.TitleBarHeight != 0 {
+		t.Fatalf("Linux title bar height = %d, want 0 for a frameless window", linux.TitleBarHeight)
+	}
 
 	nativeIsMac, nativeIsLinux = false, false
 	other := nativeWindowOptions()
@@ -237,10 +243,12 @@ func TestNativeWindowOptionsHideSystemTitleBar(t *testing.T) {
 }
 
 func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
-	old := nativeIsMac
-	t.Cleanup(func() { nativeIsMac = old })
+	oldMac, oldLinux := nativeIsMac, nativeIsLinux
+	t.Cleanup(func() { nativeIsMac, nativeIsLinux = oldMac, oldLinux })
 
-	nativeIsMac = false
+	// The other-platform projection is the hidden title bar (Windows), which
+	// keeps its own frame, so no in-app resize strip is inset here.
+	nativeIsMac, nativeIsLinux = false, false
 	a := testApp()
 	a.dark = true
 	tester := ui.NewTester(a.view, 1180, 760)
@@ -271,6 +279,42 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	brand, ok := tester.Find("MothX")
 	if !ok || brand.X < 70 {
 		t.Fatalf("macOS title bar did not clear the traffic lights: %+v (%v)", brand, ok)
+	}
+}
+
+// TestLinuxTitleBarClearsResizeStrip keeps the app-drawn title bar inside the
+// outer pixels of a frameless Linux window: MyGo resizes such a window from
+// its edges, so a control or drag handle under that strip would resize the
+// window instead of receiving the click.
+func TestLinuxTitleBarClearsResizeStrip(t *testing.T) {
+	oldMac, oldLinux := nativeIsMac, nativeIsLinux
+	t.Cleanup(func() { nativeIsMac, nativeIsLinux = oldMac, oldLinux })
+
+	nativeIsMac, nativeIsLinux = false, true
+	a := testApp()
+	a.dark = true
+	const width, height = 1180, 760
+	tester := ui.NewTester(a.view, width, height)
+
+	close, ok := tester.Find("关闭窗口")
+	if !ok {
+		t.Fatal("Linux title bar must draw a close control")
+	}
+	if close.Y < float32(nativeResizeInset) {
+		t.Fatalf("close control starts at y=%.1f, want at least %d clear of the top resize strip", close.Y, nativeResizeInset)
+	}
+	if close.X+close.W > float32(width-nativeResizeInset) {
+		t.Fatalf("close control ends at x=%.1f, want at most %d clear of the right resize strip", close.X+close.W, width-nativeResizeInset)
+	}
+	brand, ok := tester.Find("MothX")
+	if !ok {
+		t.Fatal("Linux title bar brand missing")
+	}
+	if brand.Y < float32(nativeResizeInset) {
+		t.Fatalf("title bar content starts at y=%.1f, want at least %d clear of the top resize strip", brand.Y, nativeResizeInset)
+	}
+	if brand.X < 12 {
+		t.Fatalf("title bar content starts at x=%.1f, want at least 12 clear of the left resize strip", brand.X)
 	}
 }
 

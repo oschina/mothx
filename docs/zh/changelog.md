@@ -13,6 +13,7 @@
 
 - **MothX Native 支持从其他应用拖拽文件到 Composer 作为附件。** 把图片、视频、音频、文档或文件夹拖到窗口任意位置（或直接拖到 Composer 上，拖入时 Composer 会高亮）都会走与文件选择器相同的 Native 附件入口：工作区内文件以 `resource_link` 发送，工作区外文件与剪贴板图片在请求预算内内嵌，重复附件自动忽略；文件夹会显示为一个文件夹附件，仅在发送时才展开为其中的普通文件（最多 64 个，跳过 `.git`、`node_modules` 等非文档目录），因为 Runtime 输入契约承载的是文件而不是目录。
 - **MothX Native 的所有浮窗共享非线性弹出动画与 Backdrop Filter。** 所有绘制的对话框、计划进度悬浮窗以及弹出/上下文菜单（包括输入区的附加菜单）都以非线性弹簧从略大的尺寸落回原位，关闭时直接缩小；对话框与菜单使用模糊加半透明着色的 Backdrop Filter 代替不透明底色，模态遮罩在面板缩放时独立淡入淡出。
+- **MothX Native 的项目分支现在以非线性弹簧展开和收起。** 点击侧栏项目时，会话分支的高度由临界阻尼弹簧驱动，内容随进度裁切并淡入，下方任务树平滑让位；箭头沿同一进度旋转四分之一圈，不再瞬间换成另一个图标。展开状态仍是 Native 的显示偏好，弹簧在系统减少动效偏好下直接到位。
 
 - **新增 Gitee/Moark 模型：`hy4`**
   - 在 `gitee` 与 `moark` 供应商中新增 `hy4`：推理模型，1M 上下文，仅文本输入，使用 `deepseek-v4.1` 推理强度档位，不发送默认 max_tokens。
@@ -53,6 +54,10 @@
 
 - **MothX Native 滚动到转录顶部时自动加载更早消息。** 移除了「加载更早消息」按钮：滚动到已加载的第一行就会自动请求 Runtime 的下一页历史，虚拟化且带 key 的列表在页面前插时保持正在阅读的行不动。一次滚动只加载一页（短于视口的转录会继续补齐直到覆盖视口），已加载的页面会保留在转录中，不再因 300 条渲染窗口而被裁掉；唯一保留的翻页 UI 是请求在途时的一行淡色「正在加载更早消息…」。
 
+- **MothX Native 新任务草稿选定的模型不再被替换。** 在首条消息前于 Composer 选择模型，实际运行时仍可能换成另一个模型：草稿菜单与模型选择器把原始模型 ID 发给 `session/set_config_option`，而该配置项的值是 `provider/model` 限定形式。原始 ID 自身含斜杠时（如 Magpie 这类网关暴露的 `vendor/model`）会被当成供应商限定名解析，从而切到别的供应商/模型；切换失败时则保留原（默认）模型。现在草稿的供应商/模型选项始终投影为规范的 `provider/model` 值，搜索选择器也会先补上供应商，且延迟返回的无目录供应商投影不会再在已选目录后覆盖目录感知的草稿选项。
+
+- **聚合商供应商中带斜杠的模型 ID 重新可以正常载入会话。** 绑定到 `magpie` 这类网关的会话，在上游模型以 `vendor/model` 形式暴露（例如启用网关的 “Provider Name” 后得到 `mygensou/deepseek/deepseek-v4.1-flash`）时，重启后会无法载入会话：保存的模型 ID 被当成 `provider/model` 限定名解析，并报出 `model "mygensou/deepseek/deepseek-v4.1-flash" belongs to provider "mygensou", current provider is "magpie"`。现在按语义拆成两条解析路径：持久化绑定、派生角色模型与运行时目录刷新按原始模型 ID 解析，不再把斜杠当供应商限定；ACP `model` 配置项则显式按 `provider/model` 解析。聚合商模型会保留自带的上游前缀（`magpie/openai/gpt-4o` 仍留在 Magpie），真正用于切换供应商的 `provider/model` 仍然有效（`openai/gpt-4o` 会切到 OpenAI 供应商），指向其他供应商的前缀也仍会被拒绝。这样聚合商中名为 `openai/gpt-4o` 的模型也不会再遮蔽真正的 `openai` 供应商选择。
+
 - **聚合商提供的 MiMo 模型会随 `tool_calls` 回传 `reasoning_content`。** MiMo 要求携带 `tool_calls` 的 assistant 消息在下一轮请求中原样回传 `reasoning_content`。此前仅根据 `xiaomimimo` base URL 判定，因此 B.AI、Gitee/Moark、OpenRouter 等聚合商提供的 `mimo-*` 模型在会话没有记录到 reasoning 时可能缺少该字段。现在也会按模型 ID 识别 MiMo（包括网关目录中未列出的模型），并在没有记录到 reasoning 的回放 assistant 消息上补空的 `reasoning_content` 占位。
 
 - **思考开关与 reasoning effort 现在严格按各厂商的文档契约发送。** 显式关闭思考时，DeepSeek Chat Completions/Anthropic Messages 现在发送 `thinking: {type: "disabled"}`，Qwen 混合思考模型发送 `enable_thinking: false`，不再静默保持思考开启；DeepSeek V4.1 在 Responses API 上使用 `reasoning_effort: "none"`；GLM 的 effort 映射为 `low`/`high`/`max`，不会再发送 `medium`。DeepSeek 的 effort 遵循官方映射（`minimal`/`low` → `low`，`medium`/`high`/`xhigh` → `high`，`max` → `max`），聚合商提供的 Qwen3.5+ 与 GLM 模型 ID 会被识别用于 thinking 格式解析，配置的模型列表也不再按相同下标继承内置预设的 `compat`。
@@ -66,6 +71,8 @@
 - **MothX Native 的设置与管理修复。** 保存应用设置时保留审批与路径条目的原文：`go ` 这样的放行前缀不再被放宽成 `go`，未改动的列表也不再被判定为已修改。MCP 参数改为可识别引号的字段往返，含空格的参数在编辑后不再被拆散。内嵌附件保持在 Runtime 10 MiB 请求上限之内；更大的 prompt 此前会永远等不到应答。被取代的供应商、定时任务与知识库操作会释放忙碌标志，不再让按钮一直禁用到面板重开；连接诊断日志记录标识符而非中文展示文本；native 发布工作流改为注入二进制实际读取的版本符号。
 
 - **TUI 排队消息现在只有一个调度者和稳定的会话绑定。** TUI 不再在 Runtime 的 `SubmissionCoordinator` 之外维护第二套队列/调度：每条交互输入都会在 run 启动前同步注册；首会话创建期间暂存的输入会在会话激活后统一送入 coordinator；运行中的 slash command 会被拒绝，而不是入队后当作普通 prompt 发给模型；暂存附件也不会被后续消息抢走。会话切换会退役旧 coordinator 并清空投影，排队消息不会再跑到另一个会话里。
+
+- **未配置 provider 时打开定时任务面板不再报错。** ACP 调度器需要已解析的 provider 才能执行任务，因此此前 `mothx/manage/cron/list` 会返回 `-32000「cron runtime prerequisites are unavailable」`，但 `initialize` 仍广告了 `manageCron`，面板显示错误卡而不是空列表。现在 list 改为返回空任务数组，带 `ready: false` 和 `cron_unavailable` 原因，面板显示空态与提示；create、update、delete 在配置 provider 之前仍会失败。
 
 ## v1.3.108
 
@@ -128,6 +135,10 @@
 - **在 `/chat` 之外创建的新任务不会再因工作台重新挂载而丢失。** 工作台 hydration 改为应用启动时的一次性步骤，不再在懒加载的 Chat 视图每次挂载时重新读取 `localStorage`。此前从 Sidebar/Sessions 新建 Draft 后，若 300ms 持久化防抖尚未触发就切回 `/chat`，旧布局会覆盖内存中的新任务；现在应用启动后内存状态即权威，新开的页面仍会继承共享的最近布局。浏览器与单测均覆盖重新挂载和延迟 hydration 路径。
 
 - **会话内容写入收敛为单一裁决，split 存储可无损修复。** 消息、工具结果、模式/思考层级/标题变更以及对话 turn 边界现在都以持久化的 `sessions.content_store` 为准，不再信任当前 handle 的内存状态；在别的进程迁移之前打开的进程会采纳已提交的事件日志，而不是继续写入已被回收的 SQLite transcript，也不会再误报 `session was modified by another process`。打开会话现在是只读的：不再回收 legacy payload 行、不翻转存储、不重置日志；legacy 重复行只能由持有内容租约的围栏回收删除，且在翻转后的冷静期之后进行，并在 DELETE 内重新校验覆盖关系。旧构建在翻转后追加的行会被识别为 split 存储并完整保留。`mothx doctor` 会报告 split 会话，并单独报告「事件日志侧 turn 边界找不到对应 marker」的会话（内容在事件日志接管之前就已丢失：这些 turn 仍可读取但无法 fork，doctor 会如实报告而不是显示一切正常）。`mothx doctor --repair-session-content [all|SESSION_ID]` 会增量采纳未覆盖内容、翻译 turn 边界并幂等回收已覆盖的重复行，`--json` 输出逐会话结果。新增架构守卫会拒绝第二处 content store 路由、会写入存储的 open 路径，以及任何按内存模式选择写入分支的代码。**升级时请统一所有 MothX 二进制，并在修复前退出并重启每一个正在运行的进程（TUI、serve、Desktop 捆绑的 `mothx acp`）。** 新构建无法阻止混合构建窗口，但不会再丢内容：它会同时保留两份存储，直到修复入口采纳差异。
+
+- **MothX Native 的 Linux 窗口不再出现第二条标题栏，页面外也不再套一圈透明阴影。** 客户端此前请求隐藏标题栏，于是 Wayland 下 GTK 会自己装饰窗口：一条不可见的 header bar 把 CSD 阴影和边框画在页面四周，窗口从页面外侧一点点开始缩放；部分窗口管理器同时还会再加一层自己的装饰，应用自绘的标题栏就叠在两者之上。现在 Linux 窗口改为无边框并关闭 GTK 阴影：向 Wayland 合成器声明由应用自行装饰，合成器不再添加标题栏，GTK 也不再绘制 CSD，标题栏只由应用画一份。无边框 Linux 窗口的最外 5 px 会用于缩放，因此自绘控件与拖拽区现在让开这一圈（标题栏加高 5 px，窗口按钮内缩），点最小化/最大化/关闭不会再变成缩放窗口。macOS 与 Windows 保持原有的隐藏标题栏行为；标题栏同时为自己画的底部分隔线预留了高度，此前它会压住 macOS 控件 1 像素。
+
+- **MothX Native 的内联图片与产物预览不再溢出或塌陷。** 聊天内联图片以不超过其原始尺寸为上限，并被约束在气泡/卡片的可用宽度内；助手消息携带的图片块现在也会渲染。计划面板打开时转录列获得确定高度，虚拟化行不再塌陷或裁剪图片内容。产物预览在窗口内自适应且不放大，首页 logo 完整显示，零透明度的应用背景遮罩不再绘制。
 
 ## v1.3.107
 

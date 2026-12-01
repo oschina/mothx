@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -52,26 +53,61 @@ func TestSidebarTaskTreeUsesProjectsRecentAndUngrouped(t *testing.T) {
 	}
 }
 
-func TestSidebarRailKeepsNewSessionActionAboveNavigation(t *testing.T) {
+// TestProjectBranchExpandsWithMotion checks that a branch is disclosed by a
+// spring rather than swapped in: the toggle asks for frames, the rows below
+// the branch keep moving while it settles, and the branch ends fully open.
+func TestProjectBranchExpandsWithMotion(t *testing.T) {
 	a := sidebarTestApp(t)
-	a.sidebar = false
-	a.currentSession = "s1"
-	a.currentTitle = "Open Task"
-
 	tt := ui.NewTester(a.view, 1180, 760)
-	newChat, ok := tt.Find("新建会话")
-	home, okHome := tt.Find("首页")
-	if !ok || !okHome {
-		t.Fatalf("collapsed rail missing new-session action: %q", tt.Texts())
+	countBranchRows := func() int {
+		n := 0
+		for _, text := range tt.Texts() {
+			if text == "Project Task" {
+				n++
+			}
+		}
+		return n
 	}
-	if newChat.Y >= home.Y {
-		t.Fatalf("new-session action must sit above the navigation: new=%+v home=%+v", newChat, home)
+	collapsedRows := countBranchRows()
+	start, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree is missing the ungrouped section: %q", tt.Texts())
 	}
-	if err := tt.Click("新建会话"); err != nil {
-		t.Fatalf("click rail new session: %v", err)
+	if err := tt.Click("Alpha"); err != nil {
+		t.Fatalf("expand project: %v", err)
 	}
-	if a.currentSession != "" || a.currentTitle != "" {
-		t.Fatalf("rail new session did not reset the workspace: session=%q title=%q", a.currentSession, a.currentTitle)
+	if !tt.FramePending() {
+		t.Fatal("expanding a project did not ask for an animation frame")
+	}
+	tt.Advance(40 * time.Millisecond)
+	mid, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree lost the ungrouped section mid-expansion: %q", tt.Texts())
+	}
+	tt.Advance(600 * time.Millisecond)
+	end, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree lost the ungrouped section after expanding: %q", tt.Texts())
+	}
+	if !(end.Y > mid.Y && mid.Y > start.Y) {
+		t.Fatalf("project branch did not grow non-linearly: start=%.1f mid=%.1f end=%.1f", start.Y, mid.Y, end.Y)
+	}
+	if expandedRows := countBranchRows(); expandedRows <= collapsedRows {
+		t.Fatalf("expanded branch must project its session beside Recent: collapsed=%d expanded=%d", collapsedRows, expandedRows)
+	}
+
+	if err := tt.Click("Alpha"); err != nil {
+		t.Fatalf("collapse project: %v", err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("collapsing a project did not ask for an animation frame")
+	}
+	tt.Advance(600 * time.Millisecond)
+	if got := countBranchRows(); got != collapsedRows {
+		t.Fatalf("collapsed branch still projects its sessions: got %d want %d", got, collapsedRows)
+	}
+	if got, ok := tt.Find("未归类"); !ok || got.Y != start.Y {
+		t.Fatalf("collapsed branch did not return the task tree: got=%.1f want=%.1f found=%v", got.Y, start.Y, ok)
 	}
 }
 

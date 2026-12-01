@@ -29,6 +29,25 @@ var draftConfigOrder = []string{
 	"web_search",
 }
 
+// qualifiedModelChoice projects one provider catalog model into the canonical
+// provider-qualified value the ACP session config option contract uses. Model
+// IDs are opaque and may themselves contain slashes (aggregator gateways
+// expose upstream models as "vendor/model"), so a raw ID must never reach
+// session/set_config_option: the Runtime reads its first segment as a provider
+// qualifier, which silently switches the session to another provider (or keeps
+// the previous model when that switch fails).
+func qualifiedModelChoice(provider, modelID string) string {
+	provider = strings.TrimSpace(provider)
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
+		return ""
+	}
+	if provider == "" {
+		return modelID
+	}
+	return provider + "/" + modelID
+}
+
 func (a *nativeApp) cloneDraftConfig() map[string]string {
 	if len(a.draftConfig) == 0 {
 		return nil
@@ -103,6 +122,7 @@ func (a *nativeApp) refreshDraftProviderModels(provider string) {
 				return
 			}
 			choices := make([]configChoice, 0, len(catalog.Models))
+			rawValues := make(map[string]string, len(catalog.Models))
 			for _, model := range catalog.Models {
 				if !strings.EqualFold(model.Provider, provider) || strings.TrimSpace(model.ID) == "" {
 					continue
@@ -111,7 +131,9 @@ func (a *nativeApp) refreshDraftProviderModels(provider string) {
 				if name == "" {
 					name = model.ID
 				}
-				choices = append(choices, configChoice{Value: model.ID, Name: name})
+				value := qualifiedModelChoice(provider, model.ID)
+				choices = append(choices, configChoice{Value: value, Name: name})
+				rawValues[strings.TrimSpace(model.ID)] = value
 			}
 			option := a.configOptionByID("model")
 			if option == nil {
@@ -127,6 +149,15 @@ func (a *nativeApp) refreshDraftProviderModels(provider string) {
 					if choice.Value == selected {
 						found = true
 						break
+					}
+				}
+				if !found {
+					// A raw model ID (legacy in-memory selection) still names a
+					// model of this provider; keep it instead of resetting to the
+					// provider's first model.
+					if qualified, ok := rawValues[strings.TrimSpace(selected)]; ok {
+						selected = qualified
+						found = true
 					}
 				}
 				if !found {
@@ -740,7 +771,13 @@ func (a *nativeApp) selectModelFromPicker(provider, model string) {
 		if provider != "" {
 			a.applyDraftConfigOption("provider", provider)
 		}
-		a.applyDraftConfigOption("model", model)
+		targetProvider := provider
+		if targetProvider == "" {
+			if option := a.configOptionByID("provider"); option != nil {
+				targetProvider = option.CurrentValue
+			}
+		}
+		a.applyDraftConfigOption("model", qualifiedModelChoice(targetProvider, model))
 		return
 	}
 	client := a.client()
@@ -752,8 +789,12 @@ func (a *nativeApp) selectModelFromPicker(provider, model string) {
 	if option := a.configOptionByID("provider"); option != nil {
 		currentProvider = option.CurrentValue
 	}
+	targetProvider := provider
+	if targetProvider == "" {
+		targetProvider = currentProvider
+	}
 	if provider == "" || provider == currentProvider {
-		a.setConfigOption("model", model)
+		a.setConfigOption("model", qualifiedModelChoice(targetProvider, model))
 		return
 	}
 	go func() {
@@ -769,7 +810,7 @@ func (a *nativeApp) selectModelFromPicker(provider, model string) {
 		raw, err := client.Call("session/set_config_option", map[string]any{
 			"sessionId": sessionID,
 			"configId":  "model",
-			"value":     model,
+			"value":     qualifiedModelChoice(provider, model),
 		})
 		if err != nil {
 			a.dispatch(func() { a.showErrorToast("切换失败：" + err.Error()) })
@@ -901,6 +942,12 @@ func (a *nativeApp) refreshDraftProviderModelOptions(client *acpClient, features
 			if err != nil || startReloadSeq != atomic.LoadInt64(&a.reloadSeq) || a.currentSession != "" {
 				return
 			}
+			// This projection exists only for a draft without a directory. A
+			// late response must not overwrite the directory-aware
+			// draft-config-options projection (or the selection made from it).
+			if strings.TrimSpace(a.workspace) != "" || strings.TrimSpace(a.draftCwd) != "" {
+				return
+			}
 			var catalog providerCatalogView
 			if json.Unmarshal(raw, &catalog) != nil {
 				return
@@ -967,6 +1014,7 @@ func projectDraftProviderModel(catalog providerCatalogView, draft map[string]str
 		}
 	}
 	models := make([]configChoice, 0)
+	rawValues := make(map[string]string)
 	for _, model := range catalog.Models {
 		if !strings.EqualFold(model.Provider, provider) || strings.TrimSpace(model.ID) == "" {
 			continue
@@ -975,7 +1023,9 @@ func projectDraftProviderModel(catalog providerCatalogView, draft map[string]str
 		if name == "" {
 			name = model.ID
 		}
-		models = append(models, configChoice{Value: model.ID, Name: name})
+		value := qualifiedModelChoice(provider, model.ID)
+		models = append(models, configChoice{Value: value, Name: name})
+		rawValues[strings.TrimSpace(model.ID)] = value
 	}
 	preferredModel := draft["model"]
 	if preferredModel == "" && existingModel != nil {
@@ -984,14 +1034,25 @@ func projectDraftProviderModel(catalog providerCatalogView, draft map[string]str
 	if preferredModel == "" && provider == catalog.DefaultProvider {
 		preferredModel = catalog.DefaultModel
 	}
+	// Normalize a raw model ID (the historical draft projection) to the
+	// provider-qualified choice value; model IDs may contain slashes.
+	preferredValue := ""
+	if preferredModel != "" {
+		for _, choice := range models {
+			if choice.Value == preferredModel {
+				preferredValue = choice.Value
+				break
+			}
+		}
+		if preferredValue == "" {
+			preferredValue = rawValues[strings.TrimSpace(preferredModel)]
+		}
+	}
 	model := ""
 	if len(models) > 0 {
 		model = models[0].Value
-		for _, choice := range models {
-			if choice.Value == preferredModel {
-				model = choice.Value
-				break
-			}
+		if preferredValue != "" {
+			model = preferredValue
 		}
 	}
 	next := make([]configOption, 0, len(existing)+2)

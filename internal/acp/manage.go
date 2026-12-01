@@ -1881,7 +1881,18 @@ var manageCronJobFields = map[string]bool{
 func (s *server) handleManageCronList(req rpcRequest) {
 	scheduler, store, err := s.ensureManageCron()
 	if err != nil {
-		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "cron_unavailable", err.Error(), nil))
+		// The scheduler needs a resolved provider to execute jobs, but opening
+		// the panel only asks for the list: a missing provider is configuration
+		// state, not a protocol failure. Project an empty list with the reason
+		// so the panel shows an empty state and a hint instead of an RPC error.
+		// Create, update, and delete still fail until a provider is configured.
+		s.writeResponse(req.ID, map[string]any{
+			"enabled": false,
+			"running": false,
+			"ready":   false,
+			"reason":  "cron_unavailable",
+			"jobs":    []map[string]any{},
+		}, nil)
 		return
 	}
 	jobs, err := store.List()
@@ -1906,6 +1917,7 @@ func (s *server) handleManageCronList(req rpcRequest) {
 	s.writeResponse(req.ID, map[string]any{
 		"enabled": true,
 		"running": scheduler.IsRunning(),
+		"ready":   true,
 		"jobs":    views,
 	}, nil)
 }

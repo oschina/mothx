@@ -4,7 +4,6 @@
   import Pane from './Pane.svelte';
   import TabStrip from './TabStrip.svelte';
   import EmptyPane from './EmptyPane.svelte';
-  import TerminalPane from '../terminal/TerminalPane.svelte';
   import PlanPanel from './PlanPanel.svelte';
   import ChangesPanel from './ChangesPanel.svelte';
   import FilesPanel from './FilesPanel.svelte';
@@ -280,6 +279,17 @@
   $: filesWorkDir = changesWorkDir;
   $: filesTargetKey = changesTargetKey;
   $: if (!filesTargetKey) filesOpen = false;
+  // The terminal pane pulls in xterm (~250 kB). Load it the first time the
+  // dock opens so the chat chunk stays small and sessions that never open a
+  // terminal never download it.
+  let TerminalPane = null;
+  async function ensureTerminalPane() {
+    if (TerminalPane) return;
+    const module = await import('../terminal/TerminalPane.svelte');
+    TerminalPane = module.default;
+  }
+  $: if (terminalOpen && terminalSessionId) ensureTerminalPane();
+
   // The Files panel can hand a browsed directory to the web terminal dock.
   // The request carries the path relative to the session cwd; switching the
   // focused session clears it so a stale subpath never leaks into a new root.
@@ -549,7 +559,9 @@
         ondblclick={resetTerminalHeight}
       ></div>
       <div class="wb-terminal-dock" style={`height:${Math.round(terminalHeight)}px`}>
-        <TerminalPane sessionId={terminalSessionId} active={true} initialCwd={terminalCwd} />
+        {#if TerminalPane}
+          <svelte:component this={TerminalPane} sessionId={terminalSessionId} active={true} initialCwd={terminalCwd} />
+        {/if}
       </div>
     {/if}
   </div>

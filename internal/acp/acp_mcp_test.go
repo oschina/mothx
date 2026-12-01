@@ -1003,6 +1003,53 @@ func TestLoadSessionSwitchesToPersistedProvider(t *testing.T) {
 	}
 }
 
+func TestLoadSessionWithAggregatorModelIDSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	cwd := t.TempDir()
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	mgr := session.New(cwd, dir)
+	if err := mgr.InitWithID("aggregator-model-session"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.AppendModelChange("magpie", rawID); err != nil {
+		t.Fatal(err)
+	}
+	model := &provider.Model{ID: rawID, Name: "DeepSeek V4.1 Flash", Provider: "magpie"}
+	magpie := provider.NewMockProvider("magpie", []*provider.Model{model}, nil)
+	var out bytes.Buffer
+	s := &server{
+		settings:     &config.Settings{SessionDir: dir},
+		p:            magpie,
+		providerName: "magpie",
+		m:            model,
+		providers:    map[string]provider.Provider{"magpie": magpie},
+		sbMgr:        sandbox.NewManager(cwd),
+		sessions:     make(map[string]*sessionRuntime),
+		toolTitles:   make(map[string]string),
+		mcpNotify:    make(map[string]bool),
+		w:            &out,
+	}
+	s.handleLoadSession(rpcRequest{ID: json.RawMessage("1"), Params: json.RawMessage(fmt.Sprintf(`{"sessionId":"aggregator-model-session","cwd":%q}`, cwd))})
+	messages := jsonLines(t, &out)
+	if len(messages) != 1 {
+		t.Fatalf("session load messages = %#v", messages)
+	}
+	if rpcErr, ok := messages[0]["error"]; ok {
+		t.Fatalf("session load failed: %#v", rpcErr)
+	}
+	result := messages[0]["result"].(map[string]any)
+	options := result["configOptions"].([]any)
+	if got := configOptionCurrent(options, "provider"); got != "magpie" {
+		t.Fatalf("loaded provider = %q", got)
+	}
+	if got := configOptionCurrent(options, "model"); got != "magpie/"+rawID {
+		t.Fatalf("loaded model = %q", got)
+	}
+	if _, err := s.closeSessionRuntime("aggregator-model-session"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoadHistoricalSessionWithReleasedLeaseDoesNotPersistDefaults(t *testing.T) {
 	dir := t.TempDir()
 	cwd := t.TempDir()

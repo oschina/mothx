@@ -5148,7 +5148,6 @@ button.stop-btn:disabled {
 .msg-retry { margin-top: 8px; }
 
 /* ─── Skills marketplace ─── */
-.skills-target-summary { display: none; }
 .skills-install-target { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); box-shadow: none; }
 .skills-install-target-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .skills-install-target-kicker { display: block; margin-bottom: 4px; color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
@@ -6942,16 +6941,15 @@ button.stop-btn:disabled {
   }
 }
 
-@media (max-width: 768px) {
+/* Which settings nav exists is Svelte's isMobile conditional (<=900px), so the
+   layout folds at the same breakpoint and CSS never hides either nav. */
+@media (max-width: 900px) {
   .settings-layout {
     grid-template-columns: 1fr;
   }
+}
 
-  .settings-nav {
-    position: static;
-    display: none;
-  }
-
+@media (max-width: 768px) {
   .settings-form-grid,
   .settings-lists-grid {
     grid-template-columns: 1fr;
@@ -6981,11 +6979,6 @@ button.stop-btn:disabled {
   }
 }
 
-@media (min-width: 769px) {
-  .settings-mobile-nav {
-    display: none;
-  }
-}
 
 /* ─── Chat responsive polish: safe-area insets without overriding existing top/bottom padding. ─── */
 @media (max-width: 640px) {
