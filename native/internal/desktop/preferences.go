@@ -20,18 +20,19 @@ import (
 const nativePreferencesFile = "native-preferences.json"
 
 type nativePreferences struct {
-	ThemeMode              string   `json:"themeMode,omitempty"`
-	HomePreset             string   `json:"homePreset,omitempty"`
-	HomeLogoVisible        *bool    `json:"homeLogoVisible,omitempty"`
-	HomeLogoPath           string   `json:"homeLogoPath,omitempty"`
-	HomeBackgroundPath     string   `json:"homeBackgroundPath,omitempty"`
-	HomeBackgroundScope    string   `json:"homeBackgroundScope,omitempty"`
-	HomeBackgroundOpacity  *float64 `json:"homeBackgroundOpacity,omitempty"`
-	HomeBackgroundBlur     float64  `json:"homeBackgroundBlur,omitempty"`
-	HomeBackgroundFit      string   `json:"homeBackgroundFit,omitempty"`
-	HomeBackgroundPosition string   `json:"homeBackgroundPosition,omitempty"`
-	RuntimeBinary          string   `json:"runtimeBinary,omitempty"`
-	Locale                 string   `json:"locale,omitempty"`
+	ThemeMode                string   `json:"themeMode,omitempty"`
+	HomePreset               string   `json:"homePreset,omitempty"`
+	HomeLogoVisible          *bool    `json:"homeLogoVisible,omitempty"`
+	HomeLogoPath             string   `json:"homeLogoPath,omitempty"`
+	HomeBackgroundPath       string   `json:"homeBackgroundPath,omitempty"`
+	HomeBackgroundScope      string   `json:"homeBackgroundScope,omitempty"`
+	HomeBackgroundOpacity    *float64 `json:"homeBackgroundOpacity,omitempty"`
+	HomeBackgroundBrightness *float64 `json:"homeBackgroundBrightness,omitempty"`
+	HomeBackgroundBlur       float64  `json:"homeBackgroundBlur,omitempty"`
+	HomeBackgroundFit        string   `json:"homeBackgroundFit,omitempty"`
+	HomeBackgroundPosition   string   `json:"homeBackgroundPosition,omitempty"`
+	RuntimeBinary            string   `json:"runtimeBinary,omitempty"`
+	Locale                   string   `json:"locale,omitempty"`
 	// LastWorkspace/RecentWorkspaces are picker conveniences only, matching
 	// Desktop's desktop-store boundary: the session cwd stays Runtime-owned
 	// and a remembered directory never becomes a session fallback.
@@ -40,27 +41,29 @@ type nativePreferences struct {
 }
 
 type homeAppearance struct {
-	preset             string
-	logoVisible        bool
-	logoPath           string
-	logoImage          ui.ImageSource
-	backgroundPath     string
-	backgroundScope    string
-	backgroundImage    ui.ImageSource
-	backgroundOpacity  float64
-	backgroundBlur     float64
-	backgroundFit      string
-	backgroundPosition string
+	preset               string
+	logoVisible          bool
+	logoPath             string
+	logoImage            ui.ImageSource
+	backgroundPath       string
+	backgroundScope      string
+	backgroundImage      ui.ImageSource
+	backgroundOpacity    float64
+	backgroundBrightness float64
+	backgroundBlur       float64
+	backgroundFit        string
+	backgroundPosition   string
 }
 
 func defaultHomeAppearance() homeAppearance {
 	return homeAppearance{
-		preset:             "working",
-		logoVisible:        true,
-		backgroundScope:    "app",
-		backgroundOpacity:  1,
-		backgroundFit:      "cover",
-		backgroundPosition: "center",
+		preset:               "working",
+		logoVisible:          true,
+		backgroundScope:      "app",
+		backgroundOpacity:    1,
+		backgroundBrightness: 1,
+		backgroundFit:        "cover",
+		backgroundPosition:   "center",
 	}
 }
 
@@ -95,20 +98,21 @@ func (a *nativeApp) saveNativePreferences() {
 		return
 	}
 	prefs := nativePreferences{
-		ThemeMode:              a.themeMode,
-		HomePreset:             a.home.preset,
-		HomeLogoVisible:        &a.home.logoVisible,
-		HomeLogoPath:           a.home.logoPath,
-		HomeBackgroundPath:     a.home.backgroundPath,
-		HomeBackgroundScope:    a.home.backgroundScope,
-		HomeBackgroundOpacity:  &a.home.backgroundOpacity,
-		HomeBackgroundBlur:     a.home.backgroundBlur,
-		HomeBackgroundFit:      a.home.backgroundFit,
-		HomeBackgroundPosition: a.home.backgroundPosition,
-		RuntimeBinary:          runtimeBinaryPreference,
-		Locale:                 CurrentLocale(),
-		LastWorkspace:          a.lastWorkspace,
-		RecentWorkspaces:       a.recentWorkspaces,
+		ThemeMode:                a.themeMode,
+		HomePreset:               a.home.preset,
+		HomeLogoVisible:          &a.home.logoVisible,
+		HomeLogoPath:             a.home.logoPath,
+		HomeBackgroundPath:       a.home.backgroundPath,
+		HomeBackgroundScope:      a.home.backgroundScope,
+		HomeBackgroundOpacity:    &a.home.backgroundOpacity,
+		HomeBackgroundBrightness: &a.home.backgroundBrightness,
+		HomeBackgroundBlur:       a.home.backgroundBlur,
+		HomeBackgroundFit:        a.home.backgroundFit,
+		HomeBackgroundPosition:   a.home.backgroundPosition,
+		RuntimeBinary:            runtimeBinaryPreference,
+		Locale:                   CurrentLocale(),
+		LastWorkspace:            a.lastWorkspace,
+		RecentWorkspaces:         a.recentWorkspaces,
 	}
 	data, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
@@ -149,6 +153,16 @@ func (a *nativeApp) applyNativePreferences(prefs nativePreferences) {
 			opacity = 1
 		}
 		a.home.backgroundOpacity = opacity
+	}
+	if prefs.HomeBackgroundBrightness != nil {
+		brightness := *prefs.HomeBackgroundBrightness
+		if brightness < 0 {
+			brightness = 0
+		}
+		if brightness > 2 {
+			brightness = 2
+		}
+		a.home.backgroundBrightness = brightness
 	}
 	if prefs.HomeBackgroundBlur >= 0 {
 		a.home.backgroundBlur = prefs.HomeBackgroundBlur
@@ -246,6 +260,27 @@ func (a *nativeApp) clearHomeBackground() {
 	a.home.backgroundPath = ""
 	a.home.backgroundImage = nil
 	a.saveNativePreferences()
+}
+
+// homeVeilAlpha scales the theme-colored scrim in front of the user image.
+// Brightness 100% keeps the designed readability veil; above 100% thins the
+// scrim toward the bare image, below 100% thickens it toward opaque.
+func (a *nativeApp) homeVeilAlpha() float32 {
+	brightness := a.home.backgroundBrightness
+	if brightness < 0 {
+		brightness = 0
+	}
+	if brightness > 2 {
+		brightness = 2
+	}
+	alpha := float32(nativeBackgroundVeilAlpha * (2 - brightness))
+	if alpha < 0 {
+		return 0
+	}
+	if alpha > 1 {
+		return 1
+	}
+	return alpha
 }
 
 func (a *nativeApp) homeFit() ui.Fit {
@@ -357,10 +392,11 @@ func (a *nativeApp) initQuickStartWorkspace() {
 
 // --- App-wide background ----------------------------------------------------
 
-// nativeBackgroundVeilAlpha is the theme-colored scrim over a user background.
-// Acceptance renders over a busy photo-like image showed 0.52 left transcript
-// text under-contrasted on bright regions; 0.66 keeps the image visible while
-// body text stays readable in both themes.
+// nativeBackgroundVeilAlpha is the theme-colored scrim over a user background
+// at 100% background brightness. Acceptance renders over a busy photo-like
+// image showed 0.52 left transcript text under-contrasted on bright regions;
+// 0.66 keeps the image visible while body text stays readable in both themes.
+// homeVeilAlpha scales this scrim as the user lowers or raises brightness.
 const nativeBackgroundVeilAlpha = 0.66
 
 // appBackgroundActive reports whether the user background paints the whole

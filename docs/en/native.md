@@ -64,8 +64,9 @@ make native-dist-windows # windows/amd64
 - **Settings:** the full Desktop management surface — application defaults,
   providers, MCP, skills, SkillHub, experts, ACP workers, environment,
   channels + deliveries, memory, cron, serve, knowledge bases, stats — plus
-  local Appearance (theme, language, home preset/logo/background with an
-  app-wide or home-only scope), Runtime (connection, doctor, logs, binary
+  local Appearance (theme, language, home preset/logo/background with
+  brightness, opacity, blur, fit, and position under an app-wide or home-only
+  scope), Runtime (connection, doctor, logs, binary
   choice), and About.
 - **Collaboration:** isolated git worktrees, Router worker selection with
   read-only worker evidence, and the read-only sub-agent roster/transcript.
@@ -93,7 +94,7 @@ the TUI/WebUI). Only Electron-local presentation state is left behind:
 | Desktop (Electron) | Native |
 |---|---|
 | `desktop-store.json` theme/language | Settings → Appearance (re-pick once) |
-| Home logo/background, opacity/blur/fit/position | Settings → Appearance, plus a new app-wide/home-only scope |
+| Home logo/background, brightness/opacity/blur/fit/position | Settings → Appearance, plus a new app-wide/home-only scope |
 | Bundled vs. custom runtime binary | Settings → Runtime binary choice (with automatic rollback) |
 | Last/recent workspace picker history | Remembered automatically in Native preferences |
 | DevTools / local CDP debugging | Settings → Runtime diagnostics and ACP stderr log |

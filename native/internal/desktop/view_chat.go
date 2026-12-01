@@ -81,10 +81,11 @@ func (a *nativeApp) emptyState(c *ui.Context, p palette) {
 				Blur(float32(a.home.backgroundBlur)).ZIndex(-2).
 				HitTest(func(x, y float32, r ui.Rect) bool { return false })
 			// The home veil keeps preset/logo text readable on any image, as
-			// Desktop's home overlay does; it sits above the image and below
-			// the flow content.
+			// Desktop's home overlay does; its opacity is the adjustable
+			// background brightness (dim ratio) and it sits above the image,
+			// below the flow content.
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Background(p.T.Background.Alpha(nativeBackgroundVeilAlpha)).ZIndex(-1).
+				Background(p.T.Background.Alpha(a.homeVeilAlpha())).ZIndex(-1).
 				HitTest(func(x, y float32, r ui.Rect) bool { return false })
 		}
 		ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
@@ -177,7 +178,7 @@ func (a *nativeApp) homePresetPrompts(c *ui.Context, p palette, preset homePrese
 				prompt = prompts[i] + protocol
 			}
 			b := ui.ButtonBase(c.Key("home-prompt:"+preset.ID+":"+label)).Width(206).Padding(8, 11).Radius(10).
-				Border(1, p.T.Border).Background(p.Chip)
+				Justify(ui.Start).Border(1, p.T.Border).Background(p.Chip)
 			if b.Hovered() {
 				b.Background(p.Hover).Border(1, p.T.Accent)
 			}

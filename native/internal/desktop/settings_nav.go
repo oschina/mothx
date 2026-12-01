@@ -749,6 +749,14 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 				}
 			})
 			ui.Column(c).Gap(3).Children(func() {
+				ui.Textf(c, "%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)).
+					FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
+				slider := ui.Slider(c, &a.home.backgroundBrightness, 0, 2).Width(260)
+				if slider.Changed() {
+					a.saveNativePreferences()
+				}
+			})
+			ui.Column(c).Gap(3).Children(func() {
 				ui.Textf(c, "%s %.1f", T("模糊"), a.home.backgroundBlur).
 					FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
 				slider := ui.Slider(c, &a.home.backgroundBlur, 0, 20).Width(260)

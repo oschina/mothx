@@ -91,7 +91,7 @@ func (a *nativeApp) view(c *ui.Context) {
 	appBackground := a.appBackgroundActive()
 	var veil ui.Color
 	if appBackground {
-		veil = p.T.Background.Alpha(nativeBackgroundVeilAlpha)
+		veil = p.T.Background.Alpha(a.homeVeilAlpha())
 		p = p.Veiled()
 	}
 	bar := c.TitleBar()
@@ -160,8 +160,8 @@ func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color) {
 	}
 	x, y := a.homeObjectPosition()
 	// MyGo paints absolute children above flow siblings; a negative ZIndex
-	// puts the image and veil under the shell while staying above the root
-	// background, so the chrome renders on top of them.
+	// puts the veil under the shell while staying above the root
+	// background, so the chrome renders on top of it.
 	ui.Image(c, a.home.backgroundImage).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Fit(a.homeFit()).ObjectPosition(x, y).Opacity(opacity).
 		Blur(float32(a.home.backgroundBlur)).ZIndex(-2).

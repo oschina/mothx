@@ -616,6 +616,7 @@ var nativeEnglish = map[string]string{
 	"选择背景…":                   "Choose background…",
 	"移除背景":                    "Remove background",
 	"不透明度":                    "Opacity",
+	"亮度":                      "Brightness",
 	"模糊":                      "Blur",
 	"缩放":                      "Scale",
 	"位置":                      "Position",
