@@ -8,11 +8,14 @@ import (
 // width estimate subtracts it when the sidebar is open.
 const nativeSidebarWidth float32 = 220
 
+// nativeSidebarRailWidth is the narrow icon strip that replaces the sidebar
+// while it is collapsed. It keeps the navigation reachable from every surface.
+const nativeSidebarRailWidth float32 = 52
+
 func (a *nativeApp) sidebarView(c *ui.Context, p palette) {
 	ui.Column(c).Width(nativeSidebarWidth).FillHeight().Background(p.Sidebar).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border).Children(func() {
 		ui.Column(c).Padding(10, 12, 8, 12).Grow(1).Children(func() {
-			a.brandRow(c, p)
 			a.newChatButton(c, p)
 			a.navRow(c, p, "search", iconSearch, "搜索会话", a.searching, func() {
 				a.searching = !a.searching
@@ -56,15 +59,77 @@ func (a *nativeApp) sidebarView(c *ui.Context, p palette) {
 	})
 }
 
-func (a *nativeApp) brandRow(c *ui.Context, p palette) {
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(4, 4, 14, 4).Children(func() {
-		mothxLogoView(c, 26)
-		ui.Text(c, "mothx").FontSize(16.5).FontWeight(650)
-		badge(c, p, "NATIVE")
-		ui.Spacer(c)
-		if iconButton(c, p, iconPanelLeft, "收起侧栏", 15, func() { a.sidebar = false }) {
+// sidebarRail is the collapsed projection of the sidebar: the same navigation
+// as compact icon buttons, minus search. The expand control shares the bottom
+// footer with the locale, appearance, and connection indicators, mirroring where
+// the expanded sidebar keeps its collapse control.
+func (a *nativeApp) sidebarRail(c *ui.Context, p palette) {
+	if a.sidebar {
+		return
+	}
+	ui.Column(c).Width(nativeSidebarRailWidth).FillHeight().Background(p.Sidebar).
+		BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border).Padding(8, 6).Gap(3).Children(func() {
+		a.railNewChatButton(c, p)
+		a.railButton(c, p, "home", iconSpark, "首页", a.homeNavActive(), a.openHome)
+		a.railButton(c, p, "skills", iconZap, "技能", a.page == "skills" && !a.settingsOpen, func() { a.openPage("skills") })
+		a.railButton(c, p, "history", iconList, "会话历史", a.history, a.openHistory)
+		a.railButton(c, p, "automation", iconClock, "自动化", a.page == "automation" && !a.settingsOpen, func() { a.openPage("automation") })
+		if a.featureEnabled("manageExperts") {
+			a.railButton(c, p, "experts", iconUsers, "主角团", false, func() { a.openSettingsTab("experts") })
 		}
+		a.railButton(c, p, "library", iconBook, "资料库", a.page == "library" && !a.settingsOpen, func() { a.openPage("library") })
+		a.railButton(c, p, "settings", iconSettings, "应用设置", a.settingsOpen, a.openSettings)
+		ui.Spacer(c)
+		ui.Box(c).Height(1).Background(p.T.Border).Margin(6, 4, 6, 4)
+		a.railButton(c, p, "locale", iconGlobe, "切换语言", false, func() { a.toggleLocale() })
+		a.railButton(c, p, "appearance", a.appearanceIcon(), "切换外观", false, func() { a.toggleTheme() })
+		a.railButton(c, p, "expand", iconPanelLeft, "展开侧栏", false, func() { a.sidebar = true })
+		ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.connectionDotColor(p))
+		})
 	})
+}
+
+// railNewChatButton keeps the primary new-session action reachable while the
+// sidebar is collapsed. It sits above the navigation, mirroring the expanded
+// sidebar's new-session button, and stays available on every surface.
+func (a *nativeApp) railNewChatButton(c *ui.Context, p palette) {
+	b := ui.ButtonBase(c.Key("rail:new-chat")).Height(34).Radius(8).
+		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip).Border(1, p.T.Border)
+	if b.Hovered() {
+		b.Background(p.T.SurfaceHover)
+	}
+	b.Children(func() {
+		ui.Icon(c, iconPlus).FontSize(16).TextColor(p.T.Accent)
+	})
+	b.Label(T("新建会话")).Tooltip(T("开始新任务并选择工作目录"))
+	if b.Clicked() {
+		a.startNewTask()
+	}
+}
+
+// railButton is the icon-only projection of one sidebar nav row.
+func (a *nativeApp) railButton(c *ui.Context, p palette, key string, icon *ui.SVG, label string, active bool, action func()) {
+	b := ui.ButtonBase(c.Key("rail:" + key)).Height(34).Radius(8).AlignItems(ui.Center).Justify(ui.Center)
+	if active {
+		b.Background(p.Active)
+	} else if b.Hovered() {
+		b.Background(p.Hover)
+	}
+	b.Children(func() {
+		color := p.T.TextMuted
+		if active {
+			color = p.T.Accent
+		}
+		ui.Icon(c, icon).FontSize(16).TextColor(color)
+	})
+	b.Label(T(label)).Tooltip(T(label))
+	if b.Clicked() {
+		if row, ok := nativeSurfaceOrder[key]; ok {
+			a.noteNavPress(row)
+		}
+		action()
+	}
 }
 
 func (a *nativeApp) newChatButton(c *ui.Context, p palette) {
@@ -102,6 +167,9 @@ func (a *nativeApp) navRow(c *ui.Context, p palette, key string, icon *ui.SVG, l
 	})
 	b.Label(T(label))
 	if b.Clicked() {
+		if row, ok := nativeSurfaceOrder[key]; ok {
+			a.noteNavPress(row)
+		}
 		action()
 	}
 }
@@ -277,19 +345,30 @@ func (a *nativeApp) sessionRow(c *ui.Context, p palette, s listedSession, scope 
 	})
 }
 
+// sidebarFooter holds the sidebar's own chrome: the collapse control, locale and
+// appearance toggles (the workspace header no longer duplicates them), and the
+// connection dot. The collapsed rail pins the same three status controls to its
+// bottom.
 func (a *nativeApp) sidebarFooter(c *ui.Context, p palette) {
 	ui.Box(c).Height(1).Background(p.T.Border).Margin(8, 2, 6, 2)
 	ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(5, 6).Children(func() {
 		ui.Text(c, T("本地模式 · ACP")).FontSize(11).TextColor(p.T.TextMuted).SingleLine().Grow(1)
 		iconButton(c, p, iconGlobe, "切换语言", 14, func() { a.toggleLocale() })
 		iconButton(c, p, a.appearanceIcon(), "切换外观", 14, func() { a.toggleTheme() })
-		dot := p.T.Success
-		switch a.conn {
-		case connFailed:
-			dot = p.T.Danger
-		case connStarting:
-			dot = p.T.Warning
-		}
-		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
+		iconButton(c, p, iconPanelLeft, "收起侧栏", 14, func() { a.sidebar = false })
+		ui.Box(c).Size(6, 6).Radius(3).Background(a.connectionDotColor(p))
 	})
+}
+
+// connectionDotColor is the canonical connection state color shared by the
+// sidebar footer and its collapsed rail.
+func (a *nativeApp) connectionDotColor(p palette) ui.Color {
+	dot := p.T.Success
+	switch a.conn {
+	case connFailed:
+		dot = p.T.Danger
+	case connStarting:
+		dot = p.T.Warning
+	}
+	return dot
 }

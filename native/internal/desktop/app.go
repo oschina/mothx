@@ -177,6 +177,16 @@ type nativeApp struct {
 	subagentRosters   map[string][]subagentInfoView
 	subagentRosterSeq map[string]int64
 	sidebar           bool
+	// surfaceKey is the navigation surface the last frame projected,
+	// surfaceRow the sidebar row it corresponds to, and surfaceDir the way
+	// the shell moved to it: 1 when the clicked row sits lower in the
+	// sidebar, -1 when it sits higher. navPress carries the row a click
+	// activated into the next frame. They drive the page transition and are
+	// presentation state only, never navigation authority.
+	surfaceKey        string
+	surfaceRow        int
+	surfaceDir        int
+	navPress          int
 	expandedProjects  map[string]bool
 	sessionStates     map[string]sessionSnapshot
 	backgroundRouting bool
@@ -273,6 +283,8 @@ func newNativeApp() *nativeApp {
 		draftCwd:         cwd,
 		draftSource:      "quick-start",
 		sidebar:          true,
+		surfaceKey:       "chat",
+		surfaceRow:       nativeSurfaceOrder["chat"],
 		expandedProjects: make(map[string]bool),
 		sessionStates:    make(map[string]sessionSnapshot),
 		draftConfig:      make(map[string]string),

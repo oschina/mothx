@@ -52,6 +52,29 @@ func TestSidebarTaskTreeUsesProjectsRecentAndUngrouped(t *testing.T) {
 	}
 }
 
+func TestSidebarRailKeepsNewSessionActionAboveNavigation(t *testing.T) {
+	a := sidebarTestApp(t)
+	a.sidebar = false
+	a.currentSession = "s1"
+	a.currentTitle = "Open Task"
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	newChat, ok := tt.Find("新建会话")
+	home, okHome := tt.Find("首页")
+	if !ok || !okHome {
+		t.Fatalf("collapsed rail missing new-session action: %q", tt.Texts())
+	}
+	if newChat.Y >= home.Y {
+		t.Fatalf("new-session action must sit above the navigation: new=%+v home=%+v", newChat, home)
+	}
+	if err := tt.Click("新建会话"); err != nil {
+		t.Fatalf("click rail new session: %v", err)
+	}
+	if a.currentSession != "" || a.currentTitle != "" {
+		t.Fatalf("rail new session did not reset the workspace: session=%q title=%q", a.currentSession, a.currentTitle)
+	}
+}
+
 func TestSidebarSessionMenuOpensDialogWithoutHistoryView(t *testing.T) {
 	a := sidebarTestApp(t)
 	tt := ui.NewTester(a.view, 1180, 760)

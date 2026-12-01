@@ -310,6 +310,8 @@ func (a *nativeApp) transcriptContentWidth(c *ui.Context) float32 {
 	width, _ := c.Size()
 	if a.sidebar {
 		width -= nativeSidebarWidth
+	} else {
+		width -= nativeSidebarRailWidth
 	}
 	if plan := a.activePlanMessage(); plan != nil {
 		width -= a.planPanelWidth(plan)
