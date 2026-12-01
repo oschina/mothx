@@ -89,17 +89,52 @@ func TestParseQualifiedModel(t *testing.T) {
 	}
 }
 
-func TestResolveModelRejectsInvalidAndForeignModels(t *testing.T) {
-	p := provider.NewMockProvider("openai", []*provider.Model{{ID: "valid", Provider: "openai"}}, nil)
-	if _, err := ResolveModel(p, "openai", "missing"); err == nil {
+func TestResolveModelIDTreatsSlashModelIDsAsOpaque(t *testing.T) {
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	p := provider.NewMockProvider("magpie", []*provider.Model{{ID: rawID, Provider: "magpie"}}, nil)
+
+	// A persisted session stores the provider's literal model ID, which an
+	// aggregator gateway may prefix with the upstream provider name.
+	model, err := ResolveModelID(p, rawID)
+	if err != nil || model == nil || model.ID != rawID {
+		t.Fatalf("resolve opaque model ID: %#v, %v", model, err)
+	}
+	if _, err := ResolveModelID(p, "missing"); err == nil {
 		t.Fatal("expected invalid model error")
 	}
-	if _, err := ResolveModel(p, "openai", "anthropic/valid"); err == nil {
+	// A raw-ID resolver never interprets the first segment as a provider.
+	if _, err := ResolveModelID(p, "other/"+rawID); err == nil {
+		t.Fatal("expected unresolvable opaque model ID")
+	}
+}
+
+func TestResolveQualifiedModelKeepsProviderQualifierSemantics(t *testing.T) {
+	p := provider.NewMockProvider("openai", []*provider.Model{{ID: "valid", Provider: "openai"}}, nil)
+	if _, err := ResolveQualifiedModel(p, "openai", "missing"); err == nil {
+		t.Fatal("expected invalid model error")
+	}
+	if _, err := ResolveQualifiedModel(p, "openai", "anthropic/valid"); err == nil {
 		t.Fatal("expected foreign provider error")
 	}
-	model, err := ResolveModel(p, "openai", "openai/valid")
+	model, err := ResolveQualifiedModel(p, "openai", "openai/valid")
 	if err != nil || model == nil || model.ID != "valid" {
 		t.Fatalf("resolve qualified model: %#v, %v", model, err)
+	}
+
+	// The qualifier is always the first segment; the remaining ID may contain
+	// slashes and belongs to the aggregate provider.
+	const rawID = "mygensou/deepseek/deepseek-v4.1-flash"
+	magpie := provider.NewMockProvider("magpie", []*provider.Model{{ID: rawID, Provider: "magpie"}}, nil)
+	qualified, err := ResolveQualifiedModel(magpie, "magpie", "magpie/"+rawID)
+	if err != nil || qualified == nil || qualified.ID != rawID {
+		t.Fatalf("resolve qualified opaque model ID: %#v, %v", qualified, err)
+	}
+
+	// A provider-qualified value keeps its provider meaning even when the
+	// current provider also has a model whose literal ID equals that value.
+	colliding := provider.NewMockProvider("magpie", []*provider.Model{{ID: "openai/gpt-4o", Provider: "magpie"}}, nil)
+	if _, err := ResolveQualifiedModel(colliding, "magpie", "openai/gpt-4o"); err == nil {
+		t.Fatal("expected foreign provider error for colliding model ID")
 	}
 }
 

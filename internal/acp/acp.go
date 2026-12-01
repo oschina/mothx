@@ -1745,7 +1745,7 @@ func (s *server) providerFor(name, modelID string) (provider.Provider, *provider
 				}
 				return candidate, models[0], nil
 			}
-			model, err := providerfactory.ResolveModel(candidate, catalogName, modelID)
+			model, err := providerfactory.ResolveModelID(candidate, modelID)
 			return candidate, model, err
 		}
 	}
