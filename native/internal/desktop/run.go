@@ -20,6 +20,14 @@ var nativeIsLinux = runtime.GOOS == "linux"
 const (
 	nativeTitleBarHeightMac   = 42
 	nativeTitleBarHeightOther = 40
+	// nativeResizeInset is the strip along the edges of a Linux frameless
+	// window that resizes it instead of reaching the view (MyGo's resizeInset).
+	// The app-drawn title bar keeps its drag area and window controls inside it,
+	// so a click there resizes the window instead of minimizing or closing it.
+	nativeResizeInset = 5
+	// nativeTitleBarBorder is the rule the app-drawn title bar draws under
+	// itself; the bar reserves it so the controls stay inside the content box.
+	nativeTitleBarBorder = 1
 )
 
 func nativeWindowOptions() mygo.WindowOptions {

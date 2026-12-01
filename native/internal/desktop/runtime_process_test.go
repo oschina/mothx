@@ -52,6 +52,14 @@ func TestACPProcessManagementContracts(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("MOTHX_DIR", dir)
+	// The isolated MOTHX_DIR has no settings, so the Runtime resolves its
+	// provider from the environment: with no credential at all it cannot build
+	// one, `mothx/manage/cron/list` answers -32000 "cron runtime prerequisites
+	// are unavailable" even though `initialize` advertises manageCron, and the
+	// contract this test checks depends on the machine's own provider setup.
+	// A placeholder key for the built-in default provider keeps it about wire
+	// shapes instead.
+	t.Setenv("DEEPSEEK_API_KEY", "sk-test")
 
 	client := newACPClient(func(incoming) {}, nil, nil)
 	if err := client.Start(binary, dir, os.Environ()); err != nil {
