@@ -79,6 +79,13 @@ func Run() {
 		a.win.OnClose(func(*mygo.CloseEvent) {
 			a.shutdown()
 		})
+		// Files dragged from another application anywhere in the window become
+		// composer attachments. The composer itself takes drops first, so this
+		// listener only receives what no element handled.
+		a.win.OnFileDrop(func(e *mygo.FileDropEvent) {
+			paths := append([]string(nil), e.Paths...)
+			a.dispatch(func() { a.addAttachmentPaths(paths) })
+		})
 		go a.connect()
 	})
 	if err := mygo.App.Run(); err != nil {

@@ -21,7 +21,10 @@ structured error cards, inline images, a compact live preview of the thought
 that is still streaming, publish_artifact fallback cards, full-transcript
 copy, and file export. The composer
 has mode, provider, model, expert, capabilities, attachment, and command
-controls plus a searchable provider/model picker with capability badges, a
+controls, including drag-and-drop attachment intake from another application
+(a dropped folder stays one attachment chip and expands into the files it
+contains only when the prompt is sent), plus a searchable provider/model
+picker with capability badges, a
 workspace picker menu backed by the shell's recent-directory history, and a
 usage projection in the workspace header (context, cost, prompt-cache hit
 rate) instead of a separate bottom status bar. The sidebar keeps its collapse

@@ -17,6 +17,8 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 							Background(p.Chip).Border(1, p.T.Border).Children(func() {
 							if f.Preview != nil {
 								ui.Image(c, f.Preview).Size(30, 30).Fit(ui.Cover).Radius(5)
+							} else if f.Folder {
+								ui.Icon(c, iconFolder).FontSize(11).TextColor(p.T.TextMuted)
 							} else {
 								ui.Icon(c, iconPaperclip).FontSize(11).TextColor(p.T.TextMuted)
 							}
@@ -41,7 +43,18 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 			if !a.dark {
 				box.Shadow(0, 6, 22, 0, ui.RGBA(20, 24, 40, 0.06))
 			}
+			// The composer is the primary drop target for files dragged from
+			// another application. Highlighting it while the pointer is over it
+			// keeps the intake discoverable; files dropped elsewhere in the
+			// window are taken by the window's OnFileDrop listener.
+			dropHover := box.FileDragOver()
+			if dropHover {
+				box.Border(1, p.T.Accent).Background(p.Active)
+			}
 			box.Children(func() {
+				if files := box.DroppedFiles(); len(files) > 0 {
+					a.addAttachmentPaths(files)
+				}
 				in := ui.TextAreaBase(c.Key("composer"), &a.draft).Placeholder(T("描述你想要构建的内容，/ 调用指令，@ 文件或对话")).
 					FontSize(12.8).LineHeight(1.45).Lines(1, 8).Padding(2, 4)
 				in.OnPaste(func(text string) bool {
@@ -95,7 +108,9 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 				})
 			})
 			ui.Row(c).AlignItems(ui.Center).Padding(0, 3).Children(func() {
-				if a.status != "" {
+				if dropHover {
+					ui.Text(c, T("松开以添加附件")).FontSize(9.8).TextColor(p.T.Accent).SingleLine().Grow(1)
+				} else if a.status != "" {
 					ui.Text(c, T(a.status)).FontSize(9.8).TextColor(p.T.TextMuted).SingleLine().Grow(1)
 				} else {
 					ui.Text(c, T("Enter 发送 · Shift + Enter 换行")).FontSize(9.5).

@@ -115,6 +115,11 @@ type attachment struct {
 	Size     int64
 	Embedded bool
 	Preview  ui.ImageSource
+	// Folder marks a directory imported as one chip. The Runtime input
+	// contract carries files, so the folder's regular files live in Children
+	// and are flattened into the prompt only when it is sent.
+	Folder   bool
+	Children []attachment
 }
 
 // attachmentChatImages projects attached images into the optimistic user
@@ -122,6 +127,10 @@ type attachment struct {
 func attachmentChatImages(attachments []attachment) []chatImage {
 	var images []chatImage
 	for _, f := range attachments {
+		if f.Folder {
+			images = append(images, attachmentChatImages(f.Children)...)
+			continue
+		}
 		if f.Preview == nil {
 			continue
 		}
@@ -147,10 +156,14 @@ func attachmentChatImages(attachments []attachment) []chatImage {
 const nativeMaxEmbeddedAttachment = 7 << 20
 
 // embeddedAttachmentBytes totals the raw size of the attachments one prompt
-// carries inline.
+// carries inline, including the files grouped under a folder chip.
 func embeddedAttachmentBytes(attachments []attachment) int64 {
 	var total int64
 	for _, f := range attachments {
+		if f.Folder {
+			total += embeddedAttachmentBytes(f.Children)
+			continue
+		}
 		if f.Embedded {
 			total += f.Size
 		}

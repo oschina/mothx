@@ -258,6 +258,7 @@ var nativeEnglishPrefixes = []nativeEnglishPrefix{
 	{"无法启动 ACP：", "Could not start ACP: "},
 	{"ACP 初始化失败：", "ACP initialization failed: "},
 	{"无法读取附件：", "Could not read attachment: "},
+	{"文件夹中没有可附加的文件：", "No attachable files in the folder: "},
 	{"附件过大，未附加：", "Attachment too large, not added: "},
 	{"内嵌附件总大小超出上限，未附加：", "Embedded attachments exceed the size limit, not added: "},
 	{"发送失败：", "Send failed: "},

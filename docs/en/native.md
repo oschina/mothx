@@ -56,9 +56,10 @@ make native-dist-windows # windows/amd64
   export.
 - **Composer:** mode, provider/model/thinking picker with capability badges,
   expert binding (replacement forks), sandbox/browser/web-search capabilities,
-  attachments (workspace files as links, outside files and clipboard images
-  embedded), slash commands, and a workspace menu backed by recent-directory
-  history.
+  attachments (drag-and-drop from another app, with a dropped folder shown as
+  one folder attachment whose files are expanded only when the prompt is sent;
+  workspace files as links, outside files and clipboard images embedded), slash
+  commands, and a workspace menu backed by recent-directory history.
 - **Pages:** Skills (command cards + SkillHub marketplace), Automation (cron),
   Library (knowledge-base status), each with page-level management dialogs.
 - **Settings:** the full Desktop management surface — application defaults,
