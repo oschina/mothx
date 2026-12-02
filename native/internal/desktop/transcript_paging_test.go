@@ -22,23 +22,26 @@ func transcriptTextUpdate(kind, id, text string) sessionUpdate {
 // transcript shorter than its view keeps filling.
 func TestTranscriptOlderPageDue(t *testing.T) {
 	cases := []struct {
-		name          string
-		first, last   int
-		atEnd, armed  bool
-		cursor        string
-		loading, want bool
+		name         string
+		first, last  int
+		atEnd, armed bool
+		cursor       string
+		loading      bool
+		failed, want bool
 	}{
 		{name: "at the top", first: 0, last: 12, armed: true, cursor: "c", want: true},
 		{name: "not at the top", first: 1, last: 12, armed: true, cursor: "c"},
 		{name: "disarmed until scrolled away", first: 0, last: 12, cursor: "c"},
 		{name: "short transcript keeps filling", first: 0, last: 4, atEnd: true, cursor: "c", want: true},
+		{name: "failed automatic fill does not retry", first: 0, last: 4, atEnd: true, cursor: "c", failed: true},
+		{name: "an armed scroll retries after a failure", first: 0, last: 12, armed: true, cursor: "c", failed: true, want: true},
 		{name: "no older page", first: 0, last: 12, armed: true},
 		{name: "already loading", first: 0, last: 12, armed: true, cursor: "c", loading: true},
 		{name: "nothing laid out", first: 0, last: -1, armed: true, cursor: "c"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := transcriptOlderPageDue(tc.first, tc.last, tc.atEnd, tc.armed, tc.cursor, tc.loading)
+			got := transcriptOlderPageDue(tc.first, tc.last, tc.atEnd, tc.armed, tc.cursor, tc.loading, tc.failed)
 			if got != tc.want {
 				t.Fatalf("transcriptOlderPageDue = %v, want %v", got, tc.want)
 			}
@@ -94,6 +97,21 @@ func TestScrollingToTopRequestsOlderTranscript(t *testing.T) {
 	}
 	if !a.transcriptOlderArmed {
 		t.Fatal("a prepended page must not chain into the next one")
+	}
+}
+
+// A failed page is retried only by an explicit reader action, never by the
+// automatic short-transcript fill.
+func TestRetryOlderTranscriptClearsFailure(t *testing.T) {
+	a := testApp()
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.currentSession = "s1"
+	a.transcriptNextCursor = "cursor"
+	a.transcriptOlderFailed = true
+	a.transcriptOlderArmed = false
+	a.retryOlderTranscript()
+	if a.transcriptOlderFailed || a.transcriptOlderArmed {
+		t.Fatalf("retry state = failed:%v armed:%v, want a fresh disarmed retry", a.transcriptOlderFailed, a.transcriptOlderArmed)
 	}
 }
 

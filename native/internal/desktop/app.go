@@ -126,6 +126,11 @@ type nativeApp struct {
 	// an older page starts loading and set again once the list moves away
 	// from the top, so one scroll gesture loads one page.
 	transcriptOlderArmed bool
+	// transcriptOlderFailed records that the last older-page request failed.
+	// A failed page must not be retried from the automatic "short transcript
+	// keeps filling" path on every frame; the user scrolls away and back or
+	// clicks the retry label instead.
+	transcriptOlderFailed bool
 	// replayingHistory suppresses wall-clock reasoning timing while canonical
 	// history is replayed through the live reducer.
 	replayingHistory bool

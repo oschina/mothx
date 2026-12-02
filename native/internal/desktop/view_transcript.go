@@ -32,6 +32,11 @@ func (a *nativeApp) transcript(c *ui.Context, p palette) {
 			ui.Row(c).Justify(ui.Center).Height(18).Children(func() {
 				if a.transcriptLoading {
 					ui.Text(c, T("正在加载更早消息…")).FontSize(9.5).TextColor(p.T.TextMuted)
+				} else if a.transcriptOlderFailed {
+					// A failed automatic fill must not retry every frame. This
+					// explicit retry is the only way back without scrolling.
+					ui.Text(c, T("加载失败，点击重试")).FontSize(9.5).TextColor(p.T.Danger).
+						Cursor(ui.CursorPointer).OnClick(a.retryOlderTranscript)
 				}
 			})
 		}

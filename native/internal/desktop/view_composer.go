@@ -17,8 +17,6 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 							Background(p.Chip).Border(1, p.T.Border).Children(func() {
 							if f.Preview != nil {
 								ui.Image(c, f.Preview).Size(30, 30).Fit(ui.Cover).Radius(5)
-							} else if f.Folder {
-								ui.Icon(c, iconFolder).FontSize(11).TextColor(p.T.TextMuted)
 							} else {
 								ui.Icon(c, iconPaperclip).FontSize(11).TextColor(p.T.TextMuted)
 							}

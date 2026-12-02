@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"encoding/base64"
-	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
@@ -11,29 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// nativeMaxFolderAttachmentFiles bounds how many files one dropped folder may
-// contribute to a single composer. A folder can stand for an arbitrarily large
-// tree, and every file becomes its own Runtime attachment, so intake stays
-// bounded; the person can still drop specific files when a folder is larger.
-const nativeMaxFolderAttachmentFiles = 64
-
-// nativeFolderSkipDirs never contribute documents to a dropped folder. Walking
-// them would exhaust the file budget before reaching the folder's content (a
-// project drop would attach .git objects instead of its sources).
-var nativeFolderSkipDirs = map[string]bool{
-	".git":         true,
-	".hg":          true,
-	".svn":         true,
-	"node_modules": true,
-	".venv":        true,
-	"__pycache__":  true,
-}
-
 // addAttachmentPaths appends external file paths to the composer and is the one
 // intake used by the file dialog, a drop on the composer, and a drop elsewhere
-// in the window. It must run on the UI thread. A dropped folder becomes one
-// folder attachment whose regular files are expanded only when the prompt is
-// sent, because the Runtime input contract carries files, not directories.
+// in the window. It must run on the UI thread.
+//
+// Folders are deliberately not expanded here. Walking an arbitrary directory
+// would hand the Runtime files the person never chose (credentials, dotfiles,
+// secrets), so Native accepts only the regular files that were actually
+// dropped or picked.
 func (a *nativeApp) addAttachmentPaths(paths []string) {
 	if len(paths) == 0 {
 		return
@@ -44,19 +28,23 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 	}
 	embedded := embeddedAttachmentBytes(a.attachments)
 	known := make(map[string]bool, len(a.attachments))
+	usedNames := make(map[string]bool, len(a.attachments))
+	existingByBase := make(map[string][]string)
 	for _, existing := range a.attachments {
 		if existing.Path != "" {
 			known[existing.Path] = true
+			base := filepath.Base(existing.Path)
+			existingByBase[base] = append(existingByBase[base], existing.Path)
 		}
-		for _, child := range existing.Children {
-			if child.Path != "" {
-				known[child.Path] = true
-			}
+		if existing.Name != "" {
+			usedNames[existing.Name] = true
 		}
 	}
-	added := 0
-	truncatedFolder := false
-	remainingFolderFiles := nativeMaxFolderAttachmentFiles
+
+	// Resolve and validate the dropped entries first, so duplicate base names
+	// in one gesture can be detected before any name is chosen.
+	files := make([]string, 0, len(paths))
+	seen := make(map[string]bool, len(paths))
 	for _, raw := range paths {
 		abs, err := filepath.Abs(raw)
 		if err != nil {
@@ -67,80 +55,101 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 			a.status = "无法读取附件：" + filepath.Base(abs)
 			continue
 		}
-		if !info.IsDir() && !info.Mode().IsRegular() {
+		if info.IsDir() {
+			a.status = "不支持拖入文件夹：" + filepath.Base(abs)
+			continue
+		}
+		if !info.Mode().IsRegular() {
 			// Sockets, devices, and other special files are not Runtime input.
 			a.status = "无法读取附件：" + filepath.Base(abs)
 			continue
 		}
-		if !info.IsDir() {
-			if known[abs] {
-				continue
-			}
-			entry, ok := a.buildAttachmentFile(abs, root, &embedded)
-			if !ok {
-				continue
-			}
-			a.attachments = append(a.attachments, entry)
-			known[abs] = true
-			added++
+		if known[abs] || seen[abs] {
 			continue
 		}
-		if known[abs] {
+		seen[abs] = true
+		files = append(files, abs)
+	}
+	if len(files) == 0 {
+		return
+	}
+
+	// Group every path that shares a base name. When two files are both called
+	// foo.jpg, the attachment name becomes the shortest path suffix that keeps
+	// them distinct (for example a/foo.jpg and b/foo.jpg), so the Runtime and
+	// the transcript keep the path information the bare file name loses.
+	byBase := make(map[string][]string, len(files))
+	for base, existing := range existingByBase {
+		byBase[base] = append(byBase[base], existing...)
+	}
+	for _, abs := range files {
+		base := filepath.Base(abs)
+		byBase[base] = append(byBase[base], abs)
+	}
+
+	added := 0
+	for _, abs := range files {
+		base := filepath.Base(abs)
+		name := base
+		if group := byBase[base]; len(group) > 1 {
+			name = distinguishingPathName(abs, group)
+		}
+		if usedNames[name] {
+			name = filepath.ToSlash(abs)
+		}
+		entry, ok := a.buildAttachmentFile(abs, root, name, &embedded)
+		if !ok {
 			continue
 		}
-		if remainingFolderFiles <= 0 {
-			// The folder budget is spent; do not pretend the folder is empty.
-			truncatedFolder = true
-			continue
-		}
-		files, folderTruncated := expandDroppedFolder(abs, remainingFolderFiles)
-		if folderTruncated {
-			// The files already collected are the most useful prefix, and a
-			// later folder cannot expand past the same budget.
-			truncatedFolder = true
-			remainingFolderFiles = 0
-		} else {
-			remainingFolderFiles -= len(files)
-		}
-		if len(files) == 0 {
-			a.status = "文件夹中没有可附加的文件：" + filepath.Base(abs)
-			continue
-		}
-		folder := attachment{Name: filepath.Base(abs), Path: abs, Folder: true}
-		for _, file := range files {
-			if known[file] {
-				continue
-			}
-			child, ok := a.buildAttachmentFile(file, root, &embedded)
-			if !ok {
-				continue
-			}
-			folder.Children = append(folder.Children, child)
-			folder.Size += child.Size
-			known[file] = true
-		}
-		if len(folder.Children) == 0 {
-			a.status = "文件夹中没有可附加的文件：" + filepath.Base(abs)
-			continue
-		}
-		a.attachments = append(a.attachments, folder)
+		a.attachments = append(a.attachments, entry)
 		known[abs] = true
+		usedNames[name] = true
 		added++
 	}
 	if added > 0 {
 		a.showToast(Tf("已添加 %d 个附件", added))
 	}
-	if truncatedFolder {
-		a.showToast(Tf("文件夹内文件较多，仅添加前 %d 个", nativeMaxFolderAttachmentFiles))
+}
+
+// distinguishingPathName returns the shortest slash-separated path suffix of
+// abs that is unique among group. It never returns a bare component that is
+// also carried by another path in the group, so same-named files stay
+// distinguishable in the prompt and in the composer chip.
+func distinguishingPathName(abs string, group []string) string {
+	abs = filepath.Clean(abs)
+	parts := strings.Split(filepath.ToSlash(abs), "/")
+	for depth := 1; depth <= len(parts); depth++ {
+		suffix := strings.Join(parts[len(parts)-depth:], "/")
+		unique := true
+		for _, other := range group {
+			other = filepath.Clean(other)
+			if other == abs {
+				continue
+			}
+			otherParts := strings.Split(filepath.ToSlash(other), "/")
+			if len(otherParts) < depth {
+				continue
+			}
+			if strings.Join(otherParts[len(otherParts)-depth:], "/") == suffix {
+				unique = false
+				break
+			}
+		}
+		if unique {
+			return suffix
+		}
 	}
+	return filepath.ToSlash(abs)
 }
 
 // buildAttachmentFile applies the prompt budget and workspace policy to one
 // regular file. Files inside the session workspace travel as resource links;
 // files outside it are embedded (bounded), so the Runtime can materialize them
-// even though they are not reachable from the session directory.
-func (a *nativeApp) buildAttachmentFile(abs, root string, embedded *int64) (attachment, bool) {
-	entry := attachment{Name: filepath.Base(abs), Path: abs, MimeType: mime.TypeByExtension(filepath.Ext(abs))}
+// even though they are not reachable from the session directory. name is the
+// display/attachment name, which may include a path suffix to keep same-named
+// files distinct.
+func (a *nativeApp) buildAttachmentFile(abs, root, name string, embedded *int64) (attachment, bool) {
+	entry := attachment{Name: name, Path: abs, MimeType: mime.TypeByExtension(filepath.Ext(abs))}
 	if strings.HasPrefix(strings.ToLower(entry.MimeType), "image/") {
 		if info, statErr := os.Stat(abs); statErr == nil && info.Size() <= nativeMaxEmbeddedAttachment {
 			if data, readErr := os.ReadFile(abs); readErr == nil {
@@ -152,22 +161,22 @@ func (a *nativeApp) buildAttachmentFile(abs, root string, embedded *int64) (atta
 	}
 	info, statErr := os.Stat(abs)
 	if statErr != nil {
-		a.status = "无法读取附件：" + entry.Name
+		a.status = "无法读取附件：" + name
 		return attachment{}, false
 	}
 	entry.Size = info.Size()
 	if !pathWithinDirectory(root, abs) {
 		if info.Size() > nativeMaxEmbeddedAttachment {
-			a.status = "附件过大，未附加：" + entry.Name
+			a.status = "附件过大，未附加：" + name
 			return attachment{}, false
 		}
 		if *embedded+info.Size() > nativeMaxEmbeddedAttachment {
-			a.status = "内嵌附件总大小超出上限，未附加：" + entry.Name
+			a.status = "内嵌附件总大小超出上限，未附加：" + name
 			return attachment{}, false
 		}
 		data, readErr := os.ReadFile(abs)
 		if readErr != nil {
-			a.status = "无法读取附件：" + entry.Name
+			a.status = "无法读取附件：" + name
 			return attachment{}, false
 		}
 		entry.Data = base64.StdEncoding.EncodeToString(data)
@@ -175,47 +184,4 @@ func (a *nativeApp) buildAttachmentFile(abs, root string, embedded *int64) (atta
 		*embedded += info.Size()
 	}
 	return entry, true
-}
-
-// expandDroppedFolder collects up to limit regular files below root, in
-// WalkDir's lexical order so a drop is deterministic. Symlinks and special
-// files are skipped rather than followed, which avoids cycles and paths that
-// escape the dropped folder. truncated reports that more files exist than the
-// budget returned.
-func expandDroppedFolder(root string, limit int) (files []string, truncated bool) {
-	if limit <= 0 {
-		return nil, true
-	}
-	walkRoot := root
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		walkRoot = resolved
-	}
-	_ = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			// An unreadable entry is skipped; it must not fail the whole drop.
-			if entry != nil && entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			if path != walkRoot && nativeFolderSkipDirs[entry.Name()] {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return nil
-		}
-		files = append(files, path)
-		if len(files) > limit {
-			truncated = true
-			return fs.SkipAll
-		}
-		return nil
-	})
-	if len(files) > limit {
-		files = files[:limit]
-	}
-	return files, truncated
 }

@@ -282,15 +282,11 @@ func (a *nativeApp) applyPromptFailure(origin string, token int64, unsent unsent
 }
 
 // attachmentContentBlocks projects composer attachments onto ACP prompt
-// content. A folder chip is flattened into the file blocks it grouped, so the
-// Runtime input contract never receives a directory path.
+// content. The Runtime input contract only ever receives files, never a
+// directory path.
 func attachmentContentBlocks(attachments []attachment) []contentBlock {
 	var blocks []contentBlock
 	for _, f := range attachments {
-		if f.Folder {
-			blocks = append(blocks, attachmentContentBlocks(f.Children)...)
-			continue
-		}
 		if f.Embedded && f.Data != "" {
 			blocks = append(blocks, contentBlock{Type: "resource", Name: f.Name, MimeType: f.MimeType, Data: f.Data})
 			continue

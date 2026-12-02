@@ -1014,8 +1014,7 @@ var nativeEnglishExtra = map[string]string{
 	"会话数据库完整性检查未能完成：":                    "The session database integrity check could not finish: ",
 	"请运行 mothx doctor 检查数据库。":            "Run mothx doctor to examine the database.",
 	// External drag-and-drop intake for the Native composer.
-	"松开以添加附件":            "Release to attach",
-	"%d 个文件":             "%d files",
-	"已添加 %d 个附件":         "Added %d attachments",
-	"文件夹内文件较多，仅添加前 %d 个": "The folder has more files; added the first %d only",
+	"松开以添加附件":    "Release to attach",
+	"已添加 %d 个附件": "Added %d attachments",
+	"加载失败，点击重试":  "Loading failed; click to retry",
 }

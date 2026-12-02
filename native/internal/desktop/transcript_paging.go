@@ -182,14 +182,20 @@ func (a *nativeApp) findLiveCounterpart(message *chatMessage, from int) int {
 // top, so a loaded page cannot chain into the next one: the user scrolls up
 // again for it. A transcript shorter than its view stays at its end and keeps
 // filling, so the pages cover the view instead of leaving it half empty.
-func transcriptOlderPageDue(first, last int, atEnd, armed bool, cursor string, loading bool) bool {
+func transcriptOlderPageDue(first, last int, atEnd, armed bool, cursor string, loading, failed bool) bool {
 	if cursor == "" || loading || last < first {
 		return false
 	}
 	if first > transcriptOlderLoadThreshold {
 		return false
 	}
-	return armed || atEnd
+	if armed {
+		return true
+	}
+	// Filling a transcript shorter than its view is automatic, so a failed
+	// page must not be requested again on every frame. The user clears the
+	// failure by scrolling away and back or by clicking the retry label.
+	return atEnd && !failed
 }
 
 // autoloadOlderTranscript loads the next older page once the transcript has
@@ -204,13 +210,29 @@ func (a *nativeApp) autoloadOlderTranscript() {
 	first, last := a.list.Visible()
 	atEnd := a.list.AtEnd()
 	if last >= first && first > transcriptOlderLoadThreshold {
-		// The list moved away from the top: the next arrival arms the load.
+		// The list moved away from the top: the next arrival arms the load
+		// and clears a previous failure so scrolling back retries once.
 		a.transcriptOlderArmed = true
+		a.transcriptOlderFailed = false
 		return
 	}
-	if !transcriptOlderPageDue(first, last, atEnd, a.transcriptOlderArmed, a.transcriptNextCursor, a.transcriptLoading) {
+	if !transcriptOlderPageDue(first, last, atEnd, a.transcriptOlderArmed, a.transcriptNextCursor, a.transcriptLoading, a.transcriptOlderFailed) {
 		return
 	}
+	a.transcriptOlderArmed = false
+	a.loadOlderTranscript()
+}
+
+// retryOlderTranscript clears a failed paging state and requests the same
+// older page again. It is the explicit retry behind the transcript's retry
+// label and never runs automatically.
+func (a *nativeApp) retryOlderTranscript() {
+	if a.transcriptLoading || a.transcriptNextCursor == "" {
+		return
+	}
+	a.transcriptOlderFailed = false
+	// A retry must not leave the automatic-fill gate armed: if it fails again,
+	// the next frame must stay quiet until the person asks again.
 	a.transcriptOlderArmed = false
 	a.loadOlderTranscript()
 }
@@ -241,16 +263,26 @@ func (a *nativeApp) loadOlderTranscript() {
 			}
 			a.transcriptLoading = false
 			if err != nil {
+				a.transcriptOlderFailed = true
+				a.transcriptOlderArmed = false
 				a.status = "加载更早消息失败：" + err.Error()
 				return
 			}
 			var page transcriptPageResult
 			if err := json.Unmarshal(raw, &page); err != nil {
+				a.transcriptOlderFailed = true
+				a.transcriptOlderArmed = false
 				a.status = "更早消息响应无效：" + err.Error()
 				return
 			}
 			if page.SessionID == "" {
 				page.SessionID = sessionID
+			}
+			a.transcriptOlderFailed = false
+			if page.NextCursor == cursor {
+				// A cursor that does not advance would reload the same page
+				// forever; treat the history as exhausted.
+				page.NextCursor = ""
 			}
 			a.applyTranscriptPage(sessionID, &page, true)
 		})

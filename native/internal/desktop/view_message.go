@@ -353,9 +353,6 @@ func clampWidth(value, lower, upper float32) float32 {
 // the collapsed live row, mirroring Desktop's 600-character preview window.
 func attachmentDetailLabel(f attachment) string {
 	parts := make([]string, 0, 2)
-	if f.Folder {
-		parts = append(parts, Tf("%d 个文件", len(f.Children)))
-	}
 	if f.MimeType != "" {
 		parts = append(parts, f.MimeType)
 	}

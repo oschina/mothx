@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,10 +21,9 @@ func writeAttachmentTestFile(t *testing.T, root, rel, content string) string {
 	return path
 }
 
-// A dropped folder is a UI gesture, not a Runtime attachment: the Runtime
-// input contract carries files, so the folder expands into the regular files
-// it contains and skips metadata/dependency trees that are never documents.
-func TestDroppedFolderExpandsIntoFiles(t *testing.T) {
+// A directory is never expanded into its contents: walking an arbitrary tree
+// would hand the Runtime credentials and dotfiles the person never chose.
+func TestDroppedFolderIsRejected(t *testing.T) {
 	SetLocale("zh")
 	t.Cleanup(func() { SetLocale("zh") })
 	a := testApp()
@@ -34,62 +32,69 @@ func TestDroppedFolderExpandsIntoFiles(t *testing.T) {
 
 	folder := t.TempDir()
 	writeAttachmentTestFile(t, folder, "notes.txt", "hello")
-	writeAttachmentTestFile(t, folder, "docs/readme.md", "# hi")
-	writeAttachmentTestFile(t, folder, ".git/config", "ignored")
-	writeAttachmentTestFile(t, folder, "node_modules/pkg/index.js", "ignored")
-	writeAttachmentTestFile(t, folder, "src/__pycache__/cache.pyc", "ignored")
+	writeAttachmentTestFile(t, folder, ".env", "SECRET=1")
+	writeAttachmentTestFile(t, folder, ".ssh/id_rsa", "PRIVATE")
 
 	a.addAttachmentPaths([]string{folder})
 
-	if len(a.attachments) != 1 {
-		t.Fatalf("attachments = %d, want one folder chip: %+v", len(a.attachments), a.attachments)
+	if len(a.attachments) != 0 {
+		t.Fatalf("attachments = %+v, want a dropped folder to add nothing", a.attachments)
 	}
-	folderAttachment := a.attachments[0]
-	if !folderAttachment.Folder || folderAttachment.Name != filepath.Base(folder) {
-		t.Fatalf("folder attachment = %+v, want the dropped folder", folderAttachment)
-	}
-	if len(folderAttachment.Children) != 2 {
-		t.Fatalf("folder children = %d, want 2: %+v", len(folderAttachment.Children), folderAttachment.Children)
-	}
-	got := []string{folderAttachment.Children[0].Name, folderAttachment.Children[1].Name}
-	if strings.Join(got, ",") != "notes.txt,readme.md" && strings.Join(got, ",") != "readme.md,notes.txt" {
-		t.Fatalf("folder child names = %v, want the two documents", got)
-	}
-	for _, att := range folderAttachment.Children {
-		if !att.Embedded || att.Data == "" {
-			t.Fatalf("outside-workspace file %q must be embedded: %+v", att.Name, att)
-		}
+	if !strings.Contains(a.status, "不支持拖入文件夹") {
+		t.Fatalf("status = %q, want the folder rejection notice", a.status)
 	}
 }
 
-// A folder drop stays bounded. The person can still drop specific files, so
-// the cap is a prefix budget rather than an unbounded attachment list.
-func TestDroppedFolderExpansionIsBounded(t *testing.T) {
+// Two files with the same base name must keep the path information that tells
+// them apart, for the prompt and for the composer chip.
+func TestDroppedSameNamedFilesKeepPathSuffixes(t *testing.T) {
 	SetLocale("zh")
 	t.Cleanup(func() { SetLocale("zh") })
+	workspace := t.TempDir()
 	a := testApp()
-	a.workspace = t.TempDir()
-	a.draftCwd = a.workspace
+	a.workspace = workspace
+	a.draftCwd = workspace
 
-	folder := t.TempDir()
-	for i := 0; i < nativeMaxFolderAttachmentFiles+5; i++ {
-		writeAttachmentTestFile(t, folder, filepath.Join("files", fmt.Sprintf("f%03d.txt", i)), "x")
+	first := writeAttachmentTestFile(t, workspace, "a/foo.jpg", "one")
+	second := writeAttachmentTestFile(t, workspace, "b/foo.jpg", "two")
+
+	a.addAttachmentPaths([]string{first, second})
+
+	if len(a.attachments) != 2 {
+		t.Fatalf("attachments = %d, want both files: %+v", len(a.attachments), a.attachments)
+	}
+	got := []string{a.attachments[0].Name, a.attachments[1].Name}
+	if strings.Join(got, ",") != "a/foo.jpg,b/foo.jpg" {
+		t.Fatalf("attachment names = %v, want path-qualified names", got)
+	}
+	if a.attachments[0].Path != first || a.attachments[1].Path != second {
+		t.Fatalf("attachment paths = %q, %q; want the dropped paths", a.attachments[0].Path, a.attachments[1].Path)
 	}
 
-	a.addAttachmentPaths([]string{folder})
+	blocks := attachmentContentBlocks(a.attachments)
+	if len(blocks) != 2 {
+		t.Fatalf("blocks = %+v, want both files", blocks)
+	}
+	if blocks[0].Name != "a/foo.jpg" || blocks[1].Name != "b/foo.jpg" {
+		t.Fatalf("block names = %q, %q; want path-qualified names", blocks[0].Name, blocks[1].Name)
+	}
+}
 
-	if len(a.attachments) != 1 || len(a.attachments[0].Children) != nativeMaxFolderAttachmentFiles {
-		t.Fatalf("attachments = %+v, want one folder chip with the %d-file cap", a.attachments, nativeMaxFolderAttachmentFiles)
-	}
-	wantToast := Tf("文件夹内文件较多，仅添加前 %d 个", nativeMaxFolderAttachmentFiles)
-	found := false
-	for _, toast := range a.toasts {
-		if toast.Text == wantToast {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("toasts = %+v, want the truncation notice %q", a.toasts, wantToast)
+// A unique file name stays a bare name: path qualification is only a
+// disambiguation for collisions.
+func TestDroppedUniqueFileNameStaysBare(t *testing.T) {
+	SetLocale("zh")
+	t.Cleanup(func() { SetLocale("zh") })
+	workspace := t.TempDir()
+	a := testApp()
+	a.workspace = workspace
+	a.draftCwd = workspace
+	file := writeAttachmentTestFile(t, workspace, "docs/notes.txt", "hello")
+
+	a.addAttachmentPaths([]string{file})
+
+	if len(a.attachments) != 1 || a.attachments[0].Name != "notes.txt" {
+		t.Fatalf("attachments = %+v, want the bare file name", a.attachments)
 	}
 }
 
@@ -130,59 +135,29 @@ func TestDroppedWorkspaceFilesStayLinked(t *testing.T) {
 	}
 }
 
-// A folder chip is flattened back into its files only when the prompt is
-// sent, so the Runtime receives files while the composer shows one attachment.
-func TestFolderAttachmentFlattensIntoFileBlocks(t *testing.T) {
+// Attachments are flattened into file content blocks when the prompt is sent.
+func TestFileAttachmentsFlattenIntoFileBlocks(t *testing.T) {
 	SetLocale("zh")
 	t.Cleanup(func() { SetLocale("zh") })
 	a := testApp()
 	a.workspace = t.TempDir()
 	a.draftCwd = a.workspace
-	folder := t.TempDir()
-	writeAttachmentTestFile(t, folder, "one.txt", "1")
-	writeAttachmentTestFile(t, folder, "two.md", "# 2")
-	a.addAttachmentPaths([]string{folder})
+	outside := t.TempDir()
+	writeAttachmentTestFile(t, outside, "one.txt", "1")
+	writeAttachmentTestFile(t, outside, "two.md", "# 2")
+	a.addAttachmentPaths([]string{
+		filepath.Join(outside, "one.txt"),
+		filepath.Join(outside, "two.md"),
+	})
 
 	blocks := attachmentContentBlocks(a.attachments)
 	if len(blocks) != 2 {
-		t.Fatalf("blocks = %+v, want the folder's two files", blocks)
+		t.Fatalf("blocks = %+v, want the two files", blocks)
 	}
 	for _, block := range blocks {
 		if block.Type != "resource" || block.Name == "" || block.Data == "" {
 			t.Fatalf("block = %+v, want an embedded file resource", block)
 		}
-	}
-}
-
-// The composer projects a dropped folder as one chip; its files stay nested
-// instead of flooding the attachment row.
-func TestDroppedFolderRendersAsOneChip(t *testing.T) {
-	SetLocale("zh")
-	t.Cleanup(func() { SetLocale("zh") })
-	a := testApp()
-	a.workspace = t.TempDir()
-	a.draftCwd = a.workspace
-	folder := t.TempDir()
-	writeAttachmentTestFile(t, folder, "inside-one.txt", "1")
-	writeAttachmentTestFile(t, folder, "inside-two.txt", "2")
-
-	tt := ui.NewTester(a.view, 1180, 760)
-	rect, ok := tt.Find("+")
-	if !ok {
-		t.Fatal("composer attachment button not rendered")
-	}
-	if taken := tt.DropFiles(rect.X+rect.W/2, rect.Y+rect.H/2, folder); !taken {
-		t.Fatal("the composer did not take the dropped folder")
-	}
-	name := filepath.Base(folder)
-	if !tt.HasText(name) {
-		t.Fatalf("the composer did not render the folder chip %q", name)
-	}
-	if !tt.HasText(Tf("%d 个文件", 2)) {
-		t.Fatal("the folder chip does not show its file count")
-	}
-	if tt.HasText("inside-one.txt") || tt.HasText("inside-two.txt") {
-		t.Fatal("the folder's files must stay nested in one chip")
 	}
 }
 

@@ -20,16 +20,17 @@ type sessionSnapshot struct {
 	TranscriptLoading    bool
 	// TranscriptOlderArmed keeps scroll-to-top paging armed across task
 	// switches; it is shell state, never Runtime state.
-	TranscriptOlderArmed bool
-	Running              bool
-	Status               string
-	AwaitingUserEcho     bool
-	LocalUserMessageID   string
-	UsageUsed            int
-	UsageSize            int
-	UsageCost            float64
-	UsageCurrency        string
-	UsageCache           *usageCacheProjection
+	TranscriptOlderArmed  bool
+	TranscriptOlderFailed bool
+	Running               bool
+	Status                string
+	AwaitingUserEcho      bool
+	LocalUserMessageID    string
+	UsageUsed             int
+	UsageSize             int
+	UsageCost             float64
+	UsageCurrency         string
+	UsageCache            *usageCacheProjection
 	// PromptToken is the send this task is waiting on; zero when none.
 	PromptToken    int64
 	ConfigOptions  []configOption
@@ -45,35 +46,36 @@ type sessionSnapshot struct {
 
 func (a *nativeApp) snapshotSession() sessionSnapshot {
 	return sessionSnapshot{
-		ID:                   a.currentSession,
-		Messages:             a.messages,
-		MessageIndex:         a.messageIndex,
-		PlanMessageID:        a.planMessageID,
-		PlanOpen:             a.planOpen,
-		StatusMessageID:      a.statusMessageID,
-		LocalMessageSeq:      a.localMessageSeq,
-		TranscriptNextCursor: a.transcriptNextCursor,
-		TranscriptLoading:    a.transcriptLoading,
-		TranscriptOlderArmed: a.transcriptOlderArmed,
-		Running:              a.running,
-		Status:               a.status,
-		AwaitingUserEcho:     a.awaitingUserEcho,
-		LocalUserMessageID:   a.localUserMessageID,
-		UsageUsed:            a.usageUsed,
-		UsageSize:            a.usageSize,
-		UsageCost:            a.usageCost,
-		UsageCurrency:        a.usageCurrency,
-		UsageCache:           a.usageCache,
-		PromptToken:          a.promptToken,
-		ConfigOptions:        a.configOptions,
-		ModelLabel:           a.modelLabel,
-		ModelValue:           a.modelValue,
-		ThinkingLabel:        a.thinkingLabel,
-		ThinkingValue:        a.thinkingValue,
-		Mode:                 a.mode,
-		AvailableModes:       a.availableModes,
-		Commands:             a.commands,
-		List:                 a.list,
+		ID:                    a.currentSession,
+		Messages:              a.messages,
+		MessageIndex:          a.messageIndex,
+		PlanMessageID:         a.planMessageID,
+		PlanOpen:              a.planOpen,
+		StatusMessageID:       a.statusMessageID,
+		LocalMessageSeq:       a.localMessageSeq,
+		TranscriptNextCursor:  a.transcriptNextCursor,
+		TranscriptLoading:     a.transcriptLoading,
+		TranscriptOlderArmed:  a.transcriptOlderArmed,
+		TranscriptOlderFailed: a.transcriptOlderFailed,
+		Running:               a.running,
+		Status:                a.status,
+		AwaitingUserEcho:      a.awaitingUserEcho,
+		LocalUserMessageID:    a.localUserMessageID,
+		UsageUsed:             a.usageUsed,
+		UsageSize:             a.usageSize,
+		UsageCost:             a.usageCost,
+		UsageCurrency:         a.usageCurrency,
+		UsageCache:            a.usageCache,
+		PromptToken:           a.promptToken,
+		ConfigOptions:         a.configOptions,
+		ModelLabel:            a.modelLabel,
+		ModelValue:            a.modelValue,
+		ThinkingLabel:         a.thinkingLabel,
+		ThinkingValue:         a.thinkingValue,
+		Mode:                  a.mode,
+		AvailableModes:        a.availableModes,
+		Commands:              a.commands,
+		List:                  a.list,
 	}
 }
 
@@ -92,6 +94,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.transcriptNextCursor = s.TranscriptNextCursor
 	a.transcriptLoading = s.TranscriptLoading
 	a.transcriptOlderArmed = s.TranscriptOlderArmed
+	a.transcriptOlderFailed = s.TranscriptOlderFailed
 	a.running = s.Running
 	a.status = s.Status
 	a.awaitingUserEcho = s.AwaitingUserEcho
@@ -125,6 +128,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
 	a.transcriptOlderArmed = true
+	a.transcriptOlderFailed = false
 	a.running = false
 	a.status = ""
 	a.awaitingUserEcho = false
