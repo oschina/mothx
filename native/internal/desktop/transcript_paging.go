@@ -237,6 +237,27 @@ func (a *nativeApp) retryOlderTranscript() {
 	a.loadOlderTranscript()
 }
 
+// clearTranscriptLoadingFor releases the paging loading flag for one session.
+// The visible task owns a.transcriptLoading; a background task's flag lives in
+// its cached snapshot. The global owner is cleared only when it is this
+// session, so a newer request for another task keeps its own loading state.
+func (a *nativeApp) clearTranscriptLoadingFor(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	if a.transcriptLoadingSession == sessionID {
+		a.transcriptLoadingSession = ""
+	}
+	if a.currentSession == sessionID {
+		a.transcriptLoading = false
+		return
+	}
+	if state, ok := a.sessionStates[sessionID]; ok {
+		state.TranscriptLoading = false
+		a.sessionStates[sessionID] = state
+	}
+}
+
 func (a *nativeApp) loadOlderTranscript() {
 	sessionID := a.currentSession
 	cursor := a.transcriptNextCursor
@@ -245,10 +266,17 @@ func (a *nativeApp) loadOlderTranscript() {
 	}
 	client := a.client()
 	if client == nil {
+		// No request can be sent, so mark the page failed and disarm the
+		// automatic fill. Otherwise every frame would call this function again
+		// while a short transcript stays at its end.
+		a.transcriptOlderFailed = true
+		a.transcriptOlderArmed = false
+		a.status = "尚未连接到 MothX ACP"
 		return
 	}
 	seq := atomic.AddInt64(&a.transcriptSeq, 1)
 	a.transcriptLoading = true
+	a.transcriptLoadingSession = sessionID
 	startReloadSeq := atomic.LoadInt64(&a.reloadSeq)
 	go func() {
 		raw, err := client.Call("mothx/session/history", map[string]any{
@@ -257,11 +285,23 @@ func (a *nativeApp) loadOlderTranscript() {
 			"limit":     transcriptPageSize,
 		})
 		a.dispatch(func() {
-			if seq != atomic.LoadInt64(&a.transcriptSeq) || startReloadSeq != atomic.LoadInt64(&a.reloadSeq) ||
-				a.currentSession != sessionID {
+			if seq != atomic.LoadInt64(&a.transcriptSeq) {
+				// A newer page request owns the loading flag. Only this response's
+				// session is stale when the newer request belongs to another task.
+				if a.transcriptLoadingSession != sessionID {
+					a.clearTranscriptLoadingFor(sessionID)
+				}
+				return
+			}
+			if startReloadSeq != atomic.LoadInt64(&a.reloadSeq) || a.currentSession != sessionID {
+				// The selection or connection moved on while this page was in
+				// flight. Clear the per-session flag so switching back cannot show
+				// a permanent loading line.
+				a.clearTranscriptLoadingFor(sessionID)
 				return
 			}
 			a.transcriptLoading = false
+			a.transcriptLoadingSession = ""
 			if err != nil {
 				a.transcriptOlderFailed = true
 				a.transcriptOlderArmed = false

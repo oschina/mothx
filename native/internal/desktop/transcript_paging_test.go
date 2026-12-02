@@ -101,7 +101,8 @@ func TestScrollingToTopRequestsOlderTranscript(t *testing.T) {
 }
 
 // A failed page is retried only by an explicit reader action, never by the
-// automatic short-transcript fill.
+// automatic short-transcript fill. The retry starts a fresh load and leaves
+// the automatic gate disarmed while that request owns the loading flag.
 func TestRetryOlderTranscriptClearsFailure(t *testing.T) {
 	a := testApp()
 	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
@@ -109,9 +110,57 @@ func TestRetryOlderTranscriptClearsFailure(t *testing.T) {
 	a.transcriptNextCursor = "cursor"
 	a.transcriptOlderFailed = true
 	a.transcriptOlderArmed = false
+	a.setClient(newACPClient(nil, nil, nil))
 	a.retryOlderTranscript()
 	if a.transcriptOlderFailed || a.transcriptOlderArmed {
 		t.Fatalf("retry state = failed:%v armed:%v, want a fresh disarmed retry", a.transcriptOlderFailed, a.transcriptOlderArmed)
+	}
+	if !a.transcriptLoading || a.transcriptLoadingSession != "s1" {
+		t.Fatalf("retry did not start a tracked load: loading=%v owner=%q", a.transcriptLoading, a.transcriptLoadingSession)
+	}
+}
+
+// Without a client the page cannot be requested. That must disarm the
+// automatic fill instead of retrying on every frame.
+func TestOlderTranscriptWithoutClientDisarmsAutoFill(t *testing.T) {
+	a := testApp()
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.currentSession = "s1"
+	a.transcriptNextCursor = "cursor"
+	a.transcriptOlderArmed = true
+	a.loadOlderTranscript()
+	if !a.transcriptOlderFailed || a.transcriptOlderArmed {
+		t.Fatalf("state = failed:%v armed:%v, want a disarmed failure", a.transcriptOlderFailed, a.transcriptOlderArmed)
+	}
+	if a.transcriptLoading {
+		t.Fatal("a request that was never sent must not stay loading")
+	}
+}
+
+// A response that lands after the person switched away clears the cached
+// loading flag of the session that requested it.
+func TestStaleOlderPageClearsCachedLoading(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s2"
+	a.sessionStates["s1"] = sessionSnapshot{ID: "s1", TranscriptLoading: true}
+	a.transcriptLoadingSession = "s1"
+	a.clearTranscriptLoadingFor("s1")
+	if a.sessionStates["s1"].TranscriptLoading {
+		t.Fatal("the background session stayed in loading state")
+	}
+	if a.transcriptLoadingSession != "" {
+		t.Fatalf("loading owner = %q, want cleared", a.transcriptLoadingSession)
+	}
+}
+
+// Restoring a snapshot whose loading flag belongs to an expired request must
+// not revive the loading line forever.
+func TestRestoreDropsStaleTranscriptLoading(t *testing.T) {
+	a := testApp()
+	a.transcriptLoadingSession = "s2"
+	a.restoreSession(sessionSnapshot{ID: "s1", TranscriptLoading: true, TranscriptOlderArmed: true})
+	if a.transcriptLoading {
+		t.Fatal("a stale loading flag was restored")
 	}
 }
 

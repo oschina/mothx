@@ -121,7 +121,11 @@ type nativeApp struct {
 	statusMessageID      string
 	transcriptNextCursor string
 	transcriptLoading    bool
-	transcriptSeq        int64
+	// transcriptLoadingSession names the session whose older-page request owns
+	// transcriptLoading. A response that arrives after the person switched away
+	// clears that session's cached loading flag instead of leaving it stuck.
+	transcriptLoadingSession string
+	transcriptSeq            int64
 	// transcriptOlderArmed gates scroll-to-top paging: it is cleared when
 	// an older page starts loading and set again once the list moves away
 	// from the top, so one scroll gesture loads one page.
@@ -348,6 +352,11 @@ func (a *nativeApp) setConn(state connState, errText string) {
 	}
 	a.conn = state
 	a.connErr = errText
+	if state == connReady {
+		// Paging may have been disarmed while no client was available. A ready
+		// connection makes the automatic fill usable again.
+		a.transcriptOlderFailed = false
+	}
 	if state == connFailed {
 		// The sidebar task tree is an ACP projection. Once the child cannot be
 		// started there will be no initial page, so keep the catalogs idle

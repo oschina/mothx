@@ -29,6 +29,9 @@ func (a *nativeApp) removeAttachment(i int) {
 		return
 	}
 	a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
+	// Removing the file that forced a path-qualified name lets the remaining
+	// attachment return to its bare name.
+	a.reconcileAttachmentNames()
 }
 
 func (a *nativeApp) send() {

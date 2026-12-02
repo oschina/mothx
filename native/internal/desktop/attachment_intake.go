@@ -28,23 +28,13 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 	}
 	embedded := embeddedAttachmentBytes(a.attachments)
 	known := make(map[string]bool, len(a.attachments))
-	usedNames := make(map[string]bool, len(a.attachments))
-	existingByBase := make(map[string][]string)
 	for _, existing := range a.attachments {
 		if existing.Path != "" {
 			known[existing.Path] = true
-			base := filepath.Base(existing.Path)
-			existingByBase[base] = append(existingByBase[base], existing.Path)
-		}
-		if existing.Name != "" {
-			usedNames[existing.Name] = true
 		}
 	}
 
-	// Resolve and validate the dropped entries first, so duplicate base names
-	// in one gesture can be detected before any name is chosen.
-	files := make([]string, 0, len(paths))
-	seen := make(map[string]bool, len(paths))
+	added := 0
 	for _, raw := range paths {
 		abs, err := filepath.Abs(raw)
 		if err != nil {
@@ -56,7 +46,9 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 			continue
 		}
 		if info.IsDir() {
-			a.status = "不支持拖入文件夹：" + filepath.Base(abs)
+			// A folder is never expanded: walking an arbitrary tree would hand
+			// the Runtime credentials and dotfiles the person never chose.
+			a.showToast(Tf("不支持拖入文件夹：%s", filepath.Base(abs)))
 			continue
 		}
 		if !info.Mode().IsRegular() {
@@ -64,50 +56,50 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 			a.status = "无法读取附件：" + filepath.Base(abs)
 			continue
 		}
-		if known[abs] || seen[abs] {
+		if known[abs] {
 			continue
 		}
-		seen[abs] = true
-		files = append(files, abs)
-	}
-	if len(files) == 0 {
-		return
-	}
-
-	// Group every path that shares a base name. When two files are both called
-	// foo.jpg, the attachment name becomes the shortest path suffix that keeps
-	// them distinct (for example a/foo.jpg and b/foo.jpg), so the Runtime and
-	// the transcript keep the path information the bare file name loses.
-	byBase := make(map[string][]string, len(files))
-	for base, existing := range existingByBase {
-		byBase[base] = append(byBase[base], existing...)
-	}
-	for _, abs := range files {
-		base := filepath.Base(abs)
-		byBase[base] = append(byBase[base], abs)
-	}
-
-	added := 0
-	for _, abs := range files {
-		base := filepath.Base(abs)
-		name := base
-		if group := byBase[base]; len(group) > 1 {
-			name = distinguishingPathName(abs, group)
-		}
-		if usedNames[name] {
-			name = filepath.ToSlash(abs)
-		}
-		entry, ok := a.buildAttachmentFile(abs, root, name, &embedded)
+		entry, ok := a.buildAttachmentFile(abs, root, filepath.Base(abs), &embedded)
 		if !ok {
 			continue
 		}
 		a.attachments = append(a.attachments, entry)
 		known[abs] = true
-		usedNames[name] = true
 		added++
 	}
 	if added > 0 {
+		// A collision can appear later than the first drop, so every attachment
+		// name is re-derived from the complete set. Adding b/foo.jpg renames the
+		// earlier foo.jpg to a/foo.jpg instead of leaving one ambiguous name.
+		a.reconcileAttachmentNames()
 		a.showToast(Tf("已添加 %d 个附件", added))
+	}
+}
+
+// reconcileAttachmentNames derives each attachment's display name from the
+// complete attachment set. Files that share a base name keep the shortest
+// distinguishing path suffix, including attachments added by an earlier drop,
+// so the prompt never contains two indistinguishable file names.
+func (a *nativeApp) reconcileAttachmentNames() {
+	groups := make(map[string][]string, len(a.attachments))
+	for _, f := range a.attachments {
+		if f.Path == "" {
+			continue
+		}
+		base := filepath.Base(f.Path)
+		groups[base] = append(groups[base], f.Path)
+	}
+	for i := range a.attachments {
+		f := &a.attachments[i]
+		if f.Path == "" {
+			continue
+		}
+		base := filepath.Base(f.Path)
+		if group := groups[base]; len(group) > 1 {
+			f.Name = distinguishingPathName(f.Path, group)
+			continue
+		}
+		f.Name = base
 	}
 }
 

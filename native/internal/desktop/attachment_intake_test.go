@@ -40,8 +40,15 @@ func TestDroppedFolderIsRejected(t *testing.T) {
 	if len(a.attachments) != 0 {
 		t.Fatalf("attachments = %+v, want a dropped folder to add nothing", a.attachments)
 	}
-	if !strings.Contains(a.status, "不支持拖入文件夹") {
-		t.Fatalf("status = %q, want the folder rejection notice", a.status)
+	wantToast := Tf("不支持拖入文件夹：%s", filepath.Base(folder))
+	found := false
+	for _, toast := range a.toasts {
+		if toast.Text == wantToast {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("toasts = %+v, want the folder rejection notice %q", a.toasts, wantToast)
 	}
 }
 
@@ -77,6 +84,38 @@ func TestDroppedSameNamedFilesKeepPathSuffixes(t *testing.T) {
 	}
 	if blocks[0].Name != "a/foo.jpg" || blocks[1].Name != "b/foo.jpg" {
 		t.Fatalf("block names = %q, %q; want path-qualified names", blocks[0].Name, blocks[1].Name)
+	}
+}
+
+// A collision that appears in a later drop renames the earlier attachment too,
+// so the composer never keeps an ambiguous bare name beside a qualified one.
+func TestSameNamedDropRenamesEarlierAttachment(t *testing.T) {
+	SetLocale("zh")
+	t.Cleanup(func() { SetLocale("zh") })
+	workspace := t.TempDir()
+	a := testApp()
+	a.workspace = workspace
+	a.draftCwd = workspace
+	first := writeAttachmentTestFile(t, workspace, "a/foo.jpg", "one")
+	second := writeAttachmentTestFile(t, workspace, "b/foo.jpg", "two")
+
+	a.addAttachmentPaths([]string{first})
+	if len(a.attachments) != 1 || a.attachments[0].Name != "foo.jpg" {
+		t.Fatalf("first drop = %+v, want the bare name", a.attachments)
+	}
+
+	a.addAttachmentPaths([]string{second})
+	if len(a.attachments) != 2 {
+		t.Fatalf("attachments = %d, want both drops", len(a.attachments))
+	}
+	got := []string{a.attachments[0].Name, a.attachments[1].Name}
+	if strings.Join(got, ",") != "a/foo.jpg,b/foo.jpg" {
+		t.Fatalf("attachment names = %v, want both names path-qualified", got)
+	}
+
+	a.removeAttachment(1)
+	if len(a.attachments) != 1 || a.attachments[0].Name != "foo.jpg" {
+		t.Fatalf("after removing the collision = %+v, want the bare name restored", a.attachments)
 	}
 }
 

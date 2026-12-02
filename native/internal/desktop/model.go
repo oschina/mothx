@@ -203,6 +203,7 @@ func (a *nativeApp) resetTranscript() {
 	a.list = ui.ListState{}
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
+	a.transcriptLoadingSession = ""
 	a.transcriptOlderArmed = true
 	a.transcriptOlderFailed = false
 	a.statusMessageID = ""

@@ -93,6 +93,11 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.localMessageSeq = s.LocalMessageSeq
 	a.transcriptNextCursor = s.TranscriptNextCursor
 	a.transcriptLoading = s.TranscriptLoading
+	if a.transcriptLoading && a.transcriptLoadingSession != s.ID {
+		// The cached flag belongs to an earlier request that is no longer the
+		// one in flight, so restoring it would show a permanent loading line.
+		a.transcriptLoading = false
+	}
 	a.transcriptOlderArmed = s.TranscriptOlderArmed
 	a.transcriptOlderFailed = s.TranscriptOlderFailed
 	a.running = s.Running
