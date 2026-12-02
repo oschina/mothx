@@ -461,6 +461,8 @@ make npm-publish-all
 make npm-publish-pre
 ```
 
+发布脚本会自动重试 registry 校验超时和 `npm publish` 的网络错误；可通过 `NPM_PUBLISH_RETRIES`、`NPM_PUBLISH_RETRY_DELAY_MS`（发布重试）以及 `NPM_REGISTRY_RETRIES`、`NPM_REGISTRY_TIMEOUT_MS`（registry 校验）调整。
+
 用户可以通过 npm 安装:
 
 ```bash

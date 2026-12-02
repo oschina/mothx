@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-const https = require('https');
 const fs = require('fs');
 const path = require('path');
+const { checkPackageVersion, getProxyUrl, proxyLogValue } = require('./lib/npm-registry');
 
 const repoRoot = path.resolve(__dirname, '..');
 const pkgPath = process.argv[2]
@@ -15,15 +15,13 @@ function readPackageJSON(file) {
 }
 
 function checkPackage(name, version) {
-  const url = `${registry}/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
-  return new Promise((resolve) => {
-    https.get(url, (res) => {
-      res.resume();
-      resolve({ name, version, ok: res.statusCode === 200, status: res.statusCode });
-    }).on('error', (err) => {
-      resolve({ name, version, ok: false, error: err.message });
-    });
-  });
+  return checkPackageVersion(registry, name, version, { retryNotFound: true }).then((result) => ({
+    name,
+    version,
+    ok: result.exists,
+    status: result.status,
+    error: result.error,
+  }));
 }
 
 async function main() {
@@ -32,6 +30,11 @@ async function main() {
   const entries = Object.entries(deps).sort(([a], [b]) => a.localeCompare(b));
   if (entries.length === 0) {
     throw new Error(`${pkgPath} has no optionalDependencies`);
+  }
+
+  const proxyUrl = getProxyUrl();
+  if (proxyUrl) {
+    console.log(`Using proxy ${proxyLogValue(proxyUrl)}`);
   }
 
   const results = await Promise.all(entries.map(([name, version]) => checkPackage(name, version)));

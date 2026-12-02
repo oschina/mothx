@@ -2,9 +2,19 @@
 
 const childProcess = require('child_process');
 const fs = require('fs');
-const http = require('http');
-const https = require('https');
 const path = require('path');
+const {
+  checkPackageVersion,
+  getProxyUrl,
+  isRetryableError,
+  proxyLogValue,
+  sleep,
+} = require('./lib/npm-registry');
+
+const PUBLISH_RETRIES = Number(process.env.NPM_PUBLISH_RETRIES) || 4;
+const PUBLISH_RETRY_DELAY_MS = Number(process.env.NPM_PUBLISH_RETRY_DELAY_MS) || 5000;
+const POST_FAILURE_CHECK_ATTEMPTS = Number(process.env.NPM_PUBLISH_CHECK_ATTEMPTS) || 3;
+const POST_FAILURE_CHECK_DELAY_MS = Number(process.env.NPM_PUBLISH_CHECK_DELAY_MS) || 2000;
 
 function usage() {
   console.error('Usage: npm-publish-if-needed.js [--tag <tag>] [--registry <url>] <package-dir> [-- <npm publish args>]');
@@ -66,139 +76,47 @@ function readPackageJSON(packageDir) {
   return pkg;
 }
 
-function packageVersionURL(registry, name, version) {
-  return `${registry}/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
-}
-
-function getProxyUrl() {
-  return process.env.all_proxy || process.env.ALL_PROXY ||
-         process.env.https_proxy || process.env.HTTPS_PROXY ||
-         process.env.http_proxy || process.env.HTTP_PROXY || '';
-}
-
-function proxyLogValue(proxyUrl) {
-  try {
-    const proxy = new URL(proxyUrl);
-    proxy.username = '';
-    proxy.password = '';
-    return proxy.toString();
-  } catch {
-    return '<invalid proxy URL>';
-  }
-}
-
-const REQUEST_TIMEOUT_MS = 30000;
-
-function requestStatus(url) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const proxyUrl = getProxyUrl();
-    const headers = {
-      Accept: 'application/json',
-      'User-Agent': 'mothx-release-script',
-      Host: parsed.host,
-    };
-
-    if (!proxyUrl) {
-      // No proxy: direct request
-      const client = parsed.protocol === 'http:' ? http : https;
-      const req = client.get(parsed, { headers }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      });
-      req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error(`Timed out checking ${url}`)));
-      req.on('error', reject);
-      return;
-    }
-
-    const proxy = new URL(proxyUrl);
-    const isHttps = parsed.protocol === 'https:';
-
-    if (!isHttps) {
-      // HTTP over proxy: send full URL to proxy
-      const req = http.request({
-        hostname: proxy.hostname,
-        port: proxy.port || (proxy.protocol === 'https:' ? 443 : 80),
-        method: 'GET',
-        path: url,
-        headers,
-      }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      });
-      req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error(`Timed out checking ${url}`)));
-      req.on('error', reject);
-      req.end();
-      return;
-    }
-
-    // HTTPS over proxy: use CONNECT tunnel
-    const connectReq = http.request({
-      hostname: proxy.hostname,
-      port: proxy.port || 8080,
-      method: 'CONNECT',
-      path: `${parsed.hostname}:${parsed.port || 443}`,
-      headers: {
-        Host: `${parsed.hostname}:${parsed.port || 443}`,
-      },
-    });
-
-    connectReq.on('connect', (res, socket) => {
-      if (res.statusCode !== 200) {
-        socket.destroy();
-        reject(new Error(`Proxy CONNECT failed with status ${res.statusCode}`));
-        return;
-      }
-
-      const req = https.request({
-        hostname: parsed.hostname,
-        port: parsed.port || 443,
-        method: 'GET',
-        path: parsed.pathname + parsed.search,
-        socket,
-        agent: false,
-        headers,
-      }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      });
-      req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error(`Timed out checking ${url}`)));
-      req.on('error', reject);
-      req.end();
-    });
-
-    connectReq.setTimeout(REQUEST_TIMEOUT_MS, () => connectReq.destroy(new Error(`Timed out connecting to proxy`)));
-    connectReq.on('error', reject);
-    connectReq.end();
-  });
-}
-
-async function packageVersionExists(registry, name, version) {
-  const url = packageVersionURL(registry, name, version);
-  const status = await requestStatus(url);
-  if (status === 200) {
-    return true;
-  }
-  if (status === 404) {
-    return false;
-  }
-  throw new Error(`Failed to check ${name}@${version}: HTTP ${status}`);
-}
-
-function publishPackage(packageDir, tag, registry, extraArgs) {
+function runPublish(packageDir, tag, registry, extraArgs) {
   const npmCmd = process.env.NPM || 'npm';
   const args = ['publish', '--tag', tag, '--registry', registry, ...extraArgs];
-  const result = childProcess.spawnSync(npmCmd, args, {
+  return childProcess.spawnSync(npmCmd, args, {
     cwd: packageDir,
-    stdio: 'inherit',
+    stdio: ['inherit', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    maxBuffer: 10 * 1024 * 1024,
     env: process.env,
   });
+}
 
-  if (result.error) {
-    throw result.error;
+function printOutput(result) {
+  if (result.stdout) {
+    process.stdout.write(result.stdout);
   }
-  if (result.status !== 0) {
-    process.exit(result.status);
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
+}
+
+function isRetryablePublishFailure(result) {
+  const output = `${result.stdout || ''}\n${result.stderr || ''}`;
+  if (/(E401|E403|E404|ENEEDAUTH|EPUBLISHCONFLICT|EUNSUPPORTEDPROTOCOL)/i.test(output)) {
+    return false;
+  }
+  const errorCodes = output.match(/npm (?:ERR!|error) code (\w+)/gi) || [];
+  for (const line of errorCodes) {
+    const code = line.split(/\s+/).pop();
+    if (isRetryableError({ code })) {
+      return true;
+    }
+  }
+  return /ETIMEDOUT|ECONNRESET|ECONNREFUSED|ESOCKETTIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|socket hang up|network timeout|request to .* failed|Gateway Timeout|Service Unavailable|Bad Gateway|Too Many Requests|HTTP 429|HTTP 5\d\d/i.test(output);
+}
+
+async function versionExists(registry, name, version, options) {
+  try {
+    return await checkPackageVersion(registry, name, version, options);
+  } catch (err) {
+    return { exists: false, error: err.message || String(err) };
   }
 }
 
@@ -212,13 +130,45 @@ async function main() {
     console.log(`  use [proxy ${proxyLogValue(proxyUrl)}]`);
   }
 
-  if (await packageVersionExists(args.registry, pkg.name, pkg.version)) {
+  const initialCheck = await versionExists(args.registry, pkg.name, pkg.version);
+  if (initialCheck.exists) {
     console.log(`  Skipping ${label}: already published`);
     return;
   }
+  if (initialCheck.error && initialCheck.status !== 404) {
+    console.error(`  Warning: could not verify ${label} (${initialCheck.error}); attempting publish anyway`);
+  }
 
-  console.log(`  Publishing ${label} with tag ${args.tag}...`);
-  publishPackage(args.packageDir, args.tag, args.registry, args.publishArgs);
+  for (let attempt = 1; attempt <= PUBLISH_RETRIES; attempt += 1) {
+    console.log(`  Publishing ${label} with tag ${args.tag} (attempt ${attempt}/${PUBLISH_RETRIES})...`);
+    const result = runPublish(args.packageDir, args.tag, args.registry, args.publishArgs);
+    if (result.error) {
+      throw result.error;
+    }
+    printOutput(result);
+    if (result.status === 0) {
+      return;
+    }
+
+    // npm can time out after the upload succeeded, so check before retrying.
+    const published = await versionExists(args.registry, pkg.name, pkg.version, {
+      attempts: POST_FAILURE_CHECK_ATTEMPTS,
+      delayMs: POST_FAILURE_CHECK_DELAY_MS,
+      retryNotFound: true,
+    });
+    if (published.exists) {
+      console.log(`  ${label} was published despite the error above; continuing`);
+      return;
+    }
+
+    if (!isRetryablePublishFailure(result) || attempt >= PUBLISH_RETRIES) {
+      process.exit(result.status || 1);
+    }
+
+    const delay = PUBLISH_RETRY_DELAY_MS * attempt;
+    console.error(`  Publish of ${label} failed (${result.status}); retrying in ${delay}ms (attempt ${attempt}/${PUBLISH_RETRIES})...`);
+    await sleep(delay);
+  }
 }
 
 main().catch((err) => {
