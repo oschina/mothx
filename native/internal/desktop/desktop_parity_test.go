@@ -607,6 +607,26 @@ func TestWorkspacePickerProjectsRecentDirectories(t *testing.T) {
 	}
 }
 
+func TestWorkspacePickerDisabledWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.workspace = "/work/project"
+	a.draftCwd = "/work/project"
+	a.recentWorkspaces = []string{"/work/alpha"}
+	tt := ui.NewTester(a.view, 1180, 760)
+	button, ok := tt.AccessByRole(ui.RoleMenuButton, "project")
+	if !ok {
+		t.Fatalf("workspace menu button missing: %q", tt.Texts())
+	}
+	if !button.Disabled {
+		t.Fatal("workspace picker must be disabled while a session is being created")
+	}
+	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	if menu := tt.Menu(); len(menu) != 0 {
+		t.Fatalf("disabled workspace picker opened a menu: %q", menu)
+	}
+}
+
 func TestApplyWorkspaceChoiceRespectsRunningSession(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"

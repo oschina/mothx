@@ -219,6 +219,46 @@ func TestNewChatUnsetsDraftUntilPicked(t *testing.T) {
 	}
 }
 
+func TestNewChatRefusedWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.currentSession = "s1"
+	a.workspace = "/work/current"
+	a.draftCwd = "/work/current"
+	a.draft = "unsent"
+	if a.newChat() {
+		t.Fatal("new chat must be refused while a session is being created")
+	}
+	if a.currentSession != "s1" || a.workspace != "/work/current" ||
+		a.draftCwd != "/work/current" || a.draft != "unsent" {
+		t.Fatalf("refused new chat mutated the shell: session=%q workspace=%q draftCwd=%q draft=%q",
+			a.currentSession, a.workspace, a.draftCwd, a.draft)
+	}
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("refused new chat status = %q", a.status)
+	}
+}
+
+func TestWorkspaceChoiceRejectedWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.workspace = "/work/captured"
+	a.draftCwd = "/work/captured"
+	a.applyWorkspaceChoice("/work/other")
+	if a.workspace != "/work/captured" || a.draftCwd != "/work/captured" {
+		t.Fatalf("workspace changed while creating a session: workspace=%q draftCwd=%q",
+			a.workspace, a.draftCwd)
+	}
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("rejected workspace choice status = %q", a.status)
+	}
+	a.status = ""
+	a.chooseWorkspace()
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("choose workspace must reject while creating: %q", a.status)
+	}
+}
+
 func TestHomeNavStartsNewDraftWithoutChangingDirectory(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"

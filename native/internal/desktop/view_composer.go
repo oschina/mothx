@@ -97,7 +97,7 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 								}
 							}
 						}
-					}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7)
+					}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.creatingSession)
 					workspaceBtn.Tooltip(T("已打开会话时修改会话工作目录；否则选择下一个新会话目录"))
 					ui.Spacer(c)
 					a.expertMenu(c, p)
