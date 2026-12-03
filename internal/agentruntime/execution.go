@@ -78,6 +78,10 @@ type ExecutionRuntime struct {
 	terminalPrepared      bool
 	terminalEventRecorded bool
 	facts                 executionFacts
+	// fileEffectBaselines 保存每个 durable run 的 cwd 基线快照（有界、异步采集），
+	// 终态后差分写入会话文件效果台账；纯追溯投影，不参与终态语义。
+	fileEffectMu        sync.Mutex
+	fileEffectBaselines map[string]*fileEffectBaseline
 	leaseBinding          *session.RuntimeLeaseBinding
 	// leaseRelease is the Runtime-owned reference acquired when the local
 	// execution registration succeeds. It keeps the lease alive across an

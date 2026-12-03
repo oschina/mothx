@@ -1,3 +1,6 @@
+//go:build !windows
+
+// 进程组信号（syscall.Kill）仅 unix 可用；Windows 上跳过本进程集成测试文件。
 package agentruntime
 
 import (
