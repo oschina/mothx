@@ -318,7 +318,7 @@ func (a *App) buildAgentManager() (*agent.AgentManager, error) {
 
 // managerToolGroupPolicy projects the TUI's capability flags for the shared
 // Runtime reconciliation. The Runtime resolves the effective mode and any
-// forced team/Router capability itself.
+// forced team capability itself.
 func (a *App) managerToolGroupPolicy() agentruntime.ToolGroupPolicy {
 	if a == nil {
 		return agentruntime.ToolGroupPolicy{}

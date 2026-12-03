@@ -149,13 +149,13 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-v4-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. `router` is not a valid default: Router binds one or more external ACP worker profiles to one session, so it is entered through activation (`/router`) rather than a global default |
+| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. Legacy `router` values from older builds are treated as `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
 | `enablePlanTool` | bool | `true` | Register the built-in `plan` tool |
 | `enableArtifact` | bool | `false` | Allow TUI/CLI sessions to publish generated artifacts |
-| `enableACPArtifact` | bool | `false` | Allow Desktop/ACP sessions to publish generated artifacts |
+| `enableACPArtifact` | bool | `false` | Allow Native/ACP sessions to publish generated artifacts |
 | `imageGeneration` | object | *(disabled)* | Standalone image-generation tool settings |
 | `maxContextTokens` | int | `0` (auto) | Override maximum context token count |
 | `contextFiles` | object | *(see below)* | Context file loading settings |
@@ -704,9 +704,10 @@ Default run mode:
 | `yolo` | Full access mode — all tools auto-execute |
 | `os` | Shell-only mode — exposes Bash with YOLO-level approval behavior and no sandbox; high-risk protections still apply |
 
-`router` is a valid session execution mode but not a valid `defaultMode`: it binds one or more external ACP workers per session, so enter it with `/router <id>[,<id>...]` (TUI) or `mothx --router --acp-agent <id>[,<id>...]`. If `defaultMode` is set to `router` anyway, it is treated as `plan` rather than failing: a default resolves before any worker is bound, and `plan` is the read-only projection of that intent, so the fallback never widens the tool surface to full access.
-
-> **Status: beta (preview) mode.** Router is still an evaluation feature. Its tool surface, profile schema, and lifecycle may change in any release without a compatibility migration path, and it is deliberately excluded from `defaultMode`. Use it to try external ACP workers on a scratch session, and do not depend on it for unattended or production workflows.
+`router` was a beta session mode that bound external ACP workers per session;
+the mode has been removed. A legacy `defaultMode` of `router` is normalized to
+`plan` rather than failing: `plan` is the read-only projection of that intent,
+so the fallback never widens the tool surface to full access.
 
 ```json
 { "defaultMode": "yolo" }
@@ -742,7 +743,7 @@ Set to `false` to disable it (e.g., if you prefer the agent not to use structure
 
 ### enableArtifact / enableACPArtifact
 
-Artifact publishing is opt-in and independently configured for terminal and ACP/Desktop sessions. Enabling one does not enable the other.
+Artifact publishing is opt-in and independently configured for terminal and ACP/Native sessions. Enabling one does not enable the other.
 
 ```json
 {
@@ -835,7 +836,7 @@ See [Skills System](skills.md) for directory precedence and activation commands.
 
 ### skillHub
 
-Online skill marketplace settings used by `/skillhub` and the Desktop/WebUI skill browser. Built-in market definitions are used when `markets` is omitted.
+Online skill marketplace settings used by `/skillhub` and the Native/WebUI skill browser. Built-in market definitions are used when `markets` is omitted.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1175,7 +1176,7 @@ In --print mode:
 
 ### worktree
 
-Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeManager`). Worktrees live under `<data-dir>/worktrees` by default and are registered in the sessions database, so TUI/CLI, ACP/Desktop, and sub-agents share the same registry.
+Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeManager`). Worktrees live under `<data-dir>/worktrees` by default and are registered in the sessions database, so TUI/CLI, ACP/Native, and sub-agents share the same registry.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1184,16 +1185,6 @@ Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeMana
 | `startCommand` | string | `""` | Default command stored for a worktree and run after create/reset |
 | `perChildSubagents` | bool | `false` | Run every sub-agent in its own isolated worktree |
 | `esm` | bool | `false` | ESM worker/critic/audit roles share one worktree per objective |
-
-An external ACP worker honors the worktree resolved by `AgentManager` (an
-explicit child worktree or `perChildSubagents`) instead of falling back to the
-session directory. Its `fs/*` and `terminal/*` bridges are rooted in that
-worktree, and terminal completion records a bounded change-set snapshot
-(base/head revision, changed paths, patch, untracked content, digest) with the
-durable child history. The Router lead applies a selected snapshot through
-`subagent_integrate`, which uses one Runtime-owned exclusive base-workspace
-lane; it never copies the mutable child worktree. A git apply conflict is
-returned as evidence, and an already-applied snapshot digest is idempotent.
 
 ```json
 {
@@ -1205,57 +1196,11 @@ returned as evidence, and an already-applied snapshot digest is idempotent.
 }
 ```
 
-Create, list, reset, and remove worktrees with [`mothx worktree`](cli-reference.md#worktree---isolated-git-worktrees), or the equivalent ACP/Desktop controls.
-
-### acpAgents
-
-`acpAgents` is the global allowlist of external ACP coding agents MothX may use as Router workers. MothX never auto-discovers agents and never accepts a command or endpoint from a model tool call. A local profile's `command[0]` may be an absolute path or a bare command resolved through `PATH` at launch, and launch never runs a shell string. A remote profile selects one administrator-configured `url`.
-
-> **Status: beta (preview) mode.** Router is still an evaluation feature, and so are the `acpAgents` profiles that feed it: the fields below may change in any release without a compatibility migration path. Configure a profile to evaluate an external worker, not as a production integration contract.
-
-```json
-{
-  "acpAgents": [
-    {
-      "id": "codex",
-      "title": "Codex ACP",
-      "model": "gpt-5-codex",
-      "transport": "stdio",
-      "command": ["codex-acp"],
-      "enabled": true,
-      "environment": ["OPENAI_API_KEY"],
-      "terminal": false,
-      "maxConcurrentChildren": 1,
-      "permissionPolicy": "auto_allow_once",
-      "driver": "generic-acp",
-      "mcpBridge": "auto",
-      "capabilityOverrides": {"promptAudio": false}
-    }
-  ]
-}
-```
-
-- `id` is the only value exposed to the model. `command` is an argv array; `command[0]` may be an absolute path or a bare command resolved through `PATH` at launch (launch never goes through a shell).
-- `model` is the external Agent's own model ID, not a MothX provider/model selection. Runtime applies it when it creates the worker session, using the standard ACP `configOptions` model option (`category: "model"`). If the worker advertises only the deprecated `models`/`session/set_model` wire, Runtime falls back to it. Leave `model` empty (or omit it) to keep the third-party Agent's default behavior. A configured model must be one the worker offers; otherwise delegation fails with the available choices instead of silently running a different model. On `session/resume`, an Agent that returns no option catalog keeps the model already stored in its remote session.
-- `transport` is `stdio` (default) for a local ACP process, or `websocket` / `http` for the ACP remote transport. Remote profiles require `url` and must not set `command` or `environment`; the URL must use `ws://`/`wss://` or `http://`/`https://` accordingly and must not embed credentials. MothX supports cookie-based session affinity, HTTP/2 (required for `https://` endpoints), and the connection/session-scoped SSE streams from the ACP RFD. No endpoint authentication flow is implemented. An `http://` endpoint is intended only for trusted local development.
-- `environment` lists variable **names**; values are read from `env.json` or the process environment at launch and are never shown to the model or written to events.
-- `role` and `write_scope` belong to each delegation, not the profile. The model may supply `role` as an optional semantic hint (default: `investigate`) and `write_scope` as optional task metadata used by the prompt, audit, and overlap checks. Neither is a filesystem sandbox: an external ACP Agent runs its own tools, so MothX cannot confine its writes to a declared directory. Use a Runtime-managed per-child worktree plus `delegate_worker_mgr(action=integrate)` when isolated write work matters.
-- `roles` and `writeRoots` are deprecated settings-compatibility fields. Older `settings.json` files containing them still load, but the values are ignored and are no longer exposed by the TUI, Runtime catalog, WebUI, or Desktop. They no longer authorize or restrict a role.
-- `terminal` (default `false`) opts the profile into the client-owned ACP terminal bridge. When enabled, the remote Agent may ask MothX to run an argv command; MothX runs it through the shared workspace sandbox and process-group containment with a bounded output buffer. Terminal authentication and URL authentication are not implemented. Enable this only for an Agent executable you already trust to choose commands.
-- `maxConcurrentChildren` is `1` by default and bounded at `8`. Read-only Router workers may use this ceiling concurrently; the Runtime reuses one initialized ACP connection for multiple isolated remote sessions in the same profile/workdir. A Registry-backed connection advertises `fs.writeTextFile` as part of its capability union even when the first task is read-only, while each session's handler still requires a write-role task with a non-empty `write_scope`. An `implement` worker that runs in a Runtime-managed per-child worktree may coexist with readers because it cannot write the base workspace. A base-workspace writer (including `delegate_worker_mgr(action=integrate)`) is exclusive in both directions, so the Runtime rejects it while any other external worker is live and rejects new readers while it is active. Use `delegate_worker_mgr(action=wait, handle: ...)` for each read-only fan-out result.
-- `allowParallelBaseWorkspaceWrites` is `false` by default and relaxes that last exclusivity for write-role workers that target the session workspace instead of a managed per-child worktree. It is explicit executable trust, not a performance default: an external ACP Agent runs its own tools, so MothX cannot confine its writes to the declared `write_scope`, and two workers can still touch the same file. Enable it only when the tasks partition the workspace by module, and set `maxConcurrentChildren` above one, because the ceiling still applies. The Runtime still refuses a parallel writer whose declared `write_scope` overlaps a live base writer, since that overlap is statically visible. `mothx doctor` reports the opt-in, and the `/router` panel exposes it as "Parallel workspace writes". Per-child worktrees plus `subagent_integrate` remain the safer default.
-- `permissionPolicy` is `auto_allow_once` or `auto_reject` for Router; `interactive` profiles cannot be activated as Router workers. MothX only selects a one-time option the remote Agent actually offered and never auto-selects `allow_always`/`reject_always`.
-- `driver` selects the ACP flavor (default `generic-acp`). A flavor may describe verified protocol quirks (permission option shape, update normalization, config-option naming) but must never grant authorization, sandbox policy, concurrency, or a capability the Agent did not advertise. Unknown values fall back to `generic-acp`, so adding a new flavor does not require a settings migration. Real interop on 2026-11-10 (OpenCode 2.0.16 and codex-acp 0.16.0) showed `generic-acp` already describes both agents and their loopback MCP bridge handshake; no flavor is required.
-- `mcpBridge` is `auto` (default) or `off`. `auto` injects the Runtime's loopback HTTP worker bridge (`worker_mgr(context|report|ask)`) into a local stdio worker's `session/new|load|resume`; `off` disables injection. Any other value is rejected by profile validation, and empty/whitespace still means `auto`. Remote profiles and containers that cannot reach host loopback project `mcpBridge=unreachable` and run without the bridge. Bridge failure never blocks a task.
-- `capabilityOverrides` can only tighten the resolved capability set: every value must be `false` and keys must be canonical capability names (`sessionResume`, `sessionLoad`, `sessionClose`, `sessionFork`, `additionalDirectories`, `promptImage`, `promptAudio`, `promptEmbeddedContext`, `mcpHttp`, `mcpSse`, `mcpStdio`, `fsReadText`, `fsWriteText`, `terminal`, `modelConfigOption`, `thoughtStream`, `nativeSubagents`). A `true` value is rejected because it would widen authority. Resolved capabilities and every degradation are stored on `session_child_runs` and shown in child metadata.
-
-Edit `acpAgents` either in `settings.json` or from the TUI `/router` panel, which lists profiles with their Runtime-resolved eligibility and can add, edit, delete, and activate one. The WebUI Settings → Router Worker page (`PATCH /api/acp/profiles`) and Desktop Settings → Router Workers (`mothx/manage/acp/profiles/patch`) expose the narrower behavior-metadata edit (`model`, `driver`, `mcpBridge`, `capabilityOverrides`); they never accept argv, URLs, environment names, or trust flags. An empty `model` patch resets the profile to the worker's default. The panel writes only through the shared configuration owner, so an invalid candidate set (empty `command[0]` for stdio, missing/mismatched remote `url`, duplicate ID, inline secret value) is rejected before anything is stored. Activate Router with `t` in the panel, `/router <id>[,<id>...]` in the TUI, the Router button in the WebUI or Desktop composer, or `mothx --router --acp-agent <id>[,<id>...]`. The first profile is the default target and the ordered list is the session-bound allowlist; Runtime validates every profile and records the matching non-blocking strategy per profile. Activation requires an idle session whose source is not forced to yolo, and persists the selection plus Router mode through the normal session replay entries. The TUI/CLI never read profile argv or start the worker themselves.
-
-**Trust boundary:** choosing a local profile means trusting that executable with the session working directory, the environment variables you allowlisted, and any network access it chooses. Choosing a remote profile means trusting that endpoint with the task, declared workspace roots, and any content MothX sends through the negotiated filesystem or terminal bridges. Router's read-only tool list constrains MothX's own lead, not the external Agent. Run `mothx doctor` to validate profile shape, driver/bridge/override fields, loopback `tcp4` bindability, and local executable availability without launching or connecting to anything.
+Create, list, reset, and remove worktrees with [`mothx worktree`](cli-reference.md#worktree---isolated-git-worktrees), or the equivalent ACP/Native controls.
 
 ### maintenance
 
-Runtime-owned background housekeeping. These are not user automation tasks: MothX schedules them through the shared cron lifecycle, and they stay out of the cron views in the Web UI and Desktop, the `/api/cron` management surface, and the `cron` tool.
+Runtime-owned background housekeeping. These are not user automation tasks: MothX schedules them through the shared cron lifecycle, and they stay out of the cron views in the Web UI and Native, the `/api/cron` management surface, and the `cron` tool.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

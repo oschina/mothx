@@ -351,8 +351,6 @@ type App struct {
 	// next /reload rather than being mutated behind an active session.
 	mcpMgr mcpMgrState
 
-	// /router panel is the sole TUI surface for editing the global `acpAgents`
-
 	// /btw side-question floating layer
 	btwOpen       bool
 	btwActive     bool   // a /btw sub-agent is currently running
@@ -1970,10 +1968,10 @@ func (a *App) finalizeForShutdown() {
 	if !a.waitForRunFinalization(5 * time.Second) {
 		a.shutdownTimedOut = true
 	}
-	// A Router activation is a Runtime write (session reload + binding + mode).
-	// Cancel it and wait briefly so it cannot race Runtime.Close/database
-	// shutdown after the UI returns. The reload itself is not context-aware, so
-	// the wait is bounded rather than dependent on cancellation alone.
+	// Cancel an in-flight run and wait briefly so it cannot race
+	// Runtime.Close/database shutdown after the UI returns. The reload itself is
+	// not context-aware, so the wait is bounded rather than dependent on
+	// cancellation alone.
 	if a.run != nil {
 		a.finalizeAbortedRun()
 		run := a.run

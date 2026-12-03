@@ -65,9 +65,8 @@ Welcome to the MothX Documentation Center!
 | **🔄 Workflows** | JavaScript DSL for multi-phase, parallel, multi-agent orchestration |
 | **💻 IDE Ready** | ACP protocol for VS Code, Zed, JetBrains — native editor integration |
 | **🌐 Serve** | OpenAI Chat/Responses APIs, Web UI, MCP, approvals, and durable background runs |
-| **🖥️ Desktop** | Electron ACP client with chat, approvals, artifacts, Expert Teams, and knowledge bases — no Serve process |
 | **📚 Knowledge Bases** | Rebuildable, read-only directory indexes queried through a standard Knowledge MCP server |
-| **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Desktop, and sub-agents |
+| **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Native, and sub-agents |
 | **📱 Messaging** | WeChat, Feishu, and WebSocket event streams with durable sessions |
 | **🤝 Multi-Agent** | Async sub-agents with `--multi-agent`, blocking delegation with `--delegate`, and A2A master mode |
 | **🎨 Rich TUI** | Markdown rendering, syntax highlighting, thinking display, tool modals, multiline input |
@@ -86,7 +85,6 @@ Welcome to the MothX Documentation Center!
 - [Features Overview](features-overview.md) — Multi-provider, sandbox, sessions, skills, and more
 - [Expert Teams](expert-teams.md) — Reusable lead identities and member teams
 - [Native Desktop Client](native.md) — primary self-drawn Go desktop app (pure ACP)
-- [Desktop Client (deprecated)](desktop.md) — legacy Electron ACP desktop app
 - [Knowledge Bases](knowledge-bases.md) — Index a directory and search it through MCP
 
 ### 🎯 Use Cases
@@ -686,7 +684,7 @@ mothx acp --multi-agent
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search tools |
 | `--browser` | - | false | Enable browser automation |
-| `--artifact` | - | false | Enable generated artifact publishing for Desktop/ACP |
+| `--artifact` | - | false | Enable generated artifact publishing for Native/ACP |
 | `--permission-timeout` | - | `5m` | Approval timeout for `session/request_permission` (Go duration; env `MOTHX_ACP_PERMISSION_TIMEOUT`) |
 | `--question-timeout` | - | `5m` | Question timeout for ACP question requests (Go duration; env `MOTHX_ACP_QUESTION_TIMEOUT`) |
 
@@ -715,10 +713,10 @@ ACP uses JSON-RPC 2.0 over stdio and follows the ACP v1 schema. MothX-specific b
 | `mothx/session/draft-config-options` | Read the initial config options for a new-session draft |
 | `mothx/session/setTitle` | Set a session title |
 | `mothx/session/setWorkDir` | Change a session working directory |
-| `mothx/session/setMeta` | Set canonical session metadata used by Desktop/WebUI |
+| `mothx/session/setMeta` | Set canonical session metadata used by Native/WebUI |
 | `mothx/session/listAll` | List sessions across all working directories |
 | `mothx/session/delete` | Delete a session (alias of `session/delete`) |
-| `mothx/projects/list` | List Desktop/WebUI projects |
+| `mothx/projects/list` | List Native/WebUI projects |
 | `mothx/projects/create` | Create a project |
 | `mothx/projects/rename` | Rename a project |
 | `mothx/projects/delete` | Delete a project |
@@ -774,10 +772,11 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 |------|------|
 | `mothx/requestQuestion` | Multiple-choice question request; clients return `{ "answer": "option text" }`. Pre-initialize replay uses the legacy `_mothx/request_question` name. |
 | `_mothx/session_event` | MothX runtime status, turn, context-compaction, retry, and artifact events |
+| `mothx/database/integrity` | Server notification (feature key `databaseIntegrity`): the outcome of a startup session database integrity check that finished after the handshake. `params.kind` is `index_repaired`, `index_unrepaired`, `corrupt`, or `check_failed`; the Runtime has already done what it can, so the client only informs the user |
 
 ### Management projections
 
-`mothx/manage/*` is an additive, capability-gated projection of shared Runtime and Serve services. Desktop uses it instead of reading `settings.json`, the sessions database, or Serve configuration directly.
+`mothx/manage/*` is an additive, capability-gated projection of shared Runtime and Serve services. Native uses it instead of reading `settings.json`, the sessions database, or Serve configuration directly.
 
 | Group | Methods |
 |-------|---------|
@@ -790,7 +789,7 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 | Experts | `experts/list`, `experts/get`, `experts/create`, `experts/update`, `experts/delete` |
 | Knowledge bases | `knowledge-bases/*` (list, get, create, update, delete, scan, status, query, mcp/apply, runs, sources, schedule, clear) |
 
-Responses and logs mask provider keys and sensitive headers. Management calls never make Desktop the owner of session, run, credential, or scheduling state.
+Responses and logs mask provider keys and sensitive headers. Management calls never make a client the owner of session, run, credential, or scheduling state.
 
 ## MCP Server Integration
 
@@ -948,7 +947,7 @@ Source: https://mothx.net/en/architecture.md
 
 ![MothX Architecture Overview](assets/image/architecture-en.webp)
 
-> All entry points (TUI, CLI, WebUI/Serve, Desktop/ACP, and messaging channels) feed one front-end-neutral Agent Runtime, which owns sessions, runs, decisions, input/content, attachments/artifacts, MCP, skills, and policy resolution, and reuses one core Agent loop plus the provider abstraction, SQLite sessions, sandbox, stats, memory, and workflow infrastructure.
+> All entry points (TUI, CLI, WebUI/Serve, Native/ACP, and messaging channels) feed one front-end-neutral Agent Runtime, which owns sessions, runs, decisions, input/content, attachments/artifacts, MCP, skills, and policy resolution, and reuses one core Agent loop plus the provider abstraction, SQLite sessions, sandbox, stats, memory, and workflow infrastructure.
 
 
 ## Project Structure
@@ -958,7 +957,6 @@ mothx/
 ├── agent/                       # Public SDK types (Agent, Provider, Builder)
 ├── bootstrap/                   # Public SDK wiring into internal implementations
 ├── cmd/mothx/                   # CLI entry point and subcommands
-├── desktop/                     # Electron desktop client (pure ACP projection; deprecated)
 ├── native/                      # Primary desktop client: pure-Go MyGo app (pure ACP projection)
 ├── ui/                          # Svelte Web UI embedded into Serve
 ├── internal/
@@ -1027,7 +1025,7 @@ and Session infrastructure:
 ### 0. Shared Agent Runtime
 
 The Agent Runtime is the single boundary between front ends and the Agent Core.
-TUI, CLI, WebUI/API, Desktop/ACP, WeChat/Feishu, Cron, ESM, and A2A adapters decode
+TUI, CLI, WebUI/API, Native/ACP, WeChat/Feishu, Cron, ESM, and A2A adapters decode
 their own protocol and project events; they do not own execution semantics.
 
 - **Construction:** `SessionRuntime.BuildAgent`, `BuildTransientAgent`, and
@@ -1114,7 +1112,7 @@ HTTP, messaging, A2A, stdio) and output target.
 #### Execution Flow
 
 ```
-User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio / Desktop)
+User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
     │
     ▼
 ┌───────────────┐
@@ -1535,7 +1533,7 @@ external applications can embed an Agent without depending on internal packages.
 
 ### 7. Shared Agent Runtime and Agent Loop
 
-All running modes (TUI, CLI, WebUI/Serve, Channels, A2A, ACP, Desktop) reuse the
+All running modes (TUI, CLI, WebUI/Serve, Channels, A2A, ACP) reuse the
 same Agent Runtime and Agent loop. Adapters differ only in protocol decoding and
 event projection. Resource ownership, run lifecycle, decisions, and policy live
 in the Runtime so behavior cannot drift between entry points.
@@ -1547,6 +1545,13 @@ in the Runtime so behavior cannot drift between entry points.
 Source: https://mothx.net/en/changelog.md
 
 # Changelog
+
+## Unreleased
+
+### 🐛 Bug Fixes
+
+- **TUI execution correctness and lifecycle hardening.** System-initiated work (`/systeminit`, `/compact`, ESM automatic continuations) now goes through the shared `SubmissionCoordinator` and execution admission instead of calling the Agent directly, so it can no longer replace a queued prompt's event stream; `/compact` also takes the session execution lease in Serve and channels. Answering the last pending question resumes the durable run from `waiting_for_question`, strict numeric parsing no longer turns `1abc` into option 1, and the custom-input option enters a real free-text flow. Tool approvals no longer silently cancel queued follow-up prompts. Multi-line pastes that start with a command name are submitted as prompt text rather than executed. `/clear` is view-only: it resets the TUI transcript rendering without cancelling runs, discarding the agent, resetting usage, or dropping pending attachments and active skills. Session-load decision recovery is owned by the shared Runtime and uses durable execution facts, so opening a session cannot terminalize another live process's pending approvals/questions; decision registration rolls back when the pending record cannot be persisted. `/reload` shares the bounded shutdown path (ESM abort, run finalization, print-queue drain) and, on a shutdown timeout, never closes databases or spawns the reload child on top of an in-flight write. Clipboard image reads run asynchronously with a deadline and discard results that arrive after a session switch. Background-run replay attributes messages by RunID through the canonical EventStore instead of transcript-length heuristics, mailbox-wake projections verify the session identity, and editor Up/Down navigate wrapped visual lines before falling back to input history.
+- **Configuration safety and dialog polish.** The `/env` dialog no longer overwrites a corrupt or unreadable `env.json` with an empty configuration: load failures block saving and offer an explicit back-up-and-rebuild path. `/cron enable|disable|run` now surface update failures instead of printing success. Model and environment dialogs are fully translated, and stale online-model discovery results are dropped by fetch generation.
 
 ## v1.3.109
 
@@ -1562,6 +1567,9 @@ Source: https://mothx.net/en/changelog.md
 - **New Gitee/Moark Model: `hy4`**
   - Added `hy4` to the `gitee` and `moark` providers: a reasoning model with a 1M context window and text-only input, using the `deepseek-v4.1` reasoning-effort scale with no default max_tokens.
 
+- **New Gitee/Moark Model: `step-5`**
+  - Added `step-5` to the `gitee` and `moark` providers: StepFun's flagship reasoning model with a 1M-token context window, a 64K-token output ceiling, and text+image+video input. Thinking strength uses the verified `reasoning_effort` parameter with StepFun's documented `low`/`medium`/`high`/`xhigh`/`max` scale (MothX's `minimal` folds onto `low`); Step 5 always reasons, so an explicit off leaves the endpoint's default enabled mode.
+
 - **New Xiaomi MiMo Token Plan Model: `mimo-v2.6-pro-ultraspeed`**
   - Added `mimo-v2.6-pro-ultraspeed` to all three MiMo token-plan channels (`xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`, `xiaomi-token-plan-sgp`). The faster variant of `mimo-v2.6-pro` keeps a 1M-token context window, a 128K-token maximum output, reasoning support, and multimodal (`text,image`) input.
 
@@ -1571,22 +1579,34 @@ Source: https://mothx.net/en/changelog.md
 - **New Volcengine Model: `glm-5.4`**
   - Added `glm-5.4` to all three Volcengine providers — `volcengine`, `volcengine-agentplan`, and `volcengine-codingplan` — with a 1M context window, reasoning support, and text+image input; it sends no default max_tokens, so the provider default applies.
 
+- **New Gitee/Moark Model: `glm-5.4`**
+  - Added `glm-5.4` to the `gitee` and `moark` providers: a reasoning model with a 1M context window, text+image input, and a 131,072-token output ceiling.
+
+- **New Gitee/Moark Model: `mimo-v2.6-pro-ultraspeed`**
+  - Added `mimo-v2.6-pro-ultraspeed` to the `gitee` and `moark` providers: the faster variant of `mimo-v2.6-pro` keeps a 1M-token context window, a 128K-token maximum output, reasoning support, and multimodal (`text,image`) input.
+
 - **The Tencent Cloud plan now exposes only `hy4` and `hy4-flash`.**
   - The `tencent-hy-plan` and `tencent-hy-plan-anthropic` presets now list `hy4` and `hy4-flash` instead of `hy3`. `hy4` is text-only and `hy4-flash` accepts text and images; both support reasoning, carry a 1M context window, and keep a 65,536-token output ceiling.
 
 - **The Alibaba Cloud Token Plan preset now targets the Qwen AI endpoint and a refreshed catalog.**
   - `alibaba-token-plan` now uses `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1` and ships `auto`, `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash`, and `glm-5.3` instead of the previous Qwen/Kimi/DeepSeek/GLM/MiniMax list. The Qwen and DeepSeek entries accept text and image input with a 1M context window, `qwen4-max` uses the native Qwen thinking switch, and `glm-5.3` keeps a 131,072-token output ceiling. The built-in `bailian` vendor adapter also detects the new domain automatically.
 
-- **DeepSeek sessions can use native conversation titles.** When the resolved provider targets `api.deepseek.com`, the first model request of a titleless session now opts into DeepSeek's in-band `title` extension across the Chat Completions, Responses, and Anthropic Messages protocols. Agent Core captures the returned title (or falls back to the first user message when a refusal or error omits it), and the shared Runtime persists it once as an `auto` session title. Serve publishes `title_updated`; TUI, CLI, WebUI/API, ACP/Desktop, channels, and the public SDK all reuse the same Runtime path, so no adapter gains a second title request or generator. Serve keeps its existing separate title call for providers without the extension.
+- **DeepSeek sessions can use native conversation titles.** When the resolved provider targets `api.deepseek.com`, the first model request of a titleless session now opts into DeepSeek's in-band `title` extension across the Chat Completions, Responses, and Anthropic Messages protocols. Agent Core captures the returned title (or falls back to the first user message when a refusal or error omits it), and the shared Runtime persists it once as an `auto` session title. Serve publishes `title_updated`; TUI, CLI, WebUI/API, ACP/Native, channels, and the public SDK all reuse the same Runtime path, so no adapter gains a second title request or generator. Serve keeps its existing separate title call for providers without the extension.
 
 - **MothX Native closes the remaining Desktop parity gaps and fixes background layering.** Native now projects the canonical `subagent` lifecycle events into inline child cards, a per-session live roster (bounded at 200, running children kept) with a running/total header count and failure dot, and re-reads the authoritative `mothx/subagent/list` on terminal events and session load; background teams keep updating their own cached session. Plans carry the Runtime's `mothx.dev` title/note annotation into the side panel, card, and export; a collapsed streaming thought shows a compact live tail preview; tool text/diff ingestion is bounded like Desktop (20k/40k chars). Appearance gains the app-wide/home-only background scope with a readable theme veil, the launch quick-start scratch directory plus recent-directory picker history in the composer workspace menu, and automatic rollback when a user-selected runtime binary fails to start or initialize. Acceptance renders over a busy photo-like background caught and fixed a paint-order bug (MyGo paints absolute children above flow siblings, so the background layer hid the whole shell); negative ZIndex layering plus pixel-probe and headless regressions now pin image/veil/shell order in both themes and scopes.
 - **MothX Native matches Desktop's New Task directory contract and completes elicitation forms.** A New Task draft no longer inherits the previous directory: it stays unset until the native picker (or a worktree action) supplies one, the shell asks at creation and again at send time, and cancelling keeps the draft instead of sending into an unknown cwd; the launch quick-start scratch remains the only no-ask default. While the draft has no directory, the provider/model menu is projected from `mothx/manage/providers/list` (configured providers first, catalog order kept, draft > existing > default preference) because `draft-config-options` requires a cwd. Multi-property `elicitation/create` schemas now render one input/enum field per property and answer with content keyed by property name; single-property and replayed object-enum schemas keep working, and an empty form declines.
 
 ### ♻️ Runtime and Architecture
 
+- **The startup SQLite integrity check no longer blocks a large session database.** `internal/db` ran `PRAGMA quick_check` before the database could be used, and on a large store that scan dominated startup: a 1.24 GB `sessions.db` kept `mothx acp` from answering `initialize` for about 17 seconds, almost all of it re-verifying the trigram search index. The open now waits at most one second for the verdict and otherwise keeps the check running in the background, so the same database starts in about one second. Nothing about the verdict changed: a stale secondary index is rebuilt, table damage is never touched, and `MOTHX_SQLITE_QUICK_CHECK=sync` restores the fully blocking check (`async` never waits; `off` still skips it). Because a background verdict can no longer fail the open, it is reported instead: the TUI shows a notice, one-shot commands print it, and ACP sends the additive `mothx/database/integrity` notification (feature key `databaseIntegrity`), which Native renders as a system line for damage and for an index it could not rebuild. A schema migration that fails while the check is still running waits for the verdict first, so a damaged database fails the open instead of being backed up and rebuilt, and closing a connection interrupts the check instead of waiting for it.
+
 - **ACP worker capabilities are now a typed, resolved model.** `internal/agentruntime/workerdriver` owns `WorkerCapabilities`, an explicit `generic-acp` adapter, and the profile ∩ advertised ∩ policy resolver; business code reads capabilities instead of probing raw `agentCapabilities` maps. Profiles gain optional `driver`, `mcpBridge`, and tighten-only `capabilityOverrides`. Resolved capabilities, degradations, and bridge state are persisted on `session_child_runs` (migration 58) and projected in child metadata. `mothx doctor` now checks loopback `tcp4` bindability and profile driver/bridge/override validity. `internal/architecture` guards the workerdriver leaf boundary and forbids driver-identity branches in business code. Real interop on 2026-11-10 verified OpenCode 2.0.16 and codex-acp 0.16.0 against the loopback bridge (OpenCode produced a real `worker_mgr` finding, codex-acp completed the MCP handshake); both were described by `generic-acp`, so no unverified flavor was added.
 
 ### 🐛 Bug Fixes
+
+- **MothX Native keeps the model chosen in a new-task draft.** Choosing a model in the composer before the first message could still start the run on another model: the draft menu and model picker sent a raw model ID to `session/set_config_option`, while that option's value is provider-qualified. A raw ID that itself contains slashes (aggregator gateways such as Magpie expose `vendor/model`) was then read as a provider qualifier and switched the session to another provider/model, or failed and left the previous (default) model. Draft provider/model options now always project the canonical `provider/model` value, the picker qualifies its selection, and a late no-directory provider projection can no longer overwrite the directory-aware draft options after a workspace was picked.
+
+- **Models whose IDs contain slashes load again on aggregator providers.** A session bound to a gateway such as `magpie` that exposes upstream models as `vendor/model` (for example `mygensou/deepseek/deepseek-v4.1-flash` with the gateway's "Provider Name" option enabled) could not be loaded after a restart: the stored model ID was read as a `provider/model` qualifier and rejected with `model "mygensou/deepseek/deepseek-v4.1-flash" belongs to provider "mygensou", current provider is "magpie"`. Provider/model resolution is now split by meaning: persisted bindings, derived-role models, and runtime catalog refreshes resolve raw model IDs without interpreting slashes, while the ACP `model` config option resolves `provider/model` explicitly. An aggregate model keeps its upstream prefix (`magpie/openai/gpt-4o` stays on Magpie), a genuine `provider/model` value still switches providers (`openai/gpt-4o` selects the OpenAI provider), and a foreign provider prefix is still rejected. This also avoids letting an aggregate model named `openai/gpt-4o` hide a real `openai` provider selection.
 
 - **Gateway-hosted MiMo models replay `reasoning_content` with tool calls.** MiMo requires an assistant message that carries `tool_calls` to replay its `reasoning_content` on the next request. The requirement was previously detected only from the `xiaomimimo` base URL, so `mimo-*` models served by aggregators (B.AI, Gitee/Moark, OpenRouter, ...) could omit the field when the session had no recorded reasoning. MiMo model IDs are now recognized too, even when the gateway catalog does not list the model, and replayed assistant messages receive an empty `reasoning_content` placeholder when no reasoning was recorded.
 
@@ -1594,7 +1614,15 @@ Source: https://mothx.net/en/changelog.md
 
 - **MothX Native run and transport reliability fixes.** Session load and session-list responses now carry a connection generation, so a slow or failed load for a session the user already left cannot clear another session or reuse its cached transcript, and a session-list refresh requested while one is in flight is re-queued instead of silently dropped. The ACP client stores its child pointer atomically, bounds ordinary requests with a 5-minute deadline (`session/prompt` stays unbounded), and closes the child through the owned `os.Process` handle so a reused PID cannot be killed. Stale provider/draft-config responses are ignored after reconnect, and SkillHub icon fetches reject loopback/private/link-local targets at both URL validation and dial time. Native feature packages gained guard tests, and a cross-module wire test now executes the real management handlers and checks that every Native response key still matches the Runtime contract.
 
+- **MothX Native ACP transport and connection lifecycle fixes.** The ACP client now owns its child's stdout/stderr pipes and lets the reader drain them before pending calls fail, so a response the Runtime writes just before exiting is no longer lost (it was lost in about a third of exits on a multi-core machine). A line longer than the reader accepts fails the connection and goes through the normal restart path instead of silently leaving a live child that nothing reads. Connection attempts are serialized: a request that arrives while another attempt is still handshaking supersedes it, a superseded attempt's failure can no longer turn a healthy connection into an error card or schedule a restart, and a replaced child is always stopped instead of outliving its connection with the Runtime scheduler still running in it.
+
+- **MothX Native transcript and prompt fixes.** Live text chunks always append, so a code fence or a repeated token is no longer corrupted by a prefix heuristic; a history replay is merged into the task's cached transcript instead of appending a second copy of every turn that streamed live while the task was open. A prompt's completion and failure apply only to the task it was sent from, so a long run that ends after the user switched tasks no longer marks the open task idle or writes into its transcript, and a cancelled run's late answer cannot end the run that followed it. A session created from a draft no longer pulls the shell back when the person already opened another task, and a failed send returns the unsent text and attachments to an empty composer instead of losing them. Pending decision cards close when their run ends, an attachment without a caption can be sent as it can on Desktop, and reconnecting while a diagnosis is running no longer leaves the button busy.
+
+- **MothX Native settings and management fixes.** Saving application settings keeps the exact text of approval and path entries: an allow prefix such as `go ` is no longer widened to `go`, and an untouched list is no longer reported as changed. MCP arguments round-trip through a quote-aware field instead of being split on whitespace, so an argument that contains a space survives an edit. Embedded attachments stay under the Runtime's 10 MiB request limit; a larger prompt used to wait forever for an answer that never came. Superseded provider, cron, and knowledge-base actions release their busy flags instead of leaving buttons disabled until the panel was reopened, connection diagnostics carry identifiers rather than Chinese display text, and the native release workflow injects the version into the symbol the binary reads.
+
 - **TUI queued prompts now have one scheduler and a stable session binding.** The TUI no longer keeps a second queue/scheduler next to Runtime's `SubmissionCoordinator`: every interactive prompt is registered synchronously before the run starts, prompts staged during the first-session bootstrap are flushed into the coordinator once the session activates, slash commands are rejected while busy instead of being queued and sent to the model as text, and staged attachments stay with the prompt that owned them. A session change retires the old coordinator and clears its projections, so a queued prompt can never run in a different session.
+
+- **Opening the Cron panel no longer errors before a provider is configured.** The ACP scheduler needs a resolved provider to execute jobs, so `mothx/manage/cron/list` previously answered `-32000 "cron runtime prerequisites are unavailable"` even though `initialize` advertised `manageCron`, and the panel showed an error card instead of an empty list. The list now answers an empty job array with `ready: false` and a `cron_unavailable` reason, and the panel shows an empty state with a hint; create, update, and delete still fail until a provider is configured.
 
 ## v1.3.108
 
@@ -1638,7 +1666,7 @@ Source: https://mothx.net/en/changelog.md
 
 - **Toggling default-off switches in the TUI `/settings` panel now sticks.** The panel cycled optional booleans through an "auto" (`nil`) state, but `config.LoadSettings()` materializes a missing value from `DefaultSettings`, so the first toggle wrote `nil` and reloaded as the default `false`. `webSearch.enabled` (and the same-shaped `imageGeneration.enabled` and `enableArtifact`) could therefore never be turned on from the TUI. Each toggle now flips the effective value and always persists an explicit boolean.
 - **Activating a Router ACP profile no longer freezes the TUI.** Activation previously ran `SessionRuntime.ActivateRouter` inline on the Bubble Tea update loop, so the Runtime's pre-activation session reload and the binding/mode writes blocked input, rendering, and cancellation for the whole reload — seconds on a large `sessions.db`. Activation now runs as a `tea.Cmd`: the update loop stays responsive, the panel shows an in-flight state, other panel keys and concurrent submissions are rejected until the result lands, and the adapter applies the Runtime-resolved mode and tool surface only through the completion message. Runtime remains the sole owner of validation, the idle fence, source policy, persistence, and write ordering.
-- **A Router session can now spawn an external ACP worker.** The lead agent was only registered into the `AgentManager` when the adapter's multi-agent, delegate, or workflow capability was enabled, but Router mode installs the same delegation surface without any of those flags. Every spawn therefore failed with `create sub-agent: parent agent agent-master not found`, so a correctly configured and activated worker was never reached. The Runtime now owns the decision through `ManagerBackedToolsEnabled`, which counts Router alongside the ordinary capabilities, and every entry point (TUI, CLI, WebUI/API, ACP/Desktop) registers the lead through it. The TUI, WebUI, and ACP tool-group synchronization also resolve the mode from the Runtime instead of the adapter's own field, so a resumed or freshly activated Router session installs the Router delegation surface rather than the wrong one, and a Router session in ACP/Desktop gets the session-scoped manager its per-session worker binding requires.
+- **A Router session can now spawn an external ACP worker.** The lead agent was only registered into the `AgentManager` when the adapter's multi-agent, delegate, or workflow capability was enabled, but Router mode installs the same delegation surface without any of those flags. Every spawn therefore failed with `create sub-agent: parent agent agent-master not found`, so a correctly configured and activated worker was never reached. The Runtime now owns the decision through `ManagerBackedToolsEnabled`, which counts Router alongside the ordinary capabilities, and every entry point (TUI, CLI, WebUI/API, ACP/Native) registers the lead through it. The TUI, WebUI, and ACP tool-group synchronization also resolve the mode from the Runtime instead of the adapter's own field, so a resumed or freshly activated Router session installs the Router delegation surface rather than the wrong one, and a Router session in ACP/Native gets the session-scoped manager its per-session worker binding requires.
 - **Manager creation and tool-group synchronization after activation now have one Runtime entry point.** TUI, CLI, WebUI/API, ACP, and channels each open-coded the same "decide whether a manager is needed, build or reuse it, then install/remove the manager-backed tool groups" sequence, so a newly activated Router session could install `delegate_subagent` without a manager that owned the session (or reuse a stale manager after an expert transition). `SessionRuntime.ReconcileManagerBackedTools` now owns that whole decision: it applies the shared capability predicate (including a bound team and Router), builds only when required or explicitly rebuilt, preserves the current handle when construction fails, and reconciles the tool groups against the exact returned manager. Adapters supply only their capability policy, current handle, and construction factory; the TUI/CLI keep a manager for root-agent, ESM, and cron bookkeeping through an explicit `RequireManager` policy rather than a second implementation.
 - **The TUI `/browser` command now actually enables browser automation.** The command previously only mutated the TUI-local tool registry, so the browser tool was silently removed again as soon as the first prompt created and bound a session: the shared Runtime reloaded its resources from the stale capability state and unregistered the tool before the Agent was built. The command now goes through the Runtime's own capability path, so the tool, its skill prompt, and the persisted session capability stay one fact. The Runtime also keeps the browser capability consistent across build, attach, capability updates, and resource refresh, and a browser toggle applied before the first prompt is persisted onto the session that prompt creates, so reopening that session keeps browser support enabled.
 - **MCP servers no longer require a client restart, and a remote server pinned to an older protocol revision now connects.** Registering or editing an MCP server previously only wrote `mcp.json`, so the change reached the Agent only after a full client restart; the TUI `/mcpmgr` panel, the Serve Web UI `/api/mcp` endpoint, and the ACP `mothx/manage/mcp/set` method now reconnect the affected servers in place through the shared Runtime. MCP tools are owned by their server, so a reconnect replaces exactly that server's tool surface and removes the tools of a server that was deleted or disabled, without disturbing other servers' tools or the built-in ones. A run that is already in flight keeps the tool set it froze at build time, and the change applies to the next run. A failed reload leaves the previous working configuration connected instead of tearing it down. The protocol negotiation also no longer requires the newest revision: a server that answers `initialize` with `2025-06-18`, `2025-03-26`, or `2024-11-05` is accepted, and the `MCP-Protocol-Version` header is only sent for the revisions that define it. An unknown revision is still refused rather than falsely claimed as compatible.
@@ -1657,6 +1685,10 @@ Source: https://mothx.net/en/changelog.md
 - **A Draft created outside `/chat` survives the workbench remount.** Workbench hydration is now a one-shot startup step instead of re-reading `localStorage` whenever the lazily loaded Chat view mounts. A new Draft created from Sidebar/Sessions before the 300 ms persistence debounce fired could previously be replaced by the older stored layout; the in-memory workbench is now authoritative once the app has started, while a newly opened page still inherits the shared last layout. Browser and unit regression tests cover the remount and delayed-hydration paths.
 
 - **Session content writes now have one authority, and split stores are repairable without data loss.** Every transcript write — messages, tool results, mode/thinking/title changes, and conversation turn boundaries — now resolves the persisted `sessions.content_store` instead of trusting this handle's in-memory mode, so a process that opened a session before another process migrated it adopts the committed event log instead of writing into the retired SQLite transcript or raising a false `session was modified by another process`. Opening a session is read-only: it no longer retires legacy payload rows, flips the store, or resets the log; legacy duplicate rows are removed only by a fenced, coverage-checked retire under a content lease, after a post-flip grace window. Rows a legacy build appends after the flip are detected as a split store and preserved. `mothx doctor` reports split sessions and, separately, sessions whose event-store turn boundaries address no matching turn marker (content lost before the event log owned it: those turns still read but cannot be forked, and `doctor` says so instead of reporting a clean store). `mothx doctor --repair-session-content [all|SESSION_ID]` adopts the uncovered delta, translates turn boundaries, and then retires the covered duplicate idempotently; `--json` reports per-session results. Architecture guards now reject a second content-store router, an open that reaches a store mutation, and any write branch on the in-memory mode. **Upgrade every MothX binary together and restart every running process (TUI, serve, and Desktop's bundled `mothx acp`) before repairing.** A mixed-build window cannot be prevented from the new build, but it no longer loses content: the new build keeps both stores until the repair entry adopts the difference.
+
+- **MothX Native's Linux window no longer shows a second title bar, or a transparent shadow ring around the page.** The client asked for a hidden title bar, so on Wayland GTK decorated the window itself — an invisible header bar that drew its client-side shadow and border around the page, so the window resized from just outside it — while some window managers still added their own decoration, and the app-drawn title bar was then drawn on top of both. A Linux window is now frameless with the GTK shadow off: a Wayland compositor is told the app decorates itself and adds no title bar, GTK draws no client-side decoration, and the app draws the only one. A frameless Linux window resizes from its outermost 5 px, so the drawn controls and drag area now keep that strip clear (the bar is 5 px taller and the window controls sit inside it) instead of having clicks on the minimize, maximize, and close buttons resize the window. macOS and Windows keep their existing hidden-title-bar behavior; the bar also reserves its own bottom rule, which previously overlapped macOS's controls by a pixel.
+
+- **MothX Native inline images and artifact previews no longer overflow or collapse.** Inline chat images stay at or below their intrinsic size and are bounded by the available bubble/card width, and image blocks carried by assistant messages now render at all. With the plan panel open the transcript column gets a definite height, so virtualized rows no longer collapse or clip image content. Artifact previews fit inside the window without upscaling, the home logo shows in full, and the app background veil is skipped at zero opacity.
 
 ## v1.3.107
 
@@ -1794,7 +1826,7 @@ Source: https://mothx.net/en/changelog.md
 
 - **Rotating a bound channel session preserves its durable directory.** Rotation inherits the existing session's persisted cwd instead of falling back to the platform default, and its fenced compare-and-set compares canonical paths so an equivalent stored form such as a trailing separator still succeeds while a real concurrent change is rejected.
 - **Feishu tool-image cleanup is concurrency-safe.** Each delivery materializes images beneath a unique private temporary directory and removes the whole directory on every exit path, preventing parallel runs from collecting one another's files and leaving no image bytes behind in the work directory.
-- **Session EventStore migration has one unified entry point.** Migrating an old session to the EventStore used to happen only from `SessionRuntime.BindSession`, so entry points that assemble sessions directly — ACP/Desktop, channels, ESM, and background runs — left old sessions on the legacy SQLite transcript and kept new sessions on the `sqlite` content store. `BindSession`, `AttachSessionResources`, and `Builder.Build` now call the same migration entry point, `Manager.MigrateToEventStore`, with no per-site wrapper or special handling: an existing session is exported to the session-scoped EventStore and a new one is flipped to it regardless of which adapter opened it, with no divergence in content ownership. The entry is now safe to call unconditionally — while another owner is running the session it is a successful no-op instead of an attach-blocking error, the self-consistent legacy store keeps serving, and a later idle attach completes the migration; only corrupt or unreplayable legacy data fails closed.
+- **Session EventStore migration has one unified entry point.** Migrating an old session to the EventStore used to happen only from `SessionRuntime.BindSession`, so entry points that assemble sessions directly — ACP/Native, channels, ESM, and background runs — left old sessions on the legacy SQLite transcript and kept new sessions on the `sqlite` content store. `BindSession`, `AttachSessionResources`, and `Builder.Build` now call the same migration entry point, `Manager.MigrateToEventStore`, with no per-site wrapper or special handling: an existing session is exported to the session-scoped EventStore and a new one is flipped to it regardless of which adapter opened it, with no divergence in content ownership. The entry is now safe to call unconditionally — while another owner is running the session it is a successful no-op instead of an attach-blocking error, the self-consistent legacy store keeps serving, and a later idle attach completes the migration; only corrupt or unreplayable legacy data fails closed.
 - **Stopping a session no longer fails while its run is terminalizing.** A terminal write that failed after the durable Run entered the committed `terminalizing` window left its row in a state only a terminal transition may advance, yet the Web UI stop path still tried to force `terminalizing` -> `cancelling`, which the run store rejects — so the request returned `persist run cancellation: invalid session run transition "terminalizing" -> "cancelling"` and the run looked permanently uncancellable. `ExecutionRuntime.CancelDurable` and the shutdown cancel path now detect a prepared/terminalizing terminal transaction, skip the illegal cancelling write, accept the cancellation (still cancelling the loop), and restart the prepared terminal write when its retry had stopped, so an interrupted run can still reach a terminal state.
 - **Appending to a session's EventStore is no longer quadratic in transcript size.** EventStore appends used to re-read the whole log several times per batch — a health inspection, an idempotency scan, a next-sequence scan, and a commit-time validity scan — so append cost grew with the session's accumulated content (512 entries: 3.8 ms → 178 ms per batch, 5.7 s cumulative) while the legacy SQLite path stayed flat. The health gate now trusts the process-local append-state cache whenever it is fresh for the current physical revision and checks only that every SQLite intent is committed; `NextSequence` reads the cached cursor; the idempotency probe uses the projection index and reads the full committed transcript only on a real retry; and `CommitEventIntent` accepts the just-fsynced batch instead of rescanning. Appends are now constant-time in transcript size (same probe: ~3 ms per batch, 0.30 s cumulative, about 19x faster), with the intent/lease protocol, fencing, and recovery verification unchanged. A deterministic regression test pins that appending to a warm session performs no whole-log scans.
 - **Opening a brand-new Web UI session no longer reports `session_not_found`.** A server-allocated Web UI session is persisted only when its first run starts, but the run-event, capability-event, and sub-agent lookups rejected that still-unpersisted id, so the Web UI surfaced `session_not_found` while creating a session. Those three lookups now project an empty result for an allocated id — matching the trajectory, capabilities, runtime, and message lookups — while an arbitrary unknown id is still rejected.
@@ -2224,7 +2256,7 @@ Source: https://mothx.net/en/changelog.md
   - The `/defaultModel` picker now resolves each provider's model list through `providerfactory.ResolvedModels` — the same factory-resolved catalog (built-in presets merged with settings overrides) that backs `/model` and the WebUI picker — instead of re-parsing raw `settings.json` models. A provider whose settings entry declares only credentials or a partial model list no longer hides the remaining built-in models.
 
 - **Cancelled Runs Report Cancellation Instead of Success**
-  - A run cancelled while it waits for its members, or while its final turn is in flight, now ends as cancelled with the canonical `aborted` reason instead of being projected as a completed run; adapters that derive their state from the terminal event (ACP/Desktop) show the cancellation the user asked for.
+  - A run cancelled while it waits for its members, or while its final turn is in flight, now ends as cancelled with the canonical `aborted` reason instead of being projected as a completed run; adapters that derive their state from the terminal event (ACP/Native) show the cancellation the user asked for.
   - A turn whose answer was cut off by the output limit but recovered by escalation or a continuation is no longer marked incomplete: the truncation flag is scoped to its own turn instead of leaking into the next one.
   - TUI: a retired event stream keeps being drained so an aborted run can always reach its terminal bookkeeping; an aborted cached Agent is discarded before the next submission; tool rows left running by an early run end are terminalized.
 
@@ -5921,7 +5953,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 | `--workflows` | - | false | Enable JavaScript workflow tools for ACP sessions |
 | `--web-search` | - | false | Enable configured local web search tools for this ACP run |
 | `--browser` | - | false | Enable browser automation for ACP sessions |
-| `--artifact` | - | false | Enable generated artifact publishing for this ACP/Desktop process |
+| `--artifact` | - | false | Enable generated artifact publishing for this ACP/Native process |
 | `--permission-timeout` | - | `5m` | Approval decision timeout for `session/request_permission` (Go duration; env `MOTHX_ACP_PERMISSION_TIMEOUT`) |
 | `--question-timeout` | - | `5m` | Question decision timeout for ACP question requests (Go duration; env `MOTHX_ACP_QUESTION_TIMEOUT`) |
 
@@ -6072,7 +6104,7 @@ mothx maintenance vacuum
 
 ### `worktree` - Isolated Git Worktrees
 
-Create, list, reset, and remove isolated git worktrees managed by the shared Runtime. Worktrees default to `<data-dir>/worktrees`, are registered in the sessions database, and are shared by TUI/CLI, ACP/Desktop, and sub-agents. Creation is controlled by `settings.json` `worktree.enabled`; disabling creation still allows listing, resetting, and removing existing worktrees.
+Create, list, reset, and remove isolated git worktrees managed by the shared Runtime. Worktrees default to `<data-dir>/worktrees`, are registered in the sessions database, and are shared by TUI/CLI, ACP/Native, and sub-agents. Creation is controlled by `settings.json` `worktree.enabled`; disabling creation still allows listing, resetting, and removing existing worktrees.
 
 ```
 mothx worktree <list|create|remove|reset> [flags]
@@ -6116,7 +6148,7 @@ mothx knowledge-mcp serve --knowledge-base <id> [--knowledge-base <id>...] [--se
 | `--knowledge-base <id>` | Knowledge base ID enabled for this server; repeat for multiple bases |
 | `--session-dir <dir>` | Session storage directory (default: `settings.json`) |
 
-Knowledge bases are created and indexed from Desktop or the WebUI. See [Knowledge Bases](knowledge-bases.md).
+Knowledge bases are created and indexed from Native or the WebUI. See [Knowledge Bases](knowledge-bases.md).
 
 ### `speedtest` - Provider Benchmark
 
@@ -6653,13 +6685,13 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-v4-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. `router` is not a valid default: Router binds one or more external ACP worker profiles to one session, so it is entered through activation (`/router`) rather than a global default |
+| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. Legacy `router` values from older builds are treated as `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
 | `enablePlanTool` | bool | `true` | Register the built-in `plan` tool |
 | `enableArtifact` | bool | `false` | Allow TUI/CLI sessions to publish generated artifacts |
-| `enableACPArtifact` | bool | `false` | Allow Desktop/ACP sessions to publish generated artifacts |
+| `enableACPArtifact` | bool | `false` | Allow Native/ACP sessions to publish generated artifacts |
 | `imageGeneration` | object | *(disabled)* | Standalone image-generation tool settings |
 | `maxContextTokens` | int | `0` (auto) | Override maximum context token count |
 | `contextFiles` | object | *(see below)* | Context file loading settings |
@@ -7208,9 +7240,10 @@ Default run mode:
 | `yolo` | Full access mode — all tools auto-execute |
 | `os` | Shell-only mode — exposes Bash with YOLO-level approval behavior and no sandbox; high-risk protections still apply |
 
-`router` is a valid session execution mode but not a valid `defaultMode`: it binds one or more external ACP workers per session, so enter it with `/router <id>[,<id>...]` (TUI) or `mothx --router --acp-agent <id>[,<id>...]`. If `defaultMode` is set to `router` anyway, it is treated as `plan` rather than failing: a default resolves before any worker is bound, and `plan` is the read-only projection of that intent, so the fallback never widens the tool surface to full access.
-
-> **Status: beta (preview) mode.** Router is still an evaluation feature. Its tool surface, profile schema, and lifecycle may change in any release without a compatibility migration path, and it is deliberately excluded from `defaultMode`. Use it to try external ACP workers on a scratch session, and do not depend on it for unattended or production workflows.
+`router` was a beta session mode that bound external ACP workers per session;
+the mode has been removed. A legacy `defaultMode` of `router` is normalized to
+`plan` rather than failing: `plan` is the read-only projection of that intent,
+so the fallback never widens the tool surface to full access.
 
 ```json
 { "defaultMode": "yolo" }
@@ -7246,7 +7279,7 @@ Set to `false` to disable it (e.g., if you prefer the agent not to use structure
 
 ### enableArtifact / enableACPArtifact
 
-Artifact publishing is opt-in and independently configured for terminal and ACP/Desktop sessions. Enabling one does not enable the other.
+Artifact publishing is opt-in and independently configured for terminal and ACP/Native sessions. Enabling one does not enable the other.
 
 ```json
 {
@@ -7339,7 +7372,7 @@ See [Skills System](skills.md) for directory precedence and activation commands.
 
 ### skillHub
 
-Online skill marketplace settings used by `/skillhub` and the Desktop/WebUI skill browser. Built-in market definitions are used when `markets` is omitted.
+Online skill marketplace settings used by `/skillhub` and the Native/WebUI skill browser. Built-in market definitions are used when `markets` is omitted.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -7679,7 +7712,7 @@ In --print mode:
 
 ### worktree
 
-Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeManager`). Worktrees live under `<data-dir>/worktrees` by default and are registered in the sessions database, so TUI/CLI, ACP/Desktop, and sub-agents share the same registry.
+Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeManager`). Worktrees live under `<data-dir>/worktrees` by default and are registered in the sessions database, so TUI/CLI, ACP/Native, and sub-agents share the same registry.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -7688,16 +7721,6 @@ Isolated git worktrees managed by the shared Runtime (`agentruntime.WorktreeMana
 | `startCommand` | string | `""` | Default command stored for a worktree and run after create/reset |
 | `perChildSubagents` | bool | `false` | Run every sub-agent in its own isolated worktree |
 | `esm` | bool | `false` | ESM worker/critic/audit roles share one worktree per objective |
-
-An external ACP worker honors the worktree resolved by `AgentManager` (an
-explicit child worktree or `perChildSubagents`) instead of falling back to the
-session directory. Its `fs/*` and `terminal/*` bridges are rooted in that
-worktree, and terminal completion records a bounded change-set snapshot
-(base/head revision, changed paths, patch, untracked content, digest) with the
-durable child history. The Router lead applies a selected snapshot through
-`subagent_integrate`, which uses one Runtime-owned exclusive base-workspace
-lane; it never copies the mutable child worktree. A git apply conflict is
-returned as evidence, and an already-applied snapshot digest is idempotent.
 
 ```json
 {
@@ -7709,57 +7732,11 @@ returned as evidence, and an already-applied snapshot digest is idempotent.
 }
 ```
 
-Create, list, reset, and remove worktrees with [`mothx worktree`](cli-reference.md#worktree---isolated-git-worktrees), or the equivalent ACP/Desktop controls.
-
-### acpAgents
-
-`acpAgents` is the global allowlist of external ACP coding agents MothX may use as Router workers. MothX never auto-discovers agents and never accepts a command or endpoint from a model tool call. A local profile's `command[0]` may be an absolute path or a bare command resolved through `PATH` at launch, and launch never runs a shell string. A remote profile selects one administrator-configured `url`.
-
-> **Status: beta (preview) mode.** Router is still an evaluation feature, and so are the `acpAgents` profiles that feed it: the fields below may change in any release without a compatibility migration path. Configure a profile to evaluate an external worker, not as a production integration contract.
-
-```json
-{
-  "acpAgents": [
-    {
-      "id": "codex",
-      "title": "Codex ACP",
-      "model": "gpt-5-codex",
-      "transport": "stdio",
-      "command": ["codex-acp"],
-      "enabled": true,
-      "environment": ["OPENAI_API_KEY"],
-      "terminal": false,
-      "maxConcurrentChildren": 1,
-      "permissionPolicy": "auto_allow_once",
-      "driver": "generic-acp",
-      "mcpBridge": "auto",
-      "capabilityOverrides": {"promptAudio": false}
-    }
-  ]
-}
-```
-
-- `id` is the only value exposed to the model. `command` is an argv array; `command[0]` may be an absolute path or a bare command resolved through `PATH` at launch (launch never goes through a shell).
-- `model` is the external Agent's own model ID, not a MothX provider/model selection. Runtime applies it when it creates the worker session, using the standard ACP `configOptions` model option (`category: "model"`). If the worker advertises only the deprecated `models`/`session/set_model` wire, Runtime falls back to it. Leave `model` empty (or omit it) to keep the third-party Agent's default behavior. A configured model must be one the worker offers; otherwise delegation fails with the available choices instead of silently running a different model. On `session/resume`, an Agent that returns no option catalog keeps the model already stored in its remote session.
-- `transport` is `stdio` (default) for a local ACP process, or `websocket` / `http` for the ACP remote transport. Remote profiles require `url` and must not set `command` or `environment`; the URL must use `ws://`/`wss://` or `http://`/`https://` accordingly and must not embed credentials. MothX supports cookie-based session affinity, HTTP/2 (required for `https://` endpoints), and the connection/session-scoped SSE streams from the ACP RFD. No endpoint authentication flow is implemented. An `http://` endpoint is intended only for trusted local development.
-- `environment` lists variable **names**; values are read from `env.json` or the process environment at launch and are never shown to the model or written to events.
-- `role` and `write_scope` belong to each delegation, not the profile. The model may supply `role` as an optional semantic hint (default: `investigate`) and `write_scope` as optional task metadata used by the prompt, audit, and overlap checks. Neither is a filesystem sandbox: an external ACP Agent runs its own tools, so MothX cannot confine its writes to a declared directory. Use a Runtime-managed per-child worktree plus `delegate_worker_mgr(action=integrate)` when isolated write work matters.
-- `roles` and `writeRoots` are deprecated settings-compatibility fields. Older `settings.json` files containing them still load, but the values are ignored and are no longer exposed by the TUI, Runtime catalog, WebUI, or Desktop. They no longer authorize or restrict a role.
-- `terminal` (default `false`) opts the profile into the client-owned ACP terminal bridge. When enabled, the remote Agent may ask MothX to run an argv command; MothX runs it through the shared workspace sandbox and process-group containment with a bounded output buffer. Terminal authentication and URL authentication are not implemented. Enable this only for an Agent executable you already trust to choose commands.
-- `maxConcurrentChildren` is `1` by default and bounded at `8`. Read-only Router workers may use this ceiling concurrently; the Runtime reuses one initialized ACP connection for multiple isolated remote sessions in the same profile/workdir. A Registry-backed connection advertises `fs.writeTextFile` as part of its capability union even when the first task is read-only, while each session's handler still requires a write-role task with a non-empty `write_scope`. An `implement` worker that runs in a Runtime-managed per-child worktree may coexist with readers because it cannot write the base workspace. A base-workspace writer (including `delegate_worker_mgr(action=integrate)`) is exclusive in both directions, so the Runtime rejects it while any other external worker is live and rejects new readers while it is active. Use `delegate_worker_mgr(action=wait, handle: ...)` for each read-only fan-out result.
-- `allowParallelBaseWorkspaceWrites` is `false` by default and relaxes that last exclusivity for write-role workers that target the session workspace instead of a managed per-child worktree. It is explicit executable trust, not a performance default: an external ACP Agent runs its own tools, so MothX cannot confine its writes to the declared `write_scope`, and two workers can still touch the same file. Enable it only when the tasks partition the workspace by module, and set `maxConcurrentChildren` above one, because the ceiling still applies. The Runtime still refuses a parallel writer whose declared `write_scope` overlaps a live base writer, since that overlap is statically visible. `mothx doctor` reports the opt-in, and the `/router` panel exposes it as "Parallel workspace writes". Per-child worktrees plus `subagent_integrate` remain the safer default.
-- `permissionPolicy` is `auto_allow_once` or `auto_reject` for Router; `interactive` profiles cannot be activated as Router workers. MothX only selects a one-time option the remote Agent actually offered and never auto-selects `allow_always`/`reject_always`.
-- `driver` selects the ACP flavor (default `generic-acp`). A flavor may describe verified protocol quirks (permission option shape, update normalization, config-option naming) but must never grant authorization, sandbox policy, concurrency, or a capability the Agent did not advertise. Unknown values fall back to `generic-acp`, so adding a new flavor does not require a settings migration. Real interop on 2026-11-10 (OpenCode 2.0.16 and codex-acp 0.16.0) showed `generic-acp` already describes both agents and their loopback MCP bridge handshake; no flavor is required.
-- `mcpBridge` is `auto` (default) or `off`. `auto` injects the Runtime's loopback HTTP worker bridge (`worker_mgr(context|report|ask)`) into a local stdio worker's `session/new|load|resume`; `off` disables injection. Any other value is rejected by profile validation, and empty/whitespace still means `auto`. Remote profiles and containers that cannot reach host loopback project `mcpBridge=unreachable` and run without the bridge. Bridge failure never blocks a task.
-- `capabilityOverrides` can only tighten the resolved capability set: every value must be `false` and keys must be canonical capability names (`sessionResume`, `sessionLoad`, `sessionClose`, `sessionFork`, `additionalDirectories`, `promptImage`, `promptAudio`, `promptEmbeddedContext`, `mcpHttp`, `mcpSse`, `mcpStdio`, `fsReadText`, `fsWriteText`, `terminal`, `modelConfigOption`, `thoughtStream`, `nativeSubagents`). A `true` value is rejected because it would widen authority. Resolved capabilities and every degradation are stored on `session_child_runs` and shown in child metadata.
-
-Edit `acpAgents` either in `settings.json` or from the TUI `/router` panel, which lists profiles with their Runtime-resolved eligibility and can add, edit, delete, and activate one. The WebUI Settings → Router Worker page (`PATCH /api/acp/profiles`) and Desktop Settings → Router Workers (`mothx/manage/acp/profiles/patch`) expose the narrower behavior-metadata edit (`model`, `driver`, `mcpBridge`, `capabilityOverrides`); they never accept argv, URLs, environment names, or trust flags. An empty `model` patch resets the profile to the worker's default. The panel writes only through the shared configuration owner, so an invalid candidate set (empty `command[0]` for stdio, missing/mismatched remote `url`, duplicate ID, inline secret value) is rejected before anything is stored. Activate Router with `t` in the panel, `/router <id>[,<id>...]` in the TUI, the Router button in the WebUI or Desktop composer, or `mothx --router --acp-agent <id>[,<id>...]`. The first profile is the default target and the ordered list is the session-bound allowlist; Runtime validates every profile and records the matching non-blocking strategy per profile. Activation requires an idle session whose source is not forced to yolo, and persists the selection plus Router mode through the normal session replay entries. The TUI/CLI never read profile argv or start the worker themselves.
-
-**Trust boundary:** choosing a local profile means trusting that executable with the session working directory, the environment variables you allowlisted, and any network access it chooses. Choosing a remote profile means trusting that endpoint with the task, declared workspace roots, and any content MothX sends through the negotiated filesystem or terminal bridges. Router's read-only tool list constrains MothX's own lead, not the external Agent. Run `mothx doctor` to validate profile shape, driver/bridge/override fields, loopback `tcp4` bindability, and local executable availability without launching or connecting to anything.
+Create, list, reset, and remove worktrees with [`mothx worktree`](cli-reference.md#worktree---isolated-git-worktrees), or the equivalent ACP/Native controls.
 
 ### maintenance
 
-Runtime-owned background housekeeping. These are not user automation tasks: MothX schedules them through the shared cron lifecycle, and they stay out of the cron views in the Web UI and Desktop, the `/api/cron` management surface, and the `cron` tool.
+Runtime-owned background housekeeping. These are not user automation tasks: MothX schedules them through the shared cron lifecycle, and they stay out of the cron views in the Web UI and Native, the `/api/cron` management surface, and the `cron` tool.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -8036,7 +8013,7 @@ These environment variables override settings at runtime:
 | `VIBECODING_DEBUG` | Enable provider-level request/response debug output | `export VIBECODING_DEBUG=1` |
 | `VIBECODING_PPROF_ADDR` | pprof listen address when `--debug` is set | `export VIBECODING_PPROF_ADDR=127.0.0.1:6061` |
 | `MOTHX_SQLITE_SYNCHRONOUS` | Session-database SQLite durability: defaults to `NORMAL` (the WAL-recommended pairing, no per-commit fsync); set to `FULL` to restore per-commit fsync | `export MOTHX_SQLITE_SYNCHRONOUS=FULL` |
-| `MOTHX_SQLITE_QUICK_CHECK` | Startup SQLite integrity check: enabled by default; set to `off` to skip it for very large databases. `mothx doctor` still performs an on-demand read-only check | `export MOTHX_SQLITE_QUICK_CHECK=off` |
+| `MOTHX_SQLITE_QUICK_CHECK` | Startup SQLite integrity check: by default the open waits up to 1 second for the verdict and then keeps the check running in the background; `sync` blocks until the verdict, `async` never waits, `off` skips the check. `mothx doctor` still performs an on-demand read-only check | `export MOTHX_SQLITE_QUICK_CHECK=off` |
 | `VIBECODING_NO_UPDATE_CHECK` | Disable update check | `export VIBECODING_NO_UPDATE_CHECK=1` |
 | `VIBECODING_NPM_REGISTRY` | Override npm registry for update checks | `export VIBECODING_NPM_REGISTRY=https://registry.npmjs.org` |
 
@@ -8179,141 +8156,6 @@ This merges with your global settings — only the fields you specify are overri
 
 ---
 
-## MothX Desktop
-
-Source: https://mothx.net/en/desktop.md
-
-# MothX Desktop
-
-> **Deprecated.** MothX Native is now the primary desktop client
-> ([Native guide](native.md)). Desktop (Electron) no longer publishes release
-> artifacts automatically; only manual compatibility builds remain during the
-> migration window, and this codebase is frozen except for security fixes.
-> Sessions and configuration are shared Runtime state, so moving to Native
-> requires no data migration — see [Migrating from Desktop](native.md#migrating-from-desktop).
-> Removal condition: `desktop/` and its build/release entry points are deleted
-> once a full release cycle ships no Desktop assets and no manual compatibility
-> build was needed.
-
-MothX Desktop is the graphical MothX client. It is a **pure ACP (Agent Client
-Protocol) client**: the Electron main process launches the bundled `mothx acp`
-runtime over stdio and speaks newline-delimited JSON-RPC. It does not start
-`mothx serve`, does not embed the Svelte Web UI, and does not expose an HTTP or
-token tunnel.
-
-## What it is
-
-- **One ACP client.** `desktop/main/acp-client.ts` owns request correlation,
-  notifications, reverse approval/question requests, restart/backoff, and
-  lifecycle. The renderer only talks to `window.mothx` through the preload IPC
-  bridge.
-- **A separate frontend.** The renderer is React 19 + shadcn/ui + Tailwind CSS
-  under `desktop/renderer/`; it is not the Svelte Web UI in `ui/`.
-- **A thin projection.** Sessions, runs, messages, tools, approvals, questions,
-  attachments, artifacts, Expert Teams, knowledge bases, worktrees, providers,
-  MCP configuration, and schedules are canonical ACP/Runtime state. Desktop only
-  renders and manages that state through ACP methods.
-- **Local presentation state only.** Theme, language, and new-session directory
-  history live in `desktop-store.json`. The runtime binary choice (bundled vs. a
-  user-picked path) is client-shell launch state in the Electron main process,
-  not a workspace or security boundary.
-
-## Features
-
-- Chat with streaming text, reasoning, tool cards, diffs, plan cards, and
-  usage/cache projections.
-- Approval and question dialogs backed by the shared Runtime decision model.
-- Session list, history paging, fork, resume, rename/metadata, project grouping,
-  pinning, and delete.
-- Attachments and generated artifacts, including artifact cards and preview.
-- Expert Teams: bind an expert or team for a session; switching an existing
-  expert forks the session.
-- Knowledge bases: create, scan, inspect runs/sources, query, schedule, and
-  clear the index.
-- Isolated git worktrees shared with the CLI and Runtime.
-- Provider/model, mode, thinking, sandbox, browser, and web-search settings.
-- Skills and the online Skill Hub, MCP servers, memory, cron automation, and
-  usage statistics.
-- Sub-agent status and read-only child transcript panels.
-
-Optional controls are gated by the feature keys advertised in
-`initialize._meta["mothx.dev"].features`. If a key is absent, the matching panel
-or action is unavailable rather than silently emulated.
-
-## Build and run
-
-From the repository root:
-
-```bash
-make desktop-vendor    # npm ci + build/vendor the platform runtime
-make desktop-build     # bundle main/preload and renderer into desktop/dist
-make desktop-dev       # renderer watch + Electron + DevTools/CDP
-```
-
-From `desktop/`:
-
-```bash
-npm run build          # build main/preload/renderer
-npm run typecheck      # TypeScript boundary check
-npm test               # main/preload/renderer and protocol tests
-npm run e2e            # optional Electron ACP smoke test
-npm start              # version:set + ensure:electron + build + launch
-```
-
-`make desktop-dev` prepares the runtime first and uses `desktop/.dev-user-data/`
-so a development instance does not fight an installed app for the single-instance
-lock. Linux requires a working display server; use a real desktop session,
-`ssh -X`, or Xvfb. Without `DISPLAY`, Electron exits during Chromium startup.
-
-Development packages:
-
-```bash
-make desktop-dist-dev-linux
-make desktop-dist-dev-mac
-make desktop-dist-dev-win
-```
-
-The packaged app vendors a source-built `mothx` runtime. The Electron main
-process resolves it in this order: `MOTHX_BINARY` (development override) → the
-custom binary selected in Desktop settings → the bundled vendor directory → the
-repository `bin/` directory. A missing custom binary falls back to the bundled
-one.
-
-## Runtime and protocol
-
-Desktop uses the same ACP v1 surface documented in [ACP Protocol](acp.md), plus
-`mothx.dev` extensions. The main process starts one shared ACP child process and
-routes multiple sessions through it. It never reads `settings.json`, the
-sessions database, or Serve configuration directly; management operations use
-`mothx/manage/*` and are capability-gated.
-
-Typical method groups:
-
-- Lifecycle: `initialize`, `mothx/doctor`
-- Sessions: `session/new`, `session/load`, `session/resume`, `session/fork`,
-  `session/list`, `session/close`, `session/delete`
-- Runs: `session/prompt`, `session/cancel`, `$/cancel_request`
-- Configuration: `session/set_config_option`, `session/set_mode`
-- Notifications: `session/update`, `_mothx/session_event`
-- Reverse requests: `session/request_permission`, `mothx/requestQuestion`
-- Attachments/artifacts: `mothx/attachment/list|fetch`
-- Management: `mothx/manage/*`
-
-## Troubleshooting
-
-- **Blank window or crash on Linux:** confirm `DISPLAY` points at a live X
-  server, or run under Xvfb.
-- **Custom runtime does not start:** verify the path is executable and reports a
-  compatible `mothx --version`; Desktop falls back to the bundled runtime.
-- **Optional panel missing:** the runtime did not advertise its feature key.
-  Update the bundled runtime or the Desktop release together.
-- **Approval or question never resolves:** check the ACP decision timeout
-  (`--permission-timeout`, `--question-timeout`, or the
-  `MOTHX_ACP_PERMISSION_TIMEOUT` / `MOTHX_ACP_QUESTION_TIMEOUT` environment
-  variables). The Runtime terminalizes unrecoverable pending decisions.
-
----
-
 ## Development Guide
 
 Source: https://mothx.net/en/development.md
@@ -8365,33 +8207,7 @@ go test ./internal/tools/
 
 # Run specific test
 go test -run TestReadTool ./internal/tools/
-
-# Run the local-only TUI Router end-to-end suite (not part of CI)
-go test -tags tui_router_e2e ./internal/tui/ -run 'RouterE2E' -v
 ```
-
-The `tui_router_e2e` suite starts a fake ACP worker as a child process and
-drives the production TUI → Runtime → Router → ACP path. It is intentionally
-behind a build tag, so `make test` and CI neither compile nor run it. Run it
-locally after changing Router lifecycle, TUI projection, or ACP worker code;
-add `-race` when investigating concurrent worker behavior.
-
-### Browser and Desktop end-to-end checks
-
-The Router surfaces have browser-level coverage as well:
-
-```bash
-# WebUI: a real browser drives the composer, picks a worker, and activates it.
-cd ui && npm run e2e          # includes e2e/router.smoke.mjs
-
-# Desktop: the real runtime binary is driven over ACP stdio.
-cd desktop && npm run build:runtime && npm run e2e:router
-```
-
-The WebUI smoke test runs a headless Chromium against the built UI and a fake
-host, so it needs `npm run build` first. The Desktop round trip needs a runtime
-built from the current source, because it asserts the Router management
-projection that the host binary carries.
 
 ### Native desktop checks
 
@@ -8416,7 +8232,6 @@ mothx/
 ├── agent/                     # Public SDK types (Agent, Provider, Builder)
 ├── bootstrap/                 # Public SDK wiring into internal implementations
 ├── cmd/mothx/                 # CLI entry point and subcommands
-├── desktop/                   # Electron desktop client (pure ACP; deprecated)
 ├── native/                    # Primary desktop client: pure-Go MyGo app (pure ACP)
 ├── ui/                        # Svelte Web UI embedded into Serve
 ├── internal/
@@ -8491,7 +8306,7 @@ Production Agent construction and execution follow the shared Runtime boundary:
 - Use `DecisionService`/`DecisionRecord` for approvals and questions.
 - Put all SQL in `internal/dao`; use `internal/db` only for connection,
   transaction, and migration lifecycle.
-- Keep entry points thin: TUI, CLI, WebUI/API, Desktop/ACP, channels, Cron, ESM,
+- Keep entry points thin: TUI, CLI, WebUI/API, Native/ACP, channels, Cron, ESM,
   and A2A may decode protocols and render events, but not own sessions, run
   lifecycle, attachments, artifacts, or policy.
 - Run `go test ./internal/architecture` after moving production construction or
@@ -8640,7 +8455,6 @@ not covered by OpenAI Chat Completions or Anthropic Messages.
 
 ```bash
 make test
-make test-desktop     # Electron main/preload/renderer tests
 ```
 
 ### Run Tests for Specific Package
@@ -8790,6 +8604,8 @@ make npm-publish-all
 make npm-publish-pre
 ```
 
+The publish scripts automatically retry registry check timeouts and transient `npm publish` network errors. Tune them with `NPM_PUBLISH_RETRIES` / `NPM_PUBLISH_RETRY_DELAY_MS` (publish retries) and `NPM_REGISTRY_RETRIES` / `NPM_REGISTRY_TIMEOUT_MS` (registry checks).
+
 Users can install via npm:
 
 ```bash
@@ -8850,7 +8666,7 @@ Source: https://mothx.net/en/expert-teams.md
 Expert Teams let a session use a reusable expert identity or a coordinated
 team. An expert bundle defines the lead persona, optional member personas,
 and their declared capabilities. The Runtime resolves the bundle once for the
-session; TUI, WebUI, Desktop/ACP, and channels only display that shared state.
+session; TUI, WebUI, Native/ACP, and channels only display that shared state.
 
 ## Start with an expert
 
@@ -10302,8 +10118,7 @@ Disable via `settings.json` with `"updateCheck": false`, or via `VIBECODING_NO_U
 The following capabilities are integrated into the current runtime; actual availability depends on configuration and model compatibility:
 
 - **OpenAI Responses**: Supports native response item replay, reasoning, structured output, hosted tools, prompt cache, and optional durable background runs through `responses.background`. Background runs can be queried, canceled, reconnected, or abandoned and recover after Serve restarts.
-- **Desktop client**: A separate Electron ACP app with chat, tool/diff cards, approvals, questions, artifacts, Expert Teams, knowledge bases, worktrees, and management panels; it starts the bundled `mothx acp` runtime and never starts `mothx serve`.
-- **Knowledge bases**: A Desktop/WebUI-managed, rebuildable index of a read-only directory. Canonical index runs use the shared Runtime, snapshots publish atomically, and sessions query evidence through a standard Knowledge MCP server.
+- **Knowledge bases**: A Native/WebUI-managed, rebuildable index of a read-only directory. Canonical index runs use the shared Runtime, snapshots publish atomically, and sessions query evidence through a standard Knowledge MCP server.
 - **Attachments and artifacts**: Runtime-owned intake, storage, replay, provider conversion, and delivery; `publish_artifact` is the only path that turns a completed file into a deliverable artifact.
 - **Web UI management**: Provides session search and pagination, run status and cancellation, an approval center, tool results, skill activation, MCP configuration, Provider/Serve settings, and a `/stats` dashboard.
 - **MCP**: Supports stdio, streamable HTTP, and legacy SSE.
@@ -10695,7 +10510,7 @@ Source: https://mothx.net/en/knowledge-bases.md
 
 # Knowledge Bases
 
-A knowledge base is a Desktop/WebUI-managed, rebuildable index of a directory you
+A knowledge base is a Native/WebUI-managed, rebuildable index of a directory you
 choose. It is not a chat attachment store, a general RAG path, or a special Agent
 mode. The source directory is **read-only**: MothX never writes to it, and
 deleting a knowledge base never deletes the source.
@@ -10836,16 +10651,14 @@ Source: https://mothx.net/en/native.md
 MothX Native is the **primary desktop client** for MothX. It is a pure-Go
 application built with [MyGo](https://github.com/egoist/mygo)'s `ui` package:
 every widget is drawn by the app itself — no HTML, no JavaScript, no webview,
-no Electron. Like the deprecated Desktop client, it is a **pure ACP (Agent
+no Electron. It is a **pure ACP (Agent
 Client Protocol) client**: it launches a `mothx acp` child over stdio and
 speaks ACP v1 (newline-delimited JSON-RPC 2.0) plus the additive `mothx.dev`
 extensions. Sessions, runs, settings, providers, skills, knowledge bases, and
 every management surface stay Runtime-owned; Native only projects them.
 
-> **Status:** Native replaces the Electron [Desktop client](desktop.md), which
-> is deprecated. Release pages publish Native desktop artifacts automatically
-> on version tags; Electron builds remain available only as manual
-> compatibility builds during the migration window.
+> **Status:** Native is the primary desktop client. Release pages publish
+> Native desktop artifacts automatically on version tags.
 
 ## Install
 
@@ -10893,42 +10706,27 @@ make native-dist-windows # windows/amd64
   history.
 - **Pages:** Skills (command cards + SkillHub marketplace), Automation (cron),
   Library (knowledge-base status), each with page-level management dialogs.
-- **Settings:** the full Desktop management surface — application defaults,
-  providers, MCP, skills, SkillHub, experts, ACP workers, environment,
+- **Settings:** the full management surface — application defaults,
+  providers, MCP, skills, SkillHub, experts, environment,
   channels + deliveries, memory, cron, serve, knowledge bases, stats — plus
   local Appearance (theme, language, home preset/logo/background with an
   app-wide or home-only scope), Runtime (connection, doctor, logs, binary
   choice), and About.
-- **Collaboration:** isolated git worktrees, Router worker selection with
-  read-only worker evidence, and the read-only sub-agent roster/transcript.
+- **Collaboration:** isolated git worktrees and the read-only sub-agent
+  roster/transcript.
 - **Shell:** light/dark/system theme, Chinese/English UI, toasts, background
   run caches per session, and background-approval attention badges.
 
-Like Desktop, a fresh process gives the first draft a private
+A fresh process gives the first draft a private
 `~/MothX/mothx_projects_*` quick-start directory; explicitly picked directories
 are remembered only as picker history. A **New Task** draft inherits no
 directory: the shell asks for one when the task is created and asks again at
 send time if it is still unset (cancelling keeps the draft). Until a directory
-exists, the provider/model menu is projected from the provider catalog, exactly
-as Desktop does before `draft-config-options` can resolve a cwd. Both are
+exists, the provider/model menu is projected from the provider catalog, before
+`draft-config-options` can resolve a cwd. Both are
 presentation state in
 `native-preferences.json` (theme, language, home appearance, runtime binary,
 directory history) — never session or configuration authority.
-
-## Migrating from Desktop
-
-Nothing canonical moves: sessions, transcripts, providers, MCP servers,
-skills, experts, knowledge bases, schedules, and channel configuration live in
-the shared Runtime and appear in Native exactly as they did in Desktop (and in
-the TUI/WebUI). Only Electron-local presentation state is left behind:
-
-| Desktop (Electron) | Native |
-|---|---|
-| `desktop-store.json` theme/language | Settings → Appearance (re-pick once) |
-| Home logo/background, opacity/blur/fit/position | Settings → Appearance, plus a new app-wide/home-only scope |
-| Bundled vs. custom runtime binary | Settings → Runtime binary choice (with automatic rollback) |
-| Last/recent workspace picker history | Remembered automatically in Native preferences |
-| DevTools / local CDP debugging | Settings → Runtime diagnostics and ACP stderr log |
 
 Feature-gated panels behave the same way: if a panel is missing, the runtime
 did not advertise its feature key — update the runtime binary, not the shell.
@@ -13476,7 +13274,7 @@ Entries keep stable IDs and parent IDs so the conversation can be replayed as a 
 - A process crash (kill -9, panic) loses nothing.
 - An OS crash or power loss does not corrupt the database, but commits made since the last checkpoint (typically seconds of writes) may roll back; a missing run terminal state converges through the lease-expiry → orphan-recovery path, so a session never stays stuck as "running" forever.
 
-Deployments sensitive to power loss (unstable power, some network drives) can restore the legacy per-commit fsync behavior with the `MOTHX_SQLITE_SYNCHRONOUS=FULL` environment variable; it takes effect per process, and mixed old/new processes sharing one database file is safe. Startup runs a SQLite `quick_check` before the session database is used. Very large databases can skip this fixed opening cost with `MOTHX_SQLITE_QUICK_CHECK=off`; `mothx doctor` still performs an on-demand, read-only integrity check and reports `sessions.integrity`. Session-storage maintenance (`maintenance.reclaimSessionStorage`) never deletes transcript messages: it only prunes completed/abandoned tool-execution idempotency records when `toolExecutionRetentionDays` is configured above `0`, optionally runs `VACUUM`, and backfills the derived search index and list display projections for up to 512 sessions per pass. With `--debug`, the `mothx_sqlite` metrics on the `/debug/vars` endpoint (busy-retry hits and backoff total, transaction begin count/total wait/slowest single wait plus bucket-approximated p50/p99, checkpoint attempt/failure and frame counts, per-database WAL size, and per-database connection-pool wait counters) and the `mothx_runtime_lease` metrics (lease fence-loss count and per-database heartbeat health) make cross-process writer contention and lease health observable. Full design and load-test matrix: `docs/proposal/sqlite-write-pressure-reduction-proposal.md`.
+Deployments sensitive to power loss (unstable power, some network drives) can restore the legacy per-commit fsync behavior with the `MOTHX_SQLITE_SYNCHRONOUS=FULL` environment variable; it takes effect per process, and mixed old/new processes sharing one database file is safe. Startup runs a SQLite `quick_check` on the session database. The open waits at most one second for the verdict and otherwise keeps the check running in the background, so a large database delays the start by at most that second instead of by the whole scan. The verdict itself did not change: a stale secondary index is rebuilt, and structural damage is never touched. Damage fails the open when the check finished in time; when it did not, it is reported instead (the TUI shows a notice, one-shot commands print it, and ACP sends the additive `mothx/database/integrity` notification to its client). A schema migration that fails while the check is still running waits for the verdict first, so a damaged database is never backed up and rebuilt on the strength of a migration error, and closing a connection interrupts a running check instead of waiting for it. `MOTHX_SQLITE_QUICK_CHECK=sync` restores the fully blocking check, `async` never waits, and `off` skips the check; `mothx doctor` still performs an on-demand, read-only integrity check and reports `sessions.integrity`. Session-storage maintenance (`maintenance.reclaimSessionStorage`) never deletes transcript messages: it only prunes completed/abandoned tool-execution idempotency records when `toolExecutionRetentionDays` is configured above `0`, optionally runs `VACUUM`, and backfills the derived search index and list display projections for up to 512 sessions per pass. With `--debug`, the `mothx_sqlite` metrics on the `/debug/vars` endpoint (busy-retry hits and backoff total, transaction begin count/total wait/slowest single wait plus bucket-approximated p50/p99, checkpoint attempt/failure and frame counts, per-database WAL size, and per-database connection-pool wait counters) and the `mothx_runtime_lease` metrics (lease fence-loss count and per-database heartbeat health) make cross-process writer contention and lease health observable. Full design and load-test matrix: `docs/proposal/sqlite-write-pressure-reduction-proposal.md`.
 
 ## Session Operations
 
@@ -14321,7 +14119,6 @@ Calls report their start in the order the model emitted them, so a later call's 
 | [`subagent_status`](#subagent_---delegated-work) | Multi-Agent | Query sub-agent status | Read-only | Multi-Agent Mode |
 | [`subagent_send`](#subagent_---delegated-work) | Multi-Agent | Send commands to sub-agents | Send message | Multi-Agent Mode |
 | [`subagent_wait`](#subagent_---delegated-work) | Multi-Agent | Wait for member activity when the critical path is blocked | Bounded wait (2.5s-120s) | Multi-Agent Mode |
-| [`delegate_worker_mgr`](#delegate_worker_mgr---router-worker-lifecycle) | Router | Manage the external ACP worker lifecycle | Provider profile + Runtime policy | Router Mode |
 | [`subagent_answer`](#subagent_---delegated-work) | Multi-Agent | Answer a member's blocking question so it can continue | Question scoped | Multi-Agent Mode |
 | [`subagent_destroy`](#subagent_---delegated-work) | Multi-Agent | Remove sub-agents & clean up | Destroy | Multi-Agent Mode |
 | [`delegate_subagent`](#delegate_subagent---blocking-single-sub-agent-delegation) | Delegate | Run one synchronous sub-agent task | Sub-agent scoped limits | Delegate Mode |
@@ -14674,7 +14471,7 @@ Endpoint and credential fields fall back to the configured provider; `apiType` s
 
 ### publish_artifact - Generated Artifact Publishing
 
-The only Agent-facing way to declare a completed file as a deliverable artifact. It resolves symlinks, rejects directories and any path that escapes the session work directory, then copies the file into Runtime-owned attachment storage before reporting success, so later writes cannot mutate what is delivered. Artifact publishing is opt-in and configured independently for terminal (`enableArtifact`), ACP/Desktop (`enableACPArtifact`), and Serve/channel sessions.
+The only Agent-facing way to declare a completed file as a deliverable artifact. It resolves symlinks, rejects directories and any path that escapes the session work directory, then copies the file into Runtime-owned attachment storage before reporting success, so later writes cannot mutate what is delivered. Artifact publishing is opt-in and configured independently for terminal (`enableArtifact`), ACP/Native (`enableACPArtifact`), and Serve/channel sessions.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -14892,67 +14689,6 @@ Result shape:
 ```
 
 Use delegate mode for broad searches, multi-step investigations, focused implementation, or verification tasks. Avoid it for one-tool operations, tasks needing user clarification, or highly stateful work that depends on the full conversation.
-
-#### Router external worker
-
-> **Status: beta (preview) mode.** Router is still an evaluation feature: the tool, its actions, and the profile schema may change in any release without a compatibility migration path. Use it to try external ACP workers on a scratch session, not as a production integration contract.
-
-Router mode (`/router` panel, `/router <id>[,<id>...]`, or `--router --acp-agent <id>[,<id>...]`) exposes exactly one management tool, `delegate_worker_mgr`. The local `delegate_subagent` and `subagent_*` tools are never registered in Router: every worker lifecycle operation is an `action` of the one signature, sharing the same handle, permission, and state.
-
-```json
-{"action": "delegate", "task": "…", "agent": "opencode", "role": "implement", "write_scope": ["internal/retry/"], "verification": "go test ./internal/retry"}
-```
-
-| action | Required | Behavior |
-|---|---|---|
-| `delegate` | `task`, `agent` | Blocking bounded worker turn; returns `{status, handle, result, worker}`. |
-| `spawn` | `task`, `agent` | Asynchronous worker; returns a handle immediately. |
-| `status` | `handle` | Read one worker's canonical manager status and metadata. |
-| `list` | none | List this session's workers, including retained completed history. |
-| `send` | `handle`, `message` | Append one follow-up turn to an idle worker on the same remote session. |
-| `wait` | `handle` or `handles` | Wait for a terminal state or the bounded window; returns a summary, not full text. |
-| `destroy` | `handle` | Close the remote session and release its permit. |
-| `integrate` | `changes` | Apply immutable change-set snapshots through the exclusive Runtime lane. |
-| `answer` | `question_id`, `answer` | Resolve a worker question through the Runtime-owned `DecisionService`. |
-
-`delegate`/`spawn` accept the bounded contract fields `task`, `agent`, `role`, `read_scope`, `write_scope`, `expected_deliverables`, `verification`, `stop_conditions`, `system_prompt_extra`, and `attachments`. `agent` is projected as a JSON `const` for one bound worker or an ordered `enum` for several; an unbound profile is rejected with the bound allowlist. `mode`, `work_dir`, `worktree`, `tools`, and `max_iterations` are not accepted: the worker's mode, tools, lifetime, and working directory come from its ACP profile and the Runtime-resolved session directory. The Runtime validates each action's required combination and names a missing field in the error.
-
-`wait` accepts `timeout_seconds` (clamped to 120s; string-form `wait` also accepts a handle). It only limits waiting and never cancels the worker. `integrate` is all-or-nothing across a multi-selection and reuses the existing rollback evidence. `answer` is lead-only; a question ID from another session is rejected.
-
-A spawned external worker outlives the lead turn that created it: its lifecycle is owned by the shared Agent Core/Runtime, so TUI, CLI, WebUI/API, ACP, and Channel entry points behave identically. It remains explicitly cancellable through `destroy` and Runtime shutdown. Read-only workers can run concurrently up to the profile's `maxConcurrentChildren`; a base-workspace writer (including `integrate`) remains exclusive in both directions. The Runtime reuses one initialized ACP process for multiple remote sessions in the same profile/workdir, while each child keeps an isolated remote session ID and canonical event stream. If a transport dies, the next turn prefers capability-gated `session/resume` and falls back to `session/load`; an in-flight prompt is never replayed.
-
-#### Worker MCP bridge (`worker_mgr`)
-
-When the Runtime has a live loopback bridge, a local stdio worker receives one MCP server named `mothx-worker` in `session/new|load|resume`, authenticated by a per-child bearer token. The worker sees exactly one tool:
-
-| action | Required | Behavior |
-|---|---|---|
-| `context` | none | Return the task contract, work directory, and bridge capabilities. |
-| `report` | `kind`, `text` | Append to the session's own `worker-messages/<sessionId>/worker_messages.jsonl`. `notice`/`progress` stay out of lead context; `finding` is injected as a `[WORKER_FINDING]` steering message and may wake an idle lead. |
-| `ask` | `text` | Create a durable `DecisionQuestion`, queue it as a `[MEMBER_QUESTION]`, and block until the lead calls `delegate_worker_mgr(action=answer)`, the deadline elapses, or the worker turn is cancelled. |
-
-There is no spawn/send/destroy/steer control surface and no `childId` parameter: the token is the scope. `report` is limited to 8 KiB, `ask` to 4 KiB, options to 8, and each child to 20 calls/minute. `dedupe_key` is unique per `(session, child, key)` and a repeat returns the same message ID. The per-child token lives for the worker's remote session, not one turn: after a turn reaches its terminal state the scope rejects bridge calls with an MCP tool error naming `child_terminal` (HTTP 200, `isError=true`), and the next `send`/follow-up re-enables the same credential. Tokens are revoked on destroy/close, session shutdown, or process exit, and a resumed remote session receives a fresh token. Only loopback HTTP is implemented; SSE and stdio are rejected/diagnostic. A remote or containerized worker cannot reach host loopback, so it projects `mcpBridge=unreachable` and runs without the bridge. Remote ACP worker completion text remains `worker-reported` evidence; never upgrade it to verified without reading the workspace.
-
-Worker activity is projected read-only in every entry point. The TUI `/router` panel lists recent worker messages and pending questions; the ACP adapter exposes `mothx/worker/messages` (feature key `workerMessages`) and the WebUI reads the same projection from `GET /api/sessions/{id}/router`. Desktop renders it in the Router composer section. None of these surfaces can answer a worker question: only the lead's `delegate_worker_mgr(action=answer)` resolves the durable `DecisionQuestion`. Profile behavior metadata (`model`, `driver`, `mcpBridge`, `capabilityOverrides`) is editable from the TUI `/router` panel, the WebUI Settings → Router Worker page (`PATCH /api/acp/profiles`), and Desktop Settings → Router Workers (`mothx/manage/acp/profiles/patch`); each surface sends only those fields, so argv, URLs, environment names, and trust flags stay operator-owned.
-
-#### Worker integration and capability bridges
-
-`delegate_worker_mgr(action=integrate)` applies selected immutable change sets from finished external Router workers to the session workspace. It never copies a mutable child worktree, never reruns the worker, and never starts a second Runner: the Runtime loads the durable snapshot, verifies the digest, status, truncation state, and managed-worktree identity, then uses one exclusive integration lane. A multi-selection is all-or-nothing within that call: if a later snapshot conflicts, snapshots this call already applied are reversed and their evidence is updated.
-
-```json
-{"action": "integrate", "changes": [{"handle": "worker-1", "digest": "sha256:..."}]}
-```
-
-The result reports `integrationId`, `status`, applied files, and per-child evidence. A missing, truncated, failed, or digest-mismatched snapshot is rejected before anything is written. A git apply conflict is returned as structured `conflict` evidence with a nil tool error so the lead can inspect the base workspace and decide how to recover; earlier selections from the same call are rolled back first. An already-applied `{handle, digest}` is idempotent. Integration evidence is persisted on `session_child_runs` (migration 57).
-
-Resolved worker capabilities (`sessionResume`, `sessionLoad`, `sessionClose`, `additionalDirectories`, prompt media, `mcpHttp`, filesystem/terminal bridges, config-option/thought/subagent support) are persisted on `session_child_runs` (migration 58) as `resolved_capabilities_json`, `capability_degradations_json`, and `mcp_bridge`, and projected in child metadata. The Runtime never enables a capability the Agent did not advertise, and a profile `capabilityOverrides` entry can only tighten it. The `delegate_worker_mgr` description publishes a bounded per-worker summary derived from the same resolver (report/ask, attachments, write, terminal, resume) and names why the bridge is unavailable for a remote, `mcpBridge=off`, closed-listener, or override-tightened profile.
-
-When the Runtime has a workspace Registry, an external worker may also request `fs/read_text_file`. The Runtime resolves the absolute path through the session's workspace roots and symlink fence, limits text reads to 1 MiB of valid UTF-8, and honors ACP's optional 1-based `line`/`limit`. `session/new` sends the same Runtime-authorized roots as `cwd` plus `additionalDirectories` only when the Agent advertises `sessionCapabilities.additionalDirectories`; the same rule applies to `session/load` and `session/resume`. A Registry-backed connection advertises `fs/write_text_file` as part of its capability union; a write-role task with a non-empty `write_scope` may use it. Each write must resolve inside that task scope and uses the shared file lock and atomic-write path. This bridge is optional convenience, not containment: the external Agent's own tools remain outside MothX's write scope. A profile with `"terminal": true` also gets `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, and `terminal/release`; commands run through the shared sandbox and process-group containment with a bounded non-interactive output buffer. Terminal and URL authentication are not implemented.
-
-`attachments` accepts Runtime input resource IDs from the request manifest. The Runtime verifies ownership, size, and hash, then negotiates delivery through the Agent's advertised ACP `promptCapabilities`: `image` content, `audio` content, or an embedded `resource` for `embeddedContext`. An unsupported attachment is not silently dropped; the worker prompt names the omission, the Runtime resource ID, and the session-relative path. Because an isolated worker runs in a fresh worktree, that path is provenance rather than a promise that the file exists in the worker's workspace.
-
-Router cannot be combined with an Expert Team: unbind the team before activating Router or binding a team to an existing Router session. A single-persona expert remains compatible because it contributes identity/skills without enabling the team's local multi-agent surface.
-
 
 ---
 

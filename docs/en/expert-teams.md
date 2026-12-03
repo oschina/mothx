@@ -3,7 +3,7 @@
 Expert Teams let a session use a reusable expert identity or a coordinated
 team. An expert bundle defines the lead persona, optional member personas,
 and their declared capabilities. The Runtime resolves the bundle once for the
-session; TUI, WebUI, Desktop/ACP, and channels only display that shared state.
+session; TUI, WebUI, Native/ACP, and channels only display that shared state.
 
 ## Start with an expert
 

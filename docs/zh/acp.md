@@ -77,7 +77,7 @@ mothx acp --multi-agent
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 启用浏览器自动化 |
-| `--artifact` | - | false | 为 Desktop/ACP 启用生成制品发布 |
+| `--artifact` | - | false | 为 Native/ACP 启用生成制品发布 |
 | `--permission-timeout` | - | `5m` | `session/request_permission` 审批超时（Go duration；环境变量 `MOTHX_ACP_PERMISSION_TIMEOUT`） |
 | `--question-timeout` | - | `5m` | ACP 提问请求超时（Go duration；环境变量 `MOTHX_ACP_QUESTION_TIMEOUT`） |
 
@@ -106,10 +106,10 @@ ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并遵循 ACP v1 schema。Mo
 | `mothx/session/draft-config-options` | 读取新会话草稿的初始配置项 |
 | `mothx/session/setTitle` | 设置会话标题 |
 | `mothx/session/setWorkDir` | 修改会话工作目录 |
-| `mothx/session/setMeta` | 设置 Desktop/WebUI 使用的权威会话元数据 |
+| `mothx/session/setMeta` | 设置 Native/WebUI 使用的权威会话元数据 |
 | `mothx/session/listAll` | 列出所有工作目录的会话 |
 | `mothx/session/delete` | 删除会话（`session/delete` 的别名） |
-| `mothx/projects/list` | 列出 Desktop/WebUI 项目 |
+| `mothx/projects/list` | 列出 Native/WebUI 项目 |
 | `mothx/projects/create` | 创建项目 |
 | `mothx/projects/rename` | 重命名项目 |
 | `mothx/projects/delete` | 删除项目 |
@@ -169,7 +169,7 @@ MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` �
 
 ### 管理投影
 
-`mothx/manage/*` 是共享 Runtime 与 Serve 服务的附加、按能力 gate 的投影。Desktop 使用它，而不是直接读取 `settings.json`、sessions 数据库或 Serve 配置。
+`mothx/manage/*` 是共享 Runtime 与 Serve 服务的附加、按能力 gate 的投影。Native 使用它，而不是直接读取 `settings.json`、sessions 数据库或 Serve 配置。
 
 | 分组 | 方法 |
 |------|------|
@@ -182,7 +182,7 @@ MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` �
 | 主角 | `experts/list`、`experts/get`、`experts/create`、`experts/update`、`experts/delete` |
 | 知识库 | `knowledge-bases/*`（list、get、create、update、delete、scan、status、query、mcp/apply、runs、sources、schedule、clear） |
 
-响应与日志会掩码 provider key 和敏感 header。管理调用不会让 Desktop 成为会话、运行、凭证或调度状态的 owner。
+响应与日志会掩码 provider key 和敏感 header。管理调用不会让客户端成为会话、运行、凭证或调度状态的 owner。
 
 ## MCP 服务器集成
 

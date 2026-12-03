@@ -116,7 +116,6 @@ func (a *nativeApp) reconnectACP() {
 	a.clearPendingWorktreeOpen()
 	a.resetTranscript()
 	a.invalidateHistoryPanel()
-	a.invalidateRouterPanel()
 	a.invalidateSubagentPanel()
 	a.subagentRosters = make(map[string][]subagentInfoView)
 	a.closeArtifactPreview()

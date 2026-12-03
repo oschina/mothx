@@ -418,8 +418,8 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 		return err
 	}
 	// Replay the persisted mode through the same source/mode resolver used by
-	// live switches. A session that was left in Router must not reopen as yolo
-	// merely because an adapter has no startup flag for it.
+	// live switches. A session must not reopen in a different mode merely
+	// because an adapter has no startup flag for the persisted one.
 	replayedMode, err := replayPersistedMode(manager, resolved, entrySource)
 	if err != nil {
 		return err
@@ -471,7 +471,7 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 	return nil
 }
 
-// PersistedMode returns the session's persisted Router/Plan/Agent mode as
+// PersistedMode returns the session's persisted mode as
 // resolved through the shared source/mode policy, or "" when the session never
 // persisted one. It is the single projection adapters use to adopt a resumed
 // session's mode instead of deriving their own; the durable entry is owned by
@@ -499,8 +499,8 @@ func (r *SessionRuntime) PersistedMode() string {
 // replayPersistedMode resolves the newest persisted mode entry for an attached
 // session through the shared source/mode resolver. It returns "" when the
 // session never persisted a mode, so a new session keeps its adapter/default
-// mode. This is what makes a persisted Router session reopen as Router in
-// adapters that have no Router startup flag.
+// mode. This is what makes a persisted session reopen in its recorded mode in
+// adapters that have no startup flag for it.
 func replayPersistedMode(manager *session.Manager, source SourceResolution, entrySource RuntimeSource) (string, error) {
 	if manager == nil {
 		return "", nil
@@ -935,8 +935,8 @@ func (r *SessionRuntime) SetMode(value string) error {
 	return r.applyModeOption(currentMode, strings.TrimSpace(value))
 }
 
-// applyModeOption resolves, persists, and applies one mode value. The generic
-// config-option path and Router activation share it so both persist exactly the
+// applyModeOption resolves, persists, and applies one mode value. Every
+// mode-write path shares it so each persists exactly the
 // same replay entry after the same source/mode resolution.
 func (r *SessionRuntime) applyModeOption(currentMode, value string) error {
 	resolution, mode, err := r.ResolvePolicy(currentMode, value, ModeYolo)

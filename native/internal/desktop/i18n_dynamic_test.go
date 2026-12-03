@@ -297,17 +297,6 @@ func TestEnglishCollaborationDialogsHaveNoUntranslatedChinese(t *testing.T) {
 			a.worktree.BaseCwd = "/work/native"
 			a.worktree.Loaded = true
 		}},
-		{"router", func(a *nativeApp) {
-			a.router = newRouterPanelState()
-			a.router.Open = true
-			a.router.SessionID = "s1"
-			a.router.Loaded = true
-			a.router.PendingQuestions = []workerQuestionView{{
-				ID: "q-1", RunID: "run-1", ChildID: "child-1",
-				Question: "Which branch should I use?", Options: []string{"main", "dev"},
-			}}
-			a.router.Messages = []workerMessageView{{ID: "m-1", Direction: "outbound", Kind: "question", ChildID: "child-1", Status: "pending", Body: "Review the diff"}}
-		}},
 		{"subagent", func(a *nativeApp) {
 			a.subagent = subagentPanelState{Open: true, SessionID: "s1", Loaded: true, Agents: []subagentInfoView{{
 				AgentID: "a1", MemberDisplayName: "Writer", Status: "completed", MessageCount: 3,
@@ -320,11 +309,9 @@ func TestEnglishCollaborationDialogsHaveNoUntranslatedChinese(t *testing.T) {
 			SetLocale("en")
 			a.currentSession = "s1"
 			a.setFeatures(map[string]bool{
-				"worktrees":      true,
-				"worktreeReset":  true,
-				"manageRouter":   true,
-				"workerMessages": true,
-				"subagentPanel":  true,
+				"worktrees":     true,
+				"worktreeReset": true,
+				"subagentPanel": true,
 			})
 			tc.setup(a)
 			tt := ui.NewTester(a.view, 1180, 900)
@@ -362,34 +349,6 @@ func TestEnglishWorktreeConfirmDialogsHaveNoUntranslatedChinese(t *testing.T) {
 				t.Fatalf("localized confirmation %q missing: %q", want, tt.Texts())
 			}
 		})
-	}
-}
-
-func TestEnglishRouterWorkerActivityHasNoUntranslatedChinese(t *testing.T) {
-	SetLocale("en")
-	t.Cleanup(func() { SetLocale("zh") })
-	a := testApp()
-	SetLocale("en")
-	a.currentSession = "s1"
-	a.setFeatures(map[string]bool{"manageRouter": true, "workerMessages": true})
-	a.router = newRouterPanelState()
-	a.router.Open = true
-	a.router.SessionID = "s1"
-	a.router.Loaded = true
-	a.router.PendingQuestions = []workerQuestionView{{
-		ID: "q-1", RunID: "run-1", ChildID: "child-1",
-		Question: "Which branch should I use?", Options: []string{"main", "dev"},
-	}}
-	a.router.Messages = []workerMessageView{{
-		ID: "m-1", Direction: "outbound", Kind: "question", ChildID: "child-1",
-		Status: "pending", Body: "Review the diff",
-	}}
-	tt := ui.NewTester(a.view, 1180, 900)
-	assertNoChineseUI(t, "router worker activity", tt.Texts())
-	for _, want := range []string{"Sub-agent child-1", "Run run-1", "Options: main / dev"} {
-		if !textPresent(tt, want) {
-			t.Fatalf("router worker activity missing %q: %q", want, tt.Texts())
-		}
 	}
 }
 

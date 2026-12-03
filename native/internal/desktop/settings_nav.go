@@ -37,8 +37,6 @@ func (s settingsSection) managedServiceName() string {
 	switch s.ID {
 	case "knowledge":
 		return "mothx/manage/knowledge-bases"
-	case "acpWorkers":
-		return "mothx/manage/acp/profiles"
 	default:
 		return "mothx/manage/" + s.ID
 	}
@@ -63,7 +61,6 @@ func settingsCategories() []settingsCategory {
 				{ID: "skills", Label: "技能", Description: "本地与全局技能开关", Icon: iconSpark, Feature: "manageSkills"},
 				{ID: "skillhub", Label: "SkillHub", Description: "技能市场与订阅", Icon: iconShop, Feature: "manageSkillHub"},
 				{ID: "experts", Label: "主角团", Description: "主角团与成员绑定", Icon: iconUsers, Feature: "manageExperts"},
-				{ID: "acpWorkers", Label: "ACP 工作器", Description: "ACP Worker 配置文件", Icon: iconCpu, Feature: "manageACPProfiles"},
 				{ID: "env", Label: "环境变量", Description: "持久化环境变量", Icon: iconTerminal, Feature: "manageEnv"},
 			},
 		},
@@ -186,9 +183,6 @@ func (a *nativeApp) ensureSettingsTabVisible() {
 	if previousTab == "experts" && a.settingsTab != "experts" {
 		a.invalidateExpertsPanel()
 	}
-	if previousTab == "acpWorkers" && a.settingsTab != "acpWorkers" {
-		a.invalidateACPWorkersPanel()
-	}
 	if previousTab == "env" && a.settingsTab != "env" {
 		a.invalidateEnvPanel()
 	}
@@ -231,9 +225,6 @@ func (a *nativeApp) setSettingsCategory(id string) {
 	}
 	if a.settingsTab == "experts" {
 		a.invalidateExpertsPanel()
-	}
-	if a.settingsTab == "acpWorkers" {
-		a.invalidateACPWorkersPanel()
 	}
 	if a.settingsTab == "env" {
 		a.invalidateEnvPanel()
@@ -281,9 +272,6 @@ func (a *nativeApp) setSettingsTab(id string) {
 	}
 	if a.settingsTab == "experts" && id != "experts" {
 		a.invalidateExpertsPanel()
-	}
-	if a.settingsTab == "acpWorkers" && id != "acpWorkers" {
-		a.invalidateACPWorkersPanel()
 	}
 	if a.settingsTab == "env" && id != "env" {
 		a.invalidateEnvPanel()
@@ -383,11 +371,6 @@ func (a *nativeApp) maybeLoadActiveSettingsTab() {
 			return
 		}
 		a.startExpertsPanelLoad()
-	case "acpWorkers":
-		if a.acpWorkers.Loaded || a.acpWorkers.Loading {
-			return
-		}
-		a.startACPWorkersPanelLoad()
 	case "env":
 		if a.env.Loaded || a.env.Loading {
 			return
@@ -428,7 +411,6 @@ func (a *nativeApp) openSettings() {
 	a.historyOpen = false
 	a.history = false
 	a.invalidateHistoryPanel()
-	a.closeRouterPanel()
 	a.closeSubagentPanel()
 	a.closeWorktreePanel()
 	a.settingsOpen = true
@@ -454,7 +436,6 @@ func (a *nativeApp) closeSettings() {
 	a.invalidateSkillsPanel()
 	a.invalidateSkillHubPanel()
 	a.invalidateExpertsPanel()
-	a.invalidateACPWorkersPanel()
 	a.invalidateEnvPanel()
 	a.invalidateStatsPanel()
 	a.invalidateMemoryPanel()
@@ -613,8 +594,6 @@ func (a *nativeApp) settingsDetailPane(c *ui.Context, p palette) {
 					a.settingsSkillHubPane(c, p)
 				case "experts":
 					a.settingsExpertsPane(c, p)
-				case "acpWorkers":
-					a.settingsACPWorkersPane(c, p)
 				case "env":
 					a.settingsEnvPane(c, p)
 				case "stats":

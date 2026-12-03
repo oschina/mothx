@@ -1499,24 +1499,23 @@ func LoadSettingsFor(cwd string) (*Settings, error) {
 // normalizeUnbindableDefaultMode keeps an inert `defaultMode` from making a
 // session unbuildable.
 //
-// `router` is a legal session mode but never a legal *default*: it needs a
-// per-session activated ACP worker binding, which does not exist before a session
-// starts. A hand-edited settings.json (or a value written by an earlier build)
-// would otherwise fail Agent construction for every new session with no product
-// surface to repair it. The projection is the read-only plan mode rather than
-// yolo: Router is read-only, so falling back to full access would widen
-// permissions. Policy.ResolveMode applies the same rule for settings values that
-// bypass this loader.
+// `router` is a legacy value from builds that still had Router mode. The mode
+// has been removed, and a hand-edited settings.json (or a value written by an
+// earlier build) would otherwise fail Agent construction for every new
+// session with no product surface to repair it. The projection is the
+// read-only plan mode rather than yolo: Router was read-only, so falling back
+// to full access would widen permissions. Policy.ResolveMode applies the same
+// rule for settings values that bypass this loader.
 func normalizeUnbindableDefaultMode(s *Settings) {
 	if s == nil {
 		return
 	}
-	// Literal values on purpose: agentruntime imports config, so the mode
+	// Literal value on purpose: agentruntime imports config, so the mode
 	// vocabulary cannot be imported back here. default_mode_normalize_test.go
-	// pins these against agentruntime.ModeRouter/ModePlan.
+	// pins this against agentruntime's mode vocabulary.
 	if strings.TrimSpace(s.DefaultMode) == "router" {
 		if Verbose {
-			fmt.Fprintf(os.Stderr, "[config] defaultMode %q requires an activated ACP worker per session; treating it as %q\n", "router", "plan")
+			fmt.Fprintf(os.Stderr, "[config] defaultMode %q is a removed legacy mode; treating it as %q\n", "router", "plan")
 		}
 		s.DefaultMode = "plan"
 	}

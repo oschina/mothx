@@ -841,9 +841,8 @@ func parseApprovalPrefixes(s string) []string {
 }
 
 // defaultModeCycleValues is the settings editor's cycle for defaultMode.
-// `router` is deliberately absent: a default mode applies to every new session,
-// while Router only exists for one per-session activated external worker. Use
-// the /router panel to activate that worker instead.
+// Legacy settings may still carry `router`; config normalization maps it to
+// `plan`, so it is not a selectable value here.
 var defaultModeCycleValues = []string{"plan", "agent", "yolo", "os"}
 
 func cycleString(current string, values []string, fallback string) string {

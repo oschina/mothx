@@ -99,10 +99,10 @@ func (a *App) effectiveRuntimeMode() (string, error) {
 }
 
 // applyModeSelection is the TUI's single mode-write path. The adapter collects a
-// user choice, but the shared Runtime owns mode resolution, the Router binding
-// fence, and the replay entry. Writing a.mode alone would desynchronize the
-// adapter from the persisted mode, so a session resumed in Router could be left
-// in Router after the user switched to plan.
+// user choice, but the shared Runtime owns mode resolution and the replay entry.
+// Writing a.mode alone would desynchronize the adapter from the persisted mode,
+// so a session resumed in plan could be left in plan after the user switched to
+// yolo.
 //
 // Before a session exists there is nothing to persist and nothing to diverge
 // from, so the adapter keeps the choice locally and the first bind applies it.

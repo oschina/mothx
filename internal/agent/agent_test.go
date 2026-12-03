@@ -1999,25 +1999,6 @@ func TestBuildSystemPromptModes(t *testing.T) {
 		t.Error("expected yolo prompt to contain 'YOLO'")
 	}
 
-	// Test router mode
-	routerPrompt := BuildSystemPrompt("router", nil, "/tmp", "", "", nil, nil, false, false, false)
-	if !contains(routerPrompt, "ROUTER") {
-		t.Error("expected router prompt to contain 'ROUTER'")
-	}
-	if contains(routerPrompt, "You have unrestricted system access") {
-		t.Error("router prompt must not inherit the yolo permission contract")
-	}
-	for _, want := range []string{
-		"Scheduling discipline",
-		"Deduplicate before fan-out",
-		"worker-reported",
-		"same model or provider family",
-	} {
-		if !contains(routerPrompt, want) {
-			t.Errorf("router prompt is missing scheduling guidance %q", want)
-		}
-	}
-
 	// Test unknown mode
 	unknownPrompt := BuildSystemPrompt("custom", nil, "/tmp", "", "", nil, nil, false, false, false)
 	if !contains(unknownPrompt, "CUSTOM") {

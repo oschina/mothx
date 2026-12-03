@@ -59,9 +59,8 @@
 | **🔄 工作流** | JavaScript DSL 实现多阶段、并行、多 Agent 编排 |
 | **💻 IDE 集成** | ACP 协议支持 VS Code、Zed、JetBrains — 原生编辑器集成 |
 | **🌐 Serve 模式** | OpenAI Chat/Responses 兼容 API、Web UI、MCP、审批与持久后台运行 |
-| **🖥️ 桌面客户端** | Electron ACP 客户端，提供聊天、审批、制品、主角团与知识库，无需 Serve 进程 |
 | **📚 知识库** | 可重建的只读目录索引，通过标准 Knowledge MCP 服务器查询 |
-| **🌳 Worktree** | CLI、Desktop 与子 Agent 共享的隔离 git worktree |
+| **🌳 Worktree** | CLI、Native 与子 Agent 共享的隔离 git worktree |
 | **📱 消息平台** | 微信、飞书、WebSocket 事件流，支持持久会话与后台运行 |
 | **🤝 多 Agent** | `--multi-agent` 异步子 Agent、`--delegate` 阻塞式委托，以及 A2A Master 模式 |
 | **🎨 丰富 TUI** | Markdown 渲染、语法高亮、思考显示、工具弹窗、多行输入 |
@@ -139,7 +138,6 @@ mothx/
 ├── agent/                 # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/             # 公共 SDK 到内部实现的接线
 ├── cmd/mothx/             # CLI 入口
-├── desktop/               # Electron ACP 桌面客户端（已弃用，兼容保留）
 ├── native/                # 主力纯 Go 自绘桌面客户端（MyGo + ACP）
 ├── ui/                    # Serve 内嵌的 Svelte Web UI
 ├── internal/
@@ -170,7 +168,6 @@ mothx/
 - [核心特性详解](features-overview.md) — 多提供商、沙箱、会话、技能等
 - [主角团](expert-teams.md) — 可复用的 lead 身份与成员团队
 - [Native 桌面客户端](native.md) — 主力纯 Go 自绘桌面应用（纯 ACP）
-- [桌面客户端（已弃用）](desktop.md) — 旧版 Electron ACP 桌面应用
 - [知识库](knowledge-bases.md) — 索引目录并通过 MCP 搜索
 
 ### 🎯 使用场景

@@ -1,6 +1,5 @@
-.PHONY: help build build-all install test test-all test-ui test-desktop test-npm test-pypi fuzz lint fmt clean run serve docs-llms docs-models
+.PHONY: help build build-all install test test-all test-ui test-npm test-pypi fuzz lint fmt clean run serve docs-llms docs-models
 .PHONY: ui-install ui-build ui-dev ui-preview
-.PHONY: desktop-runtime desktop-vendor desktop-build desktop-dev desktop-dist desktop-version-check desktop-dist-dev-mac desktop-dist-dev-win desktop-dist-dev-linux
 .PHONY: native-build native-dev native-test native-vet native-fmt native-dist native-dist-linux native-dist-darwin native-dist-windows native-clean
 .PHONY: build-linux build-linux-loong64 build-linux-musl build-darwin build-windows
 .PHONY: build-freebsd build-openbsd build-netbsd
@@ -8,7 +7,7 @@
 .PHONY: dist-freebsd dist-openbsd dist-netbsd
 .PHONY: dist-linux-loong64
 .PHONY: dist-deb dist-tarball dist-zip dist-installers
-.PHONY: desktop-clean npm-clean clean-all checksums
+.PHONY: npm-clean clean-all checksums
 .PHONY: npm-version npm-binaries npm-packages npm-pack npm-verify-platforms npm-publish-all npm-publish-pre npm-publish
 .PHONY: pypi-version pypi-packages pypi-pack pypi-publish pypi-publish-pre
 
@@ -107,17 +106,6 @@ help:
 	@echo "  native-dist-windows Package the native app for Windows amd64"
 	@echo "  native-clean       Remove native build artifacts"
 	@echo ""
-	@echo "Desktop targets (deprecated Electron client; compatibility only, use Native):"
-	@echo "  desktop-vendor     Vendor the platform MothX runtime for the desktop app"
-	@echo "  desktop-build      Build the desktop Electron shell"
-	@echo "  desktop-dev        Run Desktop with renderer watch/reload, DevTools, and local CDP debugging"
-	@echo "  desktop-dist       Package the desktop app for the current platform"
-	@echo "  desktop-version-check Check desktop/runtime version alignment"
-	@echo "  desktop-dist-dev-mac Build unsigned macOS development package"
-	@echo "  desktop-dist-dev-win Build Windows portable development package"
-	@echo "  desktop-dist-dev-linux Build Linux AppImage development package"
-	@echo "  desktop-clean      Remove desktop build artifacts"
-	@echo ""
 	@echo "Serve UI targets:"
 	@echo "  ui-install        Install Serve Web UI dependencies"
 	@echo "  ui-build          Build Serve Web UI into ui/dist"
@@ -134,9 +122,8 @@ help:
 	@echo "Other targets:"
 	@echo "  install        Install via go install"
 	@echo "  test           Run tests"
-	@echo "  test-all       Run Go, Web UI, desktop, native, npm, and PyPI tests"
+	@echo "  test-all       Run Go, Web UI, native, npm, and PyPI tests"
 	@echo "  test-ui        Run Web UI unit tests"
-	@echo "  test-desktop   Run Electron desktop tests"
 	@echo "  test-native    Run MothX Native tests"
 	@echo "  test-npm       Run npm installer tests"
 	@echo "  test-pypi      Run PyPI installer tests"
@@ -144,7 +131,7 @@ help:
 	@echo "  lint           Run linter"
 	@echo "  fmt            Format code"
 	@echo "  clean          Remove Go build artifacts (bin/)"
-	@echo "  clean-all      Remove everything including dist, npm, desktop, and native output"
+	@echo "  clean-all      Remove everything including dist, npm, and native output"
 	@echo "  checksums      Generate checksums for all dist files"
 	@echo "  run            Build and run"
 	@echo "  serve          Build and start serve mode"
@@ -235,13 +222,10 @@ test:
 # Cross-surface test suite. Keep the Go target above stable for contributors
 # who only have the Go toolchain; this target verifies every maintained client
 # and installer entry point as well.
-test-all: test test-ui test-desktop test-native test-npm test-pypi
+test-all: test test-ui test-native test-npm test-pypi
 
 test-ui:
 	cd ui && $(NPM) test
-
-test-desktop:
-	cd desktop && $(NPM) test
 
 test-native:
 	$(MAKE) -C native test
@@ -285,32 +269,6 @@ ui-dev: build
 	kill $${BACKEND_PID} 2>/dev/null; \
 	wait $${BACKEND_PID} 2>/dev/null; \
 	exit $${EXIT_CODE}
-
-desktop-runtime:
-	cd desktop && npm ci --no-audit --no-fund && npm run version:set && npm run build:runtime
-
-desktop-version-check:
-	cd desktop && npm run version:set && npm run version:check
-
-desktop-vendor: desktop-runtime
-
-desktop-build:
-	cd desktop && npm run build
-
-desktop-dev: desktop-runtime
-	cd desktop && npm run dev
-
-desktop-dist: desktop-runtime desktop-build
-	cd desktop && npm run version:set && npx electron-builder --config electron-builder.yml
-
-desktop-dist-dev-mac:
-	cd desktop && npm run dist:dev:mac
-
-desktop-dist-dev-win:
-	cd desktop && npm run dist:dev:win
-
-desktop-dist-dev-linux:
-	cd desktop && npm run dist:dev:linux
 
 native-build:
 	$(MAKE) -C native build VERSION=$(VERSION)
@@ -365,20 +323,14 @@ fmt:
 clean:
 	rm -rf bin/
 
-# Desktop build output: compiled Electron shell, packaged releases, vendored
-# runtime binaries, installed node_modules, and local dev state.
-desktop-clean:
-	rm -rf desktop/dist desktop/release desktop/vendor desktop/node_modules desktop/.dev-user-data
-	rm -f desktop/*.log
-
 # NPM package build output: packed tarballs, platform package binaries,
 # the generated postinstall wrapper, and installed dependencies.
 npm-clean:
 	rm -f npm/*.tgz npm/mothx/*.tgz npm/packages/*/*.tgz
 	rm -rf npm/packages/*/bin npm/mothx/bin npm/node_modules npm/mothx/node_modules
 
-# Clean all build output, including the npm, desktop, and native artifacts.
-clean-all: clean native-clean desktop-clean npm-clean
+# Clean all build output, including the npm and native artifacts.
+clean-all: clean native-clean npm-clean
 	rm -rf $(DIST_DIR)
 	rm -f debug.log
 	rm -rf pypi/dist pypi/build pypi/*.egg-info $(PYPI_VENV)

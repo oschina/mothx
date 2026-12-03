@@ -111,7 +111,6 @@ The same commands are available from the repository root as
 | `session/fork` | Fork a session into a new child task |
 | `mothx/projects/*` | Project grouping management |
 | `mothx/worktree/*` | Isolated git worktree management (when `worktrees` is advertised) |
-| `mothx/manage/router/*` | Session Router worker selection (when `manageRouter` is advertised) |
 | `mothx/subagent/*` | Read-only child-agent roster and transcript (when `subagentPanel` is advertised) |
 | `mothx/manage/deliveries/*` | Delivery failures and transport-level retry (when `manageDeliveries` is advertised) |
 | `mothx/attachment/fetch` | Canonical artifact/attachment fetch for Native image preview (when `attachmentFetch` is advertised) |
@@ -146,8 +145,6 @@ The same commands are available from the repository root as
 | `mothx/manage/knowledge-bases/mcp/apply` | Quick-adds the standard Knowledge MCP server through ACP |
 | `mothx/manage/serve/get` | Safe projection of the global `serve.json` configuration (when `manageServeConfig` is advertised) |
 | `mothx/manage/serve/patch` | Grouped Serve settings save through the ACP management projection |
-| `mothx/manage/acp/profiles/list` | Safe ACP worker profile catalog (when `manageACPProfiles` is advertised) |
-| `mothx/manage/acp/profiles/patch` | Narrow model/driver/MCP-bridge/capability-override profile edit |
 | `mothx/manage/env/get` / `patch` | Write-only environment variable names plus atomic set/unset updates (when `manageEnv` is advertised) |
 | `mothx/manage/stats/summary` / `timeseries` | Session/run/token summary and bucketed usage trend (when `manageStats` is advertised) |
 | `mothx/doctor` | Shared Runtime diagnostics shown in Settings → Runtime (when `doctor` is advertised) |
@@ -185,7 +182,6 @@ holds the whole application.
 - `internal/kit/` — shared palette, settings widgets, status pills, and
   formatting helpers used by every panel.
 - `internal/feature/` — one private package per Runtime-managed business domain:
-  - `acpworkers/` — ACP worker profile editor.
   - `channels/` — WeChat/Feishu configuration and delivery failures.
   - `cron/` — cron job list/editor and run status.
   - `env/` — write-only environment variables and atomic set/unset patches.

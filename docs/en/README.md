@@ -57,9 +57,8 @@ Welcome to the MothX Documentation Center!
 | **🔄 Workflows** | JavaScript DSL for multi-phase, parallel, multi-agent orchestration |
 | **💻 IDE Ready** | ACP protocol for VS Code, Zed, JetBrains — native editor integration |
 | **🌐 Serve** | OpenAI Chat/Responses APIs, Web UI, MCP, approvals, and durable background runs |
-| **🖥️ Desktop** | Electron ACP client with chat, approvals, artifacts, Expert Teams, and knowledge bases — no Serve process |
 | **📚 Knowledge Bases** | Rebuildable, read-only directory indexes queried through a standard Knowledge MCP server |
-| **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Desktop, and sub-agents |
+| **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Native, and sub-agents |
 | **📱 Messaging** | WeChat, Feishu, and WebSocket event streams with durable sessions |
 | **🤝 Multi-Agent** | Async sub-agents with `--multi-agent`, blocking delegation with `--delegate`, and A2A master mode |
 | **🎨 Rich TUI** | Markdown rendering, syntax highlighting, thinking display, tool modals, multiline input |
@@ -78,7 +77,6 @@ Welcome to the MothX Documentation Center!
 - [Features Overview](features-overview.md) — Multi-provider, sandbox, sessions, skills, and more
 - [Expert Teams](expert-teams.md) — Reusable lead identities and member teams
 - [Native Desktop Client](native.md) — primary self-drawn Go desktop app (pure ACP)
-- [Desktop Client (deprecated)](desktop.md) — legacy Electron ACP desktop app
 - [Knowledge Bases](knowledge-bases.md) — Index a directory and search it through MCP
 
 ### 🎯 Use Cases

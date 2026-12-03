@@ -56,7 +56,7 @@ func (p *serveWakeProvider) snapshot() []provider.ChatParams {
 	return append([]provider.ChatParams(nil), p.calls...)
 }
 
-// A Router worker finding must wake an idle Serve/WebUI lead into a canonical
+// A member worker finding must wake an idle Serve/WebUI lead into a canonical
 // Run and project the Runtime's started/finished events plus the stream done.
 // This is the cross-entry counterpart of the TUI/ACP wake schedulers.
 func TestServeMailboxWakeStartsCanonicalRunForFinding(t *testing.T) {
@@ -66,7 +66,6 @@ func TestServeMailboxWakeStartsCanonicalRunForFinding(t *testing.T) {
 		DisplayName: "ACP worker",
 		Status:      agent.MemberStatusFinding,
 		Payload:     "[WORKER_FINDING] task complete",
-		External:    true,
 		Wake:        true,
 	}, "task complete")
 }
@@ -82,7 +81,6 @@ func TestServeMailboxWakeStartsCanonicalRunForQuestion(t *testing.T) {
 		Payload:     "[WORKER_QUESTION] which file should I edit?",
 		QuestionID:  "question-1",
 		Options:     []string{"a.go", "b.go"},
-		External:    true,
 		Wake:        true,
 	}, "which file should I edit?")
 }

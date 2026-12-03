@@ -67,7 +67,6 @@ func TestNativeManageResponseKeysMatchFixtures(t *testing.T) {
 		{method: "mothx/manage/stats/summary", params: map[string]any{}, file: "internal/feature/stats/model.go", typeName: "SummaryView"},
 		{method: "mothx/manage/stats/timeseries", params: map[string]any{"group": "day"}, file: "internal/feature/stats/model.go", typeName: "TimeseriesView"},
 		{method: "mothx/manage/deliveries/list", params: map[string]any{}, file: "internal/feature/channels/delivery.go", typeName: "DeliveryListResult"},
-		{method: "mothx/manage/acp/profiles/list", params: map[string]any{}, file: "internal/feature/acpworkers/model.go", typeName: "CatalogView"},
 	}
 
 	nativeRoot := filepath.Join("..", "..", "native")

@@ -26,12 +26,8 @@ type ManagedAgentStatus struct {
 	State             string
 	Result            string
 	Error             string
-	// Metadata is an opaque, bounded child-backend projection (for example the
-	// Router profile and declared evidence class). It never carries remote
-	// message bodies or configuration secrets.
-	Metadata  map[string]any
-	StartedAt time.Time
-	UpdatedAt time.Time
+	StartedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // AgentStatusListener observes lifecycle transitions of managed agents. It is
@@ -65,11 +61,8 @@ type AgentManager struct {
 	worktreeProvider WorktreeProvider
 	worktreePerChild bool
 
-	// childBackend is an optional Runtime-installed child constructor. Agent
-	// Core never imports the external protocol; it only knows whether the
-	// backend handled this validated request.
-	childRunRecorder       ChildRunRecorder
-	sessionID              string
+	childRunRecorder ChildRunRecorder
+	sessionID        string
 }
 
 // ChildRunObservation is the lifecycle fact a child backend reports for
@@ -105,46 +98,6 @@ type ChildRunObservation struct {
 // boundary. It is optional so standalone Agent Core tests do not require a DB.
 type ChildRunRecorder interface {
 	RecordChildRun(observation ChildRunObservation) error
-}
-
-// ChangeSetSelection identifies one immutable child change-set snapshot the
-// Router lead wants the Runtime integration owner to apply.
-type ChangeSetSelection struct {
-	Handle string `json:"handle"`
-	Digest string `json:"digest"`
-}
-
-// ChangeSetIntegrationChild is the per-child integration outcome.
-type ChangeSetIntegrationChild struct {
-	Handle        string   `json:"handle"`
-	Digest        string   `json:"digest"`
-	Status        string   `json:"status"`
-	Error         string   `json:"error,omitempty"`
-	EvidenceError string   `json:"evidenceError,omitempty"`
-	AppliedFiles  []string `json:"appliedFiles,omitempty"`
-}
-
-// ChangeSetIntegrationResult is the Runtime-owned integration evidence projected
-// to the lead. It never treats a worker's prose as proof of a workspace change.
-type ChangeSetIntegrationResult struct {
-	IntegrationID string                      `json:"integrationId,omitempty"`
-	Status        string                      `json:"status"`
-	Children      []ChangeSetIntegrationChild `json:"children,omitempty"`
-	AppliedFiles  []string                    `json:"appliedFiles,omitempty"`
-	Error         string                      `json:"error,omitempty"`
-	EvidenceError string                      `json:"evidenceError,omitempty"`
-}
-
-// ChildMetadataProvider is an optional interface on an external child. Its
-// output is bounded display metadata, never a policy input.
-type ChildMetadataProvider interface {
-	ChildMetadata() map[string]any
-}
-
-// ChildCompletionProvider is an optional interface for the bounded envelope a
-// blocking delegation may merge into its result.
-type ChildCompletionProvider interface {
-	CompletionMetadata() map[string]any
 }
 
 // WorktreeProvider materializes (or reuses) an isolated worktree for baseCwd
@@ -201,13 +154,25 @@ func (m *AgentManager) SetMemberContext(members *MemberDefRegistry, mailbox *Mem
 	}
 }
 
+// SetChildRunRecorder installs durable child-history persistence and the
+// canonical session identity. It must be called during Runtime assembly,
+// before child agents start.
+func (m *AgentManager) SetChildRunRecorder(recorder ChildRunRecorder, sessionID string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.childRunRecorder = recorder
+	m.sessionID = sessionID
+	m.mu.Unlock()
+}
+
 type childWorkDirProvider interface {
 	WorkDir() string
 }
 
 // RecordLocalChildRun persists one completed local child through the
-// Runtime-installed recorder. External backends persist their own remote
-// session identity and must not be double-recorded here.
+// Runtime-installed recorder.
 func (m *AgentManager) RecordLocalChildRun(a agentpkg.Agent, parentRunID, status string) error {
 	if m == nil || a == nil {
 		return nil
@@ -502,9 +467,6 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 		StartedAt:         now,
 		UpdatedAt:         now,
 	}
-	if provider, ok := a.(ChildMetadataProvider); ok {
-		status.Metadata = provider.ChildMetadata()
-	}
 	m.statuses[opts.ID] = status
 
 	return a, nil
@@ -517,18 +479,9 @@ func modeOfManagedAgent(a agentpkg.Agent) string {
 	return ""
 }
 
-// runtimeConfigProvider is implemented by external child proxies that carry a
-// neutral mode/config snapshot without embedding a local AgentLoopConfig.
-type runtimeConfigProvider interface {
-	RuntimeConfig() (AgentLoopConfig, bool)
-}
-
 func runtimeConfigOfManagedAgent(a agentpkg.Agent) (AgentLoopConfig, bool) {
 	if adapter, ok := a.(*AgentAdapter); ok && adapter != nil && adapter.inner != nil {
 		return adapter.inner.config, true
-	}
-	if provider, ok := a.(runtimeConfigProvider); ok {
-		return provider.RuntimeConfig()
 	}
 	return AgentLoopConfig{}, false
 }
@@ -786,12 +739,6 @@ func (m *AgentManager) updateStatus(id agentpkg.AgentID, state, result, errMsg s
 	if errMsg != "" {
 		st.Error = errMsg
 	}
-	// Backend-owned metadata can change after construction (for example an
-	// external child's terminal change-set digest). Refresh it on every status
-	// transition so subagent_status/subagent_wait never project stale facts.
-	if provider, ok := m.agents[id].(ChildMetadataProvider); ok {
-		st.Metadata = provider.ChildMetadata()
-	}
 	st.UpdatedAt = time.Now()
 	m.statuses[id] = st
 	m.mu.Unlock()
@@ -808,28 +755,15 @@ func (m *AgentManager) Status(id agentpkg.AgentID) (ManagedAgentStatus, bool) {
 	if !ok {
 		return st, false
 	}
-	st.Metadata = cloneStatusMetadata(st.Metadata)
 	return st, true
 }
 
 // Statuses returns a sorted copy of all tracked agent statuses.
-func cloneStatusMetadata(metadata map[string]any) map[string]any {
-	if metadata == nil {
-		return nil
-	}
-	cloned := make(map[string]any, len(metadata))
-	for key, value := range metadata {
-		cloned[key] = value
-	}
-	return cloned
-}
-
 func (m *AgentManager) Statuses() []ManagedAgentStatus {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	statuses := make([]ManagedAgentStatus, 0, len(m.statuses))
 	for _, st := range m.statuses {
-		st.Metadata = cloneStatusMetadata(st.Metadata)
 		statuses = append(statuses, st)
 	}
 	sort.Slice(statuses, func(i, j int) bool {

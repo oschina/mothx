@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/oschina/mothx/native/internal/feature/acpworkers"
 	"github.com/oschina/mothx/native/internal/feature/channels"
 	"github.com/oschina/mothx/native/internal/feature/cron"
 	"github.com/oschina/mothx/native/internal/feature/env"
@@ -183,7 +182,6 @@ type nativeApp struct {
 	page         string
 	historyPanel historyState
 	worktree     worktreePanelState
-	router       routerPanelState
 	subagent     subagentPanelState
 	// subagentRosters is the per-session live child projection keyed by
 	// session ID (background teams keep reporting). It is reconciled by
@@ -268,20 +266,19 @@ type nativeApp struct {
 	settingsView     *applicationSettingsView
 	settingsForm     applicationSettingsForm
 
-	providers  providers.Panel
-	mcp        mcp.Panel
-	knowledge  knowledge.Panel
-	skills     skills.Panel
-	skillhub   skillhub.Panel
-	experts    experts.Panel
-	acpWorkers acpworkers.Panel
-	env        env.Panel
-	stats      stats.Panel
-	memory     memory.Panel
-	cron       cron.Panel
-	channels   channels.Panel
-	serve      serve.Panel
-	runtime    runtimePanelState
+	providers providers.Panel
+	mcp       mcp.Panel
+	knowledge knowledge.Panel
+	skills    skills.Panel
+	skillhub  skillhub.Panel
+	experts   experts.Panel
+	env       env.Panel
+	stats     stats.Panel
+	memory    memory.Panel
+	cron      cron.Panel
+	channels  channels.Panel
+	serve     serve.Panel
+	runtime   runtimePanelState
 }
 
 func newNativeApp() *nativeApp {
@@ -312,7 +309,6 @@ func newNativeApp() *nativeApp {
 		skills:           skills.NewPanel(),
 		skillhub:         skillhub.NewPanel(),
 		experts:          experts.NewPanel(),
-		acpWorkers:       acpworkers.NewPanel(),
 		env:              env.NewPanel(),
 		stats:            stats.NewPanel(),
 		memory:           memory.NewPanel(),
@@ -322,7 +318,6 @@ func newNativeApp() *nativeApp {
 		sessionPages:     make(map[string]sessionPage),
 		historyPanel:     newHistoryState(),
 		worktree:         newWorktreePanelState(),
-		router:           newRouterPanelState(),
 		subagentRosters:  make(map[string][]subagentInfoView),
 	}
 	a.md = markdown.Options{WrapCode: true}

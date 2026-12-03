@@ -16,14 +16,6 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
-// ExternalChildTerminator is implemented by a Runtime-owned external child
-// whose remote session and worker permit must be released after a blocking
-// delegate finishes. Spawned children intentionally keep the session alive for
-// subagent_send and release it through subagent_destroy.
-type ExternalChildTerminator interface {
-	TerminateExternalChild()
-}
-
 // SubAgentSpawnTool creates and starts a sub-agent.
 type SubAgentSpawnTool struct {
 	manager *AgentManager
@@ -84,8 +76,7 @@ func (t *DelegateSubAgentTool) PromptGuidelines() []string {
 	}
 }
 func (t *DelegateSubAgentTool) Parameters() json.RawMessage {
-	// Local delegation only. Router mode never registers this tool; its complete
-	// lifecycle (including external agent selection) is delegate_worker_mgr.
+	// Local delegation only.
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
@@ -258,14 +249,6 @@ func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]an
 		"tool_calls":     toolCallCount,
 		"tool_breakdown": toolNames,
 	}
-	if provider, ok := a.(ChildCompletionProvider); ok {
-		if metadata := provider.CompletionMetadata(); len(metadata) > 0 {
-			result["worker"] = metadata
-		}
-	}
-	if terminator, ok := a.(ExternalChildTerminator); ok {
-		terminator.TerminateExternalChild()
-	}
 	if runErr != nil {
 		result["status"] = "error"
 		result["error"] = runErr.Error()
@@ -304,28 +287,6 @@ func recordLocalChildTerminal(manager *AgentManager, child agentpkg.Agent, paren
 	if err := manager.RecordLocalChildRun(child, parentRunID, status); err != nil {
 		log.Printf("[agent] record local child %s history: %v", child.ID(), err)
 	}
-}
-
-func rejectRouterLocalOnlyParams(params map[string]any) error {
-	if member, _ := params["member"].(string); strings.TrimSpace(member) != "" {
-		return fmt.Errorf("member is not available for an external Router worker; use agent and the bounded task contract")
-	}
-	if mode, _ := params["mode"].(string); strings.TrimSpace(mode) != "" {
-		return fmt.Errorf("mode is not available for an external Router worker; its mode is resolved from the ACP profile")
-	}
-	if workDir, _ := params["work_dir"].(string); strings.TrimSpace(workDir) != "" {
-		return fmt.Errorf("work_dir is not available for an external Router worker; the Runtime resolves its working directory")
-	}
-	if parseWorktreeRequest(params["worktree"]) != nil {
-		return fmt.Errorf("worktree is not available for an external Router worker in this release")
-	}
-	if len(stringSliceParam(params["tools"])) > 0 {
-		return fmt.Errorf("tools is not available for an external Router worker; its tool authority is the ACP profile policy")
-	}
-	if value, ok := params["max_iterations"].(float64); ok && value > 0 {
-		return fmt.Errorf("max_iterations is not available for an external Router worker; its lifetime is not bounded by the MothX iteration budget")
-	}
-	return nil
 }
 
 func stringSliceParam(value any) []string {
@@ -510,9 +471,7 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	// Extract parent's event channel from context (injected by executeTool)
 	parentEventCh, _ := EventChanFromContext(ctx)
 
-	// Apply the bounded local-subagent timeout. An external Router worker is
-	// long-running by design and is stopped only by cancellation, its Runtime
-	// policy boundary, or a terminal event.
+	// Apply the bounded local-subagent timeout.
 	policy := DefaultSubAgentPolicy()
 	parentRunCtx, ok := ParentRunContextFromContext(ctx)
 	if !ok || parentRunCtx == nil {
@@ -558,7 +517,6 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 			mailbox:     t.manager.Mailbox,
 			memberID:    notifierMemberID,
 			displayName: notifierDisplayName,
-			external:    false,
 		}
 		eventMeta := ChildEventMeta{
 			MemberID:          memberID,
@@ -947,9 +905,6 @@ func (t *SubAgentStatusTool) Execute(ctx context.Context, params map[string]any)
 	if lastResponse != "" {
 		result["last_response"] = lastResponse
 	}
-	if len(st.Metadata) > 0 {
-		result["worker"] = st.Metadata
-	}
 	if st.Error != "" {
 		result["error"] = st.Error
 	}
@@ -972,7 +927,7 @@ func NewSubAgentSendTool(m *AgentManager) *SubAgentSendTool {
 
 func (t *SubAgentSendTool) Name() string { return "subagent_send" }
 func (t *SubAgentSendTool) Description() string {
-	return "Send a follow-up message to a sub-agent. An external Router worker must be idle (not running); wait for its terminal status first."
+	return "Send a follow-up message to a sub-agent."
 }
 func (t *SubAgentSendTool) PromptSnippet() string {
 	return "Send follow-up instructions to a sub-agent"
@@ -1001,39 +956,20 @@ func (t *SubAgentSendTool) Execute(ctx context.Context, params map[string]any) (
 	if !ok {
 		return tools.ToolResult{}, fmt.Errorf("sub-agent %q not found", handle)
 	}
-	// An external ACP session runs one prompt at a time. Rejecting a concurrent
-	// follow-up here keeps the original run's status and terminal event intact;
-	// otherwise the proxy would fail the second Run and mark a still-live child
-	// as errored.
-	if longRunningFollowUp(a) {
-		if status, ok := t.manager.Status(a.ID()); ok && !isTerminalManagedState(status.State) {
-			return tools.ToolResult{}, fmt.Errorf("sub-agent %q is still running; wait for its terminal status before sending a follow-up", handle)
-		}
-	}
-
 	parentRunCtx, ok := ParentRunContextFromContext(ctx)
 	if !ok || parentRunCtx == nil {
 		parentRunCtx = context.Background()
 	}
-	runCtx := parentRunCtx
-	cancel := func() {}
-	if !longRunningFollowUp(a) {
-		runCtx, cancel = context.WithTimeout(parentRunCtx, DefaultSubAgentPolicy().TimeoutPerAgent)
-	}
+	runCtx, cancel := context.WithTimeout(parentRunCtx, DefaultSubAgentPolicy().TimeoutPerAgent)
 	t.manager.BeginFollowUp(a.ID())
 	t.manager.SetCancel(a.ID(), cancel)
 
 	// Extract parent's event channel for approval forwarding
 	parentEventCh, _ := EventChanFromContext(ctx)
 	status, _ := t.manager.Status(a.ID())
-	external := longRunningFollowUp(a)
 	notifierMemberID := string(a.ID())
 	notifierDisplayName := status.MemberDisplayName
-	if external {
-		if profileID, _ := status.Metadata["profileId"].(string); profileID != "" {
-			notifierDisplayName = "ACP worker " + profileID
-		}
-	} else if notifierDisplayName == "" {
+	if notifierDisplayName == "" {
 		notifierMemberID = status.MemberID
 		if notifierMemberID == "" {
 			notifierMemberID = string(a.ID())
@@ -1043,7 +979,6 @@ func (t *SubAgentSendTool) Execute(ctx context.Context, params map[string]any) (
 		mailbox:     t.manager.Mailbox,
 		memberID:    notifierMemberID,
 		displayName: notifierDisplayName,
-		external:    external,
 	}
 
 	go func() {
@@ -1113,11 +1048,6 @@ func (t *SubAgentSendTool) Execute(ctx context.Context, params map[string]any) (
 	return tools.NewTextToolResult(fmt.Sprintf(`{"handle":%q,"status":"message_sent"}`, handle)), nil
 }
 
-func longRunningFollowUp(a agentpkg.Agent) bool {
-	marker, ok := a.(interface{ LongRunningFollowUp() bool })
-	return ok && marker.LongRunningFollowUp()
-}
-
 func isTerminalManagedStatus(manager *AgentManager, id agentpkg.AgentID) bool {
 	if manager == nil {
 		return false
@@ -1180,7 +1110,6 @@ type memberNotifier struct {
 	mailbox     *MemberMailbox
 	memberID    string
 	displayName string
-	external    bool
 	notified    bool
 }
 
@@ -1194,7 +1123,6 @@ func (n *memberNotifier) notify(status, payload string) {
 		DisplayName: n.displayName,
 		Status:      status,
 		Payload:     payload,
-		External:    n.external,
 		Wake:        true,
 	})
 }

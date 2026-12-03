@@ -115,8 +115,8 @@ func TestMailboxWakeCoalescesCompletionsIntoOneCanonicalRun(t *testing.T) {
 	}
 	t.Cleanup(runtime.DisableMailboxWake)
 
-	runtime.Mailbox.Enqueue(agent.MemberCompletion{Wake: true, MemberID: "worker-a", Status: agent.MemberStatusDone, Payload: "first result", External: true})
-	runtime.Mailbox.Enqueue(agent.MemberCompletion{Wake: true, MemberID: "worker-b", Status: agent.MemberStatusError, Payload: "second result", External: true})
+	runtime.Mailbox.Enqueue(agent.MemberCompletion{Wake: true, MemberID: "worker-a", Status: agent.MemberStatusDone, Payload: "first result"})
+	runtime.Mailbox.Enqueue(agent.MemberCompletion{Wake: true, MemberID: "worker-b", Status: agent.MemberStatusError, Payload: "second result"})
 
 	var runInfo MailboxWakeRun
 	select {

@@ -47,7 +47,6 @@ func TestSettingsStandaloneThreePaneView(t *testing.T) {
 		"manageSkills":              true,
 		"manageSkillHub":            true,
 		"manageExperts":             true,
-		"manageACPProfiles":         true,
 		"manageEnv":                 true,
 	}, "agent", "application")
 
@@ -57,7 +56,7 @@ func TestSettingsStandaloneThreePaneView(t *testing.T) {
 	for _, want := range []string{
 		"分类", "条目",
 		"外观", "Agent", "集成", "自动化", "系统",
-		"应用", "供应商", "知识库", "技能", "SkillHub", "主角团", "ACP 工作器", "环境变量",
+		"应用", "供应商", "知识库", "技能", "SkillHub", "主角团", "环境变量",
 		"返回对话", "应用设置", "默认行为", "保存", "取消",
 	} {
 		if !textPresent(tt, want) {
@@ -86,7 +85,6 @@ func TestSettingsCapabilityGatesAndFallbacks(t *testing.T) {
 		"skills":      "manageSkills",
 		"skillhub":    "manageSkillHub",
 		"experts":     "manageExperts",
-		"acpWorkers":  "manageACPProfiles",
 		"env":         "manageEnv",
 		"channels":    "manageChannels",
 		"mcp":         "manageMcp",
@@ -382,7 +380,6 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 		"manageSkills":              true,
 		"manageSkillHub":            true,
 		"manageExperts":             true,
-		"manageACPProfiles":         true,
 		"manageEnv":                 true,
 		"manageChannels":            true,
 		"manageMcp":                 true,
@@ -419,7 +416,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	a.settingsCategory = "agent"
 	a.settingsTab = "application"
 	tt.Frame()
-	for _, want := range []string{"Agent", "Application", "Provider", "Knowledge bases", "Skills", "SkillHub", "Expert teams", "ACP workers"} {
+	for _, want := range []string{"Agent", "Application", "Provider", "Knowledge bases", "Skills", "SkillHub", "Expert teams"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("english agent settings missing %q: %q", want, tt.Texts())
 		}

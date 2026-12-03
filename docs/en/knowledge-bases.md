@@ -1,6 +1,6 @@
 # Knowledge Bases
 
-A knowledge base is a Desktop/WebUI-managed, rebuildable index of a directory you
+A knowledge base is a Native/WebUI-managed, rebuildable index of a directory you
 choose. It is not a chat attachment store, a general RAG path, or a special Agent
 mode. The source directory is **read-only**: MothX never writes to it, and
 deleting a knowledge base never deletes the source.

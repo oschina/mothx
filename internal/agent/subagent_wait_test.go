@@ -217,16 +217,16 @@ func TestSubAgentWaitToolContextCanceled(t *testing.T) {
 
 func TestSubAgentWaitToolHandleWithoutMailbox(t *testing.T) {
 	manager := NewAgentManager(nil)
-	manager.Register(&stubBackendAgent{id: "external-child"})
-	manager.MarkRunning(agentpkg.AgentID("external-child"))
+	manager.Register(&childRunStubAgent{id: "async-child"})
+	manager.MarkRunning(agentpkg.AgentID("async-child"))
 	go func() {
 		time.Sleep(20 * time.Millisecond)
-		manager.MarkDone(agentpkg.AgentID("external-child"), "worker result")
+		manager.MarkDone(agentpkg.AgentID("async-child"), "worker result")
 	}()
 
 	tool := NewSubAgentWaitTool(manager)
 	result, err := tool.Execute(context.Background(), map[string]any{
-		"handle":     "external-child",
+		"handle":     "async-child",
 		"timeout_ms": float64(10000),
 	})
 	if err != nil {
@@ -242,7 +242,7 @@ func TestSubAgentWaitToolHandleWithoutMailbox(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Text), &parsed); err != nil {
 		t.Fatalf("parse wait result %q: %v", result.Text, err)
 	}
-	if parsed.TimedOut || parsed.Handle != "external-child" || parsed.Status != "done" || parsed.Result != "worker result" {
+	if parsed.TimedOut || parsed.Handle != "async-child" || parsed.Status != "done" || parsed.Result != "worker result" {
 		t.Fatalf("handle wait result = %#v", parsed)
 	}
 }

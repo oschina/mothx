@@ -2113,7 +2113,7 @@ func (s *Server) applyStoredSessionCapabilities(sess *APISession) error {
 	// The Runtime is the authority for the session's mode: it replays the
 	// durable mode entry through the shared source/mode resolver. The capability
 	// row only carries adapter preferences. Letting the row win would reset a
-	// session resumed in Router/Plan back to the API default and silently drop
+	// session resumed in plan back to the API default and silently drop
 	// that mode's tool fence.
 	if persisted := sess.Runtime.PersistedMode(); persisted != "" {
 		sess.Mode = persisted

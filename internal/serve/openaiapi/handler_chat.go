@@ -338,9 +338,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Register the lead whenever the session exposes a manager-backed
-	// delegation tool. Router mode installs that surface without any of the
-	// session's capability flags, and an unregistered lead makes every
-	// sub-agent spawn fail with "parent agent <id> not found".
+	// delegation tool. An unregistered lead makes every sub-agent spawn fail
+	// with "parent agent <id> not found".
 	if agentruntime.ManagerBackedToolsEnabled(sess.Runtime, sess.MultiAgent, sess.DelegateMode, sess.Workflows) && sess.AgentMgr != nil {
 		sess.AgentMgr.Register(agent.NewAgentAdapter(a))
 		defer func() {
@@ -1689,10 +1688,8 @@ func (s *Server) syncSessionTools(sess *APISession, refreshContext bool) error {
 		sess.Registry.Remove("a2a_dispatch")
 	}
 
-	// A Router session exposes the same delegation surface as a multi-agent
-	// session, so it needs a manager even when the session's own capability
-	// flags are all false. The Runtime owns that decision, construction, and the
-	// matching tool-group reconciliation.
+	// The Runtime owns the manager decision, its construction, and the matching
+	// tool-group reconciliation.
 	if err := s.reconcileSessionAgentManager(sess, false); err != nil {
 		return err
 	}
@@ -1702,7 +1699,7 @@ func (s *Server) syncSessionTools(sess *APISession, refreshContext bool) error {
 
 // sessionToolGroupPolicy projects the adapter's capability flags once for the
 // shared Runtime reconciliation. The Runtime resolves the effective mode and
-// any forced team/Router capability itself.
+// any forced team capability itself.
 func sessionToolGroupPolicy(sess *APISession) agentruntime.ToolGroupPolicy {
 	if sess == nil {
 		return agentruntime.ToolGroupPolicy{}

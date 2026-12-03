@@ -26,7 +26,6 @@ func (a *nativeApp) resetNewChatDraft(cwd string) bool {
 		a.closeSettings()
 	}
 	a.saveActiveSession()
-	a.invalidateRouterPanel()
 	a.invalidateSubagentPanel()
 	a.closeArtifactPreview()
 	a.page = ""
@@ -179,7 +178,6 @@ func (a *nativeApp) selectSession(s listedSession) {
 	if a.settingsOpen {
 		a.closeSettings()
 	}
-	a.invalidateRouterPanel()
 	a.invalidateSubagentPanel()
 	a.closeArtifactPreview()
 	a.page = ""

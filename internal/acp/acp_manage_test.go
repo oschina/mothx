@@ -2061,4 +2061,3 @@ func TestManageKnowledgeBaseRPCErrorMapsModelUnavailable(t *testing.T) {
 		t.Fatalf("error data = %#v, want knowledge_base_model_unavailable", rpcErr.Data)
 	}
 }
-

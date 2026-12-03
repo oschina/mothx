@@ -77,7 +77,7 @@ mothx acp --multi-agent
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search tools |
 | `--browser` | - | false | Enable browser automation |
-| `--artifact` | - | false | Enable generated artifact publishing for Desktop/ACP |
+| `--artifact` | - | false | Enable generated artifact publishing for Native/ACP |
 | `--permission-timeout` | - | `5m` | Approval timeout for `session/request_permission` (Go duration; env `MOTHX_ACP_PERMISSION_TIMEOUT`) |
 | `--question-timeout` | - | `5m` | Question timeout for ACP question requests (Go duration; env `MOTHX_ACP_QUESTION_TIMEOUT`) |
 
@@ -106,10 +106,10 @@ ACP uses JSON-RPC 2.0 over stdio and follows the ACP v1 schema. MothX-specific b
 | `mothx/session/draft-config-options` | Read the initial config options for a new-session draft |
 | `mothx/session/setTitle` | Set a session title |
 | `mothx/session/setWorkDir` | Change a session working directory |
-| `mothx/session/setMeta` | Set canonical session metadata used by Desktop/WebUI |
+| `mothx/session/setMeta` | Set canonical session metadata used by Native/WebUI |
 | `mothx/session/listAll` | List sessions across all working directories |
 | `mothx/session/delete` | Delete a session (alias of `session/delete`) |
-| `mothx/projects/list` | List Desktop/WebUI projects |
+| `mothx/projects/list` | List Native/WebUI projects |
 | `mothx/projects/create` | Create a project |
 | `mothx/projects/rename` | Rename a project |
 | `mothx/projects/delete` | Delete a project |
@@ -169,7 +169,7 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 
 ### Management projections
 
-`mothx/manage/*` is an additive, capability-gated projection of shared Runtime and Serve services. Desktop uses it instead of reading `settings.json`, the sessions database, or Serve configuration directly.
+`mothx/manage/*` is an additive, capability-gated projection of shared Runtime and Serve services. Native uses it instead of reading `settings.json`, the sessions database, or Serve configuration directly.
 
 | Group | Methods |
 |-------|---------|
@@ -182,7 +182,7 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 | Experts | `experts/list`, `experts/get`, `experts/create`, `experts/update`, `experts/delete` |
 | Knowledge bases | `knowledge-bases/*` (list, get, create, update, delete, scan, status, query, mcp/apply, runs, sources, schedule, clear) |
 
-Responses and logs mask provider keys and sensitive headers. Management calls never make Desktop the owner of session, run, credential, or scheduling state.
+Responses and logs mask provider keys and sensitive headers. Management calls never make a client the owner of session, run, credential, or scheduling state.
 
 ## MCP Server Integration
 
