@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -307,6 +308,17 @@ func (a *nativeApp) connect() {
 			}
 			a.failConnection("ACP initialize 响应无效：" + err.Error())
 			a.scheduleAutoRestartOrRollback()
+		})
+		return
+	}
+	if init.ProtocolVersion != 1 {
+		client.Close()
+		addDiagnostic("error", fmt.Sprintf("ACP protocol version %d is unsupported", init.ProtocolVersion))
+		a.dispatch(func() {
+			if superseded() {
+				return
+			}
+			a.failConnection(fmt.Sprintf("ACP 协议版本不兼容：运行时返回 %d，客户端支持 1", init.ProtocolVersion))
 		})
 		return
 	}

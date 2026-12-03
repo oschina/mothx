@@ -349,7 +349,20 @@ func (a *nativeApp) cancelSessionRun(sessionID string) {
 		a.status = "正在停止…"
 	}
 	go func() {
-		_, _ = client.Call("session/cancel", map[string]any{"sessionId": sessionID})
+		if _, err := client.Call("session/cancel", map[string]any{"sessionId": sessionID}); err != nil {
+			a.dispatch(func() {
+				if a.client() != client {
+					return
+				}
+				// A rejected or failed cancel leaves the canonical run active.
+				// Restore its projection instead of stranding the UI in cancelling.
+				a.setSessionRunLocal(sessionID, "running", true)
+				if a.currentSession == sessionID {
+					a.status = T("取消失败，任务仍在运行：") + err.Error()
+					a.showErrorToast(a.status)
+				}
+			})
+		}
 	}()
 }
 
@@ -362,7 +375,15 @@ func (a *nativeApp) stop() {
 	a.status = "正在停止…"
 	if client != nil && sessionID != "" {
 		go func() {
-			_, _ = client.Call("session/cancel", map[string]any{"sessionId": sessionID})
+			if _, err := client.Call("session/cancel", map[string]any{"sessionId": sessionID}); err != nil {
+				a.dispatch(func() {
+					if a.client() == client {
+						a.running = true
+						a.status = T("取消失败，任务仍在运行：") + err.Error()
+						a.showErrorToast(a.status)
+					}
+				})
+			}
 		}()
 		return
 	}

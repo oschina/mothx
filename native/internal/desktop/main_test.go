@@ -845,11 +845,11 @@ func TestDecisionCardRendersInlineAndResolves(t *testing.T) {
 	if err := tt.Click("继续"); err != nil {
 		t.Fatalf("click question option: %v", err)
 	}
-	if !d.Resolved || d.ResolvedValue == "" {
-		t.Fatalf("decision not resolved: %+v", d)
+	if d.Resolved || d.Error == "" {
+		t.Fatalf("offline decision must remain retryable: %+v", d)
 	}
-	if !textPresent(tt, d.ResolvedValue) {
-		t.Fatalf("resolved label missing: %q", tt.Texts())
+	if !textPresent(tt, d.Error) {
+		t.Fatalf("response error missing: %q", tt.Texts())
 	}
 }
 

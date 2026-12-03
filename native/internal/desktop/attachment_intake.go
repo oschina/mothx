@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // addAttachmentPaths appends external file paths to the composer and is the one
@@ -73,6 +71,34 @@ func (a *nativeApp) addAttachmentPaths(paths []string) {
 		// earlier foo.jpg to a/foo.jpg instead of leaving one ambiguous name.
 		a.reconcileAttachmentNames()
 		a.showToast(Tf("已添加 %d 个附件", added))
+		a.loadAttachmentPreviews()
+	}
+}
+
+func (a *nativeApp) loadAttachmentPreviews() {
+	for _, attachment := range a.attachments {
+		if attachment.Preview != nil || attachment.Path == "" ||
+			!strings.HasPrefix(strings.ToLower(attachment.MimeType), "image/") {
+			continue
+		}
+		path := attachment.Path
+		go func() {
+			data, err := readBoundedFile(path, nativeMaxImageBytes)
+			if err != nil {
+				return
+			}
+			image, err := decodeBoundedImage(data)
+			if err != nil {
+				return
+			}
+			a.dispatch(func() {
+				for i := range a.attachments {
+					if a.attachments[i].Path == path && a.attachments[i].Preview == nil {
+						a.attachments[i].Preview = image
+					}
+				}
+			})
+		}()
 	}
 }
 
@@ -142,15 +168,6 @@ func distinguishingPathName(abs string, group []string) string {
 // files distinct.
 func (a *nativeApp) buildAttachmentFile(abs, root, name string, embedded *int64) (attachment, bool) {
 	entry := attachment{Name: name, Path: abs, MimeType: mime.TypeByExtension(filepath.Ext(abs))}
-	if strings.HasPrefix(strings.ToLower(entry.MimeType), "image/") {
-		if info, statErr := os.Stat(abs); statErr == nil && info.Size() <= nativeMaxEmbeddedAttachment {
-			if data, readErr := os.ReadFile(abs); readErr == nil {
-				if image, decodeErr := ui.DecodeImage(data); decodeErr == nil {
-					entry.Preview = image
-				}
-			}
-		}
-	}
 	info, statErr := os.Stat(abs)
 	if statErr != nil {
 		a.status = "无法读取附件：" + name
@@ -166,7 +183,7 @@ func (a *nativeApp) buildAttachmentFile(abs, root, name string, embedded *int64)
 			a.status = "内嵌附件总大小超出上限，未附加：" + name
 			return attachment{}, false
 		}
-		data, readErr := os.ReadFile(abs)
+		data, readErr := readBoundedFile(abs, nativeMaxEmbeddedAttachment)
 		if readErr != nil {
 			a.status = "无法读取附件：" + name
 			return attachment{}, false

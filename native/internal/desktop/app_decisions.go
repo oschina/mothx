@@ -1,8 +1,6 @@
 package desktop
 
-import (
-	"strings"
-)
+import "strings"
 
 func (a *nativeApp) queueDecision(d decision) {
 	a.dispatch(func() {
@@ -52,66 +50,79 @@ func (a *nativeApp) answerDecision(d *decision, optionID string) {
 			d.Answer = optionID
 		}
 	}
-	resolved := ""
+	response, cancelled, resolved := any(nil), false, ""
 	switch d.Kind {
 	case "permission":
-		if client != nil {
-			if optionID == "" {
-				_ = client.Respond(d.ID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-			} else {
-				_ = client.Respond(d.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optionID}})
-			}
+		if client == nil {
+			a.failDecisionResponse(d, "尚未连接到 MothX ACP")
+			return
+		}
+		if optionID == "" {
+			response = map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
+		} else {
+			response = map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optionID}}
 		}
 		resolved = T("已取消")
-		if optionID != "" {
-			for _, option := range d.Options {
-				if option.ID == optionID {
-					resolved = Tf("已选择：%s", option.Label)
-					break
-				}
+		for _, option := range d.Options {
+			if optionID != "" && option.ID == optionID {
+				resolved = Tf("已选择：%s", option.Label)
+				break
 			}
 		}
 	case "elicitation":
 		content := elicitationContent(d)
-		if client != nil {
-			if len(content) == 0 {
-				_ = client.Respond(d.ID, map[string]any{"action": "decline"})
-			} else {
-				_ = client.Respond(d.ID, map[string]any{"action": "accept", "content": content})
-			}
+		if client == nil {
+			a.failDecisionResponse(d, "尚未连接到 MothX ACP")
+			return
 		}
-		resolved = T("已取消")
-		if len(content) > 0 {
+		if len(content) == 0 {
+			response = map[string]any{"action": "decline"}
+		} else {
+			response = map[string]any{"action": "accept", "content": content}
 			resolved = Tf("已提交：%s", elicitationResolvedLabel(d, content))
 		}
+		if resolved == "" {
+			resolved = T("已取消")
+		}
 	default:
-		if client != nil {
-			if d.Multi {
-				var answers []string
-				for _, option := range d.Options {
-					if ptr := d.Choices[option.ID]; ptr != nil && *ptr {
-						answers = append(answers, option.Label)
-					}
+		if client == nil {
+			a.failDecisionResponse(d, "尚未连接到 MothX ACP")
+			return
+		}
+		multiAnswered := false
+		var answers []string
+		if d.Multi {
+			for _, option := range d.Options {
+				if ptr := d.Choices[option.ID]; ptr != nil && *ptr {
+					answers = append(answers, option.ID)
+					multiAnswered = true
 				}
-				if answer != "" {
-					answers = append(answers, answer)
-				}
-				if len(answers) == 0 {
-					_ = client.Respond(d.ID, map[string]any{"cancelled": true})
-				} else {
-					_ = client.Respond(d.ID, map[string]any{"answers": answers})
-				}
-			} else if answer == "" {
-				_ = client.Respond(d.ID, map[string]any{"cancelled": true})
-			} else {
-				_ = client.Respond(d.ID, map[string]any{"answer": answer})
 			}
+			if answer != "" {
+				answers = append(answers, answer)
+				multiAnswered = true
+			}
+			cancelled = !multiAnswered
+			response = map[string]any{"answers": answers}
+		} else {
+			cancelled = answer == ""
+			response = map[string]any{"answer": answer}
 		}
 		resolved = T("已取消")
-		if answer != "" {
+		if d.Multi && multiAnswered {
+			resolved = Tf("已回答：%s", strings.Join(answers, "、"))
+		} else if answer != "" {
 			resolved = Tf("已回答：%s", answer)
 		}
 	}
+	if cancelled {
+		response = map[string]any{"cancelled": true}
+	}
+	if err := client.Respond(d.ID, response); err != nil {
+		a.failDecisionResponse(d, err.Error())
+		return
+	}
+	d.Error = ""
 	d.Resolved = true
 	d.ResolvedValue = resolved
 	if message := a.decisionMessage(d); message != nil {
@@ -124,23 +135,32 @@ func (a *nativeApp) cancelDecision(d *decision) {
 		return
 	}
 	client := a.client()
+	if client == nil {
+		a.failDecisionResponse(d, "尚未连接到 MothX ACP")
+		return
+	}
+	var response any
 	switch d.Kind {
 	case "permission":
-		if client != nil {
-			_ = client.Respond(d.ID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-		}
+		response = map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
 	case "elicitation":
-		if client != nil {
-			_ = client.Respond(d.ID, map[string]any{"action": "decline"})
-		}
+		response = map[string]any{"action": "decline"}
 	default:
-		if client != nil {
-			_ = client.Respond(d.ID, map[string]any{"cancelled": true})
-		}
+		response = map[string]any{"cancelled": true}
 	}
+	if err := client.Respond(d.ID, response); err != nil {
+		a.failDecisionResponse(d, err.Error())
+		return
+	}
+	d.Error = ""
 	d.Resolved = true
 	d.ResolvedValue = T("已取消")
 	if message := a.decisionMessage(d); message != nil {
 		message.Done = true
 	}
+}
+
+func (a *nativeApp) failDecisionResponse(d *decision, detail string) {
+	d.Error = T("确认回复失败：") + detail
+	a.showErrorToast(d.Error)
 }

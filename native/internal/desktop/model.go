@@ -171,8 +171,11 @@ type decision struct {
 	Choices       map[string]*bool
 	Resolved      bool
 	ResolvedValue string
-	Multi         bool
-	Elicit        bool
+	// Error records a failed reverse-response write. The decision stays
+	// unresolved so the person can retry instead of seeing a false success.
+	Error  string
+	Multi  bool
+	Elicit bool
 	// Fields projects a multi-property elicitation form schema: one input or
 	// enum choice per property, answered as content keyed by property name.
 	// A single-property schema keeps the legacy Options/Answer projection.

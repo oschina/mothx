@@ -31,6 +31,44 @@ func TestRequestTimeoutPolicy(t *testing.T) {
 // TestCallContextReturnsOnDeadline covers the handshake-style timeout: a child
 // that never answers must fail through the caller's context instead of
 // blocking a worker forever. The prompt path keeps the unbounded Call.
+func TestCallContextDeadlineInterruptsBlockedStdin(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	exited := make(chan error, 1)
+	client := NewClient(nil, nil, func(err error) { exited <- err })
+	client.stdin = writer
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	// Fill the pipe without a reader so Write cannot complete.
+	if _, err := writer.Write(make([]byte, 8*1024)); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err = client.CallContext(ctx, "session/prompt", map[string]any{"prompt": strings.Repeat("x", 1<<20)})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("blocked write error = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("blocked write ignored context for %v", elapsed)
+	}
+	if !client.Closed() {
+		t.Fatal("a partial JSON write must close the unusable connection")
+	}
+	select {
+	case cause := <-exited:
+		if !errors.Is(cause, ErrStreamFailed) {
+			t.Fatalf("exit cause = %v", cause)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked write did not report connection failure")
+	}
+}
+
 func TestCallContextReturnsOnDeadline(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX shell helper")

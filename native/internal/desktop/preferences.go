@@ -94,9 +94,9 @@ func loadNativePreferences(path string) (nativePreferences, bool) {
 	return prefs, true
 }
 
-func (a *nativeApp) saveNativePreferences() {
+func (a *nativeApp) saveNativePreferences() error {
 	if strings.TrimSpace(a.prefsPath) == "" {
-		return
+		return nil
 	}
 	prefs := nativePreferences{
 		ThemeMode:                a.themeMode,
@@ -118,15 +118,13 @@ func (a *nativeApp) saveNativePreferences() {
 	}
 	data, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(a.prefsPath), 0o755); err != nil {
-		return
+	if err := writeFileAtomic(a.prefsPath, append(data, '\n'), 0o644); err != nil {
+		a.showErrorToast(T("保存偏好失败：") + err.Error())
+		return err
 	}
-	tmp := a.prefsPath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err == nil {
-		_ = os.Rename(tmp, a.prefsPath)
-	}
+	return nil
 }
 
 func (a *nativeApp) applyNativePreferences(prefs nativePreferences) {
@@ -204,22 +202,34 @@ func (a *nativeApp) applyNativePreferences(prefs nativePreferences) {
 // images. A missing or undecodable file clears only that image; the rest of the
 // shell keeps working instead of failing startup on a bad path.
 func (a *nativeApp) loadHomeImages() {
+	logoPath, backgroundPath := a.home.logoPath, a.home.backgroundPath
 	a.home.logoImage = nil
-	if a.home.logoPath != "" {
-		if data, err := os.ReadFile(a.home.logoPath); err == nil {
-			if image, err := ui.DecodeImage(data); err == nil {
-				a.home.logoImage = image
-			}
-		}
-	}
 	a.home.backgroundImage = nil
-	if a.home.backgroundPath != "" {
-		if data, err := os.ReadFile(a.home.backgroundPath); err == nil {
-			if image, err := ui.DecodeImage(data); err == nil {
-				a.home.backgroundImage = image
-			}
-		}
+	if logoPath == "" && backgroundPath == "" {
+		return
 	}
+	go func() {
+		load := func(path string) ui.ImageSource {
+			data, err := readBoundedFile(path, nativeMaxImageBytes)
+			if err != nil {
+				return nil
+			}
+			image, err := decodeBoundedImage(data)
+			if err != nil {
+				return nil
+			}
+			return image
+		}
+		logo, background := load(logoPath), load(backgroundPath)
+		a.dispatch(func() {
+			// A newer choice or clear wins while files were being decoded.
+			if a.home.logoPath != logoPath || a.home.backgroundPath != backgroundPath {
+				return
+			}
+			a.home.logoImage = logo
+			a.home.backgroundImage = background
+		})
+	}()
 }
 
 func (a *nativeApp) chooseHomeLogo() {
@@ -233,7 +243,9 @@ func (a *nativeApp) chooseHomeLogo() {
 			a.home.logoPath = paths[0]
 			a.home.logoVisible = true
 			a.loadHomeImages()
-			a.saveNativePreferences()
+			if err := a.saveNativePreferences(); err != nil {
+				return
+			}
 			a.showToast("首页 Logo 已更新")
 		})
 	}()
@@ -249,7 +261,9 @@ func (a *nativeApp) chooseHomeBackground() {
 		a.dispatch(func() {
 			a.home.backgroundPath = paths[0]
 			a.loadHomeImages()
-			a.saveNativePreferences()
+			if err := a.saveNativePreferences(); err != nil {
+				return
+			}
 			a.showToast("首页背景已更新")
 		})
 	}()

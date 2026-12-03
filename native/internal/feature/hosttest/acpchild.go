@@ -32,6 +32,8 @@ import (
 //   - "failprompt": create the session, fail the prompt;
 //   - "prompt": hold session/prompt until the release file exists (touching
 //     the got file), then answer EnvStop ("fail" answers an error instead).
+//   - "failcancel": answer session/cancel with an error.
+//   - "badprotocol": complete initialize with an unsupported protocol version.
 const (
 	EnvChild   = "MOTHX_NATIVE_ACP_TEST_CHILD"
 	EnvRelease = "MOTHX_NATIVE_ACP_TEST_RELEASE"
@@ -118,7 +120,7 @@ func WaitForFile(t *testing.T, path string) {
 // EnvChild and exits when stdin closes; it never returns while serving.
 func ServeChild(scenario string) {
 	switch scenario {
-	case "serve", "hold", "hang", "failnew", "failprompt", "prompt":
+	case "serve", "hold", "hang", "failnew", "failprompt", "prompt", "failcancel", "badprotocol":
 	default:
 		return
 	}
@@ -177,17 +179,23 @@ func ServeChild(scenario string) {
 		}
 		var result any = map[string]any{}
 		rpcMessage := ""
+		protocolVersion := 1
+		if scenario == "badprotocol" {
+			protocolVersion = 2
+		}
 		switch {
 		case req.Method == "initialize" && scenario == "hang":
 			await(os.Getenv(EnvRelease))
 			os.Exit(3)
 		case req.Method == "initialize":
 			result = map[string]any{
-				"protocolVersion":   1,
+				"protocolVersion":   protocolVersion,
 				"agentCapabilities": map[string]any{},
 				"agentInfo":         map[string]any{"name": "mothx-test-child", "version": "test-child"},
 				"_meta":             map[string]any{"mothx.dev": map[string]any{"features": []string{}}},
 			}
+		case req.Method == "session/cancel" && scenario == "failcancel":
+			rpcMessage = "cancel rejected"
 		case req.Method == "session/new" && scenario == "failnew":
 			rpcMessage = "provider is not configured"
 		case req.Method == "session/new":

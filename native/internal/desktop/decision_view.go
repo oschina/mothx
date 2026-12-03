@@ -47,6 +47,9 @@ func (a *nativeApp) decisionCard(c *ui.Context, p palette, message *chatMessage)
 			ui.Text(c, d.ResolvedValue).FontSize(10.5).TextColor(p.T.TextMuted)
 			return
 		}
+		if d.Error != "" {
+			ui.Text(c, d.Error).FontSize(10.5).TextColor(p.T.Danger).Selectable()
+		}
 		if d.Multi {
 			for _, option := range d.Options {
 				if ptr := d.Choices[option.ID]; ptr != nil {
@@ -89,7 +92,7 @@ func (a *nativeApp) decisionCard(c *ui.Context, p palette, message *chatMessage)
 				for _, option := range d.Options {
 					option := option
 					if ui.Button(c.Key("decision:"+id+":option:"+option.ID), option.Label).Clicked() {
-						a.answerDecision(d, option.Label)
+						a.answerDecision(d, option.ID)
 					}
 				}
 			})

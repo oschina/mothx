@@ -781,7 +781,9 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 		)
 		ui.Row(c).Padding(12, 14).Justify(ui.End).Children(func() {
 			darkButton(c, p, "appearance-save", "保存首页外观", func() {
-				a.saveNativePreferences()
+				if err := a.saveNativePreferences(); err != nil {
+					return
+				}
 				a.showToast("外观偏好已保存")
 			})
 		})

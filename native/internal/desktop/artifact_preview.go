@@ -3,7 +3,6 @@ package desktop
 import (
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"strings"
 	"sync/atomic"
 
@@ -81,7 +80,7 @@ func (a *nativeApp) openArtifactPreview(message *chatMessage) {
 			if result.MediaType != "" {
 				a.previewMediaType = result.MediaType
 			}
-			image, err := ui.DecodeImage(data)
+			image, err := decodeBoundedImage(data)
 			if err != nil {
 				return
 			}
@@ -118,7 +117,7 @@ func (a *nativeApp) saveArtifactPreview() {
 		if err != nil || strings.TrimSpace(path) == "" {
 			return
 		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
+		if err := writeFileAtomic(path, data, 0o644); err != nil {
 			a.dispatch(func() { a.previewErr = "保存失败：" + err.Error() })
 			return
 		}

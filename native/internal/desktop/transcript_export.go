@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -76,7 +75,7 @@ func (a *nativeApp) exportTranscript() {
 		if err != nil || strings.TrimSpace(path) == "" {
 			return
 		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		if err := writeFileAtomic(path, []byte(text), 0o644); err != nil {
 			a.dispatch(func() { a.showErrorToast(T("导出转录失败：") + err.Error()) })
 			return
 		}

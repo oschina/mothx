@@ -131,17 +131,34 @@ func resolveMothxBinarySource() (bin, source string) {
 	if p, err := exec.LookPath("mothx"); err == nil {
 		return p, sourcePath
 	}
-	candidates := []string{"bin/mothx", "../bin/mothx", "../../bin/mothx", "../../../bin/mothx"}
-	for _, candidate := range candidates {
-		abs, err := filepath.Abs(candidate)
-		if err != nil {
-			continue
-		}
-		if resolved := repoExecutableCandidate(abs); resolved != "" {
+	// Development fallback only: never execute bin/mothx merely because it
+	// exists beneath an arbitrary working directory. The nearest ancestor must
+	// first prove that it is this repository.
+	if root := mothxCheckoutRoot(); root != "" {
+		if resolved := repoExecutableCandidate(filepath.Join(root, "bin", "mothx")); resolved != "" {
 			return resolved, sourceRepo
 		}
 	}
 	return "", ""
+}
+
+func mothxCheckoutRoot() string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for dir := cwd; ; dir = filepath.Dir(dir) {
+		if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil &&
+			strings.Contains(string(data), "module github.com/oschina/mothx\n") {
+			if info, err := os.Stat(filepath.Join(dir, "native")); err == nil && info.IsDir() {
+				return dir
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+	}
 }
 
 // repoExecutableCandidate accepts the repo fallback with the platform

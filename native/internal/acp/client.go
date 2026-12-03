@@ -92,7 +92,9 @@ type Client struct {
 	stdout   io.ReadCloser
 	readDone chan struct{}
 
-	writeMu sync.Mutex
+	// writeMu is a context-aware semaphore. A caller waiting behind a stuck
+	// pipe must still be able to honor its own deadline.
+	writeMu chan struct{}
 	mu      sync.Mutex
 	pending map[string]pendingCall
 	nextID  int64
@@ -114,6 +116,7 @@ func NewClient(handler func(Incoming), onStderr func(string), onExit func(error)
 		onExit:       onExit,
 		maxLineBytes: acpMaxLineBytes,
 		readDone:     make(chan struct{}),
+		writeMu:      make(chan struct{}, 1),
 	}
 }
 
@@ -297,6 +300,10 @@ func (c *Client) StderrTail(n int) []string {
 // deadline, so it keeps the unbounded path.
 const defaultRequestTimeout = 5 * time.Minute
 
+// acpWriteTimeout bounds notifications and reverse responses, which have no
+// caller-owned request context. Requests use their own remaining deadline.
+const acpWriteTimeout = 30 * time.Second
+
 var unboundedACPMethods = map[string]struct{}{
 	"session/prompt": {},
 }
@@ -354,7 +361,7 @@ func (c *Client) CallContext(ctx context.Context, method string, params any) (js
 	if params != nil {
 		req["params"] = params
 	}
-	if err := c.writeJSON(req); err != nil {
+	if err := c.writeJSONContext(ctx, req); err != nil {
 		dropPending()
 		return nil, err
 	}
@@ -373,34 +380,78 @@ func (c *Client) Notify(method string, params any) error {
 	if params != nil {
 		msg["params"] = params
 	}
-	return c.writeJSON(msg)
+	return c.writeJSONContext(context.Background(), msg)
 }
 
 // respond answers a request the agent sent to this client.
 func (c *Client) Respond(id json.RawMessage, result any) error {
 	msg := map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "result": result}
-	return c.writeJSON(msg)
+	return c.writeJSONContext(context.Background(), msg)
 }
 
 // respondError answers a reverse request with a JSON-RPC error.
 func (c *Client) RespondError(id json.RawMessage, code int, message string) error {
 	msg := map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "error": map[string]any{"code": code, "message": message}}
-	return c.writeJSON(msg)
+	return c.writeJSONContext(context.Background(), msg)
 }
 
-func (c *Client) writeJSON(v any) error {
+func (c *Client) writeJSONContext(ctx context.Context, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	if c.stdin == nil {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.writeMu == nil {
 		return errNotConnected
 	}
+	select {
+	case c.writeMu <- struct{}{}:
+		defer func() { <-c.writeMu }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	c.mu.Lock()
+	closed := c.closed
+	stdin := c.stdin
+	c.mu.Unlock()
+	if closed || stdin == nil {
+		return errNotConnected
+	}
+	deadline := time.Now().Add(acpWriteTimeout)
+	if requestDeadline, ok := ctx.Deadline(); ok && requestDeadline.Before(deadline) {
+		deadline = requestDeadline
+	}
+	// A partial JSON line cannot be resumed. Any write failure therefore fails
+	// the connection so its owner can restart instead of leaving later calls
+	// queued behind an unusable stream.
+	fail := func(writeErr error) error {
+		c.fail(fmt.Errorf("ACP stdin write: %w", writeErr))
+		return writeErr
+	}
+	if pipe, ok := stdin.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if err := pipe.SetWriteDeadline(deadline); err != nil {
+			return fail(err)
+		}
+		defer func() { _ = pipe.SetWriteDeadline(time.Time{}) }()
+	}
 	data = append(data, '\n')
-	_, err = c.stdin.Write(data)
-	return err
+	if _, err := stdin.Write(data); err != nil {
+		if ctx.Err() != nil {
+			return fail(ctx.Err())
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if _, ok := ctx.Deadline(); ok {
+				return fail(context.DeadlineExceeded)
+			}
+		}
+		return fail(err)
+	}
+	return nil
 }
 
 // Closed reports whether the connection has been closed or has failed.
