@@ -48,3 +48,18 @@ func TestPanelCapableFollowsFeatureKey(t *testing.T) {
 		t.Fatal("panel not capable with manageSkills")
 	}
 }
+
+func TestPanelNotifiesHostAfterWrite(t *testing.T) {
+	panel := NewPanel()
+	notify := 0
+	panel.OnChanged = func() { notify++ }
+	panel.notifyChanged()
+	if notify != 1 {
+		t.Fatalf("OnChanged fired %d times, want 1", notify)
+	}
+	panel.OnChanged = nil
+	panel.notifyChanged()
+	if notify != 1 {
+		t.Fatalf("nil OnChanged must be ignored, got %d", notify)
+	}
+}

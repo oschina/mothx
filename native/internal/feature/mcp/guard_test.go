@@ -49,3 +49,35 @@ func TestPanelCapableFollowsFeatureKey(t *testing.T) {
 		t.Fatal("panel not capable with manageMcp")
 	}
 }
+
+func TestPanelNotifiesHostAfterWrite(t *testing.T) {
+	panel := NewPanel()
+	notify := 0
+	panel.OnChanged = func() { notify++ }
+	panel.notifyChanged()
+	if notify != 1 {
+		t.Fatalf("OnChanged fired %d times, want 1", notify)
+	}
+	panel.OnChanged = nil
+	panel.notifyChanged()
+	if notify != 1 {
+		t.Fatalf("nil OnChanged must be ignored, got %d", notify)
+	}
+}
+
+func TestBuildScopeParamsBindsProjectScopeToASession(t *testing.T) {
+	params, err := BuildScopeParams("", "ignored")
+	if err != nil || params["scope"] != ScopeGlobal || params["sessionId"] != nil {
+		t.Fatalf("empty scope must default to global: %#v err=%v", params, err)
+	}
+	if _, err := BuildScopeParams(ScopeProject, ""); err == nil {
+		t.Fatal("project scope without a session must fail closed")
+	}
+	params, err = BuildScopeParams(ScopeProject, " s1 ")
+	if err != nil || params["scope"] != ScopeProject || params["sessionId"] != "s1" {
+		t.Fatalf("project scope params = %#v err=%v", params, err)
+	}
+	if _, err := BuildScopeParams("workspace", "s1"); err == nil {
+		t.Fatal("unknown scope must be rejected")
+	}
+}

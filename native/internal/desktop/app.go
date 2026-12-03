@@ -338,6 +338,10 @@ func newNativeApp() *nativeApp {
 	a.list.FollowEnd = true
 	a.list.FollowAnimation = &ui.Smooth
 	a.transcriptOlderArmed = true
+	// Both management panels notify the dock after a successful write so its
+	// cached skill/MCP snapshot never outlives the configuration it describes.
+	a.skills.OnChanged = a.taskMonitorCatalogChanged
+	a.mcp.OnChanged = a.taskMonitorCatalogChanged
 	return a
 }
 

@@ -7,6 +7,9 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/oschina/mothx/native/internal/feature/mcp"
+	"github.com/oschina/mothx/native/internal/feature/skills"
 )
 
 // The task-monitor dock projects canonical state only: transcript tool calls,
@@ -14,16 +17,13 @@ import (
 // shell's existing projections. The manage-list sections (skills, MCP, input
 // attachments) are the one part that needs a fetch; they are cached here per
 // session and refreshed when the dock opens, never polled from a frame.
+//
+// The skill and MCP rows reuse the feature packages' wire types and request
+// builders, so the ACP parity guard covers them and the dock cannot drift into
+// a second management projection.
 
-type taskMonitorSkill struct {
-	Name    string `json:"name"`
-	Enabled *bool  `json:"enabled,omitempty"`
-}
-
-type taskMonitorServer struct {
-	Name    string `json:"name"`
-	Enabled *bool  `json:"enabled,omitempty"`
-}
+type taskMonitorSkill = skills.SkillView
+type taskMonitorServer = mcp.ServerView
 
 // taskMonitorChangedFile is one entry of the current worktree change projection.
 // It is read from `git status` in the session cwd, never from a persisted ledger.
@@ -33,12 +33,23 @@ type taskMonitorChangedFile struct {
 }
 
 type taskMonitorCatalogs struct {
-	SessionID      string
-	Cwd            string
-	Loading        bool
-	Err            string
+	SessionID string
+	Cwd       string
+	// Loaded reports whether one snapshot completed for this SessionID/Cwd. A
+	// mismatched snapshot is stale and the dock shows "正在读取…", never a
+	// previous session's rows.
+	Loaded bool
+
+	// Each source keeps its own error so a failed skill read never hides a
+	// successful MCP projection (or the other way around).
+	SkillsErr     string
+	GlobalMCPErr  string
+	ProjectMCPErr string
+
 	Skills         []taskMonitorSkill
-	Servers        []taskMonitorServer
+	GlobalServers  []taskMonitorServer
+	ProjectServers []taskMonitorServer
+
 	Changes        []taskMonitorChangedFile
 	ChangesNotRepo bool
 	ChangesErr     string
@@ -47,6 +58,14 @@ type taskMonitorCatalogs struct {
 func (a *nativeApp) toggleTaskMonitor() {
 	a.taskMonitor = !a.taskMonitor
 	a.saveNativePreferences()
+	if a.taskMonitor {
+		a.refreshTaskMonitorCatalogs()
+	}
+}
+
+// taskMonitorCatalogChanged refreshes the dock's skill/MCP snapshot when the
+// management panels write configuration while the dock is visible.
+func (a *nativeApp) taskMonitorCatalogChanged() {
 	if a.taskMonitor {
 		a.refreshTaskMonitorCatalogs()
 	}
@@ -61,61 +80,91 @@ func (a *nativeApp) taskMonitorCwd() string {
 
 func (a *nativeApp) refreshTaskMonitorCatalogs() {
 	cwd := a.taskMonitorCwd()
-	if cwd == "" {
-		return
-	}
 	client := a.client()
 	sessionID := a.currentSession
 	features := a.featureSnapshot()
 	seq := atomic.LoadInt64(&a.reloadSeq)
-	a.taskMonitorCatalogs.Loading = true
-	a.taskMonitorCatalogs.Err = ""
 	go func() {
-		cats := taskMonitorCatalogs{SessionID: sessionID, Cwd: cwd}
-		changes, notRepo, err := gitWorkdirChanges(context.Background(), cwd)
-		if err != nil {
-			cats.ChangesErr = err.Error()
-		} else {
-			cats.Changes = changes
-			cats.ChangesNotRepo = notRepo
+		cats := taskMonitorCatalogs{SessionID: sessionID, Cwd: cwd, Loaded: true}
+		if cwd != "" {
+			changes, notRepo, err := gitWorkdirChanges(context.Background(), cwd)
+			if err != nil {
+				cats.ChangesErr = err.Error()
+			} else {
+				cats.Changes = changes
+				cats.ChangesNotRepo = notRepo
+			}
 		}
-		if client != nil && sessionID != "" {
-			fail := func(err error) {
-				if cats.Err == "" && err != nil {
-					cats.Err = err.Error()
-				}
+		// Skills are workspace-scoped: an open session is not required, only an
+		// absolute cwd for project skill discovery.
+		wantSkills := features["manageSkills"] && cwd != ""
+		wantMCP := features["manageMcp"]
+		if client == nil {
+			if wantSkills {
+				cats.SkillsErr = "尚未连接到 MothX ACP。"
 			}
-			if features["manageSkills"] {
-				raw, err := client.Call("mothx/manage/skills/list", map[string]any{"cwd": cwd})
-				fail(err)
-				if err == nil {
-					var view struct {
-						Skills []taskMonitorSkill `json:"skills"`
-					}
-					fail(json.Unmarshal(raw, &view))
-					cats.Skills = view.Skills
-				}
+			if wantMCP {
+				cats.GlobalMCPErr = "尚未连接到 MothX ACP。"
 			}
-			if features["manageMcp"] {
-				raw, err := client.Call("mothx/manage/mcp/list", map[string]any{"cwd": cwd})
-				fail(err)
-				if err == nil {
-					var view struct {
-						Servers []taskMonitorServer `json:"servers"`
-					}
-					fail(json.Unmarshal(raw, &view))
-					cats.Servers = view.Servers
+		} else {
+			if wantSkills {
+				fetchTaskMonitorSkills(client, cwd, &cats)
+			}
+			if wantMCP {
+				// A session sees the global list plus its own project list; project
+				// scope is authorized by the active Runtime session, so it is only
+				// requested while one is open.
+				cats.GlobalServers, cats.GlobalMCPErr = fetchTaskMonitorMCP(client, mcp.ScopeGlobal, "")
+				if sessionID != "" {
+					cats.ProjectServers, cats.ProjectMCPErr = fetchTaskMonitorMCP(client, mcp.ScopeProject, sessionID)
 				}
 			}
 		}
 		a.dispatch(func() {
-			if atomic.LoadInt64(&a.reloadSeq) != seq || a.currentSession != sessionID || a.taskMonitorCwd() != cwd || a.client() != client {
+			if atomic.LoadInt64(&a.reloadSeq) != seq || a.currentSession != sessionID || a.taskMonitorCwd() != cwd {
 				return
 			}
-			cats.Loading = false
 			a.taskMonitorCatalogs = cats
 		})
 	}()
+}
+
+func fetchTaskMonitorSkills(client *acpClient, cwd string, cats *taskMonitorCatalogs) {
+	raw, err := client.Call("mothx/manage/skills/list", skills.BuildListRequest(cwd))
+	if err != nil {
+		cats.SkillsErr = "读取技能列表失败：" + err.Error()
+		return
+	}
+	var view skills.ListView
+	if err := json.Unmarshal(raw, &view); err != nil {
+		cats.SkillsErr = "技能列表响应无效：" + err.Error()
+		return
+	}
+	cats.Skills = view.Skills
+}
+
+// fetchTaskMonitorMCP reads one MCP scope through the feature package's own
+// scope builder, so the dock never derives project paths or scope names itself.
+func fetchTaskMonitorMCP(client *acpClient, scope, sessionID string) ([]taskMonitorServer, string) {
+	params, err := mcp.BuildScopeParams(scope, sessionID)
+	if err != nil {
+		return nil, err.Error()
+	}
+	raw, err := client.Call("mothx/manage/mcp/list", params)
+	if err != nil {
+		if scope == mcp.ScopeProject {
+			return nil, "读取项目 MCP 配置失败：" + err.Error()
+		}
+		return nil, "读取 MCP 服务器配置失败：" + err.Error()
+	}
+	var view mcp.ListView
+	if err := json.Unmarshal(raw, &view); err != nil {
+		if scope == mcp.ScopeProject {
+			return nil, "项目 MCP 配置响应无效：" + err.Error()
+		}
+		return nil, "MCP 服务器配置响应无效：" + err.Error()
+	}
+	return view.Servers, ""
 }
 
 // taskMonitorProcesses projects shell executions from canonical tool calls.
@@ -145,10 +194,10 @@ func (a *nativeApp) taskMonitorSubagents() []subagentInfoView {
 }
 
 // taskMonitorChangedFiles returns the git-status projection for the current
-// worktree when it belongs to the current directory and refresh has settled.
+// worktree when the cached snapshot belongs to that directory.
 func (a *nativeApp) taskMonitorChangedFiles() []taskMonitorChangedFile {
 	cats := a.taskMonitorCatalogs
-	if cats.Loading || cats.Cwd != a.taskMonitorCwd() {
+	if !cats.Loaded || cats.Cwd != a.taskMonitorCwd() {
 		return nil
 	}
 	return cats.Changes

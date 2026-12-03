@@ -902,6 +902,7 @@ func (a *nativeApp) runHistoryWorkDir(session listedSession, cwd string) {
 			a.updateSessionCwdLocal(session.SessionID, resolved)
 			a.setSessionActionStatus("工作目录已更新为 " + resolved)
 			a.refreshTaskLibrary()
+			a.taskMonitorCatalogChanged()
 		})
 	}()
 }

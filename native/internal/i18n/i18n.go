@@ -169,6 +169,8 @@ var nativeEnglishPrefixes = []nativeEnglishPrefix{
 	{"诊断响应无效：", "Invalid diagnostics response: "},
 	{"诊断失败：", "Diagnostics failed: "},
 	{"读取 MCP 服务器配置失败：", "Failed to load MCP server configuration: "},
+	{"读取项目 MCP 配置失败：", "Failed to load project MCP configuration: "},
+	{"项目 MCP 配置响应无效：", "Invalid project MCP configuration response: "},
 	{"读取 Serve 配置失败：", "Failed to load Serve configuration: "},
 	{"读取 SkillHub 配置失败：", "Failed to load SkillHub configuration: "},
 	{"读取会话分页失败：", "Failed to load session page: "},

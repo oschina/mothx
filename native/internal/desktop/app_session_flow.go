@@ -46,6 +46,7 @@ func (a *nativeApp) resetNewChatDraft(cwd string) bool {
 	a.draftSource = "new-task"
 	a.workspace = cwd
 	a.draftCwd = cwd
+	a.taskMonitorCatalogChanged()
 	go a.refreshDraftConfig(a.client(), cwd, a.featureSnapshot())
 	return true
 }
@@ -187,6 +188,7 @@ func (a *nativeApp) applyWorkspaceChoice(path string) {
 	a.draftCwd = path
 	a.draftSource = "selected"
 	a.status = "新会话工作区已切换"
+	a.taskMonitorCatalogChanged()
 	go a.refreshDraftConfig(a.client(), path, a.featureSnapshot())
 }
 

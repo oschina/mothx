@@ -111,6 +111,11 @@ type Host interface {
 
 type Panel struct {
 	State
+	// OnChanged is the host's optional write-notification hook. It fires after
+	// a successful mcp/set so projections elsewhere (for example the desktop
+	// task monitor) can re-read the canonical configuration; it never carries
+	// state of its own.
+	OnChanged func()
 }
 
 func NewPanel() Panel {
@@ -436,6 +441,14 @@ func (p *Panel) Capable(h host.Base) bool {
 	return h.FeatureEnabled("manageMcp")
 }
 
+// notifyChanged lets the host projection re-read the canonical MCP
+// configuration after a write; the panel keeps owning no state itself.
+func (p *Panel) notifyChanged() {
+	if p.OnChanged != nil {
+		p.OnChanged()
+	}
+}
+
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
 	return h.SettingsOpen() && h.SettingsTab() == "mcp" &&
 		seq == atomic.LoadInt64(&p.Seq) &&
@@ -486,22 +499,31 @@ func (p *Panel) StartLoad(h Host) {
 	go p.load(h, seq, startReloadSeq)
 }
 
-// mcpScopeParams projects the scope/session target shared by mcp/list and
+// BuildScopeParams projects the scope/session target shared by mcp/list and
 // mcp/set. Project scope is authorized by the active Runtime session; the
 // client never derives the project path itself.
-func (p *Panel) ScopeParams(h Host) (map[string]any, error) {
-	scope := strings.TrimSpace(p.Scope)
+func BuildScopeParams(scope, sessionID string) (map[string]any, error) {
+	scope = strings.TrimSpace(scope)
 	if scope == "" {
 		scope = ScopeGlobal
 	}
-	params := map[string]any{"scope": scope}
-	if scope == ScopeProject {
-		if strings.TrimSpace(h.CurrentSession()) == "" {
+	switch scope {
+	case ScopeGlobal:
+		return map[string]any{"scope": scope}, nil
+	case ScopeProject:
+		sessionID = strings.TrimSpace(sessionID)
+		if sessionID == "" {
 			return nil, i18n.LocalizedError("项目 MCP 需要先打开一个会话")
 		}
-		params["sessionId"] = h.CurrentSession()
+		return map[string]any{"scope": scope, "sessionId": sessionID}, nil
+	default:
+		return nil, i18n.LocalizedErrorf("MCP 作用域必须是 global 或 project")
 	}
-	return params, nil
+}
+
+// ScopeParams is the panel's view of BuildScopeParams for the active session.
+func (p *Panel) ScopeParams(h Host) (map[string]any, error) {
+	return BuildScopeParams(p.Scope, h.CurrentSession())
 }
 
 func (p *Panel) load(h Host, seq, startReloadSeq int64) {
@@ -663,6 +685,7 @@ func (p *Panel) Save(h Host) {
 				return
 			}
 			p.ApplyListView(&view)
+			p.notifyChanged()
 			p.EditorOpen = false
 			p.EditingIndex = NewServerIdx
 			p.Draft = EmptyDraft()
@@ -756,6 +779,7 @@ func (p *Panel) ConfirmDelete(h Host) {
 				return
 			}
 			p.ApplyListView(&view)
+			p.notifyChanged()
 			p.Status = i18n.Tf("MCP 服务器 %q 已删除", deletedName)
 			if len(view.ReloadedSessions) > 0 {
 				p.Status += i18n.Tf("，%d 个会话已重新连接", len(view.ReloadedSessions))

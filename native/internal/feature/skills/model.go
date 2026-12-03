@@ -58,6 +58,11 @@ type Host interface {
 
 type Panel struct {
 	State
+	// OnChanged is the host's optional write-notification hook. It fires after
+	// a successful skills/set so projections elsewhere (for example the desktop
+	// task monitor) can re-read the canonical enable/disable list; it never
+	// carries state of its own.
+	OnChanged func()
 }
 
 func NewPanel() Panel {
@@ -114,6 +119,14 @@ func BuildSetRequest(cwd, name string, enabled bool) map[string]any {
 
 func (p *Panel) Capable(h host.Base) bool {
 	return h.FeatureEnabled("manageSkills")
+}
+
+// notifyChanged lets the host projection re-read the canonical skill state
+// after a write; the panel keeps owning no state itself.
+func (p *Panel) notifyChanged() {
+	if p.OnChanged != nil {
+		p.OnChanged()
+	}
 }
 
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
@@ -290,6 +303,7 @@ func (p *Panel) Toggle(h Host, index int) {
 				p.StatusIsError = true
 				return
 			}
+			p.notifyChanged()
 			if listView != nil {
 				p.ApplyListView(listView, cwd)
 			} else {

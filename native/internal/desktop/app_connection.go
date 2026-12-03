@@ -322,6 +322,12 @@ func (a *nativeApp) connect() {
 		a.autoRestartAttempts = 0
 		a.autoRestartPending = false
 		a.setFeatures(features)
+		// The feature snapshot and the client are now both in place, so the
+		// monitor's capability-gated catalogs can load without waiting for a
+		// session or another event.
+		if a.taskMonitor {
+			a.refreshTaskMonitorCatalogs()
+		}
 		a.binaryRollbackPending = false
 		a.binaryRollbackPrevious = ""
 	})

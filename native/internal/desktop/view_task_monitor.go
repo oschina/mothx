@@ -286,50 +286,70 @@ func (a *nativeApp) taskMonitorProcessSection(c *ui.Context, p palette) {
 }
 
 func (a *nativeApp) taskMonitorCatalogSection(c *ui.Context, p palette) {
-	skills := a.featureEnabled("manageSkills")
-	mcp := a.featureEnabled("manageMcp")
-	if !skills && !mcp {
+	skillsFeature := a.featureEnabled("manageSkills")
+	mcpFeature := a.featureEnabled("manageMcp")
+	if !skillsFeature && !mcpFeature {
 		return
 	}
 	cats := a.taskMonitorCatalogs
+	fresh := cats.Loaded && cats.SessionID == a.currentSession && cats.Cwd == a.taskMonitorCwd()
 	total := 0
-	if cats.SessionID == a.currentSession {
-		if skills {
+	if fresh {
+		if skillsFeature {
 			total += len(cats.Skills)
 		}
-		if mcp {
-			total += len(cats.Servers)
+		if mcpFeature {
+			total += len(cats.GlobalServers) + len(cats.ProjectServers)
 		}
 	}
 	taskMonitorSectionHeader(c, p, "技能与 MCP", total)
-	if cats.SessionID != a.currentSession {
+	if !fresh {
 		taskMonitorEmpty(c, p, "正在读取…")
 		return
 	}
-	if cats.Err != "" {
-		ui.Text(c, T("读取监控数据失败：")+cats.Err).FontSize(10).TextColor(p.T.Danger).Padding(4, 8, 6, 8).LineHeight(1.35)
+	failed := false
+	for _, errText := range []string{cats.SkillsErr, cats.GlobalMCPErr, cats.ProjectMCPErr} {
+		if errText == "" {
+			continue
+		}
+		failed = true
+		ui.Text(c, T(errText)).FontSize(10).TextColor(p.T.Danger).Padding(4, 8, 6, 8).LineHeight(1.35)
 	}
 	count := 0
-	if skills {
+	if skillsFeature {
 		for i, s := range cats.Skills {
-			trail := func() { taskMonitorChip(c, p, T("已停用"), p.Chip, p.T.TextMuted) }
-			if s.Enabled == nil || *s.Enabled {
-				trail = func() { taskMonitorChip(c, p, T("已启用"), p.OkBg, p.T.Success) }
+			label, bg, fg := T("已停用"), p.Chip, p.T.TextMuted
+			if skillEnabled(s) {
+				label, bg, fg = T("已启用"), p.OkBg, p.T.Success
 			}
+			trail := func() { taskMonitorChip(c, p, label, bg, fg) }
 			a.taskMonitorRow(c, p, fmt.Sprintf("tm-skill:%s:%d", s.Name, i), iconZap, p.T.TextMuted, s.Name, "", trail, s.Name, nil)
 			count++
 		}
 	}
-	if mcp {
-		for i, s := range cats.Servers {
-			trail := func() { taskMonitorChip(c, p, "MCP", p.Chip, p.T.TextMuted) }
-			a.taskMonitorRow(c, p, fmt.Sprintf("tm-mcp:%s:%d", s.Name, i), iconServer, p.T.TextMuted, s.Name, "", trail, s.Name, nil)
-			count++
-		}
+	if mcpFeature {
+		count += a.taskMonitorMCPRows(c, p, cats.GlobalServers, "global", "全局 MCP")
+		count += a.taskMonitorMCPRows(c, p, cats.ProjectServers, "project", "项目 MCP")
 	}
-	if count == 0 && cats.Err == "" {
+	if count == 0 && !failed {
 		taskMonitorEmpty(c, p, "暂无技能与 MCP")
 	}
+}
+
+// taskMonitorMCPRows renders one MCP scope's servers. The row carries the same
+// enabled/disabled vocabulary as skills, and the scope stays in the tooltip so
+// a global and a project entry with the same name remain distinguishable.
+func (a *nativeApp) taskMonitorMCPRows(c *ui.Context, p palette, servers []taskMonitorServer, scopeKey, scopeLabel string) int {
+	for i, s := range servers {
+		label, bg, fg := T("已停用"), p.Chip, p.T.TextMuted
+		if mcpServerEnabled(s) {
+			label, bg, fg = T("已启用"), p.OkBg, p.T.Success
+		}
+		trail := func() { taskMonitorChip(c, p, label, bg, fg) }
+		tooltip := s.Name + " · " + T(scopeLabel)
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-mcp:%s:%s:%d", scopeKey, s.Name, i), iconServer, p.T.TextMuted, s.Name, "", trail, tooltip, nil)
+	}
+	return len(servers)
 }
 
 func (a *nativeApp) taskMonitorArtifactSection(c *ui.Context, p palette) {
@@ -361,7 +381,12 @@ func (a *nativeApp) taskMonitorArtifactSection(c *ui.Context, p palette) {
 func (a *nativeApp) taskMonitorFileChangeSection(c *ui.Context, p palette) {
 	cats := a.taskMonitorCatalogs
 	currentCwd := a.taskMonitorCwd()
-	fresh := !cats.Loading && cats.Cwd == currentCwd
+	if currentCwd == "" {
+		taskMonitorSectionHeader(c, p, "变更", 0)
+		taskMonitorEmpty(c, p, "暂无变更")
+		return
+	}
+	fresh := cats.Loaded && cats.Cwd == currentCwd
 	count := 0
 	if fresh {
 		count = len(cats.Changes)

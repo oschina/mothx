@@ -23,6 +23,7 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 		"manageSkills":  true,
 		"manageMcp":     true,
 	})
+	truth, falsity := true, false
 	a.messages = []*chatMessage{
 		{ID: "t1", Kind: messageTool, ToolID: "t1", ToolKind: "execute", ToolTitle: "bash: mvn test", ToolStatus: "completed"},
 		{ID: "t2", Kind: messageTool, ToolID: "t2", ToolKind: "execute", ToolTitle: "bash: git status", ToolStatus: "failed"},
@@ -36,8 +37,13 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 	a.taskMonitorCatalogs = taskMonitorCatalogs{
 		SessionID: "s1",
 		Cwd:       "/work/alpha",
-		Skills:    []taskMonitorSkill{{Name: "java-architect-standards"}},
-		Servers:   []taskMonitorServer{{Name: "knowledge"}},
+		Loaded:    true,
+		Skills: []taskMonitorSkill{
+			{Name: "java-architect-standards"},
+			{Name: "rust-review", Enabled: &falsity},
+		},
+		GlobalServers:  []taskMonitorServer{{Name: "knowledge", Enabled: &truth}},
+		ProjectServers: []taskMonitorServer{{Name: "context", Enabled: &falsity}},
 		Changes: []taskMonitorChangedFile{
 			{Path: "notes.md", Change: "modified"},
 			{Path: "out/shell-generated.docx", Change: "added"},
@@ -51,11 +57,50 @@ func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, want := range []string{
 		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
-		"技能与 MCP", "java-architect-standards", "knowledge", "制品", "report.md",
+		"技能与 MCP", "java-architect-standards", "knowledge", "context", "已启用", "已停用", "制品", "report.md",
 	} {
 		if !textPresent(tt, want) {
 			t.Fatalf("task monitor missing %q: %q", want, tt.Texts())
 		}
+	}
+}
+
+// TestTaskMonitorCatalogStaleSnapshotShowsLoading pins the freshness rule: a
+// snapshot from another session/cwd never leaks its rows, and the dock asks the
+// user to wait instead of claiming there is nothing configured.
+func TestTaskMonitorCatalogStaleSnapshotShowsLoading(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.taskMonitorCatalogs.SessionID = "s2"
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "正在读取…") {
+		t.Fatalf("stale snapshot did not render loading: %q", tt.Texts())
+	}
+	if textPresent(tt, "java-architect-standards") {
+		t.Fatalf("stale skill rows leaked into a different session: %q", tt.Texts())
+	}
+}
+
+// TestTaskMonitorCatalogNotConnectedIsExplicit keeps "nothing configured" and
+// "never connected" distinct in both locales.
+func TestTaskMonitorCatalogNotConnectedIsExplicit(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.taskMonitorCatalogs.SkillsErr = "尚未连接到 MothX ACP。"
+	a.taskMonitorCatalogs.GlobalMCPErr = "尚未连接到 MothX ACP。"
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := a.applyTheme(c)
+		a.taskMonitorView(c, p)
+	}, 320, 760)
+	if !textPresent(tt, "尚未连接到 MothX ACP。") {
+		t.Fatalf("not-connected state missing: %q", tt.Texts())
+	}
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	tt = ui.NewTester(func(c *ui.Context) {
+		p := a.applyTheme(c)
+		a.taskMonitorView(c, p)
+	}, 320, 760)
+	if !textPresent(tt, "Not connected to MothX ACP.") {
+		t.Fatalf("English not-connected state missing: %q", tt.Texts())
 	}
 }
 
