@@ -63,14 +63,7 @@ func planCounts(plan *chatMessage) (completed, total int) {
 // nativePlanPanelTop is where the floating panel starts: directly under the
 // app-drawn title bar and the chat header, in window coordinates.
 func nativePlanPanelTop(c *ui.Context) float32 {
-	height := float32(nativeTitleBarHeightOther)
-	if nativeIsMac {
-		height = nativeTitleBarHeightMac
-		if bar := c.TitleBar(); bar.Height > height {
-			height = bar.Height
-		}
-	}
-	return height + nativeChatHeaderHeight + 10
+	return nativeTitleBarChromeHeight(c.TitleBar()) + nativeChatHeaderHeight + 10
 }
 
 // nativePlanPanelHeight sizes the panel to its steps when they fit and to the

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -46,6 +47,30 @@ func TestTranscriptOlderPageDue(t *testing.T) {
 				t.Fatalf("transcriptOlderPageDue = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A page request started while the transcript was building must request the
+// next frame itself: the loading/retry row was built before the list, so the
+// state this frame changed would otherwise wait for an unrelated repaint.
+func TestAutoloadOlderTranscriptPaintsItsState(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	for i := 0; i < 4; i++ {
+		a.appendMessage(&chatMessage{ID: fmt.Sprintf("m%d", i), Kind: messageUser, Text: fmt.Sprintf("message %d", i), Done: true})
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	// Let the first frame lay the list out and settle any motion, so the
+	// measured frame is the only one that can start the request.
+	tt.Advance(time.Second)
+	a.transcriptNextCursor = "cursor"
+	tt.Frame()
+	if !a.transcriptOlderFailed {
+		t.Fatal("a short transcript at its end did not request an older page")
+	}
+	if !tt.HasText(T("加载失败，点击重试")) {
+		t.Fatalf("automatic paging did not paint its retry state: %q", tt.Texts())
 	}
 }
 

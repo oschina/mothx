@@ -29,6 +29,17 @@ func (a *nativeApp) openPage(page string) {
 // home surface never continues the previous conversation. Unlike New Task it
 // keeps the visible working directory and never opens the directory picker.
 func (a *nativeApp) openHome() {
+	// Clicking Home while the home draft is already showing must not reset it:
+	// that would discard text and attachments the person is still editing. The
+	// initial empty shell is the same draft before it gains an explicit page.
+	if !a.historyOpen && (a.page == "home" ||
+		(a.page == "" && a.currentSession == "" && len(a.messages) == 0)) {
+		if a.settingsOpen {
+			a.closeSettings()
+		}
+		a.page = "home"
+		return
+	}
 	cwd := a.workspace
 	if cwd == "" {
 		cwd = a.draftCwd

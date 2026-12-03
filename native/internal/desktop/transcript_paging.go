@@ -3,6 +3,8 @@ package desktop
 import (
 	"encoding/json"
 	"sync/atomic"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // This file owns transcript paging for the Native chat shell. The Runtime
@@ -203,7 +205,7 @@ func transcriptOlderPageDue(first, last int, atEnd, armed bool, cursor string, l
 // messages" button. The list keeps its place by message key when a page is
 // prepended, so the rows the user is reading stay put and the page they
 // scrolled up for appears above them.
-func (a *nativeApp) autoloadOlderTranscript() {
+func (a *nativeApp) autoloadOlderTranscript(c *ui.Context) {
 	if !a.transcriptPagingEnabled() || a.transcriptLoading || a.transcriptNextCursor == "" {
 		return
 	}
@@ -220,7 +222,15 @@ func (a *nativeApp) autoloadOlderTranscript() {
 		return
 	}
 	a.transcriptOlderArmed = false
+	loading, failed := a.transcriptLoading, a.transcriptOlderFailed
 	a.loadOlderTranscript()
+	if a.transcriptLoading != loading || a.transcriptOlderFailed != failed {
+		// The loading/retry row was built before the list, so the state this
+		// frame just changed needs another pass to show. Without it a slow
+		// request or a synchronous failure would only appear when something
+		// else happens to repaint.
+		c.Invalidate()
+	}
 }
 
 // retryOlderTranscript clears a failed paging state and requests the same
