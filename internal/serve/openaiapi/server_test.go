@@ -2380,6 +2380,27 @@ func TestSessionPool_EvictIdleKeepsPinnedSession(t *testing.T) {
 	}
 }
 
+func TestSessionPool_GoCtxCancelsContextAfterTask(t *testing.T) {
+	pool := NewSessionPool(0, 0)
+	contexts := make(chan context.Context, 1)
+	if !pool.GoCtx(func(ctx context.Context) { contexts <- ctx }) {
+		t.Fatal("pool refused a background task before it was stopped")
+	}
+	select {
+	case ctx := <-contexts:
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			t.Fatal("background task context was not cancelled after the task returned")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("background task did not run")
+	}
+	if err := pool.Shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown session pool: %v", err)
+	}
+}
+
 // TestSessionPool_ReserveBackgroundBlocksShutdown pins the drain contract that
 // the submit handlers rely on: a reservation counts against Shutdown exactly
 // like a running task, so admitting a durable Run and only then handing it to an

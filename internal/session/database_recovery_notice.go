@@ -65,14 +65,54 @@ var peerDatabaseRebuilds = struct {
 // function unsubscribes. The watcher is advisory: a missed datagram only means
 // the stale handle is retired later, after a restart.
 func WatchDatabaseRebuilds(onNotice func(DatabaseRecovery)) func() {
+	queue := newPeerDatabaseRebuildQueue(onNotice)
 	return SubscribeRuntimeLeaseNotifications(func(notification RuntimeLeaseNotification) {
 		if notification.Type != runtimeLeaseBusDatabaseRebuilt {
 			return
 		}
-		// Closing a connection checkpoints the database, so keep it off the bus
-		// reader: a slow close must not delay lease wake-ups behind it.
-		go handlePeerDatabaseRebuilt(notification.Path, onNotice)
+		queue.enqueue(notification.Path)
 	})
+}
+
+// peerDatabaseRebuildQueue coalesces rebuild handling per watcher and path.
+// Each UI observer keeps its own queue so coalescing cannot suppress another
+// observer's notice, while a forged or chatty bus can create at most one close
+// task per cached path at a time.
+type peerDatabaseRebuildQueue struct {
+	mu       sync.Mutex
+	running  map[string]struct{}
+	onNotice func(DatabaseRecovery)
+}
+
+func newPeerDatabaseRebuildQueue(onNotice func(DatabaseRecovery)) *peerDatabaseRebuildQueue {
+	return &peerDatabaseRebuildQueue{running: make(map[string]struct{}), onNotice: onNotice}
+}
+
+func (q *peerDatabaseRebuildQueue) enqueue(path string) {
+	path = strings.TrimSpace(path)
+	// The bus is unauthenticated. Reject paths this process never opened before
+	// spawning anything, so a forged notice flood cannot amplify into one
+	// goroutine per datagram.
+	if path == "" || !database.IsCached(path) {
+		return
+	}
+	q.mu.Lock()
+	if _, ok := q.running[path]; ok {
+		q.mu.Unlock()
+		return
+	}
+	q.running[path] = struct{}{}
+	q.mu.Unlock()
+	// Closing a connection checkpoints the database, so keep it off the bus
+	// reader: a slow close must not delay lease wake-ups behind it.
+	go func() {
+		defer func() {
+			q.mu.Lock()
+			delete(q.running, path)
+			q.mu.Unlock()
+		}()
+		handlePeerDatabaseRebuilt(path, q.onNotice)
+	}()
 }
 
 func handlePeerDatabaseRebuilt(path string, onNotice func(DatabaseRecovery)) {

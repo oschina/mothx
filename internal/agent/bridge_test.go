@@ -7,6 +7,25 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 )
 
+func TestChatParamsBridgePreservesAbortChannel(t *testing.T) {
+	abort := make(chan struct{})
+	pub := agentpkg.ChatParams{Abort: abort}
+	internal := ChatParamsFromPublic(pub)
+	if internal.Abort != abort {
+		t.Fatal("public abort channel was replaced by a bridge")
+	}
+	back := ChatParamsToPublic(internal)
+	if back.Abort != abort {
+		t.Fatal("internal abort channel was replaced by a bridge")
+	}
+	close(abort)
+	select {
+	case <-back.Abort:
+	default:
+		t.Fatal("abort signal did not propagate through the public bridge")
+	}
+}
+
 func TestChatParamsBridgePreservesModelID(t *testing.T) {
 	pub := agentpkg.ChatParams{
 		ModelID:      "kimi-2.5",
