@@ -197,11 +197,15 @@ func (a *nativeApp) resetTranscript() {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	a.planMessageID = ""
+	a.planOpen = false
 	a.awaitingUserEcho = false
 	a.localUserMessageID = ""
 	a.list = ui.ListState{}
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
+	a.transcriptLoadingSession = ""
+	a.transcriptOlderArmed = true
+	a.transcriptOlderFailed = false
 	a.statusMessageID = ""
 	atomic.AddInt64(&a.transcriptSeq, 1)
 	a.usageUsed = 0

@@ -14,16 +14,24 @@ IA (Skills command cards plus a card-grid skill marketplace, Automation rows,
 read-only Library status); and a centered transcript with the same
 markdown/tool/diff/decision language as Desktop, including inline
 approval/question cards, inline sub-agent lifecycle cards with a live
-running/total header count, a 300-message render window, plan progress side
-panel with the Runtime-provided plan title/note, inline status lines,
+running/total header count, a 300-message render window, a header-toggled
+floating plan progress panel pinned to the top-right corner with the
+Runtime-provided plan title/note, inline status lines,
 structured error cards, inline images, a compact live preview of the thought
 that is still streaming, publish_artifact fallback cards, full-transcript
 copy, and file export. The composer
 has mode, provider, model, expert, capabilities, attachment, and command
-controls plus a searchable provider/model picker with capability badges, a
+controls, including drag-and-drop attachment intake from another application
+(only the regular files actually dropped are attached; dropped folders are
+rejected so their credentials and dotfiles are never attached implicitly),
+plus a searchable provider/model
+picker with capability badges, a
 workspace picker menu backed by the shell's recent-directory history, and a
-bottom StatusBar with context, cost, prompt-cache hit rate, mode, model, and
-workspace.
+usage projection in the workspace header (context, cost, prompt-cache hit
+rate) instead of a separate bottom status bar. The sidebar keeps its collapse
+control plus the language, light/dark, and connection indicators in its footer,
+and collapses to an icon rail that keeps the same navigation (minus search)
+with an expand control and that status trio pinned to its bottom.
 
 Files inside the session workspace stay `resource_link`s; files outside it (and
 images from the composer/clipboard, including direct Ctrl/Cmd+V paste) are

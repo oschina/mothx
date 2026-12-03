@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // This file owns the pre-session configuration surface. A selection in a draft
@@ -314,7 +315,7 @@ func (a *nativeApp) modelMenu(c *ui.Context, p palette) {
 		if !added {
 			m.Item(T("使用默认模型")).Disabled(true)
 		}
-	}, composerMenuOptions...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换供应商、模型与思考级别"))
 }
 
@@ -328,7 +329,7 @@ func (a *nativeApp) modeMenu(c *ui.Context, p palette) {
 				a.setConfigOption("mode", choice.Value)
 			}
 		}
-	}, composerMenuOptions...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换 Agent / Plan / Yolo / OS 模式"))
 }
 
@@ -360,7 +361,7 @@ func (a *nativeApp) expertMenu(c *ui.Context, p palette) {
 				a.chooseSessionExpert(choice.Value)
 			}
 		}
-	}, composerMenuOptions...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("选择当前会话的主角团"))
 }
 
@@ -426,8 +427,15 @@ func (a *nativeApp) forkSessionWithExpert(session listedSession, expertID string
 // composerMenuOptions keeps every composer popover above its button. The
 // composer sits at the bottom edge of the window; a short menu (for example a
 // single capability) would otherwise be placed below the anchor, behind the
-// composer hint/status bar and effectively invisible.
-var composerMenuOptions = []ui.PopoverMenuButtonOptions{{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd}}
+// composer hint/status bar and effectively invisible. Every composer menu
+// shares the floating-surface backdrop filter and popup motion.
+func composerMenuOptions(c *ui.Context) []ui.PopoverMenuButtonOptions {
+	return []ui.PopoverMenuButtonOptions{{
+		At:    ui.AnchorTopEnd,
+		Self:  ui.AnchorBottomEnd,
+		Panel: kit.MenuPanel(c),
+	}}
+}
 
 // localizedChoiceName and localizedChoiceDescription project the optional
 // bilingual labels carried by runtime catalogs (currently the expert catalog)
@@ -496,7 +504,7 @@ func (a *nativeApp) capabilitiesMenu(c *ui.Context, p palette) {
 				a.setConfigOption(candidate.id, next)
 			}
 		}
-	}, composerMenuOptions...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换沙箱、浏览器与 Web 搜索能力"))
 }
 
@@ -529,7 +537,7 @@ func (a *nativeApp) attachmentMenu(c *ui.Context, p palette) {
 				a.insertComposerText("/" + name + " ")
 			}
 		}
-	}, composerMenuOptions...).FontSize(13).TextColor(p.T.TextMuted).Padding(4, 7).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions(c)...).FontSize(13).TextColor(p.T.TextMuted).Padding(4, 7).Radius(7).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("附加文件或插入技能命令"))
 }
 
@@ -818,7 +826,7 @@ func (a *nativeApp) modelPickerDialog(c *ui.Context, p palette) {
 	if !a.modelPickerOpen {
 		return
 	}
-	dialog := ui.DialogBase(c, &a.modelPickerOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "model-picker", &a.modelPickerOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(640).MaxWidthPercent(94).MaxHeightPercent(86).Padding(14).Radius(14).
 			Background(p.T.Background).Border(1, p.T.Border).Gap(10)

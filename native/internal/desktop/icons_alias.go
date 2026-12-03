@@ -31,6 +31,7 @@ var (
 	iconPin          = icons.IconPin
 	iconPlus         = icons.IconPlus
 	iconRefresh      = icons.IconRefresh
+	iconRestore      = icons.IconRestore
 	iconSearch       = icons.IconSearch
 	iconServer       = icons.IconServer
 	iconSettings     = icons.IconSettings

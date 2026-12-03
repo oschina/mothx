@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // This file owns the Native artifact-preview projection. The attachment is
@@ -129,7 +130,7 @@ func (a *nativeApp) artifactPreviewDialog(c *ui.Context, p palette) {
 	if !a.previewOpen {
 		return
 	}
-	dialog := ui.DialogBase(c, &a.previewOpen, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "artifact-preview", &a.previewOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.65))
 		dialog.Width(760).MaxWidthPercent(94).Padding(16).Radius(14).
 			Background(p.T.Background).Border(1, p.T.Border).Gap(10)

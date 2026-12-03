@@ -9,10 +9,22 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func (a *nativeApp) newChat() {
+// newChat returns whether the shell could reset to a new-session draft. A
+// caller that opens a directory picker afterwards must check it: while a
+// session is being created the draft's working directory is already captured
+// and must not be retargeted.
+func (a *nativeApp) newChat() bool {
+	return a.resetNewChatDraft("")
+}
+
+// resetNewChatDraft detaches the visible task and resets the shell to a
+// new-session draft. A non-empty cwd becomes the next session's working
+// directory without opening the picker; an empty cwd leaves the draft unset.
+// It reports whether the shell was idle enough to reset.
+func (a *nativeApp) resetNewChatDraft(cwd string) bool {
 	if a.creatingSession {
 		a.status = "请等待当前会话创建完成"
-		return
+		return false
 	}
 	if a.settingsOpen {
 		a.closeSettings()
@@ -28,19 +40,22 @@ func (a *nativeApp) newChat() {
 	a.draftConfig = make(map[string]string)
 	a.resetTranscript()
 	// Desktop's New Task draft has no inherited directory: it stays unset
-	// until the native picker (or a worktree action) supplies one, and send
-	// asks again if it is still empty. Only the launch quick-start seeds a
-	// scratch directory without asking.
+	// unless the caller seeds one (Home keeps the visible directory, a worktree
+	// action supplies its own). Send asks again if it is still empty. Only the
+	// launch quick-start seeds a scratch directory without asking.
 	a.draftSource = "new-task"
-	a.workspace = ""
-	a.draftCwd = ""
-	go a.refreshDraftConfig(a.client(), "", a.featureSnapshot())
+	a.workspace = cwd
+	a.draftCwd = cwd
+	go a.refreshDraftConfig(a.client(), cwd, a.featureSnapshot())
+	return true
 }
 
 // startNewTask mirrors Desktop's New Task: reset to an unset draft and ask
 // for the directory immediately; cancelling leaves it unset for send time.
 func (a *nativeApp) startNewTask() {
-	a.newChat()
+	if !a.newChat() {
+		return
+	}
 	a.requestDraftDirectory(func(picked string) {
 		if picked == "" {
 			return
@@ -83,21 +98,21 @@ func (a *nativeApp) requestDraftDirectory(onPick func(string)) {
 }
 
 func (a *nativeApp) newChatIn(cwd string) {
+	if !a.resetNewChatDraft(cwd) || cwd == "" {
+		return
+	}
+	a.recordWorkspace(cwd)
+	a.draftSource = "selected"
+}
+
+func (a *nativeApp) chooseWorkspace() {
+	// session/new already captured the draft's cwd for the session being
+	// created. Retargeting the draft now would leave the visible workspace
+	// different from the one the Runtime is creating.
 	if a.creatingSession {
 		a.status = "请等待当前会话创建完成"
 		return
 	}
-	a.newChat()
-	if cwd != "" {
-		a.recordWorkspace(cwd)
-		a.workspace = cwd
-		a.draftCwd = cwd
-		a.draftSource = "selected"
-		go a.refreshDraftConfig(a.client(), cwd, a.featureSnapshot())
-	}
-}
-
-func (a *nativeApp) chooseWorkspace() {
 	// An open session owns its cwd: the picker changes that session through
 	// the canonical setWorkDir path. Only a draft shell changes the directory
 	// for the next new session; it must never silently replace the chat.
@@ -143,6 +158,12 @@ func (a *nativeApp) chooseWorkspace() {
 func (a *nativeApp) applyWorkspaceChoice(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {
+		return
+	}
+	// Recent-directory menu entries and the send-time picker both land here;
+	// they must obey the same create guard as the dialog entry point.
+	if a.creatingSession {
+		a.status = "请等待当前会话创建完成"
 		return
 	}
 	if a.currentSession != "" {

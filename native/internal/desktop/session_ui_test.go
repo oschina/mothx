@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -49,6 +50,87 @@ func TestSidebarTaskTreeUsesProjectsRecentAndUngrouped(t *testing.T) {
 	}
 	if !a.expandedProjects["p1"] {
 		t.Fatal("project branch did not expand")
+	}
+}
+
+// TestProjectBranchExpandsWithMotion checks that a branch is disclosed by a
+// spring rather than swapped in: the toggle asks for frames, the rows below
+// the branch keep moving while it settles, and the branch ends fully open.
+func TestProjectBranchExpandsWithMotion(t *testing.T) {
+	a := sidebarTestApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	countBranchRows := func() int {
+		n := 0
+		for _, text := range tt.Texts() {
+			if text == "Project Task" {
+				n++
+			}
+		}
+		return n
+	}
+	collapsedRows := countBranchRows()
+	start, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree is missing the ungrouped section: %q", tt.Texts())
+	}
+	if err := tt.Click("Alpha"); err != nil {
+		t.Fatalf("expand project: %v", err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("expanding a project did not ask for an animation frame")
+	}
+	tt.Advance(40 * time.Millisecond)
+	mid, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree lost the ungrouped section mid-expansion: %q", tt.Texts())
+	}
+	tt.Advance(600 * time.Millisecond)
+	end, ok := tt.Find("未归类")
+	if !ok {
+		t.Fatalf("task tree lost the ungrouped section after expanding: %q", tt.Texts())
+	}
+	if !(end.Y > mid.Y && mid.Y > start.Y) {
+		t.Fatalf("project branch did not grow non-linearly: start=%.1f mid=%.1f end=%.1f", start.Y, mid.Y, end.Y)
+	}
+	if expandedRows := countBranchRows(); expandedRows <= collapsedRows {
+		t.Fatalf("expanded branch must project its session beside Recent: collapsed=%d expanded=%d", collapsedRows, expandedRows)
+	}
+
+	if err := tt.Click("Alpha"); err != nil {
+		t.Fatalf("collapse project: %v", err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("collapsing a project did not ask for an animation frame")
+	}
+	tt.Advance(600 * time.Millisecond)
+	if got := countBranchRows(); got != collapsedRows {
+		t.Fatalf("collapsed branch still projects its sessions: got %d want %d", got, collapsedRows)
+	}
+	if got, ok := tt.Find("未归类"); !ok || got.Y != start.Y {
+		t.Fatalf("collapsed branch did not return the task tree: got=%.1f want=%.1f found=%v", got.Y, start.Y, ok)
+	}
+}
+
+func TestSidebarRailKeepsNewSessionActionAboveNavigation(t *testing.T) {
+	a := sidebarTestApp(t)
+	a.sidebar = false
+	a.currentSession = "s1"
+	a.currentTitle = "Open Task"
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	newChat, ok := tt.Find("新建会话")
+	home, okHome := tt.Find("首页")
+	if !ok || !okHome {
+		t.Fatalf("collapsed rail missing new-session action: %q", tt.Texts())
+	}
+	if newChat.Y >= home.Y {
+		t.Fatalf("new-session action must sit above the navigation: new=%+v home=%+v", newChat, home)
+	}
+	if err := tt.Click("新建会话"); err != nil {
+		t.Fatalf("click rail new session: %v", err)
+	}
+	if a.currentSession != "" || a.currentTitle != "" {
+		t.Fatalf("rail new session did not reset the workspace: session=%q title=%q", a.currentSession, a.currentTitle)
 	}
 }
 
@@ -134,6 +216,80 @@ func TestNewChatUnsetsDraftUntilPicked(t *testing.T) {
 	a.applyWorkspaceChoice("/work/picked")
 	if a.draftSource != "selected" || a.workspace != "/work/picked" || a.draftCwd != "/work/picked" {
 		t.Fatalf("explicit pick did not seed the draft: source=%q workspace=%q draft=%q", a.draftSource, a.workspace, a.draftCwd)
+	}
+}
+
+func TestNewChatRefusedWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.currentSession = "s1"
+	a.workspace = "/work/current"
+	a.draftCwd = "/work/current"
+	a.draft = "unsent"
+	if a.newChat() {
+		t.Fatal("new chat must be refused while a session is being created")
+	}
+	if a.currentSession != "s1" || a.workspace != "/work/current" ||
+		a.draftCwd != "/work/current" || a.draft != "unsent" {
+		t.Fatalf("refused new chat mutated the shell: session=%q workspace=%q draftCwd=%q draft=%q",
+			a.currentSession, a.workspace, a.draftCwd, a.draft)
+	}
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("refused new chat status = %q", a.status)
+	}
+}
+
+func TestWorkspaceChoiceRejectedWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.workspace = "/work/captured"
+	a.draftCwd = "/work/captured"
+	a.applyWorkspaceChoice("/work/other")
+	if a.workspace != "/work/captured" || a.draftCwd != "/work/captured" {
+		t.Fatalf("workspace changed while creating a session: workspace=%q draftCwd=%q",
+			a.workspace, a.draftCwd)
+	}
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("rejected workspace choice status = %q", a.status)
+	}
+	a.status = ""
+	a.chooseWorkspace()
+	if a.status != "请等待当前会话创建完成" {
+		t.Fatalf("choose workspace must reject while creating: %q", a.status)
+	}
+}
+
+func TestHomeNavStartsNewDraftWithoutChangingDirectory(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	a.currentTitle = "Open Task"
+	a.workspace = "/work/current"
+	a.draftCwd = "/work/current"
+	a.draftSource = "selected"
+	a.draft = "unsent"
+	a.messageIndex = make(map[string]*chatMessage)
+	a.appendMessage(&chatMessage{ID: "u1", Kind: messageUser, Text: "hello", Done: true})
+	a.configOptions = []configOption{{
+		Type: "select", ID: "model", Name: "Model", CurrentValue: "old",
+		Options: []configChoice{{Value: "old", Name: "Old"}, {Value: "new", Name: "New"}},
+	}}
+
+	a.openHome()
+	if a.page != "home" || a.currentSession != "" || a.currentTitle != "" || len(a.messages) != 0 || a.draft != "" {
+		t.Fatalf("home nav must detach the previous conversation: page=%q session=%q title=%q messages=%d draft=%q",
+			a.page, a.currentSession, a.currentTitle, len(a.messages), a.draft)
+	}
+	if a.workspace != "/work/current" || a.draftCwd != "/work/current" || a.draftSource != "new-task" {
+		t.Fatalf("home nav must keep the working directory: workspace=%q draft=%q source=%q",
+			a.workspace, a.draftCwd, a.draftSource)
+	}
+
+	// A model switch on Home stages the next session only; it must not reach
+	// back into the conversation that was left behind.
+	a.setConfigOption("model", "new")
+	if a.currentSession != "" || a.draftConfig["model"] != "new" {
+		t.Fatalf("home model switch must stay in the draft: session=%q draft=%q",
+			a.currentSession, a.draftConfig["model"])
 	}
 }
 

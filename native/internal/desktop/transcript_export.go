@@ -31,8 +31,8 @@ func (a *nativeApp) transcriptExportFilename() string {
 	return title + ".md"
 }
 
-// transcriptExportText is the full canonical transcript, independent of the
-// 300-entry render window.
+// transcriptExportText writes every message the shell has loaded, including
+// older pages fetched by scrolling.
 func (a *nativeApp) transcriptExportText() string {
 	text := a.transcriptPlainText()
 	if strings.TrimSpace(text) == "" {

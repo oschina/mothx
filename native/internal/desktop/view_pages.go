@@ -25,13 +25,16 @@ func (a *nativeApp) openPage(page string) {
 	}
 }
 
-// openHome mirrors Desktop's Home nav entry: it projects the home surface
-// without discarding the active session or its transcript. Sending from the
-// home composer continues that session (or creates one when the draft is
-// empty), exactly like Desktop's shared composer.
+// openHome starts the same new-session draft as the New Task action so the
+// home surface never continues the previous conversation. Unlike New Task it
+// keeps the visible working directory and never opens the directory picker.
 func (a *nativeApp) openHome() {
-	if a.settingsOpen {
-		a.closeSettings()
+	cwd := a.workspace
+	if cwd == "" {
+		cwd = a.draftCwd
+	}
+	if !a.resetNewChatDraft(cwd) {
+		return
 	}
 	a.historyOpen = false
 	a.history = false
@@ -54,7 +57,6 @@ func (a *nativeApp) homePage(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		a.emptyState(c, p)
 		a.composer(c, p)
-		a.statusBar(c, p)
 	})
 }
 

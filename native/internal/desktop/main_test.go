@@ -162,7 +162,7 @@ func TestEmptyViewRendersNativeChatShell(t *testing.T) {
 	if !tt.HasText(nativeChineseSlogan) {
 		t.Fatalf("empty state tagline missing: %q", tt.Texts())
 	}
-	if !tt.HasText("新会话") || !tt.HasText("NATIVE") {
+	if !tt.HasText("新会话") || !tt.HasText("应用设置") {
 		t.Fatalf("sidebar labels missing: %q", tt.Texts())
 	}
 	if !tt.HasText("Enter 发送 · Shift + Enter 换行") {
@@ -279,6 +279,22 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	brand, ok := tester.Find("MothX")
 	if !ok || brand.X < 70 {
 		t.Fatalf("macOS title bar did not clear the traffic lights: %+v (%v)", brand, ok)
+	}
+}
+
+func TestMaximizeControlDependsOnWindowState(t *testing.T) {
+	icon, label := maximizeControl(false)
+	if icon != iconMaximize || label != "最大化" {
+		t.Fatalf("normal window control = %v %q, want maximize", icon != nil, label)
+	}
+	icon, label = maximizeControl(true)
+	if icon != iconRestore || label != "向下还原" {
+		t.Fatalf("maximized window control = %v %q, want restore", icon != nil, label)
+	}
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	if got := T("向下还原"); got != "Restore Down" {
+		t.Fatalf("restore label translation = %q, want Restore Down", got)
 	}
 }
 

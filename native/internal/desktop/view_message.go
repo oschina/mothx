@@ -302,17 +302,18 @@ func (a *nativeApp) renderChatImages(c *ui.Context, p palette, images []chatImag
 }
 
 // transcriptContentWidth estimates the usable transcript row width from the
-// window and the shell's fixed chrome. Inline images get an explicit size from
-// it instead of a percentage width: a virtualized List measures a row before
-// the sibling plan panel settles, and a percentage width plus AspectRatio can
-// cache a squashed image height from that probe pass.
+// window and the shell's fixed chrome. The plan panel floats above the
+// transcript instead of reserving a column, so it never narrows rows. Inline
+// images get an explicit size from this estimate instead of a percentage width:
+// a virtualized List measures a row before its siblings settle, and a
+// percentage width plus AspectRatio can cache a squashed image height from that
+// probe pass.
 func (a *nativeApp) transcriptContentWidth(c *ui.Context) float32 {
 	width, _ := c.Size()
 	if a.sidebar {
 		width -= nativeSidebarWidth
-	}
-	if plan := a.activePlanMessage(); plan != nil {
-		width -= a.planPanelWidth(plan)
+	} else {
+		width -= nativeSidebarRailWidth
 	}
 	// Transcript list horizontal padding and scrollbar/rounding headroom.
 	width -= 48 + 12

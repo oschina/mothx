@@ -295,8 +295,10 @@ func TestEnglishTranscriptPagingHasNoUntranslatedChinese(t *testing.T) {
 	}, false)
 	tt := ui.NewTester(a.view, 1180, 760)
 	assertNoChineseUI(t, "transcript paging", tt.Texts())
-	if !textPresent(tt, "Load earlier messages") {
-		t.Fatalf("localized transcript paging label missing: %q", tt.Texts())
+	// Scrolling to the top is the request for older messages; the idle
+	// transcript has no manual control.
+	if textPresent(tt, "Load earlier messages") {
+		t.Fatalf("manual transcript paging control came back: %q", tt.Texts())
 	}
 
 	a.transcriptLoading = true

@@ -111,15 +111,29 @@ type nativeApp struct {
 	lastWorkspace    string
 	recentWorkspaces []string
 
-	messages             []*chatMessage
-	messageIndex         map[string]*chatMessage
-	planMessageID        string
-	planCollapsed        bool
-	planCollapsedID      string
+	messages      []*chatMessage
+	messageIndex  map[string]*chatMessage
+	planMessageID string
+	// planOpen is the floating plan panel's visibility. It is presentation
+	// state only; the plan itself stays in the canonical plan message.
+	planOpen             bool
 	statusMessageID      string
 	transcriptNextCursor string
 	transcriptLoading    bool
-	transcriptSeq        int64
+	// transcriptLoadingSession names the session whose older-page request owns
+	// transcriptLoading. A response that arrives after the person switched away
+	// clears that session's cached loading flag instead of leaving it stuck.
+	transcriptLoadingSession string
+	transcriptSeq            int64
+	// transcriptOlderArmed gates scroll-to-top paging: it is cleared when
+	// an older page starts loading and set again once the list moves away
+	// from the top, so one scroll gesture loads one page.
+	transcriptOlderArmed bool
+	// transcriptOlderFailed records that the last older-page request failed.
+	// A failed page must not be retried from the automatic "short transcript
+	// keeps filling" path on every frame; the user scrolls away and back or
+	// clicks the retry label instead.
+	transcriptOlderFailed bool
 	// replayingHistory suppresses wall-clock reasoning timing while canonical
 	// history is replayed through the live reducer.
 	replayingHistory bool
@@ -175,6 +189,16 @@ type nativeApp struct {
 	subagentRosters   map[string][]subagentInfoView
 	subagentRosterSeq map[string]int64
 	sidebar           bool
+	// surfaceKey is the navigation surface the last frame projected,
+	// surfaceRow the sidebar row it corresponds to, and surfaceDir the way
+	// the shell moved to it: 1 when the clicked row sits lower in the
+	// sidebar, -1 when it sits higher. navPress carries the row a click
+	// activated into the next frame. They drive the page transition and are
+	// presentation state only, never navigation authority.
+	surfaceKey        string
+	surfaceRow        int
+	surfaceDir        int
+	navPress          int
 	expandedProjects  map[string]bool
 	sessionStates     map[string]sessionSnapshot
 	backgroundRouting bool
@@ -270,6 +294,8 @@ func newNativeApp() *nativeApp {
 		draftCwd:         cwd,
 		draftSource:      "quick-start",
 		sidebar:          true,
+		surfaceKey:       "chat",
+		surfaceRow:       nativeSurfaceOrder["chat"],
 		expandedProjects: make(map[string]bool),
 		sessionStates:    make(map[string]sessionSnapshot),
 		draftConfig:      make(map[string]string),
@@ -297,6 +323,7 @@ func newNativeApp() *nativeApp {
 	a.md = markdown.Options{WrapCode: true}
 	a.list.FollowEnd = true
 	a.list.FollowAnimation = &ui.Smooth
+	a.transcriptOlderArmed = true
 	return a
 }
 
@@ -320,6 +347,11 @@ func (a *nativeApp) setConn(state connState, errText string) {
 	}
 	a.conn = state
 	a.connErr = errText
+	if state == connReady {
+		// Paging may have been disarmed while no client was available. A ready
+		// connection makes the automatic fill usable again.
+		a.transcriptOlderFailed = false
+	}
 	if state == connFailed {
 		// The sidebar task tree is an ACP projection. Once the child cannot be
 		// started there will be no initial page, so keep the catalogs idle

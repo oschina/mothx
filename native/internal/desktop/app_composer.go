@@ -1,16 +1,12 @@
 package desktop
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"mime"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 )
 
 func (a *nativeApp) attachFiles() {
@@ -24,56 +20,7 @@ func (a *nativeApp) attachFiles() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		a.dispatch(func() {
-			root := a.workspace
-			if root == "" {
-				root = a.draftCwd
-			}
-			// One prompt is one request line, so the budget is shared by every
-			// embedded attachment already in the composer.
-			embedded := embeddedAttachmentBytes(a.attachments)
-			for _, p := range paths {
-				abs, err := filepath.Abs(p)
-				if err != nil {
-					abs = p
-				}
-				entry := attachment{Name: filepath.Base(abs), Path: abs, MimeType: mime.TypeByExtension(filepath.Ext(abs))}
-				if strings.HasPrefix(strings.ToLower(entry.MimeType), "image/") {
-					if info, statErr := os.Stat(abs); statErr == nil && info.Size() <= nativeMaxEmbeddedAttachment {
-						if data, readErr := os.ReadFile(abs); readErr == nil {
-							if image, decodeErr := ui.DecodeImage(data); decodeErr == nil {
-								entry.Preview = image
-							}
-						}
-					}
-				}
-				if !pathWithinDirectory(root, abs) {
-					info, statErr := os.Stat(abs)
-					if statErr != nil {
-						a.status = "无法读取附件：" + entry.Name
-						continue
-					}
-					if info.Size() > nativeMaxEmbeddedAttachment {
-						a.status = "附件过大，未附加：" + entry.Name
-						continue
-					}
-					if embedded+info.Size() > nativeMaxEmbeddedAttachment {
-						a.status = "内嵌附件总大小超出上限，未附加：" + entry.Name
-						continue
-					}
-					data, readErr := os.ReadFile(abs)
-					if readErr != nil {
-						a.status = "无法读取附件：" + entry.Name
-						continue
-					}
-					entry.Data = base64.StdEncoding.EncodeToString(data)
-					entry.Size = info.Size()
-					entry.Embedded = true
-					embedded += info.Size()
-				}
-				a.attachments = append(a.attachments, entry)
-			}
-		})
+		a.dispatch(func() { a.addAttachmentPaths(paths) })
 	}()
 }
 
@@ -82,6 +29,9 @@ func (a *nativeApp) removeAttachment(i int) {
 		return
 	}
 	a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
+	// Removing the file that forced a path-qualified name lets the remaining
+	// attachment return to its bare name.
+	a.reconcileAttachmentNames()
 }
 
 func (a *nativeApp) send() {
@@ -198,14 +148,7 @@ func (a *nativeApp) send() {
 		if text != "" {
 			blocks = append(blocks, contentBlock{Type: "text", Text: text})
 		}
-		for _, f := range attachments {
-			if f.Embedded && f.Data != "" {
-				blocks = append(blocks, contentBlock{Type: "resource", Name: f.Name, MimeType: f.MimeType, Data: f.Data})
-				continue
-			}
-			uri := fileURI(f.Path)
-			blocks = append(blocks, contentBlock{Type: "resource_link", Name: f.Name, URI: uri, MimeType: f.MimeType})
-		}
+		blocks = append(blocks, attachmentContentBlocks(attachments)...)
 		addDiagnostic("info", "session/prompt session="+sessionID)
 		raw, err := client.Call("session/prompt", map[string]any{
 			"sessionId": sessionID,
@@ -339,6 +282,24 @@ func (a *nativeApp) applyPromptFailure(origin string, token int64, unsent unsent
 		a.withSessionState(origin, func() { apply(false) })
 	}
 	a.settleWorktreeOpen()
+}
+
+// attachmentContentBlocks projects composer attachments onto ACP prompt
+// content. The Runtime input contract only ever receives files, never a
+// directory path.
+func attachmentContentBlocks(attachments []attachment) []contentBlock {
+	var blocks []contentBlock
+	for _, f := range attachments {
+		if f.Embedded && f.Data != "" {
+			blocks = append(blocks, contentBlock{Type: "resource", Name: f.Name, MimeType: f.MimeType, Data: f.Data})
+			continue
+		}
+		if f.Path == "" {
+			continue
+		}
+		blocks = append(blocks, contentBlock{Type: "resource_link", Name: f.Name, URI: fileURI(f.Path), MimeType: f.MimeType})
+	}
+	return blocks
 }
 
 func pathWithinDirectory(root, path string) bool {

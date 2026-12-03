@@ -607,6 +607,26 @@ func TestWorkspacePickerProjectsRecentDirectories(t *testing.T) {
 	}
 }
 
+func TestWorkspacePickerDisabledWhileCreatingSession(t *testing.T) {
+	a := testApp()
+	a.creatingSession = true
+	a.workspace = "/work/project"
+	a.draftCwd = "/work/project"
+	a.recentWorkspaces = []string{"/work/alpha"}
+	tt := ui.NewTester(a.view, 1180, 760)
+	button, ok := tt.AccessByRole(ui.RoleMenuButton, "project")
+	if !ok {
+		t.Fatalf("workspace menu button missing: %q", tt.Texts())
+	}
+	if !button.Disabled {
+		t.Fatal("workspace picker must be disabled while a session is being created")
+	}
+	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	if menu := tt.Menu(); len(menu) != 0 {
+		t.Fatalf("disabled workspace picker opened a menu: %q", menu)
+	}
+}
+
 func TestApplyWorkspaceChoiceRespectsRunningSession(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
@@ -809,6 +829,7 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 	})
 	a.currentSession = "s1"
 	a.currentTitle = "Open Task"
+	a.workspace = "/work/home"
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "hello", Done: true}}
 
 	tt := ui.NewTester(a.view, 1180, 760)
@@ -820,8 +841,14 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 	if err := tt.Click("首页"); err != nil {
 		t.Fatalf("open home: %v", err)
 	}
-	if a.page != "home" || a.currentSession != "s1" || len(a.messages) != 1 {
-		t.Fatalf("home nav must preserve the active session: page=%q session=%q messages=%d", a.page, a.currentSession, len(a.messages))
+	if a.page != "home" || a.currentSession != "" || len(a.messages) != 0 || a.currentTitle != "" {
+		t.Fatalf("home nav must start a new-session draft: page=%q session=%q messages=%d title=%q",
+			a.page, a.currentSession, len(a.messages), a.currentTitle)
+	}
+	// Home keeps the visible working directory instead of asking for a new one.
+	if a.workspace != "/work/home" || a.draftCwd != "/work/home" || a.draftSource != "new-task" {
+		t.Fatalf("home nav must keep the working directory: workspace=%q draft=%q source=%q",
+			a.workspace, a.draftCwd, a.draftSource)
 	}
 
 	tt = ui.NewTester(a.view, 1180, 760)
@@ -908,7 +935,7 @@ func TestComposerProviderOptionsHideUnconfiguredProviders(t *testing.T) {
 	}
 }
 
-func TestPlanProgressPanelCollapsesAndReopens(t *testing.T) {
+func TestPlanProgressPanelTogglesFromHeader(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
 	a.currentTitle = "Plan"
@@ -919,28 +946,56 @@ func TestPlanProgressPanelCollapsesAndReopens(t *testing.T) {
 	}
 	a.messages = []*chatMessage{plan}
 	a.messageIndex = map[string]*chatMessage{"plan-1": plan}
+
+	// The panel starts closed and is opened from the header entry.
 	tt := ui.NewTester(a.view, 1180, 760)
-	if !textPresent(tt, "step one") || !textPresent(tt, "0/1 已完成") {
+	if !textPresent(tt, "展开计划进度") {
+		t.Fatalf("closed plan must expose the header entry: %q", tt.Texts())
+	}
+	if textPresent(tt, "0/1 已完成") {
+		t.Fatalf("closed plan must not project the floating panel: %q", tt.Texts())
+	}
+	if err := tt.Click("展开计划进度"); err != nil {
+		t.Fatalf("open plan: %v", err)
+	}
+	if !a.planOpen {
+		t.Fatal("plan did not open from the header entry")
+	}
+	tt = ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "0/1 已完成") || !textPresent(tt, "step one") {
 		t.Fatalf("plan entry/count missing: %q", tt.Texts())
 	}
-	if err := tt.Click("收起计划进度"); err != nil {
-		t.Fatalf("collapse plan: %v", err)
+	if rect, ok := tt.Find("0/1 已完成"); !ok || rect.X < 800 || rect.Y > 200 {
+		t.Fatalf("plan panel is not anchored to the top-right corner: %+v", rect)
 	}
-	if !a.planCollapsed || a.planCollapsedID != "plan-1" {
-		t.Fatalf("plan collapse state = %v/%q", a.planCollapsed, a.planCollapsedID)
+	if err := tt.Click("关闭计划进度"); err != nil {
+		t.Fatalf("close plan: %v", err)
+	}
+	if a.planOpen {
+		t.Fatal("plan stayed open after close")
 	}
 	tt = ui.NewTester(a.view, 1180, 760)
 	if !textPresent(tt, "展开计划进度") {
-		t.Fatalf("collapsed plan must expose the expand action: %q", tt.Texts())
+		t.Fatalf("closed plan must expose the header entry: %q", tt.Texts())
+	}
+}
+
+func TestNewLivePlanStaysClosedUntilHeaderToggle(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	a.updatePlan([]planEntry{{Content: "first step", Status: "pending"}}, nil)
+	if a.planOpen {
+		t.Fatal("a new plan must not open the floating panel on its own")
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "展开计划进度") {
+		t.Fatalf("a live plan must expose the header entry: %q", tt.Texts())
 	}
 	if err := tt.Click("展开计划进度"); err != nil {
-		t.Fatalf("expand plan: %v", err)
+		t.Fatalf("open plan: %v", err)
 	}
-	if a.planCollapsed {
-		t.Fatal("plan stayed collapsed after expand")
-	}
-	if tt = ui.NewTester(a.view, 1180, 760); !textPresent(tt, "收起计划进度") {
-		t.Fatalf("expanded plan must expose the collapse action: %q", tt.Texts())
+	if !a.planOpen {
+		t.Fatal("the header entry did not open the floating panel")
 	}
 }
 

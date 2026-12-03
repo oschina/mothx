@@ -89,9 +89,15 @@ func (a *nativeApp) applyTheme(c *ui.Context) palette {
 func (a *nativeApp) view(c *ui.Context) {
 	p := a.applyTheme(c)
 	appBackground := a.appBackgroundActive()
+	// Keep the background layers in the shell tree whenever a background image
+	// is configured, even while they are invisible. Building them only while the
+	// image is visible shifted every following node's structural identity, which
+	// reset the settings detail pane's scroll to the top when the opacity slider
+	// crossed zero (or the scope changed back to the app-wide background).
+	shellBackground := a.home.backgroundImage != nil
 	var veil ui.Color
 	if appBackground {
-		veil = p.T.Background.Alpha(nativeBackgroundVeilAlpha)
+		veil = p.T.Background.Alpha(a.homeVeilAlpha())
 		p = p.Veiled()
 	}
 	bar := c.TitleBar()
@@ -102,29 +108,16 @@ func (a *nativeApp) view(c *ui.Context) {
 		rootBackground = ui.Color{}
 	}
 	ui.Column(c).Fill().Background(rootBackground).Children(func() {
-		if appBackground {
-			a.appBackgroundLayer(c, veil)
+		if shellBackground {
+			a.appBackgroundLayer(c, veil, appBackground)
 		}
 		a.titleBar(c, p, bar)
 		ui.Row(c).Grow(1).Children(func() {
-			if a.sidebar {
-				a.sidebarView(c, p)
-			}
-			if a.settingsOpen {
-				a.settingsPage(c, p)
-			} else if a.historyOpen {
-				a.historyView(c, p)
-			} else if a.page == "home" {
-				a.homePage(c, p)
-			} else if a.page == "skills" {
-				a.skillsPage(c, p)
-			} else if a.page == "automation" {
-				a.automationPage(c, p)
-			} else if a.page == "library" {
-				a.libraryPage(c, p)
-			} else {
-				a.mainView(c, p)
-			}
+			a.sidebarHost(c, p)
+			// Sidebar clicks apply their navigation state while the
+			// sidebar builds, so the surface key is resolved after it.
+			a.syncSurfaceTransition()
+			a.surfaceHost(c, p)
 		})
 	})
 	if a.previewOpen {
@@ -160,8 +153,11 @@ func (a *nativeApp) view(c *ui.Context) {
 // appBackgroundLayer paints the user background across the whole shell with
 // a theme-colored veil, mirroring Desktop's homeBackgroundScope=app. It is
 // presentation only and never intercepts input.
-func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color) {
+func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color, active bool) {
 	opacity := float32(a.home.backgroundOpacity)
+	if !active {
+		opacity = 0
+	}
 	if opacity < 0 {
 		opacity = 0
 	}
@@ -170,8 +166,8 @@ func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color) {
 	}
 	x, y := a.homeObjectPosition()
 	// MyGo paints absolute children above flow siblings; a negative ZIndex
-	// puts the image and veil under the shell while staying above the root
-	// background, so the chrome renders on top of them.
+	// puts the veil under the shell while staying above the root
+	// background, so the chrome renders on top of it.
 	ui.Image(c, a.home.backgroundImage).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Fit(a.homeFit()).ObjectPosition(x, y).Opacity(opacity).
 		Blur(float32(a.home.backgroundBlur)).ZIndex(-2).

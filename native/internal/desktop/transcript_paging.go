@@ -11,6 +11,11 @@ import (
 
 const transcriptPageSize = 15
 
+// transcriptOlderLoadThreshold is the topmost row index that counts as the top
+// of the loaded transcript. The user reaches the top row and the next page
+// loads by itself.
+const transcriptOlderLoadThreshold = 0
+
 func (a *nativeApp) transcriptPagingEnabled() bool {
 	return a.featureEnabled("sessionHistoryPaging")
 }
@@ -29,6 +34,7 @@ func (a *nativeApp) applyTranscriptPage(sessionID string, page *transcriptPageRe
 	if !prepend {
 		a.mergeInitialTranscriptPage(sessionID, page)
 		a.transcriptNextCursor = page.NextCursor
+		a.transcriptOlderArmed = true
 		return
 	}
 	temp := &nativeApp{
@@ -170,6 +176,88 @@ func (a *nativeApp) findLiveCounterpart(message *chatMessage, from int) int {
 	return -1
 }
 
+// transcriptOlderPageDue reports whether scrolling has reached the top of the
+// loaded transcript and another older page should load now. armed is cleared
+// when a page starts loading and set again once the list moves away from the
+// top, so a loaded page cannot chain into the next one: the user scrolls up
+// again for it. A transcript shorter than its view stays at its end and keeps
+// filling, so the pages cover the view instead of leaving it half empty.
+func transcriptOlderPageDue(first, last int, atEnd, armed bool, cursor string, loading, failed bool) bool {
+	if cursor == "" || loading || last < first {
+		return false
+	}
+	if first > transcriptOlderLoadThreshold {
+		return false
+	}
+	if armed {
+		return true
+	}
+	// Filling a transcript shorter than its view is automatic, so a failed
+	// page must not be requested again on every frame. The user clears the
+	// failure by scrolling away and back or by clicking the retry label.
+	return atEnd && !failed
+}
+
+// autoloadOlderTranscript loads the next older page once the transcript has
+// been scrolled to the top of what is loaded, replacing the old "load older
+// messages" button. The list keeps its place by message key when a page is
+// prepended, so the rows the user is reading stay put and the page they
+// scrolled up for appears above them.
+func (a *nativeApp) autoloadOlderTranscript() {
+	if !a.transcriptPagingEnabled() || a.transcriptLoading || a.transcriptNextCursor == "" {
+		return
+	}
+	first, last := a.list.Visible()
+	atEnd := a.list.AtEnd()
+	if last >= first && first > transcriptOlderLoadThreshold {
+		// The list moved away from the top: the next arrival arms the load
+		// and clears a previous failure so scrolling back retries once.
+		a.transcriptOlderArmed = true
+		a.transcriptOlderFailed = false
+		return
+	}
+	if !transcriptOlderPageDue(first, last, atEnd, a.transcriptOlderArmed, a.transcriptNextCursor, a.transcriptLoading, a.transcriptOlderFailed) {
+		return
+	}
+	a.transcriptOlderArmed = false
+	a.loadOlderTranscript()
+}
+
+// retryOlderTranscript clears a failed paging state and requests the same
+// older page again. It is the explicit retry behind the transcript's retry
+// label and never runs automatically.
+func (a *nativeApp) retryOlderTranscript() {
+	if a.transcriptLoading || a.transcriptNextCursor == "" {
+		return
+	}
+	a.transcriptOlderFailed = false
+	// A retry must not leave the automatic-fill gate armed: if it fails again,
+	// the next frame must stay quiet until the person asks again.
+	a.transcriptOlderArmed = false
+	a.loadOlderTranscript()
+}
+
+// clearTranscriptLoadingFor releases the paging loading flag for one session.
+// The visible task owns a.transcriptLoading; a background task's flag lives in
+// its cached snapshot. The global owner is cleared only when it is this
+// session, so a newer request for another task keeps its own loading state.
+func (a *nativeApp) clearTranscriptLoadingFor(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	if a.transcriptLoadingSession == sessionID {
+		a.transcriptLoadingSession = ""
+	}
+	if a.currentSession == sessionID {
+		a.transcriptLoading = false
+		return
+	}
+	if state, ok := a.sessionStates[sessionID]; ok {
+		state.TranscriptLoading = false
+		a.sessionStates[sessionID] = state
+	}
+}
+
 func (a *nativeApp) loadOlderTranscript() {
 	sessionID := a.currentSession
 	cursor := a.transcriptNextCursor
@@ -178,10 +266,17 @@ func (a *nativeApp) loadOlderTranscript() {
 	}
 	client := a.client()
 	if client == nil {
+		// No request can be sent, so mark the page failed and disarm the
+		// automatic fill. Otherwise every frame would call this function again
+		// while a short transcript stays at its end.
+		a.transcriptOlderFailed = true
+		a.transcriptOlderArmed = false
+		a.status = "尚未连接到 MothX ACP"
 		return
 	}
 	seq := atomic.AddInt64(&a.transcriptSeq, 1)
 	a.transcriptLoading = true
+	a.transcriptLoadingSession = sessionID
 	startReloadSeq := atomic.LoadInt64(&a.reloadSeq)
 	go func() {
 		raw, err := client.Call("mothx/session/history", map[string]any{
@@ -190,22 +285,44 @@ func (a *nativeApp) loadOlderTranscript() {
 			"limit":     transcriptPageSize,
 		})
 		a.dispatch(func() {
-			if seq != atomic.LoadInt64(&a.transcriptSeq) || startReloadSeq != atomic.LoadInt64(&a.reloadSeq) ||
-				a.currentSession != sessionID {
+			if seq != atomic.LoadInt64(&a.transcriptSeq) {
+				// A newer page request owns the loading flag. Only this response's
+				// session is stale when the newer request belongs to another task.
+				if a.transcriptLoadingSession != sessionID {
+					a.clearTranscriptLoadingFor(sessionID)
+				}
+				return
+			}
+			if startReloadSeq != atomic.LoadInt64(&a.reloadSeq) || a.currentSession != sessionID {
+				// The selection or connection moved on while this page was in
+				// flight. Clear the per-session flag so switching back cannot show
+				// a permanent loading line.
+				a.clearTranscriptLoadingFor(sessionID)
 				return
 			}
 			a.transcriptLoading = false
+			a.transcriptLoadingSession = ""
 			if err != nil {
+				a.transcriptOlderFailed = true
+				a.transcriptOlderArmed = false
 				a.status = "加载更早消息失败：" + err.Error()
 				return
 			}
 			var page transcriptPageResult
 			if err := json.Unmarshal(raw, &page); err != nil {
+				a.transcriptOlderFailed = true
+				a.transcriptOlderArmed = false
 				a.status = "更早消息响应无效：" + err.Error()
 				return
 			}
 			if page.SessionID == "" {
 				page.SessionID = sessionID
+			}
+			a.transcriptOlderFailed = false
+			if page.NextCursor == cursor {
+				// A cursor that does not advance would reload the same page
+				// forever; treat the history as exhausted.
+				page.NextCursor = ""
 			}
 			a.applyTranscriptPage(sessionID, &page, true)
 		})

@@ -93,7 +93,7 @@ func TestEnglishDefaultSessionTitleIsLocalized(t *testing.T) {
 	}
 }
 
-func TestStatusBarRendersOneContextProjectionWithCache(t *testing.T) {
+func TestComposerOwnsTheUsageProjection(t *testing.T) {
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
 	a := testApp()
@@ -106,21 +106,136 @@ func TestStatusBarRendersOneContextProjectionWithCache(t *testing.T) {
 	a.usageCache = &usageCacheProjection{CacheRead: 100, TotalInputTokens: 1000}
 	a.setFeatures(map[string]bool{"usageCacheProjection": true})
 	tt := ui.NewTester(a.view, 1180, 760)
-	count := 0
-	cacheShown := false
 	for _, text := range tt.Texts() {
-		if strings.HasPrefix(text, "ctx ") {
+		if strings.HasPrefix(text, "MothX Native v") {
+			t.Fatalf("bottom status bar is still rendered: %q", tt.Texts())
+		}
+	}
+	if textPresent(tt, "5000 / 100000 (5%)") {
+		t.Fatalf("context usage still takes header room: %q", tt.Texts())
+	}
+	if !textPresent(tt, "5.0k tokens") {
+		t.Fatalf("composer token projection missing: %q", tt.Texts())
+	}
+	if !textPresent(tt, "cache 10%") {
+		t.Fatalf("composer cache hit-rate projection missing: %q", tt.Texts())
+	}
+	if !textPresent(tt, "·") {
+		t.Fatalf("composer usage separator missing: %q", tt.Texts())
+	}
+	label, detail := a.usageCacheSummary()
+	if label != "cache 10%" {
+		t.Fatalf("cache label = %q, want cache 10%%", label)
+	}
+	if detail != "Prompt cache: 100 hit · 0 written · 1000 input tokens" {
+		t.Fatalf("cache detail = %q", detail)
+	}
+}
+
+// countText counts rendered labels equal to want so a surface can prove it
+// renders a control exactly once.
+func countText(texts []string, want string) int {
+	count := 0
+	for _, text := range texts {
+		if text == want {
 			count++
 		}
-		if strings.Contains(text, "cache 10%") {
-			cacheShown = true
+	}
+	return count
+}
+
+func TestSidebarCollapseControlMovesIntoTheSidebar(t *testing.T) {
+	a := sidebarTestApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	// Locale and appearance toggles live in the sidebar, not the workspace header.
+	if _, ok := tt.Find("切换语言"); !ok {
+		t.Fatalf("sidebar language toggle missing: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("展开侧栏"); ok {
+		t.Fatal("expand control must stay hidden while the sidebar is open")
+	}
+	handle, ok := tt.Find("收起侧栏")
+	newChat, okNewChat := tt.Find("新会话")
+	if !ok || !okNewChat {
+		t.Fatalf("sidebar collapse control missing: %q", tt.Texts())
+	}
+	// The control sits in the sidebar footer, below the new-task button.
+	if handle.Y <= newChat.Y+newChat.H {
+		t.Fatalf("collapse control is not in the sidebar footer: control=%+v new chat=%+v", handle, newChat)
+	}
+	if err := tt.Click("收起侧栏"); err != nil {
+		t.Fatalf("collapse sidebar: %v", err)
+	}
+	if a.sidebar {
+		t.Fatal("sidebar did not collapse")
+	}
+	tt = ui.NewTester(a.view, 1180, 760)
+	if textPresent(tt, "本地模式 · ACP") {
+		t.Fatalf("sidebar still rendered after collapse: %q", tt.Texts())
+	}
+	// The collapsed rail keeps the navigation as icon buttons, minus search.
+	for _, want := range []string{"首页", "技能", "会话历史", "自动化", "资料库", "应用设置"} {
+		if !tt.HasText(want) {
+			t.Fatalf("collapsed rail missing %q: %q", want, tt.Texts())
 		}
 	}
-	if count != 1 {
-		t.Fatalf("status bar rendered %d context projections, want 1: %q", count, tt.Texts())
+	// Locale and appearance stay pinned to the rail's bottom with the
+	// connection dot, mirroring the expanded footer.
+	for _, want := range []string{"切换语言", "切换外观"} {
+		if !tt.HasText(want) {
+			t.Fatalf("collapsed rail missing footer control %q: %q", want, tt.Texts())
+		}
 	}
-	if !cacheShown {
-		t.Fatalf("status bar did not render the prompt-cache hit rate: %q", tt.Texts())
+	if tt.HasText("搜索会话") {
+		t.Fatalf("collapsed rail must not keep search: %q", tt.Texts())
+	}
+	if got := countText(tt.Texts(), "展开侧栏"); got != 1 {
+		t.Fatalf("want exactly one expand control, got %d: %q", got, tt.Texts())
+	}
+	expand, okExpand := tt.Find("展开侧栏")
+	title, okTitle := tt.Find("新会话")
+	if !okExpand || !okTitle || expand.X >= title.X {
+		t.Fatalf("expand control must sit left of the workspace title: expand=%+v found=%v title=%+v found=%v",
+			expand, okExpand, title, okTitle)
+	}
+	// It shares the rail's bottom footer with locale, appearance, and the dot.
+	settings, okSettings := tt.Find("应用设置")
+	if !okSettings || expand.Y <= settings.Y {
+		t.Fatalf("expand control is not in the rail footer: expand=%+v settings=%+v found=%v", expand, settings, okSettings)
+	}
+	if err := tt.Click("首页"); err != nil {
+		t.Fatalf("open home from the rail: %v", err)
+	}
+	if a.page != "home" {
+		t.Fatalf("rail nav did not open home: page=%q", a.page)
+	}
+	// The rail's footer toggles stay live in the collapsed state.
+	SetLocale("zh")
+	t.Cleanup(func() { SetLocale("zh") })
+	if err := tt.Click("切换语言"); err != nil {
+		t.Fatalf("toggle locale from the rail: %v", err)
+	}
+	if CurrentLocale() != "en" {
+		t.Fatalf("rail language toggle did not switch locale: %q", CurrentLocale())
+	}
+	tt = ui.NewTester(a.view, 1180, 760)
+	if err := tt.Click("Switch language"); err != nil {
+		t.Fatalf("restore locale from the rail: %v", err)
+	}
+	if CurrentLocale() != "zh" {
+		t.Fatalf("rail language toggle did not restore locale: %q", CurrentLocale())
+	}
+	// Pages outside the chat workspace keep the same rail.
+	a.historyOpen = true
+	if tt = ui.NewTester(a.view, 1180, 760); countText(tt.Texts(), "展开侧栏") != 1 {
+		t.Fatalf("history surface lost the collapse rail: %q", tt.Texts())
+	}
+	a.historyOpen = false
+	if err := tt.Click("展开侧栏"); err != nil {
+		t.Fatalf("expand sidebar: %v", err)
+	}
+	if !a.sidebar {
+		t.Fatal("sidebar did not reopen")
 	}
 }
 

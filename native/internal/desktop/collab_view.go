@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // subagentDialog projects the read-only child-agent roster and transcript.
@@ -12,7 +13,7 @@ func (a *nativeApp) subagentDialog(c *ui.Context, p palette) {
 		return
 	}
 	panel := &a.subagent
-	dialog := ui.DialogBase(c, &panel.Open, func(backdrop, dialog ui.Element) {
+	dialog := kit.Dialog(c, "subagent-panel", &panel.Open, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
 		dialog.Width(760).Padding(18).Radius(14).Background(p.T.Background).
 			Border(1, p.T.Border).Gap(10)

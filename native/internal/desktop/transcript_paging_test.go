@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func transcriptTextUpdate(kind, id, text string) sessionUpdate {
@@ -10,6 +13,154 @@ func transcriptTextUpdate(kind, id, text string) sessionUpdate {
 		SessionUpdate: kind,
 		MessageID:     id,
 		Content:       json.RawMessage(`{"type":"text","text":"` + text + `"}`),
+	}
+}
+
+// Loading older messages is driven by scrolling to the top of the transcript.
+// A page in flight disarms the next load, and only scrolling away from the top
+// arms it again, so one gesture cannot chain through the whole history. A
+// transcript shorter than its view keeps filling.
+func TestTranscriptOlderPageDue(t *testing.T) {
+	cases := []struct {
+		name         string
+		first, last  int
+		atEnd, armed bool
+		cursor       string
+		loading      bool
+		failed, want bool
+	}{
+		{name: "at the top", first: 0, last: 12, armed: true, cursor: "c", want: true},
+		{name: "not at the top", first: 1, last: 12, armed: true, cursor: "c"},
+		{name: "disarmed until scrolled away", first: 0, last: 12, cursor: "c"},
+		{name: "short transcript keeps filling", first: 0, last: 4, atEnd: true, cursor: "c", want: true},
+		{name: "failed automatic fill does not retry", first: 0, last: 4, atEnd: true, cursor: "c", failed: true},
+		{name: "an armed scroll retries after a failure", first: 0, last: 12, armed: true, cursor: "c", failed: true, want: true},
+		{name: "no older page", first: 0, last: 12, armed: true},
+		{name: "already loading", first: 0, last: 12, armed: true, cursor: "c", loading: true},
+		{name: "nothing laid out", first: 0, last: -1, armed: true, cursor: "c"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := transcriptOlderPageDue(tc.first, tc.last, tc.atEnd, tc.armed, tc.cursor, tc.loading, tc.failed)
+			if got != tc.want {
+				t.Fatalf("transcriptOlderPageDue = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Scrolling to the top of the visible transcript is what loads the next older
+// page; there is no button to click. The test sees the load gate disarm, which
+// happens before the request (this shell has no ACP client).
+func TestScrollingToTopRequestsOlderTranscript(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.currentSession = "s1"
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.transcriptNextCursor = "cursor"
+	for i := 0; i < 60; i++ {
+		a.appendMessage(&chatMessage{
+			ID:   fmt.Sprintf("m%d", i),
+			Kind: messageUser,
+			Text: fmt.Sprintf("message %d", i),
+			Done: true,
+		})
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !a.transcriptOlderArmed {
+		t.Fatal("a transcript at its end must stay armed for the next scroll to the top")
+	}
+	newest, ok := tt.Find("message 59")
+	if !ok {
+		t.Fatalf("newest message not rendered: %v", tt.Texts())
+	}
+	tt.Scroll(newest.X+newest.W/2, newest.Y+newest.H/2, 0, -20000)
+	tt.Frame()
+	if a.transcriptOlderArmed {
+		t.Fatal("reaching the top of the transcript did not request an older page")
+	}
+	top, ok := tt.Find("message 0")
+	if !ok {
+		t.Fatalf("oldest loaded message not in view after scrolling to the top: %v", tt.Texts())
+	}
+	// The page arrives: the keyed list keeps the row being read where it is,
+	// and scrolling away from the top arms the next load.
+	a.applyTranscriptPage("s1", &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+		transcriptTextUpdate("agent_message_chunk", "older-a", "older a"),
+		transcriptTextUpdate("agent_message_chunk", "older-b", "older b"),
+	}, NextCursor: "older-2"}, true)
+	tt.Frame()
+	tt.Frame()
+	anchored, ok := tt.Find("message 0")
+	if !ok || anchored.Y != top.Y {
+		t.Fatalf("prepending a page moved the transcript: %+v -> %+v", top, anchored)
+	}
+	if !a.transcriptOlderArmed {
+		t.Fatal("a prepended page must not chain into the next one")
+	}
+}
+
+// A failed page is retried only by an explicit reader action, never by the
+// automatic short-transcript fill. The retry starts a fresh load and leaves
+// the automatic gate disarmed while that request owns the loading flag.
+func TestRetryOlderTranscriptClearsFailure(t *testing.T) {
+	a := testApp()
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.currentSession = "s1"
+	a.transcriptNextCursor = "cursor"
+	a.transcriptOlderFailed = true
+	a.transcriptOlderArmed = false
+	a.setClient(newACPClient(nil, nil, nil))
+	a.retryOlderTranscript()
+	if a.transcriptOlderFailed || a.transcriptOlderArmed {
+		t.Fatalf("retry state = failed:%v armed:%v, want a fresh disarmed retry", a.transcriptOlderFailed, a.transcriptOlderArmed)
+	}
+	if !a.transcriptLoading || a.transcriptLoadingSession != "s1" {
+		t.Fatalf("retry did not start a tracked load: loading=%v owner=%q", a.transcriptLoading, a.transcriptLoadingSession)
+	}
+}
+
+// Without a client the page cannot be requested. That must disarm the
+// automatic fill instead of retrying on every frame.
+func TestOlderTranscriptWithoutClientDisarmsAutoFill(t *testing.T) {
+	a := testApp()
+	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
+	a.currentSession = "s1"
+	a.transcriptNextCursor = "cursor"
+	a.transcriptOlderArmed = true
+	a.loadOlderTranscript()
+	if !a.transcriptOlderFailed || a.transcriptOlderArmed {
+		t.Fatalf("state = failed:%v armed:%v, want a disarmed failure", a.transcriptOlderFailed, a.transcriptOlderArmed)
+	}
+	if a.transcriptLoading {
+		t.Fatal("a request that was never sent must not stay loading")
+	}
+}
+
+// A response that lands after the person switched away clears the cached
+// loading flag of the session that requested it.
+func TestStaleOlderPageClearsCachedLoading(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s2"
+	a.sessionStates["s1"] = sessionSnapshot{ID: "s1", TranscriptLoading: true}
+	a.transcriptLoadingSession = "s1"
+	a.clearTranscriptLoadingFor("s1")
+	if a.sessionStates["s1"].TranscriptLoading {
+		t.Fatal("the background session stayed in loading state")
+	}
+	if a.transcriptLoadingSession != "" {
+		t.Fatalf("loading owner = %q, want cleared", a.transcriptLoadingSession)
+	}
+}
+
+// Restoring a snapshot whose loading flag belongs to an expired request must
+// not revive the loading line forever.
+func TestRestoreDropsStaleTranscriptLoading(t *testing.T) {
+	a := testApp()
+	a.transcriptLoadingSession = "s2"
+	a.restoreSession(sessionSnapshot{ID: "s1", TranscriptLoading: true, TranscriptOlderArmed: true})
+	if a.transcriptLoading {
+		t.Fatal("a stale loading flag was restored")
 	}
 }
 

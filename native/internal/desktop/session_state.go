@@ -13,19 +13,24 @@ type sessionSnapshot struct {
 	Messages             []*chatMessage
 	MessageIndex         map[string]*chatMessage
 	PlanMessageID        string
+	PlanOpen             bool
 	StatusMessageID      string
 	LocalMessageSeq      int
 	TranscriptNextCursor string
 	TranscriptLoading    bool
-	Running              bool
-	Status               string
-	AwaitingUserEcho     bool
-	LocalUserMessageID   string
-	UsageUsed            int
-	UsageSize            int
-	UsageCost            float64
-	UsageCurrency        string
-	UsageCache           *usageCacheProjection
+	// TranscriptOlderArmed keeps scroll-to-top paging armed across task
+	// switches; it is shell state, never Runtime state.
+	TranscriptOlderArmed  bool
+	TranscriptOlderFailed bool
+	Running               bool
+	Status                string
+	AwaitingUserEcho      bool
+	LocalUserMessageID    string
+	UsageUsed             int
+	UsageSize             int
+	UsageCost             float64
+	UsageCurrency         string
+	UsageCache            *usageCacheProjection
 	// PromptToken is the send this task is waiting on; zero when none.
 	PromptToken    int64
 	ConfigOptions  []configOption
@@ -41,33 +46,36 @@ type sessionSnapshot struct {
 
 func (a *nativeApp) snapshotSession() sessionSnapshot {
 	return sessionSnapshot{
-		ID:                   a.currentSession,
-		Messages:             a.messages,
-		MessageIndex:         a.messageIndex,
-		PlanMessageID:        a.planMessageID,
-		StatusMessageID:      a.statusMessageID,
-		LocalMessageSeq:      a.localMessageSeq,
-		TranscriptNextCursor: a.transcriptNextCursor,
-		TranscriptLoading:    a.transcriptLoading,
-		Running:              a.running,
-		Status:               a.status,
-		AwaitingUserEcho:     a.awaitingUserEcho,
-		LocalUserMessageID:   a.localUserMessageID,
-		UsageUsed:            a.usageUsed,
-		UsageSize:            a.usageSize,
-		UsageCost:            a.usageCost,
-		UsageCurrency:        a.usageCurrency,
-		UsageCache:           a.usageCache,
-		PromptToken:          a.promptToken,
-		ConfigOptions:        a.configOptions,
-		ModelLabel:           a.modelLabel,
-		ModelValue:           a.modelValue,
-		ThinkingLabel:        a.thinkingLabel,
-		ThinkingValue:        a.thinkingValue,
-		Mode:                 a.mode,
-		AvailableModes:       a.availableModes,
-		Commands:             a.commands,
-		List:                 a.list,
+		ID:                    a.currentSession,
+		Messages:              a.messages,
+		MessageIndex:          a.messageIndex,
+		PlanMessageID:         a.planMessageID,
+		PlanOpen:              a.planOpen,
+		StatusMessageID:       a.statusMessageID,
+		LocalMessageSeq:       a.localMessageSeq,
+		TranscriptNextCursor:  a.transcriptNextCursor,
+		TranscriptLoading:     a.transcriptLoading,
+		TranscriptOlderArmed:  a.transcriptOlderArmed,
+		TranscriptOlderFailed: a.transcriptOlderFailed,
+		Running:               a.running,
+		Status:                a.status,
+		AwaitingUserEcho:      a.awaitingUserEcho,
+		LocalUserMessageID:    a.localUserMessageID,
+		UsageUsed:             a.usageUsed,
+		UsageSize:             a.usageSize,
+		UsageCost:             a.usageCost,
+		UsageCurrency:         a.usageCurrency,
+		UsageCache:            a.usageCache,
+		PromptToken:           a.promptToken,
+		ConfigOptions:         a.configOptions,
+		ModelLabel:            a.modelLabel,
+		ModelValue:            a.modelValue,
+		ThinkingLabel:         a.thinkingLabel,
+		ThinkingValue:         a.thinkingValue,
+		Mode:                  a.mode,
+		AvailableModes:        a.availableModes,
+		Commands:              a.commands,
+		List:                  a.list,
 	}
 }
 
@@ -80,10 +88,18 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 		a.messageIndex = make(map[string]*chatMessage)
 	}
 	a.planMessageID = s.PlanMessageID
+	a.planOpen = s.PlanOpen
 	a.statusMessageID = s.StatusMessageID
 	a.localMessageSeq = s.LocalMessageSeq
 	a.transcriptNextCursor = s.TranscriptNextCursor
 	a.transcriptLoading = s.TranscriptLoading
+	if a.transcriptLoading && a.transcriptLoadingSession != s.ID {
+		// The cached flag belongs to an earlier request that is no longer the
+		// one in flight, so restoring it would show a permanent loading line.
+		a.transcriptLoading = false
+	}
+	a.transcriptOlderArmed = s.TranscriptOlderArmed
+	a.transcriptOlderFailed = s.TranscriptOlderFailed
 	a.running = s.Running
 	a.status = s.Status
 	a.awaitingUserEcho = s.AwaitingUserEcho
@@ -111,10 +127,13 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	a.planMessageID = ""
+	a.planOpen = false
 	a.statusMessageID = ""
 	a.localMessageSeq = 0
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
+	a.transcriptOlderArmed = true
+	a.transcriptOlderFailed = false
 	a.running = false
 	a.status = ""
 	a.awaitingUserEcho = false

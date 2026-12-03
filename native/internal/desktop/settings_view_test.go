@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"image/color"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -212,6 +214,57 @@ func TestSettingsAppearancePageSelectsTheme(t *testing.T) {
 	}
 	if a.dark {
 		t.Fatal("appearance page did not apply the light theme")
+	}
+}
+
+// TestAppearanceOpacityToggleKeepsSettingsScroll pins the settings scroll when
+// the appearance opacity slider crosses zero. The app-wide background layer used
+// to be added to (and removed from) the shell root, which shifted every following
+// node's structural identity and reset the detail pane's scroll to the top.
+func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.dark = true
+	a.settingsOpen = true
+	a.settingsCategory = "appearance"
+	a.settingsTab = "appearance"
+	a.home.backgroundImage = reviewImage(t, 4, 4, color.RGBA{R: 255, G: 0, B: 255, A: 255})
+	a.home.backgroundScope = "app"
+	a.home.backgroundOpacity = 1
+
+	tt := ui.NewTester(a.view, 860, 760)
+	before, ok := tt.Find("首页背景")
+	if !ok {
+		t.Fatalf("appearance page missing background card: %q", tt.Texts())
+	}
+	tt.Scroll(700, 500, 0, 400)
+	scrolled, ok := tt.Find("首页背景")
+	if !ok {
+		t.Fatalf("background card disappeared after scrolling: %q", tt.Texts())
+	}
+	if scrolled.Y >= before.Y {
+		t.Fatalf("detail pane did not scroll: before %.1f, after %.1f", before.Y, scrolled.Y)
+	}
+
+	// The slider reaching zero deactivates the app-wide background.
+	a.home.backgroundOpacity = 0
+	tt.Frame()
+	after, ok := tt.Find("首页背景")
+	if !ok {
+		t.Fatalf("background card disappeared at zero opacity: %q", tt.Texts())
+	}
+	if math.Abs(float64(after.Y-scrolled.Y)) > 1 {
+		t.Fatalf("zero opacity reset the settings scroll: %.1f -> %.1f", scrolled.Y, after.Y)
+	}
+
+	a.home.backgroundOpacity = 0.5
+	tt.Frame()
+	restored, ok := tt.Find("首页背景")
+	if !ok {
+		t.Fatalf("background card disappeared at restored opacity: %q", tt.Texts())
+	}
+	if math.Abs(float64(restored.Y-scrolled.Y)) > 1 {
+		t.Fatalf("non-zero opacity reset the settings scroll: %.1f -> %.1f", scrolled.Y, restored.Y)
 	}
 }
 

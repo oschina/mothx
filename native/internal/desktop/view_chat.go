@@ -6,21 +6,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// nativeChatHeaderHeight is the chat header's fixed height. The floating plan
+// panel anchors just below it.
+const nativeChatHeaderHeight float32 = 46
+
 func (a *nativeApp) mainView(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		a.header(c, p)
 		if len(a.messages) == 0 {
 			a.emptyState(c, p)
 		} else {
-			a.transcriptWithPlan(c, p)
+			a.transcript(c, p)
 		}
 		a.composer(c, p)
-		a.statusBar(c, p)
 	})
+	a.planFloatingPanel(c, p)
 }
 
 func (a *nativeApp) header(c *ui.Context, p palette) {
-	ui.Row(c).Height(46).Padding(0, 16, 0, 16).AlignItems(ui.Center).Gap(10).
+	ui.Row(c).Height(nativeChatHeaderHeight).Padding(0, 16, 0, 16).AlignItems(ui.Center).Gap(10).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.T.Border).Background(p.T.Background).Children(func() {
 		if label := a.currentSessionStatusLabel(); label != "" {
 			statusPill(c, p, label)
@@ -32,8 +36,8 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 			}
 		})
 		ui.Spacer(c)
-		if a.usageLabel() != "" {
-			ui.Text(c, a.usageLabel()).FontSize(10).TextColor(p.T.TextMuted).Margin(0, 8, 0, 4)
+		if plan := a.activePlanMessage(); plan != nil {
+			a.planSummaryButton(c, p, plan)
 		}
 		if a.worktreeCapable() && a.worktreeBaseDir() != "" {
 			iconButton(c, p, iconBranch, "隔离工作树", 15, a.openWorktreePanel)
@@ -48,13 +52,6 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 			if session, ok := a.sessionByID(a.currentSession); ok {
 				a.sessionMenu(c, p, session, "header")
 			}
-		}
-		iconButton(c, p, iconGlobe, "切换语言", 15, func() { a.toggleLocale() })
-		iconButton(c, p, a.appearanceIcon(), "切换外观", 15, func() { a.toggleTheme() })
-		if a.sidebar {
-			iconButton(c, p, iconPanelLeft, "收起侧栏", 15, func() { a.sidebar = false })
-		} else {
-			iconButton(c, p, iconPanelLeft, "展开侧栏", 15, func() { a.sidebar = true })
 		}
 	})
 }
@@ -75,10 +72,11 @@ func (a *nativeApp) emptyState(c *ui.Context, p palette) {
 				Blur(float32(a.home.backgroundBlur)).ZIndex(-2).
 				HitTest(func(x, y float32, r ui.Rect) bool { return false })
 			// The home veil keeps preset/logo text readable on any image, as
-			// Desktop's home overlay does; it sits above the image and below
-			// the flow content.
+			// Desktop's home overlay does; its opacity is the adjustable
+			// background brightness (dim ratio) and it sits above the image,
+			// below the flow content.
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Background(p.T.Background.Alpha(nativeBackgroundVeilAlpha)).ZIndex(-1).
+				Background(p.T.Background.Alpha(a.homeVeilAlpha())).ZIndex(-1).
 				HitTest(func(x, y float32, r ui.Rect) bool { return false })
 		}
 		ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
@@ -171,7 +169,7 @@ func (a *nativeApp) homePresetPrompts(c *ui.Context, p palette, preset homePrese
 				prompt = prompts[i] + protocol
 			}
 			b := ui.ButtonBase(c.Key("home-prompt:"+preset.ID+":"+label)).Width(206).Padding(8, 11).Radius(10).
-				Border(1, p.T.Border).Background(p.Chip)
+				Justify(ui.Start).Border(1, p.T.Border).Background(p.Chip)
 			if b.Hovered() {
 				b.Background(p.Hover).Border(1, p.T.Accent)
 			}
@@ -240,8 +238,3 @@ func (a *nativeApp) connectionError(c *ui.Context, p palette) {
 		})
 	})
 }
-
-// transcriptRenderWindow bounds the live DOM/build cost of very long sessions.
-// Full canonical history remains in a.messages and is reachable through older
-// message paging; only the rendered tail is capped, matching Desktop.
-const transcriptRenderWindow = 300
