@@ -54,8 +54,6 @@ func (a *nativeApp) taskMonitorView(c *ui.Context, p palette) {
 			a.taskMonitorCatalogSection(c, p)
 			a.taskMonitorArtifactSection(c, p)
 			a.taskMonitorFileChangeSection(c, p)
-			a.taskMonitorWebSection(c, p)
-			a.taskMonitorSourceSection(c, p)
 		})
 	})
 }
@@ -66,7 +64,9 @@ func (a *nativeApp) taskMonitorSummary(c *ui.Context, p palette) {
 		if title == "" {
 			title = T("未命名会话")
 		}
-		ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(p.T.Text).SingleLine()
+		// Real session titles run long: two lines then ellipsis keep the card
+		// from squeezing every title into one hard-truncated line.
+		ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(p.T.Text).LineHeight(1.35).MaxLines(2)
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			if a.running {
 				statusPill(c, p, "running")
@@ -77,19 +77,29 @@ func (a *nativeApp) taskMonitorSummary(c *ui.Context, p palette) {
 				badge(c, p, a.mode)
 			}
 		})
-		if a.modelLabel != "" {
-			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Icon(c, iconCpu).FontSize(10).TextColor(p.T.TextMuted)
-				ui.Text(c, a.modelLabel).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
-			})
-		}
-		if a.usageSize > 0 {
-			line := Tf("上下文 %d / %d", a.usageUsed, a.usageSize)
-			if a.usageCost > 0 {
-				line += " · " + Tf("费用 %.4f %s", a.usageCost, a.usageCurrency)
+		// The meta rows share one icon+ellipsized-line anatomy so no value can
+		// ride into the card's padding edge.
+		ui.Column(c).Gap(5).Children(func() {
+			if a.modelLabel != "" {
+				taskMonitorMetaRow(c, p, iconCpu, a.modelLabel)
 			}
-			ui.Text(c, line).FontSize(10).TextColor(p.T.TextMuted).SingleLine()
-		}
+			if a.usageSize > 0 {
+				line := Tf("上下文 %d / %d", a.usageUsed, a.usageSize)
+				if a.usageCost > 0 {
+					line += " · " + Tf("费用 %.4f %s", a.usageCost, a.usageCurrency)
+				}
+				taskMonitorMetaRow(c, p, iconList, line)
+			}
+		})
+	})
+}
+
+// taskMonitorMetaRow is one muted metadata line in the summary card: a small
+// icon and one ellipsized line that stays inside the card's padding.
+func taskMonitorMetaRow(c *ui.Context, p palette, icon *ui.SVG, text string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+		ui.Icon(c, icon).FontSize(10).TextColor(p.T.TextMuted)
+		ui.Text(c, text).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
 	})
 }
 
@@ -98,12 +108,9 @@ func (a *nativeApp) taskMonitorSummary(c *ui.Context, p palette) {
 // 找回上下文与区分双方发言。纯会话内容投影，不产生新状态。
 func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 	turns := a.conversationDigest(3)
-	card := ui.Column(c).Key("tm-digest").Radius(12).Background(p.T.Surface).Border(1, p.T.Border).ClipY().Gap(6)
-	target := float32(58)
-	if card.Hovered() {
-		target = float32(58 + len(turns)*52)
-	}
-	card.Height(card.AnimateTo("digest-height", target, nativeSidebarAnimation))
+	card := ui.Column(c).Key("tm-digest").Radius(12).Background(p.T.Surface).Border(1, p.T.Border).ClipY().Gap(6).
+		Margin(12, 0, 0, 0)
+	card.Height(card.AnimateTo("digest-height", digestCardHeight(turns, card.Hovered()), nativeSidebarAnimation))
 	card.Children(func() {
 		hovered := card.Hovered()
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(12, 14, 4, 14).Children(func() {
@@ -132,12 +139,15 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 			for _, turn := range turns {
 				turn := turn
 				// 每一轮是可点击的锚点：点击把转录滚到该轮用户消息所在行。
-				b := ui.ButtonBase(c.Key("digest-dock-jump:"+turn.UserID)).Padding(3, 5).Radius(7).Gap(2)
+				// 按钮子节点填满行宽并左对齐：短轮次不再被 ButtonBase 居中，
+				// 长文本在内边距内省略号截断，而不是顶到卡片边缘。
+				b := ui.ButtonBase(c.Key("digest-dock-jump:"+turn.UserID)).Padding(3, 5).Radius(7).Gap(2).
+					Justify(ui.Start)
 				if b.Hovered() {
 					b.Background(p.Hover)
 				}
 				b.Children(func() {
-					ui.Column(c).Gap(1).Children(func() {
+					ui.Column(c).Gap(1).Grow(1).Children(func() {
 						ui.Row(c).AlignItems(ui.Start).Gap(7).Children(func() {
 							ui.Box(c).Padding(1, 5).Radius(5).Background(p.Active).Children(func() {
 								ui.Text(c, T("我")).FontSize(8.5).FontWeight(700).TextColor(p.T.Accent)
@@ -163,12 +173,38 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 	})
 }
 
+// digestCardHeight derives the hover card's target height from the same
+// metrics its children lay out with (single lines at 1.5×font), so the
+// collapsed card never clips its bottom padding and the expanded card never
+// leaves dead space. Keep in sync with taskMonitorConversationDigest.
+func digestCardHeight(turns []conversationDigestTurn, hovered bool) float32 {
+	const (
+		border = 2  // the 1px border top and bottom
+		header = 33 // the header row: Padding(12,14,4,14) around a 17px title line
+		gap    = 6  // the card's child gap
+	)
+	body := float32(27) // the collapsed one-liner: 15px line + 12px bottom padding
+	switch {
+	case len(turns) == 0:
+		body = 23 // "暂无对话内容": 15px line + 8px bottom padding
+	case hovered:
+		body = 12 // the turns column's bottom padding (0,10,12,10)
+		for i, turn := range turns {
+			if i > 0 {
+				body += 5 // the turns column gap
+			}
+			body += 21 // the turn button padding + one 15px row
+			if turn.Assistant != "" {
+				body += 16 // the AI row plus the row gap
+			}
+		}
+	}
+	return border + header + gap + body
+}
+
 func (a *nativeApp) taskMonitorEnvironment(c *ui.Context, p palette) {
 	taskMonitorSectionHeader(c, p, "环境信息", 0)
-	cwd := a.cwd
-	if cwd == "" {
-		cwd = a.workspace
-	}
+	cwd := a.taskMonitorCwd()
 	if cwd == "" {
 		taskMonitorEmpty(c, p, "暂无环境信息")
 		return
@@ -319,33 +355,44 @@ func (a *nativeApp) taskMonitorArtifactSection(c *ui.Context, p palette) {
 	}
 }
 
-// taskMonitorFileChangeSection renders the file-change section: the merged
-// tool locations and Runtime file-effect ledger (live tool-written files while
-// the run executes; the ledger completes every added/modified/deleted file,
-// including shell output, after the run). Kept apart from the artifact list.
+// taskMonitorFileChangeSection renders the current worktree changes read
+// directly from `git status` in the session cwd. It is a live projection of
+// the working tree, not a persisted run ledger.
 func (a *nativeApp) taskMonitorFileChangeSection(c *ui.Context, p palette) {
-	files := a.taskMonitorOutputFiles()
-	taskMonitorSectionHeader(c, p, "变更", len(files))
-	if len(files) == 0 {
-		taskMonitorEmpty(c, p, "暂无变更")
-		ui.Text(c, T("运行中先显示工具写出的文件；运行结束后 Runtime 台账补全所有新增/修改/删除文件（含 shell 生成）。")).
-			FontSize(9.5).TextColor(p.T.TextMuted).Padding(0, 8, 6, 8).LineHeight(1.45)
+	cats := a.taskMonitorCatalogs
+	currentCwd := a.taskMonitorCwd()
+	fresh := !cats.Loading && cats.Cwd == currentCwd
+	count := 0
+	if fresh {
+		count = len(cats.Changes)
+	}
+	taskMonitorSectionHeader(c, p, "变更", count)
+	if !fresh {
+		taskMonitorEmpty(c, p, "正在读取…")
 		return
 	}
-	for i, file := range files {
+	if cats.ChangesNotRepo {
+		taskMonitorEmpty(c, p, "当前工作目录不是 Git 仓库")
+		return
+	}
+	if cats.ChangesErr != "" {
+		ui.Text(c, T("读取 Git 变更失败：")+cats.ChangesErr).FontSize(10).TextColor(p.T.Danger).Padding(4, 8, 6, 8).LineHeight(1.35)
+		return
+	}
+	if count == 0 {
+		taskMonitorEmpty(c, p, "暂无变更")
+		return
+	}
+	for i, file := range cats.Changes {
 		icon, color := taskMonitorFileIcon(p, file.Path, "")
 		var trail func()
-		status := file.Status
-		if file.Change != "" {
-			status = ""
-			change := file.Change
-			trail = func() { taskMonitorChangeChip(c, p, change) }
-		}
-		a.taskMonitorRow(c, p, fmt.Sprintf("tm-file:%d:%s", i, file.Path), icon, color, filepath.Base(file.Path), status, trail, file.Path, nil)
+		change := file.Change
+		trail = func() { taskMonitorChangeChip(c, p, change) }
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-file:%d:%s", i, file.Path), icon, color, filepath.Base(file.Path), "", trail, file.Path, nil)
 	}
 }
 
-// taskMonitorChangeChip 把台账效果枚举投影为带语义色的小胶囊尾标。
+// taskMonitorChangeChip maps a git status change kind to a semantic chip.
 func taskMonitorChangeChip(c *ui.Context, p palette, change string) {
 	switch change {
 	case "added":
@@ -354,6 +401,10 @@ func taskMonitorChangeChip(c *ui.Context, p palette, change string) {
 		taskMonitorChip(c, p, T("修改文件"), p.WarnBg, p.T.Warning)
 	case "deleted":
 		taskMonitorChip(c, p, T("删除文件"), p.ErrorBg, p.T.Danger)
+	case "renamed":
+		taskMonitorChip(c, p, T("重命名文件"), p.Chip, p.T.Accent)
+	case "conflict":
+		taskMonitorChip(c, p, T("冲突文件"), p.ErrorBg, p.T.Danger)
 	default:
 		taskMonitorChip(c, p, change, p.Chip, p.T.TextMuted)
 	}
@@ -381,53 +432,6 @@ func taskMonitorFileIcon(p palette, name, mediaType string) (*ui.SVG, ui.Color) 
 		return iconTerminal, p.T.TextMuted
 	default:
 		return iconFile, p.T.TextMuted
-	}
-}
-
-func (a *nativeApp) taskMonitorWebSection(c *ui.Context, p palette) {
-	webs := a.taskMonitorWebPages()
-	taskMonitorSectionHeader(c, p, "网页查阅", len(webs))
-	if len(webs) == 0 {
-		taskMonitorEmpty(c, p, "暂无网页查阅")
-		return
-	}
-	for i, m := range webs {
-		target := taskMonitorWebTarget(m)
-		a.taskMonitorRow(c, p, fmt.Sprintf("tm-web:%s:%d", m.ToolID, i), iconGlobe, p.T.TextMuted, target, m.ToolStatus, nil, m.ToolTitle, nil)
-	}
-}
-
-func (a *nativeApp) taskMonitorSourceSection(c *ui.Context, p palette) {
-	if !a.featureEnabled("attachmentList") {
-		return
-	}
-	cats := a.taskMonitorCatalogs
-	count := 0
-	if cats.SessionID == a.currentSession {
-		count = len(cats.Sources)
-	}
-	taskMonitorSectionHeader(c, p, "来源", count)
-	if cats.SessionID != a.currentSession {
-		taskMonitorEmpty(c, p, "正在读取…")
-		return
-	}
-	if len(cats.Sources) == 0 {
-		taskMonitorEmpty(c, p, "暂无来源")
-		return
-	}
-	for i, s := range cats.Sources {
-		icon, color := iconFile, p.T.TextMuted
-		if strings.HasPrefix(s.MediaType, "image/") {
-			icon, color = iconImage, p.T.Success
-		} else if strings.HasPrefix(s.MediaType, "text/") {
-			icon, color = iconDoc, p.T.TextMuted
-		}
-		var trail func()
-		if s.Size > 0 {
-			size := humanBytes(int64(s.Size))
-			trail = func() { taskMonitorValue(c, p, size) }
-		}
-		a.taskMonitorRow(c, p, fmt.Sprintf("tm-source:%s:%d", s.AttachmentID, i), icon, color, s.Filename, "", trail, s.Filename, nil)
 	}
 }
 
@@ -503,8 +507,16 @@ func (a *nativeApp) digestFloatingPanel(c *ui.Context, p palette) {
 		shadow = ui.RGBA(0, 0, 0, 0.42)
 	}
 	ui.Overlay(c, func() {
-		rail := ui.Column(c).Key("digest-rail").Absolute().Right(12).TopPercent(50).
-			TranslatePercent(0, -50).Gap(10).AlignItems(ui.Center)
+		// The rail hugs the chat area's right edge: it must stay clear of the
+		// task monitor dock instead of floating over its cards, so the inset
+		// follows the dock's spring.
+		inset := float32(12)
+		if a.taskMonitor {
+			inset += nativeTaskMonitorWidth
+		}
+		rail := ui.Column(c).Key("digest-rail").Absolute().
+			TopPercent(50).TranslatePercent(0, -50).Gap(10).AlignItems(ui.Center)
+		rail.Right(rail.AnimateTo("digest-rail-right", inset, nativeSidebarAnimation))
 		rail.Children(func() {
 			for _, pipTurn := range pips {
 				pipTurn := pipTurn

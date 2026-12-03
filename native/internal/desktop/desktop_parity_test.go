@@ -578,6 +578,43 @@ func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	}
 }
 
+// TestHomeBackgroundCoversComposer pins the home-scope coverage: the image
+// and its veil span the whole Home body (empty state and composer), so the
+// band below the composer shows the veiled image instead of the flat shell
+// background, and the input box itself keeps the translucent over-image
+// surface it has in the app-wide scope.
+func TestHomeBackgroundCoversComposer(t *testing.T) {
+	white := solidImage(t, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	// Dark theme background #191a1f under a 0.66 veil over white.
+	veilWant := [3]uint8{103, 104, 107}
+	// The veiled composer surface #202127 at 0.82 over that veil.
+	composerWant := [3]uint8{45, 46, 51}
+	for _, page := range []string{"", "home"} {
+		a := testApp()
+		a.themeMode = "dark"
+		a.themeSet = false
+		a.page = page
+		a.home.backgroundImage = white
+		a.home.backgroundScope = "home"
+		a.home.backgroundOpacity = 1
+		tt := ui.NewTester(a.view, 1180, 760)
+		// The composer's bottom padding band proves the background reaches the
+		// window bottom instead of stopping above the input box.
+		assertPixelNear(t, tt.Image(), 600, 752, veilWant, 8)
+		// Inside the input box's own padding ring the veiled composer surface
+		// sits over the image, not over an opaque band.
+		hint, ok := tt.Find(T("Enter 发送 · Shift + Enter 换行"))
+		if !ok {
+			t.Fatalf("page %q composer hint missing: %q", page, tt.Texts())
+		}
+		button, ok := tt.AccessByRole(ui.RoleButton, T("发送"))
+		if !ok {
+			t.Fatalf("page %q send button missing: %q", page, tt.Texts())
+		}
+		assertPixelNear(t, tt.Image(), int(hint.X)+5, int(button.Bounds.Y+button.Bounds.H/2), composerWant, 8)
+	}
+}
+
 func TestWorkspacePickerProjectsRecentDirectories(t *testing.T) {
 	a := testApp()
 	a.prefsPath = filepath.Join(t.TempDir(), nativePreferencesFile)

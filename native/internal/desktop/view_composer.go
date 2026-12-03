@@ -105,17 +105,20 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 					a.sendButton(c, p)
 				})
 			})
+			cacheLabel, cacheDetail := a.usageCacheSummary()
+			hasTokens := a.usageUsed > 0
+			speedLabel := a.usageSpeedLabel()
+			// The footer keeps the hint and the usage summary on one line: run
+			// status wins, a fresh empty new session shows the send hint, and the
+			// right side carries tokens, prompt cache, and current output speed.
 			ui.Row(c).AlignItems(ui.Center).Padding(0, 3).Children(func() {
 				if dropHover {
 					ui.Text(c, T("松开以添加附件")).FontSize(9.8).TextColor(p.T.Accent).SingleLine().Grow(1)
-				} else if a.status != "" {
-					ui.Text(c, T(a.status)).FontSize(9.8).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+				} else if hint := a.composerStatusHint(); hint != "" {
+					ui.Text(c, T(hint)).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
 				} else {
-					ui.Text(c, T("Enter 发送 · Shift + Enter 换行")).FontSize(9.5).
-						TextColor(p.T.TextMuted).Grow(1)
+					ui.Spacer(c)
 				}
-				cacheLabel, cacheDetail := a.usageCacheSummary()
-				hasTokens := a.usageUsed > 0
 				if hasTokens {
 					tokens := ui.Textf(c, "%s tokens", humanCount(a.usageUsed)).FontSize(9.5).TextColor(p.T.TextMuted)
 					// The header used to spell out the context limit and price; they now
@@ -133,9 +136,33 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 						cache.Tooltip(cacheDetail)
 					}
 				}
+				if speedLabel != "" {
+					if hasTokens || cacheLabel != "" {
+						ui.Text(c, "·").FontSize(9.5).TextColor(p.T.TextMuted).Margin(0, 4, 0, 4)
+					}
+					ui.Text(c, speedLabel).FontSize(9.5).TextColor(p.T.TextMuted)
+				}
 			})
 		})
 	})
+}
+
+// composerStatusHint is the hint on the footer line under the input box. A
+// live run status always wins, and a fresh new-session draft that is still
+// empty and has not started executing shows the send hint instead. Any other
+// idle shell keeps the hint absent so the footer stays quiet beside the usage
+// summary.
+func (a *nativeApp) composerStatusHint() string {
+	if a.status != "" {
+		return a.status
+	}
+	if a.currentSession != "" || a.running || a.creatingSession || len(a.messages) > 0 {
+		return ""
+	}
+	if strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0 {
+		return ""
+	}
+	return "Enter 发送 · Shift + Enter 换行"
 }
 
 func (a *nativeApp) sendButton(c *ui.Context, p palette) {

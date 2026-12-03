@@ -11,14 +11,29 @@ import (
 const nativeChatHeaderHeight float32 = 46
 
 func (a *nativeApp) mainView(c *ui.Context, p palette) {
+	// The home-scope background covers the whole home body — the empty state
+	// and the composer — not just the prompt area, so the input box sits on
+	// the image exactly like it does over the app-wide background. The layers
+	// stay in the tree whenever an image is configured (invisible while
+	// inactive) so the header/composer keep their structural identity.
+	homeBG := a.homeBackgroundActive() && len(a.messages) == 0
+	var veil ui.Color
+	body := p
+	if homeBG {
+		veil = p.T.Background.Alpha(a.homeVeilAlpha())
+		body = p.Veiled()
+	}
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		if a.home.backgroundImage != nil {
+			a.backgroundLayer(c, veil, homeBG, nativeChatHeaderHeight)
+		}
 		a.header(c, p)
 		if len(a.messages) == 0 {
-			a.emptyState(c, p)
+			a.emptyState(c, body)
 		} else {
 			a.transcript(c, p)
 		}
-		a.composer(c, p)
+		a.composer(c, body)
 	})
 	a.planFloatingPanel(c, p)
 	a.digestFloatingPanel(c, p)
@@ -59,27 +74,6 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 
 func (a *nativeApp) emptyState(c *ui.Context, p palette) {
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
-		if a.home.backgroundImage != nil && a.home.backgroundOpacity > 0 && !a.appBackgroundActive() {
-			opacity := float32(a.home.backgroundOpacity)
-			if opacity < 0 {
-				opacity = 0
-			}
-			if opacity > 1 {
-				opacity = 1
-			}
-			x, y := a.homeObjectPosition()
-			ui.Image(c, a.home.backgroundImage).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Fit(a.homeFit()).ObjectPosition(x, y).Opacity(opacity).
-				Blur(float32(a.home.backgroundBlur)).ZIndex(-2).
-				HitTest(func(x, y float32, r ui.Rect) bool { return false })
-			// The home veil keeps preset/logo text readable on any image, as
-			// Desktop's home overlay does; its opacity is the adjustable
-			// background brightness (dim ratio) and it sits above the image,
-			// below the flow content.
-			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Background(p.T.Background.Alpha(a.homeVeilAlpha())).ZIndex(-1).
-				HitTest(func(x, y float32, r ui.Rect) bool { return false })
-		}
 		ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
 			if a.conn == connFailed {
 				a.connectionError(c, p)

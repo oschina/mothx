@@ -343,10 +343,15 @@ func TestSettingsBackRestoresChatShellAndState(t *testing.T) {
 	if tt.HasText("返回对话") {
 		t.Fatalf("settings header still rendered after returning: %q", tt.Texts())
 	}
-	for _, want := range []string{"新会话", "Enter 发送 · Shift + Enter 换行", "会话内容仍然保留"} {
+	for _, want := range []string{"新会话", "会话内容仍然保留"} {
 		if !tt.HasText(want) {
 			t.Fatalf("chat shell missing %q; texts = %q", want, tt.Texts())
 		}
+	}
+	// The send hint belongs to a fresh new-session draft, not to an opened
+	// session that already has content.
+	if tt.HasText("Enter 发送 · Shift + Enter 换行") {
+		t.Fatalf("send hint leaked into an existing session: %q", tt.Texts())
 	}
 }
 

@@ -93,6 +93,7 @@ func (a *nativeApp) send() {
 	a.draft = ""
 	a.attachments = nil
 	a.running = true
+	a.resetGenSpeed()
 	if a.page == "home" {
 		// Desktop's home composer returns to the chat view once a prompt is
 		// sent; the transcript then shows the same session's run.

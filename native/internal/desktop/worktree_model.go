@@ -95,15 +95,8 @@ func (a *nativeApp) worktreeResetCapable() bool {
 }
 
 func (a *nativeApp) worktreeBaseDir() string {
-	if a.currentSession != "" {
-		if session, ok := a.historySessionByID(a.currentSession); ok && strings.TrimSpace(session.Cwd) != "" {
-			return session.Cwd
-		}
-	}
-	if strings.TrimSpace(a.workspace) != "" {
-		return a.workspace
-	}
-	return a.cwd
+	// The worktree feature's name for the shared working directory resolver.
+	return a.currentWorkDir()
 }
 
 func (a *nativeApp) openWorktreePanel() {

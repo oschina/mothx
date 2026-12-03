@@ -65,7 +65,19 @@ func (a *nativeApp) homeNavActive() bool {
 }
 
 func (a *nativeApp) homePage(c *ui.Context, p palette) {
+	// The home-scope background covers the whole Home surface body — empty
+	// state and composer — so the input box sits on the image exactly like it
+	// does over the app-wide background (same veiled surface palette).
+	homeBG := a.homeBackgroundActive()
+	var veil ui.Color
+	if homeBG {
+		veil = p.T.Background.Alpha(a.homeVeilAlpha())
+		p = p.Veiled()
+	}
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		if a.home.backgroundImage != nil {
+			a.backgroundLayer(c, veil, homeBG, 0)
+		}
 		a.emptyState(c, p)
 		a.composer(c, p)
 	})

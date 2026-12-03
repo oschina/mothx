@@ -409,3 +409,10 @@ const nativeBackgroundVeilAlpha = 0.66
 func (a *nativeApp) appBackgroundActive() bool {
 	return a.home.backgroundScope != "home" && a.home.backgroundImage != nil && a.home.backgroundOpacity > 0
 }
+
+// homeBackgroundActive reports whether the user background paints only the
+// Home surface (Desktop's homeBackgroundScope=home): the new-session empty
+// state together with its composer, not just the prompt area.
+func (a *nativeApp) homeBackgroundActive() bool {
+	return a.home.backgroundScope == "home" && a.home.backgroundImage != nil && a.home.backgroundOpacity > 0
+}

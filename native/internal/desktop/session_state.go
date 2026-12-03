@@ -1,6 +1,10 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // sessionSnapshot is the per-session shell state the background run path keeps
 // while another session is visible. It is a projection cache only: transcript
@@ -31,6 +35,12 @@ type sessionSnapshot struct {
 	UsageCost             float64
 	UsageCurrency         string
 	UsageCache            *usageCacheProjection
+	// GenSpeed is the per-task output-throughput projection; it is kept with
+	// the task so switching away and back does not show another task's rate.
+	GenSpeed       float64
+	GenSpeedAt     time.Time
+	GenSpeedWindow time.Time
+	GenSpeedTokens float64
 	// PromptToken is the send this task is waiting on; zero when none.
 	PromptToken    int64
 	ConfigOptions  []configOption
@@ -66,6 +76,10 @@ func (a *nativeApp) snapshotSession() sessionSnapshot {
 		UsageCost:             a.usageCost,
 		UsageCurrency:         a.usageCurrency,
 		UsageCache:            a.usageCache,
+		GenSpeed:              a.genSpeed,
+		GenSpeedAt:            a.genSpeedAt,
+		GenSpeedWindow:        a.genSpeedWindow,
+		GenSpeedTokens:        a.genSpeedTokens,
 		PromptToken:           a.promptToken,
 		ConfigOptions:         a.configOptions,
 		ModelLabel:            a.modelLabel,
@@ -109,6 +123,10 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.usageCost = s.UsageCost
 	a.usageCurrency = s.UsageCurrency
 	a.usageCache = s.UsageCache
+	a.genSpeed = s.GenSpeed
+	a.genSpeedAt = s.GenSpeedAt
+	a.genSpeedWindow = s.GenSpeedWindow
+	a.genSpeedTokens = s.GenSpeedTokens
 	a.promptToken = s.PromptToken
 	a.configOptions = s.ConfigOptions
 	a.modelLabel = s.ModelLabel
@@ -143,6 +161,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.usageCost = 0
 	a.usageCurrency = ""
 	a.usageCache = nil
+	a.resetGenSpeed()
 	a.promptToken = 0
 	a.configOptions = nil
 	a.modelLabel = ""

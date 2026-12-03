@@ -15,18 +15,17 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 	a.taskMonitor = true
 	a.currentSession = "s1"
 	a.cwd = "/work/alpha"
+	a.workspace = "/work/alpha"
 	a.mode = "yolo"
 	a.modelLabel = "gpt-5"
 	a.setFeatures(map[string]bool{
-		"subagentPanel":  true,
-		"manageSkills":   true,
-		"manageMcp":      true,
-		"attachmentList": true,
+		"subagentPanel": true,
+		"manageSkills":  true,
+		"manageMcp":     true,
 	})
 	a.messages = []*chatMessage{
 		{ID: "t1", Kind: messageTool, ToolID: "t1", ToolKind: "execute", ToolTitle: "bash: mvn test", ToolStatus: "completed"},
 		{ID: "t2", Kind: messageTool, ToolID: "t2", ToolKind: "execute", ToolTitle: "bash: git status", ToolStatus: "failed"},
-		{ID: "t3", Kind: messageTool, ToolID: "t3", ToolKind: "other", ToolTitle: "web_fetch: url=https://example.com", ToolStatus: "completed", ToolInput: map[string]any{"url": "https://example.com"}},
 		{ID: "t4", Kind: messageTool, ToolID: "t4", ToolKind: "read", ToolTitle: "read: path=/work/alpha/a.go", ToolStatus: "completed"},
 		{ID: "t5", Kind: messageTool, ToolID: "t5", ToolKind: "edit", ToolTitle: "edit: path=/work/alpha/notes.md", ToolStatus: "completed", ToolLocations: []string{"/work/alpha/notes.md"}},
 		{ID: "a1", Kind: messageArtifact, ArtifactID: "a1", Filename: "report.md", MediaType: "text/markdown", ArtifactSize: 2048},
@@ -36,10 +35,13 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 	}
 	a.taskMonitorCatalogs = taskMonitorCatalogs{
 		SessionID: "s1",
+		Cwd:       "/work/alpha",
 		Skills:    []taskMonitorSkill{{Name: "java-architect-standards"}},
 		Servers:   []taskMonitorServer{{Name: "knowledge"}},
-		Sources:   []taskMonitorSource{{AttachmentID: "at1", Filename: "image.png", MediaType: "image/png", Size: 1024}},
-		Effects:   []taskMonitorEffect{{Path: "out/shell-generated.docx", Change: "added", Size: 4, RunID: "run-1"}},
+		Changes: []taskMonitorChangedFile{
+			{Path: "notes.md", Change: "modified"},
+			{Path: "out/shell-generated.docx", Change: "added"},
+		},
 	}
 	return a
 }
@@ -50,7 +52,6 @@ func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 	for _, want := range []string{
 		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
 		"技能与 MCP", "java-architect-standards", "knowledge", "制品", "report.md",
-		"网页查阅", "https://example.com", "来源", "image.png",
 	} {
 		if !textPresent(tt, want) {
 			t.Fatalf("task monitor missing %q: %q", want, tt.Texts())
@@ -63,33 +64,35 @@ func TestTaskMonitorProjectionsFilterCanonicalKinds(t *testing.T) {
 	if procs := a.taskMonitorProcesses(); len(procs) != 2 {
 		t.Fatalf("execute tool calls projected as processes: got %d, want 2", len(procs))
 	}
-	webs := a.taskMonitorWebPages()
-	if len(webs) != 1 || taskMonitorWebTarget(webs[0]) != "https://example.com" {
-		t.Fatalf("web projection: got %d entries, target %q", len(webs), taskMonitorWebTarget(webs[0]))
-	}
 	if arts := a.taskMonitorArtifacts(); len(arts) != 1 || arts[0].Filename != "report.md" {
 		t.Fatalf("artifact projection: got %d entries", len(arts))
 	}
 	if agents := a.taskMonitorSubagents(); len(agents) != 1 || agents[0].AgentID != "ag1" {
 		t.Fatalf("subagent roster projection: got %d entries", len(agents))
 	}
-	changes := a.taskMonitorFileChanges()
-	if len(changes) != 1 || changes[0].Path != "/work/alpha/notes.md" {
-		t.Fatalf("file-change projection: got %+v", changes)
-	}
 }
 
-func TestTaskMonitorOutputsSplitArtifactsAndFileChanges(t *testing.T) {
+func TestTaskMonitorGitChangesSection(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	tt := ui.NewTester(a.view, 1180, 760)
-	for _, want := range []string{"制品", "变更", "notes.md", "shell-generated.docx", "新增文件"} {
+	for _, want := range []string{"制品", "变更", "notes.md", "shell-generated.docx", "新增文件", "修改文件"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("outputs section missing %q: %q", want, tt.Texts())
 		}
 	}
-	files := a.taskMonitorOutputFiles()
+	files := a.taskMonitorChangedFiles()
 	if len(files) != 2 {
-		t.Fatalf("ledger + live tool merge: got %d files, want 2: %+v", len(files), files)
+		t.Fatalf("git status projection: got %d files, want 2: %+v", len(files), files)
+	}
+}
+
+func TestTaskMonitorGitChangesNonRepositoryState(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.taskMonitorCatalogs.Changes = nil
+	a.taskMonitorCatalogs.ChangesNotRepo = true
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "当前工作目录不是 Git 仓库") {
+		t.Fatalf("missing non-repository state: %q", tt.Texts())
 	}
 }
 
@@ -202,7 +205,7 @@ func TestTaskMonitorEnglishHasNoChinese(t *testing.T) {
 		a.taskMonitorView(c, p)
 	}, 320, 760)
 	assertNoChineseUI(t, "task monitor", tt.Texts())
-	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Artifact", "Web pages", "Sources"} {
+	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Artifact"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("English task monitor missing %q: %q", want, tt.Texts())
 		}

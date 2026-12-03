@@ -157,6 +157,13 @@ type nativeApp struct {
 	usageCost     float64
 	usageCurrency string
 	usageCache    *usageCacheProjection
+	// genSpeed is a presentation-only estimate of the run's current output
+	// throughput. ACP usage updates arrive per provider call, not per chunk,
+	// so the footer derives it from the streamed assistant/reasoning text.
+	genSpeed       float64
+	genSpeedAt     time.Time
+	genSpeedWindow time.Time
+	genSpeedTokens float64
 
 	draft       string
 	attachments []attachment

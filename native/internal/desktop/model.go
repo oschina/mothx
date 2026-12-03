@@ -212,6 +212,7 @@ func (a *nativeApp) resetTranscript() {
 	a.usageSize = 0
 	a.usageCost = 0
 	a.usageCurrency = ""
+	a.resetGenSpeed()
 }
 
 func (a *nativeApp) messageByID(id string) *chatMessage {
@@ -333,6 +334,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		m := a.upsertMessage(id, messageAssistant)
 		if text := contentText(u.Content); text != "" {
 			m.Text = a.mergeChunk(m.Text, text)
+			a.noteOutputStream(text)
 		}
 		for _, image := range contentImages(u.Content) {
 			m.Images = appendUniqueImage(m.Images, image)
@@ -349,6 +351,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		}
 		if text := contentText(u.Content); text != "" {
 			m.Text = a.mergeChunk(m.Text, text)
+			a.noteOutputStream(text)
 		}
 	case "tool_call", "tool_call_update":
 		if u.ToolCallID == "" {
@@ -655,6 +658,7 @@ func (a *nativeApp) markRunDone(stopReason string) {
 	a.awaitingUserEcho = false
 	a.localUserMessageID = ""
 	a.status = ""
+	a.resetGenSpeed()
 	if stopReason == "cancelled" {
 		a.status = "已停止"
 	}
@@ -701,6 +705,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 		case "running":
 			a.running = true
 			a.status = "正在生成…"
+			a.resetGenSpeed()
 			a.setStatusLine("正在生成…")
 		case "completed", "failed", "cancelled", "incomplete", "idle":
 			a.markRunDone(ev.Status)
@@ -719,16 +724,9 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 		// statuses; re-read the Runtime roster instead of inferring completion.
 		a.refreshSubagentRoster(ev.SessionID)
 		if a.taskMonitor && ev.SessionID == a.currentSession {
-			// 台账在终态事务之后异步写入；两个时间点各拉一次，覆盖快照/落库耗时差异。
-			for _, delay := range []time.Duration{800 * time.Millisecond, 2500 * time.Millisecond} {
-				time.AfterFunc(delay, func() {
-					a.dispatch(func() {
-						if a.currentSession == ev.SessionID {
-							a.refreshTaskMonitorCatalogs()
-						}
-					})
-				})
-			}
+			// The working tree is already final at terminal time; git status reads
+			// it directly, so no ledger-write delay is needed.
+			a.refreshTaskMonitorCatalogs()
 		}
 	case "retrying":
 		a.status = "模型连接中断，正在重试…"
@@ -744,6 +742,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 	case "turn_started":
 		a.running = true
 		a.status = "正在生成…"
+		a.resetGenSpeed()
 		a.setStatusLine("正在生成…")
 	case "turn_finished":
 		a.status = "正在整理结果…"
@@ -1101,6 +1100,24 @@ func (a *nativeApp) workspaceName() string {
 		return cwd
 	}
 	return name
+}
+
+// currentWorkDir resolves the working directory the shell operates on: the
+// open session's canonical cwd, else the visible workspace, else the
+// launch-time directory. It is the single source for features that read the
+// worktree (task monitor changes, worktree isolation). The launch-time
+// quick-start scratch is not a repository and must never win over the
+// session's real cwd.
+func (a *nativeApp) currentWorkDir() string {
+	if a.currentSession != "" {
+		if session, ok := a.historySessionByID(a.currentSession); ok && strings.TrimSpace(session.Cwd) != "" {
+			return strings.TrimSpace(session.Cwd)
+		}
+	}
+	if strings.TrimSpace(a.workspace) != "" {
+		return strings.TrimSpace(a.workspace)
+	}
+	return strings.TrimSpace(a.cwd)
 }
 
 func prettyToolInput(input map[string]any) string {

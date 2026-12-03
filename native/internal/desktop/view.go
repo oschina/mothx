@@ -113,7 +113,7 @@ func (a *nativeApp) view(c *ui.Context) {
 	}
 	ui.Column(c).Fill().Background(rootBackground).Children(func() {
 		if shellBackground {
-			a.appBackgroundLayer(c, veil, appBackground)
+			a.backgroundLayer(c, veil, appBackground, 0)
 		}
 		a.titleBar(c, p, bar)
 		ui.Row(c).Grow(1).Children(func() {
@@ -155,10 +155,13 @@ func (a *nativeApp) view(c *ui.Context) {
 	a.toastView(c, p)
 }
 
-// appBackgroundLayer paints the user background across the whole shell with
-// a theme-colored veil, mirroring Desktop's homeBackgroundScope=app. It is
-// presentation only and never intercepts input.
-func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color, active bool) {
+// backgroundLayer paints the user background across its parent with a
+// theme-colored veil, mirroring Desktop's homeBackgroundScope: the app scope
+// paints it at the shell root (top 0), the home scope paints it over the Home
+// surface body (empty state and composer) below the chat header. top skips a
+// fixed chrome band that stays opaque above the image. It is presentation
+// only and never intercepts input.
+func (a *nativeApp) backgroundLayer(c *ui.Context, veil ui.Color, active bool, top float32) {
 	opacity := float32(a.home.backgroundOpacity)
 	if !active {
 		opacity = 0
@@ -173,10 +176,10 @@ func (a *nativeApp) appBackgroundLayer(c *ui.Context, veil ui.Color, active bool
 	// MyGo paints absolute children above flow siblings; a negative ZIndex
 	// puts the veil under the shell while staying above the root
 	// background, so the chrome renders on top of it.
-	ui.Image(c, a.home.backgroundImage).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+	ui.Image(c, a.home.backgroundImage).Absolute().Left(0).Top(top).Right(0).Bottom(0).
 		Fit(a.homeFit()).ObjectPosition(x, y).Opacity(opacity).
 		Blur(float32(a.home.backgroundBlur)).ZIndex(-2).
 		HitTest(func(x, y float32, r ui.Rect) bool { return false })
-	ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(veil).ZIndex(-1).
+	ui.Box(c).Absolute().Left(0).Top(top).Right(0).Bottom(0).Background(veil).ZIndex(-1).
 		HitTest(func(x, y float32, r ui.Rect) bool { return false })
 }
