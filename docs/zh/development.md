@@ -45,31 +45,7 @@ go test ./internal/tools/
 
 # 运行特定测试
 go test -run TestReadTool ./internal/tools/
-
-# 运行仅本地的 TUI Router 端到端套件（不进入 CI）
-go test -tags tui_router_e2e ./internal/tui/ -run 'RouterE2E' -v
 ```
-
-`tui_router_e2e` 套件会把假 ACP worker 作为子进程启动，并驱动生产级的
-TUI → Runtime → Router → ACP 路径。它刻意放在 build tag 后，因此 `make test`
-与 CI 既不会编译也不会运行它。修改 Router 生命周期、TUI 投影或 ACP worker
-代码后请在本地运行；排查并发 worker 行为时加上 `-race`。
-
-### 浏览器与 Desktop 端到端检查
-
-Router 的各界面还有浏览器级覆盖：
-
-```bash
-# WebUI：真实浏览器驱动 composer、选择 worker 并激活。
-cd ui && npm run e2e          # 包含 e2e/router.smoke.mjs
-
-# Desktop：用真实 runtime 二进制通过 ACP stdio 驱动。
-cd desktop && npm run build:runtime && npm run e2e:router
-```
-
-WebUI 冒烟测试用无头 Chromium 跑已构建的 UI 并配一个假 host，因此需要先执行
-`npm run build`。Desktop 往返测试需要从当前源码构建的 runtime，因为它断言的是
-宿主二进制携带的 Router 管理投影。
 
 ### Native 桌面检查
 
@@ -92,7 +68,6 @@ mothx/
 ├── agent/                     # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/                 # 将公共 SDK 接口接到内部实现
 ├── cmd/mothx/                 # CLI 入口与子命令
-├── desktop/                   # Electron 桌面客户端（纯 ACP；已弃用）
 ├── native/                    # 主力桌面客户端：纯 Go MyGo 应用（纯 ACP）
 ├── ui/                        # 内嵌到 Serve 的 Svelte Web UI
 ├── internal/
@@ -166,7 +141,7 @@ type Tool interface {
   不要实现第二套 Run 状态机。
 - 审批与提问使用 `DecisionService`/`DecisionRecord`。
 - 所有 SQL 放在 `internal/dao`；`internal/db` 只负责连接、事务与迁移生命周期。
-- 保持入口层轻薄：TUI、CLI、WebUI/API、Desktop/ACP、channels、Cron、ESM 与
+- 保持入口层轻薄：TUI、CLI、WebUI/API、Native/ACP、channels、Cron、ESM 与
   A2A 可以解码协议和渲染事件，但不能拥有会话、Run 生命周期、附件、制品或策略。
 - 移动生产构造或持久化调用点后，运行 `go test ./internal/architecture`。
 
@@ -307,7 +282,6 @@ CLI、ACP、WebUI/Serve 与 Desktop 的 provider 创建统一走 `internal/provi
 
 ```bash
 make test
-make test-desktop     # Electron main/preload/renderer 测试
 ```
 
 ### 运行特定包的测试
@@ -446,10 +420,6 @@ git push --tags
 # 构建发布包
 make build-all
 ```
-
-### Desktop（已弃用）
-
-Electron Desktop 是已弃用的兼容构建，普通发布不会 bump 它的 `desktop/package.json` 版本。如果切手工 Desktop 构建，先 bump 其版本；完整一个发布周期没有 Desktop 资产后，删除 `desktop/`。
 
 ### 发布到 npm
 

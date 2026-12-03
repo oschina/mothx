@@ -89,7 +89,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 | `--workflows` | - | false | Enable JavaScript workflow tools for ACP sessions |
 | `--web-search` | - | false | Enable configured local web search tools for this ACP run |
 | `--browser` | - | false | Enable browser automation for ACP sessions |
-| `--artifact` | - | false | Enable generated artifact publishing for this ACP/Desktop process |
+| `--artifact` | - | false | Enable generated artifact publishing for this ACP/Native process |
 | `--permission-timeout` | - | `5m` | Approval decision timeout for `session/request_permission` (Go duration; env `MOTHX_ACP_PERMISSION_TIMEOUT`) |
 | `--question-timeout` | - | `5m` | Question decision timeout for ACP question requests (Go duration; env `MOTHX_ACP_QUESTION_TIMEOUT`) |
 
@@ -240,7 +240,7 @@ mothx maintenance vacuum
 
 ### `worktree` - Isolated Git Worktrees
 
-Create, list, reset, and remove isolated git worktrees managed by the shared Runtime. Worktrees default to `<data-dir>/worktrees`, are registered in the sessions database, and are shared by TUI/CLI, ACP/Desktop, and sub-agents. Creation is controlled by `settings.json` `worktree.enabled`; disabling creation still allows listing, resetting, and removing existing worktrees.
+Create, list, reset, and remove isolated git worktrees managed by the shared Runtime. Worktrees default to `<data-dir>/worktrees`, are registered in the sessions database, and are shared by TUI/CLI, ACP/Native, and sub-agents. Creation is controlled by `settings.json` `worktree.enabled`; disabling creation still allows listing, resetting, and removing existing worktrees.
 
 ```
 mothx worktree <list|create|remove|reset> [flags]
@@ -284,7 +284,7 @@ mothx knowledge-mcp serve --knowledge-base <id> [--knowledge-base <id>...] [--se
 | `--knowledge-base <id>` | Knowledge base ID enabled for this server; repeat for multiple bases |
 | `--session-dir <dir>` | Session storage directory (default: `settings.json`) |
 
-Knowledge bases are created and indexed from Desktop or the WebUI. See [Knowledge Bases](knowledge-bases.md).
+Knowledge bases are created and indexed from Native or the WebUI. See [Knowledge Bases](knowledge-bases.md).
 
 ### `speedtest` - Provider Benchmark
 

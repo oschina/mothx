@@ -89,7 +89,7 @@ mothx acp [flags]
 | `--workflows` | - | false | 为 ACP 会话启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为本次 ACP 运行启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 为 ACP 会话启用浏览器自动化 |
-| `--artifact` | - | false | 为当前 ACP/Desktop 进程启用生成制品发布 |
+| `--artifact` | - | false | 为当前 ACP/Native 进程启用生成制品发布 |
 | `--permission-timeout` | - | `5m` | `session/request_permission` 审批超时（Go duration；环境变量 `MOTHX_ACP_PERMISSION_TIMEOUT`） |
 | `--question-timeout` | - | `5m` | ACP 提问请求超时（Go duration；环境变量 `MOTHX_ACP_QUESTION_TIMEOUT`） |
 
@@ -240,7 +240,7 @@ mothx maintenance vacuum
 
 ### `worktree` - 隔离 Git Worktree
 
-创建、列出、重置与删除由共享 Runtime 管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，注册在 sessions 数据库中，并由 TUI/CLI、ACP/Desktop 与子 Agent 共享。是否允许创建由 `settings.json` 的 `worktree.enabled` 控制；关闭创建后仍可列出、重置与删除已有 worktree。
+创建、列出、重置与删除由共享 Runtime 管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，注册在 sessions 数据库中，并由 TUI/CLI、ACP/Native 与子 Agent 共享。是否允许创建由 `settings.json` 的 `worktree.enabled` 控制；关闭创建后仍可列出、重置与删除已有 worktree。
 
 ```
 mothx worktree <list|create|remove|reset> [flags]

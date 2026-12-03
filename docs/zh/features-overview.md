@@ -568,8 +568,7 @@ MothX 会通过 npm registry 检测是否有新版本，并在有可用更新时
 以下能力已集成到当前运行时，使用时请以配置和模型能力为准：
 
 - **OpenAI Responses**：支持原生 response item 回放、reasoning、结构化输出、hosted tools、prompt cache，以及可选的 `responses.background` 持久后台运行。后台任务可查询、取消、重连、放弃，并在 Serve 重启后恢复。
-- **桌面客户端**：独立的 Electron ACP 应用，提供聊天、工具/diff 卡片、审批、提问、制品、主角团、知识库、worktree 与管理面板；它启动内置 `mothx acp` 运行时，不会启动 `mothx serve`。
-- **知识库**：由 Desktop/WebUI 管理、可重建的只读目录索引。索引使用共享 Runtime 的规范 Run，快照原子发布，会话通过标准 Knowledge MCP 服务器查询证据。
+- **知识库**：由 Native/WebUI 管理、可重建的只读目录索引。索引使用共享 Runtime 的规范 Run，快照原子发布，会话通过标准 Knowledge MCP 服务器查询证据。
 - **附件与制品**：由 Runtime 统一负责接收、存储、重放、provider 转换与投递；`publish_artifact` 是唯一能把完成文件变成可交付制品的路径。
 - **Web UI 管理**：提供会话搜索与分页、运行状态与取消、审批中心、工具结果、技能启用、MCP 配置、Provider/Serve 设置和 `/stats` 统计页面。
 - **MCP**：支持 stdio、streamable HTTP 和 legacy SSE

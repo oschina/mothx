@@ -67,9 +67,8 @@ Source: https://mothx.net/zh/README.md
 | **🔄 工作流** | JavaScript DSL 实现多阶段、并行、多 Agent 编排 |
 | **💻 IDE 集成** | ACP 协议支持 VS Code、Zed、JetBrains — 原生编辑器集成 |
 | **🌐 Serve 模式** | OpenAI Chat/Responses 兼容 API、Web UI、MCP、审批与持久后台运行 |
-| **🖥️ 桌面客户端** | Electron ACP 客户端，提供聊天、审批、制品、主角团与知识库，无需 Serve 进程 |
 | **📚 知识库** | 可重建的只读目录索引，通过标准 Knowledge MCP 服务器查询 |
-| **🌳 Worktree** | CLI、Desktop 与子 Agent 共享的隔离 git worktree |
+| **🌳 Worktree** | CLI、Native 与子 Agent 共享的隔离 git worktree |
 | **📱 消息平台** | 微信、飞书、WebSocket 事件流，支持持久会话与后台运行 |
 | **🤝 多 Agent** | `--multi-agent` 异步子 Agent、`--delegate` 阻塞式委托，以及 A2A Master 模式 |
 | **🎨 丰富 TUI** | Markdown 渲染、语法高亮、思考显示、工具弹窗、多行输入 |
@@ -147,7 +146,6 @@ mothx/
 ├── agent/                 # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/             # 公共 SDK 到内部实现的接线
 ├── cmd/mothx/             # CLI 入口
-├── desktop/               # Electron ACP 桌面客户端（已弃用，兼容保留）
 ├── native/                # 主力纯 Go 自绘桌面客户端（MyGo + ACP）
 ├── ui/                    # Serve 内嵌的 Svelte Web UI
 ├── internal/
@@ -178,7 +176,6 @@ mothx/
 - [核心特性详解](features-overview.md) — 多提供商、沙箱、会话、技能等
 - [主角团](expert-teams.md) — 可复用的 lead 身份与成员团队
 - [Native 桌面客户端](native.md) — 主力纯 Go 自绘桌面应用（纯 ACP）
-- [桌面客户端（已弃用）](desktop.md) — 旧版 Electron ACP 桌面应用
 - [知识库](knowledge-bases.md) — 索引目录并通过 MCP 搜索
 
 ### 🎯 使用场景
@@ -759,7 +756,7 @@ mothx acp --multi-agent
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 启用浏览器自动化 |
-| `--artifact` | - | false | 为 Desktop/ACP 启用生成制品发布 |
+| `--artifact` | - | false | 为 Native/ACP 启用生成制品发布 |
 | `--permission-timeout` | - | `5m` | `session/request_permission` 审批超时（Go duration；环境变量 `MOTHX_ACP_PERMISSION_TIMEOUT`） |
 | `--question-timeout` | - | `5m` | ACP 提问请求超时（Go duration；环境变量 `MOTHX_ACP_QUESTION_TIMEOUT`） |
 
@@ -788,10 +785,10 @@ ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并遵循 ACP v1 schema。Mo
 | `mothx/session/draft-config-options` | 读取新会话草稿的初始配置项 |
 | `mothx/session/setTitle` | 设置会话标题 |
 | `mothx/session/setWorkDir` | 修改会话工作目录 |
-| `mothx/session/setMeta` | 设置 Desktop/WebUI 使用的权威会话元数据 |
+| `mothx/session/setMeta` | 设置 Native/WebUI 使用的权威会话元数据 |
 | `mothx/session/listAll` | 列出所有工作目录的会话 |
 | `mothx/session/delete` | 删除会话（`session/delete` 的别名） |
-| `mothx/projects/list` | 列出 Desktop/WebUI 项目 |
+| `mothx/projects/list` | 列出 Native/WebUI 项目 |
 | `mothx/projects/create` | 创建项目 |
 | `mothx/projects/rename` | 重命名项目 |
 | `mothx/projects/delete` | 删除项目 |
@@ -847,10 +844,11 @@ MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` �
 |------|------|
 | `mothx/requestQuestion` | 多选问题请求；客户端响应 `{ "answer": "选项文本" }`。initialize 之前的重放使用旧名 `_mothx/request_question`。 |
 | `_mothx/session_event` | 状态、回合、上下文压缩、重试与制品等 MothX 运行时事件 |
+| `mothx/database/integrity` | 服务端通知（特性键 `databaseIntegrity`）：握手之后才完成的会话库启动完整性检查结论。`params.kind` 为 `index_repaired`、`index_unrepaired`、`corrupt` 或 `check_failed`；Runtime 已做完它能做的修复，客户端只需告知用户 |
 
 ### 管理投影
 
-`mothx/manage/*` 是共享 Runtime 与 Serve 服务的附加、按能力 gate 的投影。Desktop 使用它，而不是直接读取 `settings.json`、sessions 数据库或 Serve 配置。
+`mothx/manage/*` 是共享 Runtime 与 Serve 服务的附加、按能力 gate 的投影。Native 使用它，而不是直接读取 `settings.json`、sessions 数据库或 Serve 配置。
 
 | 分组 | 方法 |
 |------|------|
@@ -863,7 +861,7 @@ MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` �
 | 主角 | `experts/list`、`experts/get`、`experts/create`、`experts/update`、`experts/delete` |
 | 知识库 | `knowledge-bases/*`（list、get、create、update、delete、scan、status、query、mcp/apply、runs、sources、schedule、clear） |
 
-响应与日志会掩码 provider key 和敏感 header。管理调用不会让 Desktop 成为会话、运行、凭证或调度状态的 owner。
+响应与日志会掩码 provider key 和敏感 header。管理调用不会让客户端成为会话、运行、凭证或调度状态的 owner。
 
 ## MCP 服务器集成
 
@@ -1021,7 +1019,7 @@ Source: https://mothx.net/zh/architecture.md
 
 ![MothX 架构总览](assets/image/architecture-zh.webp)
 
-> 入口层（TUI、CLI、WebUI/Serve、Desktop/ACP 与消息通道）统一汇入前端中立的 Agent Runtime，由它拥有会话、运行、决策、输入内容、附件/制品、MCP、技能与策略解析，并向下复用唯一的核心 Agent 循环、Provider 抽象、SQLite 会话、沙箱、统计、记忆与工作流基础设施。
+> 入口层（TUI、CLI、WebUI/Serve、Native/ACP 与消息通道）统一汇入前端中立的 Agent Runtime，由它拥有会话、运行、决策、输入内容、附件/制品、MCP、技能与策略解析，并向下复用唯一的核心 Agent 循环、Provider 抽象、SQLite 会话、沙箱、统计、记忆与工作流基础设施。
 
 
 ## 项目结构
@@ -1031,7 +1029,6 @@ mothx/
 ├── agent/                       # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/                   # 将公共 SDK 接口接到内部实现
 ├── cmd/mothx/                   # CLI 入口与子命令
-├── desktop/                     # Electron 桌面客户端（纯 ACP 投影；已弃用）
 ├── native/                      # 主力桌面客户端：纯 Go MyGo 应用（纯 ACP 投影）
 ├── ui/                          # 内嵌到 Serve 的 Svelte Web UI
 ├── internal/
@@ -1098,7 +1095,7 @@ MothX 支持 6 种运行模式，共享同一套 Agent、Provider、Tools、Sess
 ### 0. 共享 Agent Runtime
 
 Agent Runtime 是入口层与 Agent Core 之间的唯一边界。TUI、CLI、WebUI/API、
-Desktop/ACP、微信/飞书、Cron、ESM 与 A2A 适配器只解码各自协议并投影事件，
+Native/ACP、微信/飞书、Cron、ESM 与 A2A 适配器只解码各自协议并投影事件，
 不拥有执行语义。
 
 - **构造**：生产代码只能通过 `SessionRuntime.BuildAgent`、`BuildTransientAgent`
@@ -1522,7 +1519,7 @@ A2A Master 模式通过 `--enable-a2a-master` 启用，加载 `a2a-list.json`
 ### 完整请求流程
 
 ```
-1. 用户输入 (来自 TUI / CLI / HTTP / Messaging / A2A / ACP stdio / Desktop)
+1. 用户输入 (来自 TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
    │
    ▼
 2. 输入层捕获
@@ -1606,6 +1603,13 @@ Source: https://mothx.net/zh/changelog.md
 
 # 更新日志
 
+## 未发布
+
+### 🐛 缺陷修复
+
+- **TUI 执行正确性与生命周期加固。** 系统发起的执行（`/systeminit`、`/compact`、ESM 自动续跑）统一经过共享 `SubmissionCoordinator` 与执行准入，不再直接调用 Agent，避免替换排队 Prompt 的事件流；Serve 与 channels 的 `/compact` 同样持有会话执行租约。回答最后一个待处理问题后会将 durable Run 从 `waiting_for_question` 恢复运行；编号严格解析，`1abc` 不再被当成选项 1；自定义输入选项进入真正的自由文本流程。批准工具不再静默取消排队 Prompt。以命令名开头的多行粘贴按普通 Prompt 提交，而不是执行命令。`/clear` 只清理 TUI 渲染：不取消 Run、不丢弃 Agent、不清空用量统计、不丢待提交附件与已启用技能。会话加载时的决策恢复由共享 Runtime 负责并依据持久化执行事实，打开会话不会误取消其他存活进程的待处理审批/问题；决策注册在 pending 记录持久化失败时回滚。`/reload` 与退出共用有界 shutdown（ESM 中止、Run 终态、打印队列排空）；shutdown 超时时绝不关闭数据库或在其上启动 reload 子进程。剪贴板图片读取异步执行并带超时，迟到结果按会话归属丢弃。后台 Run 回放通过 canonical EventStore 按 RunID 归属消息，不再使用转录长度启发式；Mailbox Wake 投影校验会话身份；编辑器 Up/Down 先在自动换行的视觉行间移动，再回退到输入历史。
+- **配置安全与对话框完善。** `/env` 对话框不再用空配置覆盖损坏或不可读的 `env.json`：加载失败禁止保存，并提供显式备份重建路径。`/cron enable|disable|run` 在更新失败时报错，不再显示成功。模型与环境对话框完成中英文翻译；过期的在线模型拉取结果按请求代次丢弃。
+
 ## v1.3.109
 
 ### 💥 行为变更
@@ -1620,6 +1624,9 @@ Source: https://mothx.net/zh/changelog.md
 - **新增 Gitee/Moark 模型：`hy4`**
   - 在 `gitee` 与 `moark` 供应商中新增 `hy4`：推理模型，1M 上下文，仅文本输入，使用 `deepseek-v4.1` 推理强度档位，不发送默认 max_tokens。
 
+- **新增 Gitee/Moark 模型：`step-5`**
+  - 在 `gitee` 与 `moark` 供应商中新增 `step-5`：阶跃星辰旗舰推理模型，支持 1M tokens 上下文、64K 最大输出以及文本+图片+视频输入。思考强度通过已验证的 `reasoning_effort` 参数使用 StepFun 官方 `low`/`medium`/`high`/`xhigh`/`max` 档位（MothX 的 `minimal` 映射为 `low`）；Step 5 始终思考，显式 off 会保留服务端默认开启状态。
+
 - **小米 MiMo Token Plan 新增模型：`mimo-v2.6-pro-ultraspeed`**
   - 三个 MiMo Token Plan 渠道（`xiaomi-token-plan-ams`、`xiaomi-token-plan-cn`、`xiaomi-token-plan-sgp`）均新增 `mimo-v2.6-pro-ultraspeed`，作为 `mimo-v2.6-pro` 的极速版本，保持 1M tokens 上下文窗口、128K tokens 最大输出、思考（reasoning）与多模态（`text,image`）输入。
 
@@ -1629,22 +1636,34 @@ Source: https://mothx.net/zh/changelog.md
 - **火山引擎新增模型：`glm-5.4`**
   - `volcengine`、`volcengine-agentplan`、`volcengine-codingplan` 三个火山引擎渠道均新增 `glm-5.4`，支持思考、1M 上下文窗口与文本/图片输入；默认不发送 max_tokens，使用供应商默认值。
 
+- **Gitee/Moark 新增模型：`glm-5.4`**
+  - `gitee` 与 `moark` 供应商均新增 `glm-5.4`：推理模型，1M 上下文窗口，支持文本与图片输入，最大输出 131,072 tokens。
+
+- **Gitee/Moark 新增模型：`mimo-v2.6-pro-ultraspeed`**
+  - `gitee` 与 `moark` 供应商均新增 `mimo-v2.6-pro-ultraspeed`，作为 `mimo-v2.6-pro` 的极速版本，保持 1M tokens 上下文窗口、128K tokens 最大输出、思考（reasoning）与多模态（`text,image`）输入。
+
 - **腾讯云套餐现在只提供 `hy4` 与 `hy4-flash`。**
   - `tencent-hy-plan` 与 `tencent-hy-plan-anthropic` 预设现在列出 `hy4` 与 `hy4-flash`，不再提供 `hy3`。`hy4` 仅支持文本，`hy4-flash` 支持文本与图片；两者均支持推理，上下文为 1M，并保留 65,536 输出上限。
 
 - **阿里云百炼 Token Plan 预设改用千问 AI 端点并刷新模型目录。**
   - `alibaba-token-plan` 现在使用 `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`，提供 `auto`、`qwen4-max`、`qwen3.8-max`、`qwen3.8-flash`、`deepseek-v4.1-flash-1017`、`deepseek-v4.1-flash` 与 `glm-5.3`，替换原先的 Qwen/Kimi/DeepSeek/GLM/MiniMax 列表。Qwen 与 DeepSeek 条目支持文本与图片输入、1M 上下文；`qwen4-max` 使用原生 Qwen 思考开关；`glm-5.3` 保留 131,072 输出上限。内置 `bailian` 厂商适配器也会自动识别新域名。
 
-- **DeepSeek 会话可以使用原生会话标题。** 当解析后的供应商指向 `api.deepseek.com` 时，尚无标题的会话在第一次模型请求中会启用 DeepSeek 的内联 `title` 扩展，覆盖 Chat Completions、Responses 与 Anthropic Messages 三种协议。Agent Core 捕获响应中的标题；若拒答或出错导致没有标题，则回退到首条用户消息。共享 Runtime 只会将它持久化为一次 `auto` 会话标题。Serve 会发布 `title_updated`；TUI、CLI、WebUI/API、ACP/Desktop、渠道与公共 SDK 都复用同一条 Runtime 路径，因此没有任何适配器新增第二套标题请求或生成器。对于不支持该扩展的供应商，Serve 仍使用原有的独立标题请求。
+- **DeepSeek 会话可以使用原生会话标题。** 当解析后的供应商指向 `api.deepseek.com` 时，尚无标题的会话在第一次模型请求中会启用 DeepSeek 的内联 `title` 扩展，覆盖 Chat Completions、Responses 与 Anthropic Messages 三种协议。Agent Core 捕获响应中的标题；若拒答或出错导致没有标题，则回退到首条用户消息。共享 Runtime 只会将它持久化为一次 `auto` 会话标题。Serve 会发布 `title_updated`；TUI、CLI、WebUI/API、ACP/Native、渠道与公共 SDK 都复用同一条 Runtime 路径，因此没有任何适配器新增第二套标题请求或生成器。对于不支持该扩展的供应商，Serve 仍使用原有的独立标题请求。
 
 - **MothX Native 补齐剩余 Desktop parity 缺口并修复背景图层顺序。** Native 现在把 canonical `subagent` 生命周期事件投影为内联子代理卡、按会话的实时名册（上限 200、保留运行中子代理）与头部运行中/总数计数和失败红点，并在 terminal 事件与会话加载后重读权威 `mothx/subagent/list`；后台团队继续写入各自缓存会话。计划携带 Runtime 的 `mothx.dev` 标题/备注进入侧栏、卡片与导出；折叠的流式思考显示紧凑 live 尾部预览；工具文本/diff 入库按 Desktop 口径截断（20k/40k 字符）。外观新增全应用/仅首页背景作用域与可读的主题 veil、启动 quick-start 私有草稿目录与 Composer 工作区菜单中的最近目录历史、用户所选运行时二进制启动/初始化失败时自动回滚。在繁忙照片感背景上的验收渲染发现并修复了 paint-order bug（MyGo 默认把 absolute 子节点画在 flow 兄弟之上，背景层曾遮住整个外壳）；负 ZIndex 分层加像素探针与无头回归现在固定两种主题、两种作用域下图片/veil/外壳的顺序。
 - **MothX Native 对齐 Desktop 的新任务目录契约并补全 elicitation form。** 新任务草稿不再继承上一个目录：保持未设置直到原生选择器（或 worktree 动作）提供目录；创建时询问一次、发送时若仍未设置再问一次，取消则保留草稿而不是发往未知 cwd；启动 quick-start 私有目录仍是唯一免询问默认。草稿没有目录期间，供应商/模型菜单从 `mothx/manage/providers/list` 投影（已配置供应商优先、保持目录顺序、草稿 > 现有 > 默认偏好），因为 `draft-config-options` 需要 cwd。多 property 的 `elicitation/create` schema 现在按 property 渲染输入/枚举字段，并以 property 名 keyed content 应答；单 property 与 replay 的对象 enum schema 继续可用，空 form 走 decline。
 
 ### ♻️ Runtime 与架构
 
+- **启动时的 SQLite 完整性检查不再阻塞大体积会话库。** `internal/db` 此前在数据库可用之前同步执行 `PRAGMA quick_check`，在大库上这段扫描主导了启动耗时：一个 1.24 GB 的 `sessions.db` 会让 `mothx acp` 约 17 秒才响应 `initialize`，其中几乎全部时间都在重新校验 trigram 搜索索引。现在打开数据库最多等待结论 1 秒，超时后检查转入后台继续，同一个库的启动降到约 1 秒。结论本身没有变化：失效的二级索引会被重建，表数据损坏永远不会被自动修改，`MOTHX_SQLITE_QUICK_CHECK=sync` 恢复完全阻塞的检查（`async` 完全不等待，`off` 仍然跳过）。由于后台得出的结论无法再让打开失败，它改为被报告出来：TUI 显示提示，一次性命令打印到 stderr，ACP 发送附加的 `mothx/database/integrity` 通知（特性键 `databaseIntegrity`），Native 对数据损坏和未能重建的索引在对话中显示系统行。检查尚未出结论时失败的 schema 迁移会先等结论，因此损坏的数据库会让打开失败，而不是被备份后重建成空库；关闭连接会中断检查而不是等待它。
+
 - **ACP worker 能力改为类型化解析模型。** `internal/agentruntime/workerdriver` 拥有 `WorkerCapabilities`、显式 `generic-acp` adapter 与 profile ∩ advertised ∩ policy 解析器；业务代码读取能力而不是探测原始 `agentCapabilities` map。Profile 新增可选 `driver`、`mcpBridge` 与只能收紧的 `capabilityOverrides`。解析结果、降级原因与 bridge 状态写入 `session_child_runs`（migration 58）并投影到 child metadata。`mothx doctor` 检查 loopback `tcp4` 可绑定性与 profile driver/bridge/override 合法性；`internal/architecture` 守护 workerdriver 叶子边界并禁止业务代码按 driver 身份分支。2026-11-10 的真实 interop 使用 OpenCode 2.0.16 与 codex-acp 0.16.0 验证了 loopback bridge（OpenCode 写入了真实 `worker_mgr` finding，codex-acp 完成了 MCP handshake）；两者均可由 `generic-acp` 描述，因此没有新增未经验证的 flavor。
 
 ### 🐛 问题修复
+
+- **MothX Native 新任务草稿选定的模型不再被替换。** 在首条消息前于 Composer 选择模型，实际运行时仍可能换成另一个模型：草稿菜单与模型选择器把原始模型 ID 发给 `session/set_config_option`，而该配置项的值是 `provider/model` 限定形式。原始 ID 自身含斜杠时（如 Magpie 这类网关暴露的 `vendor/model`）会被当成供应商限定名解析，从而切到别的供应商/模型；切换失败时则保留原（默认）模型。现在草稿的供应商/模型选项始终投影为规范的 `provider/model` 值，搜索选择器也会先补上供应商，且延迟返回的无目录供应商投影不会再在已选目录后覆盖目录感知的草稿选项。
+
+- **聚合商供应商中带斜杠的模型 ID 重新可以正常载入会话。** 绑定到 `magpie` 这类网关的会话，在上游模型以 `vendor/model` 形式暴露（例如启用网关的 “Provider Name” 后得到 `mygensou/deepseek/deepseek-v4.1-flash`）时，重启后会无法载入会话：保存的模型 ID 被当成 `provider/model` 限定名解析，并报出 `model "mygensou/deepseek/deepseek-v4.1-flash" belongs to provider "mygensou", current provider is "magpie"`。现在按语义拆成两条解析路径：持久化绑定、派生角色模型与运行时目录刷新按原始模型 ID 解析，不再把斜杠当供应商限定；ACP `model` 配置项则显式按 `provider/model` 解析。聚合商模型会保留自带的上游前缀（`magpie/openai/gpt-4o` 仍留在 Magpie），真正用于切换供应商的 `provider/model` 仍然有效（`openai/gpt-4o` 会切到 OpenAI 供应商），指向其他供应商的前缀也仍会被拒绝。这样聚合商中名为 `openai/gpt-4o` 的模型也不会再遮蔽真正的 `openai` 供应商选择。
 
 - **聚合商提供的 MiMo 模型会随 `tool_calls` 回传 `reasoning_content`。** MiMo 要求携带 `tool_calls` 的 assistant 消息在下一轮请求中原样回传 `reasoning_content`。此前仅根据 `xiaomimimo` base URL 判定，因此 B.AI、Gitee/Moark、OpenRouter 等聚合商提供的 `mimo-*` 模型在会话没有记录到 reasoning 时可能缺少该字段。现在也会按模型 ID 识别 MiMo（包括网关目录中未列出的模型），并在没有记录到 reasoning 的回放 assistant 消息上补空的 `reasoning_content` 占位。
 
@@ -1652,7 +1671,15 @@ Source: https://mothx.net/zh/changelog.md
 
 - **MothX Native 的运行与传输可靠性修复。** 会话加载与会话列表响应现在带连接代际：用户已离开的会话即使加载较慢或失败，也不会清空当前会话或复用其缓存 transcript；在途刷新期间请求的会话列表刷新会重新排队而不是静默丢弃。ACP 客户端以原子指针保存子进程，普通请求默认 5 分钟超时（仅 `session/prompt` 保持无界），并通过持有的 `os.Process` 句柄延迟关闭子进程，避免 PID 复用误杀。重连后过期供应商/草稿配置响应会被忽略；SkillHub 图标抓取在 URL 校验与拨号时都拒绝 loopback/私网/link-local 目标。Native 各 feature 包补齐 guard 测试，并新增跨模块 wire 测试：真实执行管理 handler，校验 Native 期望的每个响应 key 仍与 Runtime 契约一致。
 
+- **MothX Native 的 ACP 传输与连接生命周期修复。** ACP 客户端改为自行持有子进程的 stdout/stderr 管道，并让读取器排空后再判定挂起调用失败，Runtime 退出前写出的最后一条响应不再丢失（此前在多核机器上约三分之一的退出会丢失）。超过读取器上限的一行会使连接失败并走正常重启路径，不再静默留下一个无人读取的存活子进程。连接尝试串行化：握手尚未完成时到达的新请求会取代旧尝试，被取代尝试的失败不会再把健康连接刷成错误卡或触发重启，被替换的子进程总会被关闭，不会带着 Runtime 调度器继续在后台运行。
+
+- **MothX Native 的转录与 prompt 修复。** 实时文本分片始终追加，代码围栏和重复词元不再被前缀启发式破坏；历史重放会合并进任务的缓存转录，不再把任务打开期间实时流过的每一轮再追加一份。prompt 的完成与失败只作用于它所属的任务：长任务在用户切换任务后结束，不再把当前任务标成空闲或写入其转录；已取消运行的迟到应答也不会结束随后的新运行。从草稿新建会话时，如果用户已打开别的任务，不再把界面拽回新会话；发送失败会把未发出的文本和附件还回空输入框而不是丢失。待确认卡片在运行结束时关闭；仅有附件、没有文字的 prompt 可以像 Desktop 一样发送；诊断运行期间重连不再让按钮一直卡住。
+
+- **MothX Native 的设置与管理修复。** 保存应用设置时保留审批与路径条目的原文：`go ` 这样的放行前缀不再被放宽成 `go`，未改动的列表也不再被判定为已修改。MCP 参数改为可识别引号的字段往返，含空格的参数在编辑后不再被拆散。内嵌附件保持在 Runtime 10 MiB 请求上限之内；更大的 prompt 此前会永远等不到应答。被取代的供应商、定时任务与知识库操作会释放忙碌标志，不再让按钮一直禁用到面板重开；连接诊断日志记录标识符而非中文展示文本；native 发布工作流改为注入二进制实际读取的版本符号。
+
 - **TUI 排队消息现在只有一个调度者和稳定的会话绑定。** TUI 不再在 Runtime 的 `SubmissionCoordinator` 之外维护第二套队列/调度：每条交互输入都会在 run 启动前同步注册；首会话创建期间暂存的输入会在会话激活后统一送入 coordinator；运行中的 slash command 会被拒绝，而不是入队后当作普通 prompt 发给模型；暂存附件也不会被后续消息抢走。会话切换会退役旧 coordinator 并清空投影，排队消息不会再跑到另一个会话里。
+
+- **未配置 provider 时打开定时任务面板不再报错。** ACP 调度器需要已解析的 provider 才能执行任务，因此此前 `mothx/manage/cron/list` 会返回 `-32000「cron runtime prerequisites are unavailable」`，但 `initialize` 仍广告了 `manageCron`，面板显示错误卡而不是空列表。现在 list 改为返回空任务数组，带 `ready: false` 和 `cron_unavailable` 原因，面板显示空态与提示；create、update、delete 在配置 provider 之前仍会失败。
 
 ## v1.3.108
 
@@ -1696,7 +1723,7 @@ Source: https://mothx.net/zh/changelog.md
 
 - **TUI `/settings` 中默认关闭的开关现在可以正常打开。** 设置面板此前会让可选布尔值在“自动”（`nil`）与显式值之间循环，但 `config.LoadSettings()` 会用 `DefaultSettings` 补齐缺失值，因此第一次切换写入的是 `nil`，重新加载后又变回默认的 `false`。`webSearch.enabled`（以及同样形态的 `imageGeneration.enabled` 与 `enableArtifact`）因此无法从 TUI 打开。现在每次切换都会翻转有效值并始终写入显式布尔值。
 - **激活 Router ACP profile 不再卡死 TUI。** 此前激活直接在 Bubble Tea 更新循环中同步执行 `SessionRuntime.ActivateRouter`，Runtime 为激活而做的会话 reload 与 binding/mode 写入会使输入、渲染和取消在整个 reload 期间全部阻塞，大体积 `sessions.db` 下可持续数秒。现在激活改为 `tea.Cmd`：更新循环保持响应，面板显示进行中状态并拒绝其他面板按键与并发提交，结果通过消息回到更新循环后才应用 Runtime 解析出的模式与工具面。校验、idle fence、source policy、持久化与写入顺序仍由 Runtime 独占。
-- **Router 会话现在可以正常 spawn 外部 ACP worker。** 此前只有当适配器开启了 multi-agent、delegate 或 workflow 能力时，lead agent 才会被注册进 `AgentManager`，但 Router 模式并不依赖这些开关就会装上同样的委派工具面。结果是每次 spawn 都会以 `create sub-agent: parent agent agent-master not found` 失败，已正确配置并激活的 worker 根本不会被执行到。现在该判定由 Runtime 通过 `ManagerBackedToolsEnabled` 独占，Router 与常规能力一并计入，所有入口（TUI、CLI、WebUI/API、ACP/Desktop）都据此注册 lead。此外，TUI、WebUI 与 ACP 的工具组同步现在从 Runtime 而非适配器自有字段解析模式，因此恢复或刚刚激活的 Router 会话装上的是 Router 委派工具面而不是错误的那一套；ACP/Desktop 下的 Router 会话也会获得其按会话绑定 worker 所需的会话级 manager。
+- **Router 会话现在可以正常 spawn 外部 ACP worker。** 此前只有当适配器开启了 multi-agent、delegate 或 workflow 能力时，lead agent 才会被注册进 `AgentManager`，但 Router 模式并不依赖这些开关就会装上同样的委派工具面。结果是每次 spawn 都会以 `create sub-agent: parent agent agent-master not found` 失败，已正确配置并激活的 worker 根本不会被执行到。现在该判定由 Runtime 通过 `ManagerBackedToolsEnabled` 独占，Router 与常规能力一并计入，所有入口（TUI、CLI、WebUI/API、ACP/Native）都据此注册 lead。此外，TUI、WebUI 与 ACP 的工具组同步现在从 Runtime 而非适配器自有字段解析模式，因此恢复或刚刚激活的 Router 会话装上的是 Router 委派工具面而不是错误的那一套；ACP/Native 下的 Router 会话也会获得其按会话绑定 worker 所需的会话级 manager。
 - **激活后的 manager 创建与工具组同步现在只有一个 Runtime 入口。** TUI、CLI、WebUI/API、ACP 与 channels 此前各自重复实现同一段“判断是否需要 manager、创建或复用、再安装/卸载 manager 绑定的工具组”逻辑，因此刚激活的 Router 会话可能装上 `delegate_subagent` 却没有一个真正拥有该会话的 manager（专家切换后也可能继续复用旧 manager）。现在 `SessionRuntime.ReconcileManagerBackedTools` 独占该决策：它使用共享能力判定（包含绑定团队与 Router），只在需要或显式重建时构造，构造失败时保留当前句柄，并始终针对最终返回的 manager 重新同步工具组。适配器只提供能力策略、当前句柄与构造工厂；TUI/CLI 通过显式的 `RequireManager` 策略保留 root agent、ESM 与 cron 所需的 manager，而不是再维护一套实现。
 - **TUI 的 `/browser` 命令现在能真正启用浏览器自动化。** 该命令此前只修改 TUI 本地的工具注册表，因此浏览器工具会在首次提问创建并绑定会话时再次被悄悄移除：共享 Runtime 会依据过期的能力状态重新加载资源，在构建 Agent 之前注销该工具。现在该命令改为经 Runtime 自身的能力路径执行，工具、对应 Skill 提示词与持久化的会话能力保持为同一个事实。Runtime 也会在构建、附着、能力更新与资源刷新之间保持浏览器能力一致；在首次提问之前打开的浏览器开关会被持久化到该提问所创建的会话上，因此重新打开该会话时浏览器支持依然处于开启状态。
 - **注册 MCP 服务器不再需要重启客户端，绑定旧协议版本的远端服务器也能正常连接。** 此前新增或修改 MCP 服务器只写入 `mcp.json`，必须完整重启客户端后 Agent 才能感知；现在 TUI `/mcpmgr` 面板、Serve Web UI 的 `/api/mcp` 端点与 ACP 的 `mothx/manage/mcp/set` 方法都会经共享 Runtime 就地重连受影响的服务器。MCP 工具按服务器归属，重连只替换该服务器自己的工具集合，并会移除已删除或已关闭服务器遗留的工具，不影响其他服务器与内置工具。已在执行的运行仍使用构建时冻结的工具集合，变更在下一次运行时生效。重连失败会保留此前可用的配置，不会把它一并拆除。协议协商也不再强制要求最新版本：服务端以 `2025-06-18`、`2025-03-26` 或 `2024-11-05` 回应 `initialize` 时均被接受，且只有定义了 `MCP-Protocol-Version` 的版本才会发送该请求头。未知版本仍会被拒绝，不会谎称兼容。
@@ -1715,6 +1742,10 @@ Source: https://mothx.net/zh/changelog.md
 - **在 `/chat` 之外创建的新任务不会再因工作台重新挂载而丢失。** 工作台 hydration 改为应用启动时的一次性步骤，不再在懒加载的 Chat 视图每次挂载时重新读取 `localStorage`。此前从 Sidebar/Sessions 新建 Draft 后，若 300ms 持久化防抖尚未触发就切回 `/chat`，旧布局会覆盖内存中的新任务；现在应用启动后内存状态即权威，新开的页面仍会继承共享的最近布局。浏览器与单测均覆盖重新挂载和延迟 hydration 路径。
 
 - **会话内容写入收敛为单一裁决，split 存储可无损修复。** 消息、工具结果、模式/思考层级/标题变更以及对话 turn 边界现在都以持久化的 `sessions.content_store` 为准，不再信任当前 handle 的内存状态；在别的进程迁移之前打开的进程会采纳已提交的事件日志，而不是继续写入已被回收的 SQLite transcript，也不会再误报 `session was modified by another process`。打开会话现在是只读的：不再回收 legacy payload 行、不翻转存储、不重置日志；legacy 重复行只能由持有内容租约的围栏回收删除，且在翻转后的冷静期之后进行，并在 DELETE 内重新校验覆盖关系。旧构建在翻转后追加的行会被识别为 split 存储并完整保留。`mothx doctor` 会报告 split 会话，并单独报告「事件日志侧 turn 边界找不到对应 marker」的会话（内容在事件日志接管之前就已丢失：这些 turn 仍可读取但无法 fork，doctor 会如实报告而不是显示一切正常）。`mothx doctor --repair-session-content [all|SESSION_ID]` 会增量采纳未覆盖内容、翻译 turn 边界并幂等回收已覆盖的重复行，`--json` 输出逐会话结果。新增架构守卫会拒绝第二处 content store 路由、会写入存储的 open 路径，以及任何按内存模式选择写入分支的代码。**升级时请统一所有 MothX 二进制，并在修复前退出并重启每一个正在运行的进程（TUI、serve、Desktop 捆绑的 `mothx acp`）。** 新构建无法阻止混合构建窗口，但不会再丢内容：它会同时保留两份存储，直到修复入口采纳差异。
+
+- **MothX Native 的 Linux 窗口不再出现第二条标题栏，页面外也不再套一圈透明阴影。** 客户端此前请求隐藏标题栏，于是 Wayland 下 GTK 会自己装饰窗口：一条不可见的 header bar 把 CSD 阴影和边框画在页面四周，窗口从页面外侧一点点开始缩放；部分窗口管理器同时还会再加一层自己的装饰，应用自绘的标题栏就叠在两者之上。现在 Linux 窗口改为无边框并关闭 GTK 阴影：向 Wayland 合成器声明由应用自行装饰，合成器不再添加标题栏，GTK 也不再绘制 CSD，标题栏只由应用画一份。无边框 Linux 窗口的最外 5 px 会用于缩放，因此自绘控件与拖拽区现在让开这一圈（标题栏加高 5 px，窗口按钮内缩），点最小化/最大化/关闭不会再变成缩放窗口。macOS 与 Windows 保持原有的隐藏标题栏行为；标题栏同时为自己画的底部分隔线预留了高度，此前它会压住 macOS 控件 1 像素。
+
+- **MothX Native 的内联图片与产物预览不再溢出或塌陷。** 聊天内联图片以不超过其原始尺寸为上限，并被约束在气泡/卡片的可用宽度内；助手消息携带的图片块现在也会渲染。计划面板打开时转录列获得确定高度，虚拟化行不再塌陷或裁剪图片内容。产物预览在窗口内自适应且不放大，首页 logo 完整显示，零透明度的应用背景遮罩不再绘制。
 
 ## v1.3.107
 
@@ -1852,7 +1883,7 @@ Source: https://mothx.net/zh/changelog.md
 
 - **轮换已绑定频道会话时保留其持久目录。** 轮换继承既有会话记录的 cwd，而非平台默认目录；fenced CAS 比较规范化后的路径，因此末尾分隔符等等价存储形式仍可成功轮换，真实并发变更仍会被检测并拒绝。
 - **飞书工具图片清理具备并发安全性。** 每次投递都在唯一的私有临时目录下物化图片，并在所有退出路径清理整个目录，避免并行运行互相收集文件，也不会把图片字节残留在工作目录。
-- **会话事件存储迁移入口统一。** 旧会话迁移此前只在 `SessionRuntime.BindSession` 触发，因此 ACP/Desktop、Channel、ESM、后台运行等直接装配会话的入口会把老会话留在 legacy SQLite transcript 上，新建会话也停在 `sqlite` 内容存储。现在 `BindSession`、`AttachSessionResources` 与 `Builder.Build` 三条装配路径调用同一个迁移入口 `Manager.MigrateToEventStore`，不再各自新增包装方法或特殊处理：老会话被导出到按会话隔离的 EventStore、新会话被翻转到 EventStore，入口之间不再产生内容归属分歧。该入口现在可无条件调用——当会话正被其他 owner 运行时它是成功的 no-op（不阻塞 attach，legacy store 继续自洽服务，稍后空闲的 attach 再完成迁移），只有损坏或不可回放的老数据才 fail closed。
+- **会话事件存储迁移入口统一。** 旧会话迁移此前只在 `SessionRuntime.BindSession` 触发，因此 ACP/Native、Channel、ESM、后台运行等直接装配会话的入口会把老会话留在 legacy SQLite transcript 上，新建会话也停在 `sqlite` 内容存储。现在 `BindSession`、`AttachSessionResources` 与 `Builder.Build` 三条装配路径调用同一个迁移入口 `Manager.MigrateToEventStore`，不再各自新增包装方法或特殊处理：老会话被导出到按会话隔离的 EventStore、新会话被翻转到 EventStore，入口之间不再产生内容归属分歧。该入口现在可无条件调用——当会话正被其他 owner 运行时它是成功的 no-op（不阻塞 attach，legacy store 继续自洽服务，稍后空闲的 attach 再完成迁移），只有损坏或不可回放的老数据才 fail closed。
 - **运行处于 terminalizing 时终止会话不再失败。** 当 durable Run 已进入已提交的 `terminalizing` 窗口后一次终态写入失败，它会把 run 行留在只有终态转换才能推进的状态，而 Web UI 的停止路径仍试图强制 `terminalizing` -> `cancelling`——该转换会被 run store 拒绝，于是请求返回 `persist run cancellation: invalid session run transition "terminalizing" -> "cancelling"`，且该 run 看起来永远无法取消。现在 `ExecutionRuntime.CancelDurable` 与关闭时的取消路径会识别已准备好的 terminalizing 终态事务，跳过非法的 cancelling 写入，接受取消请求（仍会取消 loop），并在其重试已停止时重启已准备好的终态写入，使被中断的运行仍能到达终态。
 - **向会话 EventStore 追加不再随 transcript 大小平方增长。** EventStore 追加此前每个 batch 都要多次重读整段日志——一次健康检查、一次幂等扫描、一次 next-seq 扫描，以及一次 commit 期有效性扫描——于是追加成本随会话累计内容增长（512 entries：每 batch 3.8ms → 178ms，累计 5.7s），而 legacy SQLite 路径保持恒定。现在健康门在进程内 append-state 缓存对当前物理 revision 新鲜时直接信任它，只需确认每个 SQLite intent 均已 committed；`NextSequence` 读取缓存的 cursor；幂等探测走 projection 索引，只有真正重试时才读全量 committed transcript；`CommitEventIntent` 接收刚 fsync 过的 batch 而不再重扫。追加成本现为 transcript 大小的常数级（同探针：每 batch 约 3ms，累计 0.30s，约 19×），而 intent/lease 协议、围栏与恢复校验保持不变。一个确定性回归测试固定「向已暖机会话追加不做整段扫描」。
 - **新建 Web UI 会话不再报 `session_not_found`。** 服务端分配的 Web UI 会话要到首次运行开始才会落盘，但 run event、capability event 与 sub-agent 三个查询会对这个尚未落盘的 id 返回 `session_not_found`，于是新建会话时界面弹出错误。现在这三个查询对已分配的 id 投影空结果——与 trajectory、capabilities、runtime、messages 一致——而任意未知 id 仍然被拒绝。
@@ -2282,7 +2313,7 @@ Source: https://mothx.net/zh/changelog.md
   - `/defaultModel` 选择器现在通过 `providerfactory.ResolvedModels` 解析每个 Provider 的模型列表 —— 与 `/model` 和 WebUI 选择器背后同一套工厂解析目录（内置预设与 settings 覆盖合并）—— 不再直接解析原始 `settings.json` 的 models。settings 条目仅配置凭据或部分模型的 Provider 不再丢失其余内置模型。
 
 - **被取消的运行不再被记为成功**
-  - 在等待成员期间、或最后一轮进行中被取消的运行，现在以 `aborted` 原因记为 cancelled，而不再被投影为正常完成；从终态事件推导状态的入口（ACP/Desktop）会显示用户请求的取消结果。
+  - 在等待成员期间、或最后一轮进行中被取消的运行，现在以 `aborted` 原因记为 cancelled，而不再被投影为正常完成；从终态事件推导状态的入口（ACP/Native）会显示用户请求的取消结果。
   - 因输出上限被截断、但已通过升级或续写恢复的那一轮，不再被判为 incomplete：截断标志现在只作用于自己那一轮，不会泄漏到下一轮。
   - TUI：已退役的事件流会继续被排空，让被取消的运行总能完成终态记账；被取消的缓存 Agent 会在下次提交前丢弃；因运行提前结束而残留的运行中工具行会被终态化。
 
@@ -5983,7 +6014,7 @@ mothx acp [flags]
 | `--workflows` | - | false | 为 ACP 会话启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为本次 ACP 运行启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 为 ACP 会话启用浏览器自动化 |
-| `--artifact` | - | false | 为当前 ACP/Desktop 进程启用生成制品发布 |
+| `--artifact` | - | false | 为当前 ACP/Native 进程启用生成制品发布 |
 | `--permission-timeout` | - | `5m` | `session/request_permission` 审批超时（Go duration；环境变量 `MOTHX_ACP_PERMISSION_TIMEOUT`） |
 | `--question-timeout` | - | `5m` | ACP 提问请求超时（Go duration；环境变量 `MOTHX_ACP_QUESTION_TIMEOUT`） |
 
@@ -6134,7 +6165,7 @@ mothx maintenance vacuum
 
 ### `worktree` - 隔离 Git Worktree
 
-创建、列出、重置与删除由共享 Runtime 管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，注册在 sessions 数据库中，并由 TUI/CLI、ACP/Desktop 与子 Agent 共享。是否允许创建由 `settings.json` 的 `worktree.enabled` 控制；关闭创建后仍可列出、重置与删除已有 worktree。
+创建、列出、重置与删除由共享 Runtime 管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，注册在 sessions 数据库中，并由 TUI/CLI、ACP/Native 与子 Agent 共享。是否允许创建由 `settings.json` 的 `worktree.enabled` 控制；关闭创建后仍可列出、重置与删除已有 worktree。
 
 ```
 mothx worktree <list|create|remove|reset> [flags]
@@ -6739,13 +6770,13 @@ MothX 使用两个配置文件:
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
 | `defaultModel` | string | `"deepseek-v4-flash"` | 默认使用的模型 ID |
-| `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。`router` 不是合法默认值：Router 为单个会话绑定一个或多个外部 ACP worker profile，因此只能通过激活（`/router`）进入，不能设为全局默认 |
+| `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。旧版本遗留的 `router` 值会被当作 `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
 | `statusLine` | object | *(见下文)* | 仅 TUI 生效的外部状态行命令设置 |
 | `enablePlanTool` | bool | `true` | 是否注册内置 `plan` 工具 |
 | `enableArtifact` | bool | `false` | 是否允许 TUI/CLI 会话发布生成制品 |
-| `enableACPArtifact` | bool | `false` | 是否允许 Desktop/ACP 会话发布生成制品 |
+| `enableACPArtifact` | bool | `false` | 是否允许 Native/ACP 会话发布生成制品 |
 | `imageGeneration` | object | *(默认关闭)* | 独立图像生成工具设置 |
 | `maxContextTokens` | int | `0` (自动) | 覆盖最大上下文 token 数 |
 | `contextFiles` | object | *(见下文)* | 上下文文件加载设置 |
@@ -7294,9 +7325,9 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 | `yolo` | 完全访问模式 — 所有工具自动执行 |
 | `os` | 仅 Shell 模式 — 只提供 Bash，使用 YOLO 级审批行为且不启用沙箱；高风险保护仍然生效 |
 
-`router` 是合法的会话运行模式，但不是合法的 `defaultMode`：它为每个会话绑定一个或多个外部 ACP worker，因此需要通过 `/router <id>[,<id>...]`（TUI）或 `mothx --router --acp-agent <id>[,<id>...]` 进入。若仍把 `defaultMode` 设为 `router`，它会被当作 `plan` 处理而不会报错：默认值在绑定 worker 之前就已解析，而 `plan` 是该意图的只读投影，因此这一回退绝不会把工具权限放大到完全访问。
-
-> **状态：Beta（预览）模式。** Router 目前仍是评估阶段的功能：它的工具面、profile 结构与生命周期可能在任何版本中变更，且不提供兼容性迁移路径，并且被有意排除在 `defaultMode` 之外。请在临时会话中用它试用外部 ACP worker，不要依赖它做无人值守或生产环境的工作流。
+`router` 曾是为每个会话绑定外部 ACP worker 的 Beta 会话模式，现已移除。旧配置中
+遗留的 `defaultMode: "router"` 会被当作 `plan` 处理而不会报错：`plan` 是该意图的
+只读投影，因此这一回退绝不会把工具权限放大到完全访问。
 
 ```json
 { "defaultMode": "yolo" }
@@ -7332,7 +7363,7 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 
 ### enableArtifact / enableACPArtifact
 
-制品发布默认关闭，并分别为终端与 ACP/Desktop 会话配置；启用其中一个不会启用另一个。
+制品发布默认关闭，并分别为终端与 ACP/Native 会话配置；启用其中一个不会启用另一个。
 
 ```json
 {
@@ -7425,7 +7456,7 @@ MothX 会自动搜索并加载以下文件:
 
 ### skillHub
 
-`/skillhub` 以及 Desktop/WebUI 技能浏览器使用的在线技能市场设置。省略 `markets` 时使用内置市场定义。
+`/skillhub` 以及 Native/WebUI 技能浏览器使用的在线技能市场设置。省略 `markets` 时使用内置市场定义。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
@@ -7765,7 +7796,7 @@ Agent 模式下：
 
 ### worktree
 
-由共享 Runtime（`agentruntime.WorktreeManager`）管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，并注册在 sessions 数据库中，因此 TUI/CLI、ACP/Desktop 与子 Agent 共享同一份注册表。
+由共享 Runtime（`agentruntime.WorktreeManager`）管理的隔离 git worktree。默认位于 `<data-dir>/worktrees`，并注册在 sessions 数据库中，因此 TUI/CLI、ACP/Native 与子 Agent 共享同一份注册表。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
@@ -7774,14 +7805,6 @@ Agent 模式下：
 | `startCommand` | string | `""` | 创建/重置后执行的默认启动命令 |
 | `perChildSubagents` | bool | `false` | 每个子 Agent 使用独立 worktree |
 | `esm` | bool | `false` | ESM worker/critic/audit 角色为每个目标共享一个 worktree |
-
-外部 ACP worker 会使用 `AgentManager` 解析出的 worktree（显式子级 worktree 或
-`perChildSubagents`），而不是退回会话目录。其 `fs/*` 与 `terminal/*` 桥以该
-worktree 为根；终态时会把有界 change-set 快照（base/head revision、变更路径、
-patch、未跟踪内容与摘要）写入持久化子级历史。Router lead 通过
-`subagent_integrate` 应用选定快照：它使用 Runtime 唯一的独占主工作区通道，
-绝不会复制可变的子级 worktree。git apply 冲突会作为证据返回，已经应用过的
-快照 digest 是幂等的。
 
 ```json
 {
@@ -7793,57 +7816,11 @@ patch、未跟踪内容与摘要）写入持久化子级历史。Router lead 通
 }
 ```
 
-使用 [`mothx worktree`](cli-reference.md#worktree---隔离-git-worktree) 或对应的 ACP/Desktop 控件创建、列出、重置与删除 worktree。
-
-### acpAgents
-
-`acpAgents` 是 MothX 可用作 Router worker 的外部 ACP 编码 Agent 全局白名单。MothX 不会自动发现 Agent，也不会接受模型工具调用传入的命令或端点。本地 profile 的 `command[0]` 可以是绝对路径，也可以是启动时通过 `PATH` 解析的裸命令名，启动从不经过 shell 字符串；远程 profile 只使用管理员配置的 `url`。
-
-> **状态：Beta（预览）模式。** Router 本身仍处于评估阶段，为它提供 worker 的 `acpAgents` profile 同样如此：下列字段可能在任何版本中变更，且不提供兼容性迁移路径。请把 profile 当作试用外部 worker 的手段，而不是生产集成契约。
-
-```json
-{
-  "acpAgents": [
-    {
-      "id": "codex",
-      "title": "Codex ACP",
-      "model": "gpt-5-codex",
-      "transport": "stdio",
-      "command": ["codex-acp"],
-      "enabled": true,
-      "environment": ["OPENAI_API_KEY"],
-      "terminal": false,
-      "maxConcurrentChildren": 1,
-      "permissionPolicy": "auto_allow_once",
-      "driver": "generic-acp",
-      "mcpBridge": "auto",
-      "capabilityOverrides": {"promptAudio": false}
-    }
-  ]
-}
-```
-
-- `id` 是唯一暴露给模型的值。`command` 是 argv 数组；`command[0]` 可以是绝对路径，也可以是启动时通过 `PATH` 解析的裸命令名（启动从不经过 shell）。
-- `model` 是外部 Agent 自己的模型 ID，不是 MothX 的 provider/model 选择。Runtime 在创建 worker session 时通过标准 ACP `configOptions` 中 `category: "model"` 的选项设置它；如果 worker 只提供已废弃的 `models`/`session/set_model`，Runtime 会回退到该协议。省略或留空 `model` 表示保留第三方 Agent 的默认行为。配置的模型必须是 worker 实际提供的值；否则委派会带着可用模型列表失败，而不是静默换成另一个模型。`session/resume` 时，如果 Agent 不返回选项列表，则沿用其远程 session 中已保存的模型。
-- `transport` 默认为 `stdio`，表示启动本地 ACP 进程；也可设为 `websocket` 或 `http`，使用 ACP 远程传输。远程 profile 必须提供 `url`，且不能同时设置 `command` 或 `environment`；URL 必须分别使用 `ws://`/`wss://` 或 `http://`/`https://`，且不能内嵌凭据。MothX 支持基于 cookie 的会话亲和、HTTP/2（`https://` 端点强制要求）以及 ACP RFD 定义的 connection/session 两级 SSE 流。不实现端点认证流程；`http://` 仅用于可信的本地开发。
-- `environment` 只列变量**名称**；启动时从 `env.json` 或进程环境读取值，不会展示给模型，也不会写入事件。
-- `role` 与 `write_scope` 属于每次委派，而不是 profile。模型可以把 `role` 作为可选的语义提示传入（默认 `investigate`），并把 `write_scope` 作为可选任务元数据，用于提示词、审计与重叠检查。二者都不是文件系统沙箱：外部 ACP Agent 会运行自己的工具，MothX 无法把它的写入限制在声明目录内。需要隔离写入时，应使用 Runtime 受管的独立子级 worktree 加 `delegate_worker_mgr(action=integrate)`。
-- `roles` 与 `writeRoots` 是已废弃的设置兼容字段。旧 `settings.json` 仍可正常加载，但其中的值会被忽略，也不会再出现在 TUI、Runtime 目录、WebUI 或 Desktop 中；它们不再授予或限制任何角色。
-- `terminal`（默认 `false`）允许该 profile 使用客户端维护的 ACP 终端桥。启用后远端 Agent 可以请求 MothX 执行 argv 命令；MothX 会通过共享工作区沙箱、进程组回收和有界输出缓冲执行。不实现终端认证或 URL 认证。仅对你已经信任其自主选择命令的 Agent 可执行文件启用。
-- `maxConcurrentChildren` 默认为 `1`，上限为 `8`。只读 Router worker 可以按该上限并发；Runtime 会对同一 profile/workdir 复用一个已初始化的 ACP 连接，承载多个相互隔离的远程 session。只要连接绑定了 Registry，它的能力并集就会广播 `fs.writeTextFile`，即使第一个任务是只读的；但每个 session 的 handler 仍要求写入角色任务带有非空 `write_scope`。在 Runtime 受管独立 worktree 中执行的 `implement` worker 不会写主工作区，因此可以与 reader 并存。主工作区 writer（包括 `delegate_worker_mgr(action=integrate)`）双向独占，所以任一外部 worker 存活时 Runtime 会拒绝它，writer 存活时也会拒绝新的 reader。每个只读 fan-out 结果通过 `delegate_worker_mgr(action=wait, handle: ...)` 分别等待。
-- `allowParallelBaseWorkspaceWrites` 默认为 `false`，用于放宽上面那条独占规则：允许写入角色的 worker 以会话工作区（而非 Runtime 受管的独立 worktree）为目标时并发运行。这是显式的可执行代码信任，而不是性能默认值：外部 ACP Agent 会运行自己的工具，MothX 无法把它的写入限制在声明的 `write_scope` 内，两个 worker 仍可能改到同一个文件。只有在任务按模块划分工作区时才应开启，并且需要把 `maxConcurrentChildren` 设为大于 1，因为上限依然生效。Runtime 仍会拒绝与存活 base writer 的声明 `write_scope` 重叠的并行 writer，因为这种重叠是静态可见的。`mothx doctor` 会报告该开关，`/router` 面板以「并行写入工作区」暴露它。受管独立 worktree 加 `delegate_worker_mgr(action=integrate)` 仍是更安全的默认方案。
-- Router 的 `permissionPolicy` 只能是 `auto_allow_once` 或 `auto_reject`；`interactive` profile 不能作为 Router worker 激活。MothX 只会选择远端 Agent 实际提供的一次性选项，绝不会自动选择 `allow_always`/`reject_always`。
-- `driver` 选择 ACP flavor（默认 `generic-acp`）。flavor 只能描述经过验证的协议差异（permission option 形状、update 归一化、config-option 命名），绝不能授予授权、沙箱、并发或 Agent 未广告的能力。未知值回退 `generic-acp`，因此新增 flavor 不需要迁移 settings。2026-11-10 的真实 interop（OpenCode 2.0.16 与 codex-acp 0.16.0）表明 `generic-acp` 已能描述这两个 agent 及其 loopback MCP bridge handshake，因此不需要新增 flavor。
-- `mcpBridge` 为 `auto`（默认）或 `off`。`auto` 会向本地 stdio worker 的 `session/new|load|resume` 注入 Runtime 的 loopback HTTP worker bridge（`worker_mgr(context|report|ask)`）；`off` 关闭注入。其他值会被 profile 校验拒绝，空值/空白仍表示 `auto`。无法访问宿主 loopback 的远程 profile/容器会投影 `mcpBridge=unreachable` 并在无 bridge 下运行；bridge 失败不会阻塞任务。
-- `capabilityOverrides` 只能收紧解析后的能力：值必须为 `false`，键必须是规范能力名（`sessionResume`、`sessionLoad`、`sessionClose`、`sessionFork`、`additionalDirectories`、`promptImage`、`promptAudio`、`promptEmbeddedContext`、`mcpHttp`、`mcpSse`、`mcpStdio`、`fsReadText`、`fsWriteText`、`terminal`、`modelConfigOption`、`thoughtStream`、`nativeSubagents`）。`true` 会被拒绝，因为它会放宽授权。解析结果与每条降级原因都会写入 `session_child_runs` 并显示在 child metadata。
-
-可以在 `settings.json` 中编辑 `acpAgents`，也可以使用 TUI 的 `/router` 面板：面板会列出 profile 及其由 Runtime 解析出的可用性，并支持新增、编辑、删除和激活。WebUI 设置 → Router Worker（`PATCH /api/acp/profiles`）与 Desktop 设置 → Router Workers（`mothx/manage/acp/profiles/patch`）提供更窄的行为元数据编辑（`model`、`driver`、`mcpBridge`、`capabilityOverrides`），不接受 argv、URL、环境变量名或授权标志。将 `model` 置空会把 profile 恢复为 worker 默认模型。面板只通过共享配置层写入，因此无效候选（stdio 的空 `command[0]`、缺失或不匹配的远程 `url`、重复 ID、内联明文密钥）会在写入前被拒绝。在面板中按 `t`、在 TUI 中使用 `/router <id>[,<id>...]`、在 WebUI 或 Desktop composer 中点击 Router 按钮，或在 CLI 中使用 `mothx --router --acp-agent <id>[,<id>...]` 激活。第一个 profile 是默认目标，有序列表是会话绑定的允许列表；Runtime 会逐个校验 profile 并记录对应的非阻塞策略。激活要求会话空闲且来源未被强制为 yolo，并通过正常的会话回放条目持久化选择与 Router 模式。TUI/CLI 不会自行读取 profile argv 或启动 worker。
-
-**信任边界：** 选择本地 profile 意味着信任该可执行文件可以访问会话工作目录、你允许的环境变量以及它自行选择的网络。选择远程 profile 意味着信任该端点接收任务、声明的工作区根目录，以及 MothX 通过协商的 filesystem/terminal 桥发送的内容。Router 的只读工具列表约束的是 MothX lead，而不是外部 Agent。运行 `mothx doctor` 可以在不启动进程、不连接端点的情况下检查 profile 形状、driver/bridge/override 字段、loopback `tcp4` 可绑定性与本地可执行文件可用性。
+使用 [`mothx worktree`](cli-reference.md#worktree---隔离-git-worktree) 或对应的 ACP/Native 控件创建、列出、重置与删除 worktree。
 
 ### maintenance（后台维护）
 
-Runtime 自有的后台维护配置。它们不是用户自动化任务：MothX 复用共享的 cron 生命周期来调度，并且不会出现在 Web UI 与 Desktop 的定时任务视图、`/api/cron` 管理接口以及 `cron` 工具里。
+Runtime 自有的后台维护配置。它们不是用户自动化任务：MothX 复用共享的 cron 生命周期来调度，并且不会出现在 Web UI 与 Native 的定时任务视图、`/api/cron` 管理接口以及 `cron` 工具里。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
@@ -8116,7 +8093,7 @@ settings.json.bak_20260715-143000
 | `VIBECODING_DEBUG` | 启用 provider 级请求/响应调试输出 | `export VIBECODING_DEBUG=1` |
 | `VIBECODING_PPROF_ADDR` | 设置 `--debug` 启动的 pprof 监听地址 | `export VIBECODING_PPROF_ADDR=127.0.0.1:6061` |
 | `MOTHX_SQLITE_SYNCHRONOUS` | 会话库 SQLite 持久性级别：默认 `NORMAL`（WAL 推荐组合，提交不逐次 fsync）；设为 `FULL` 恢复每次提交 fsync | `export MOTHX_SQLITE_SYNCHRONOUS=FULL` |
-| `MOTHX_SQLITE_QUICK_CHECK` | 启动时 SQLite 完整性检查：默认开启；超大数据库可设为 `off` 跳过。`mothx doctor` 仍会执行按需的只读检查 | `export MOTHX_SQLITE_QUICK_CHECK=off` |
+| `MOTHX_SQLITE_QUICK_CHECK` | 启动时 SQLite 完整性检查：默认最多等待结论 1 秒，然后检查转入后台继续；`sync` 一直阻塞到出结论，`async` 完全不等待，`off` 跳过检查。`mothx doctor` 仍会执行按需的只读检查 | `export MOTHX_SQLITE_QUICK_CHECK=off` |
 | `VIBECODING_NO_UPDATE_CHECK` | 禁用版本更新检测 | `export VIBECODING_NO_UPDATE_CHECK=1` |
 | `VIBECODING_NPM_REGISTRY` | 覆盖 npm registry 地址 | `export VIBECODING_NPM_REGISTRY=https://registry.npmjs.org` |
 
@@ -8259,123 +8236,6 @@ settings.json.bak_20260715-143000
 
 ---
 
-## MothX 桌面客户端
-
-Source: https://mothx.net/zh/desktop.md
-
-# MothX 桌面客户端
-
-> **已弃用。** MothX Native 现在是主力桌面客户端（[Native 指南](native.md)）。
-> Desktop（Electron）不再自动发布 release 产物；迁移窗口内仅保留手动兼容
-> 构建，代码除安全修复外冻结。会话与配置是共享 Runtime 状态，迁移到 Native
-> 不需要搬移任何数据——见[从 Desktop 迁移](native.md#从-desktop-迁移)。
-> 移除条件：完整一个发布周期不再发布 Desktop 产物、且无需手动兼容构建后，
-> 删除 `desktop/` 及其构建/发布入口。
-
-MothX Desktop 是 MothX 的图形客户端，也是一个**纯 ACP（Agent Client
-Protocol）客户端**：Electron 主进程启动内置的 `mothx acp` 运行时，通过 stdio
-上的 newline-delimited JSON-RPC 通信。它不会启动 `mothx serve`，不会嵌入
-Svelte Web UI，也不提供 HTTP 或 token 隧道。
-
-## 它是什么
-
-- **唯一的 ACP client。** `desktop/main/acp-client.ts` 负责请求关联、通知、
-  反向审批/提问请求、重启/退避与生命周期。渲染进程只通过 preload IPC 桥访问
-  `window.mothx`。
-- **独立前端。** 渲染层位于 `desktop/renderer/`，使用 React 19 + shadcn/ui +
-  Tailwind CSS，与 `ui/` 中的 Svelte Web UI 完全分离。
-- **轻量投影。** 会话、运行、消息、工具、审批、提问、附件、制品、主角团、
-  知识库、worktree、provider、MCP 配置与调度都是权威的 ACP/Runtime 状态；
-  Desktop 只通过 ACP 方法渲染和管理这些状态。
-- **只保存展示状态。** 主题、语言与新会话目录历史保存在
-  `desktop-store.json`。运行时二进制选择（内置或用户指定路径）属于 Electron
-  主进程的客户端启动状态，不是工作区或安全边界。
-
-## 功能
-
-- 流式文本、推理、工具卡片、diff、计划卡片以及 usage/缓存投影。
-- 基于共享 Runtime 决策模型的审批与提问对话框。
-- 会话列表、历史分页、分叉、恢复、重命名/元数据、项目分组、置顶与删除。
-- 附件与生成制品，包括制品卡片与预览。
-- 主角团：为会话绑定主角或团队；替换已绑定主角会创建会话分叉。
-- 知识库：创建、扫描、查看运行记录/来源、查询、调度与清除索引。
-- 与 CLI 和 Runtime 共享的隔离 git worktree。
-- provider/model、模式、思考级别、沙箱、浏览器与 Web 搜索设置。
-- 技能与在线 Skill Hub、MCP 服务器、记忆、定时任务与用量统计。
-- 子 Agent 状态与只读子 Agent 执行记录面板。
-
-可选控件由 `initialize._meta["mothx.dev"].features` 中声明的能力键 gate。
-如果缺少某个键，对应面板或操作应不可用，而不是被静默模拟。
-
-## 构建与运行
-
-在仓库根目录：
-
-```bash
-make desktop-vendor    # npm ci + 构建并 vendor 当前平台运行时
-make desktop-build     # 将 main/preload 与 renderer 打包到 desktop/dist
-make desktop-dev       # renderer watch + Electron + DevTools/CDP
-```
-
-在 `desktop/` 目录：
-
-```bash
-npm run build          # 构建 main/preload/renderer
-npm run typecheck      # TypeScript 边界检查
-npm test               # main/preload/renderer 与协议测试
-npm run e2e            # 可选的 Electron ACP 冒烟测试
-npm start              # version:set + ensure:electron + build + 启动
-```
-
-`make desktop-dev` 会先准备运行时，并使用 `desktop/.dev-user-data/`，避免开发实例
-与已安装应用争夺单实例锁。Linux 需要可用的显示服务器；请使用真实桌面会话、
-`ssh -X` 或 Xvfb。没有 `DISPLAY` 时 Electron 会在 Chromium 启动阶段退出。
-
-开发包：
-
-```bash
-make desktop-dist-dev-linux
-make desktop-dist-dev-mac
-make desktop-dist-dev-win
-```
-
-打包应用会内置源码构建的 `mothx` 运行时。Electron 主进程按以下顺序解析：
-`MOTHX_BINARY`（开发覆盖）→ Desktop 设置中选择的自定义二进制 → 内置 vendor
-目录 → 仓库 `bin/` 目录。自定义二进制不可用时回退到内置运行时。
-
-## 运行时与协议
-
-Desktop 使用 [ACP 协议](acp.md) 中记录的 ACP v1 接口以及 `mothx.dev` 扩展。
-主进程启动一个共享 ACP 子进程，并通过它路由多个会话。它不会直接读取
-`settings.json`、sessions 数据库或 Serve 配置；管理操作使用 `mothx/manage/*`
-并按能力键 gate。
-
-常见方法分组：
-
-- 生命周期：`initialize`、`mothx/doctor`
-- 会话：`session/new`、`session/load`、`session/resume`、`session/fork`、
-  `session/list`、`session/close`、`session/delete`
-- 运行：`session/prompt`、`session/cancel`、`$/cancel_request`
-- 配置：`session/set_config_option`、`session/set_mode`
-- 通知：`session/update`、`_mothx/session_event`
-- 反向请求：`session/request_permission`、`mothx/requestQuestion`
-- 附件/制品：`mothx/attachment/list|fetch`
-- 管理：`mothx/manage/*`
-
-## 故障排查
-
-- **Linux 白屏或崩溃**：确认 `DISPLAY` 指向可用的 X 服务器，或在 Xvfb 下运行。
-- **自定义运行时无法启动**：确认路径可执行，并且 `mothx --version` 输出兼容版本；
-  Desktop 会回退到内置运行时。
-- **可选面板缺失**：运行时没有声明对应能力键。请同时更新内置运行时与 Desktop
-  版本。
-- **审批或提问一直不结束**：检查 ACP 决策超时（`--permission-timeout`、
-  `--question-timeout`，或 `MOTHX_ACP_PERMISSION_TIMEOUT` /
-  `MOTHX_ACP_QUESTION_TIMEOUT`）。Runtime 会把无法恢复的 pending decision
-  终止化。
-
----
-
 ## 开发指南
 
 Source: https://mothx.net/zh/development.md
@@ -8427,31 +8287,7 @@ go test ./internal/tools/
 
 # 运行特定测试
 go test -run TestReadTool ./internal/tools/
-
-# 运行仅本地的 TUI Router 端到端套件（不进入 CI）
-go test -tags tui_router_e2e ./internal/tui/ -run 'RouterE2E' -v
 ```
-
-`tui_router_e2e` 套件会把假 ACP worker 作为子进程启动，并驱动生产级的
-TUI → Runtime → Router → ACP 路径。它刻意放在 build tag 后，因此 `make test`
-与 CI 既不会编译也不会运行它。修改 Router 生命周期、TUI 投影或 ACP worker
-代码后请在本地运行；排查并发 worker 行为时加上 `-race`。
-
-### 浏览器与 Desktop 端到端检查
-
-Router 的各界面还有浏览器级覆盖：
-
-```bash
-# WebUI：真实浏览器驱动 composer、选择 worker 并激活。
-cd ui && npm run e2e          # 包含 e2e/router.smoke.mjs
-
-# Desktop：用真实 runtime 二进制通过 ACP stdio 驱动。
-cd desktop && npm run build:runtime && npm run e2e:router
-```
-
-WebUI 冒烟测试用无头 Chromium 跑已构建的 UI 并配一个假 host，因此需要先执行
-`npm run build`。Desktop 往返测试需要从当前源码构建的 runtime，因为它断言的是
-宿主二进制携带的 Router 管理投影。
 
 ### Native 桌面检查
 
@@ -8474,7 +8310,6 @@ mothx/
 ├── agent/                     # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/                 # 将公共 SDK 接口接到内部实现
 ├── cmd/mothx/                 # CLI 入口与子命令
-├── desktop/                   # Electron 桌面客户端（纯 ACP；已弃用）
 ├── native/                    # 主力桌面客户端：纯 Go MyGo 应用（纯 ACP）
 ├── ui/                        # 内嵌到 Serve 的 Svelte Web UI
 ├── internal/
@@ -8548,7 +8383,7 @@ type Tool interface {
   不要实现第二套 Run 状态机。
 - 审批与提问使用 `DecisionService`/`DecisionRecord`。
 - 所有 SQL 放在 `internal/dao`；`internal/db` 只负责连接、事务与迁移生命周期。
-- 保持入口层轻薄：TUI、CLI、WebUI/API、Desktop/ACP、channels、Cron、ESM 与
+- 保持入口层轻薄：TUI、CLI、WebUI/API、Native/ACP、channels、Cron、ESM 与
   A2A 可以解码协议和渲染事件，但不能拥有会话、Run 生命周期、附件、制品或策略。
 - 移动生产构造或持久化调用点后，运行 `go test ./internal/architecture`。
 
@@ -8689,7 +8524,6 @@ CLI、ACP、WebUI/Serve 与 Desktop 的 provider 创建统一走 `internal/provi
 
 ```bash
 make test
-make test-desktop     # Electron main/preload/renderer 测试
 ```
 
 ### 运行特定包的测试
@@ -8839,6 +8673,8 @@ make npm-publish-all
 make npm-publish-pre
 ```
 
+发布脚本会自动重试 registry 校验超时和 `npm publish` 的网络错误；可通过 `NPM_PUBLISH_RETRIES`、`NPM_PUBLISH_RETRY_DELAY_MS`（发布重试）以及 `NPM_REGISTRY_RETRIES`、`NPM_REGISTRY_TIMEOUT_MS`（registry 校验）调整。
+
 用户可以通过 npm 安装:
 
 ```bash
@@ -8896,7 +8732,7 @@ Source: https://mothx.net/zh/expert-teams.md
 
 # 主角团
 
-主角团让一个会话使用可复用的主角身份或协作团队。主角包定义 lead 人设、可选成员人设及其声明的能力。Runtime 会为会话统一解析一次；TUI、WebUI、Desktop/ACP 与渠道入口只投影这一份共享状态。
+主角团让一个会话使用可复用的主角身份或协作团队。主角包定义 lead 人设、可选成员人设及其声明的能力。Runtime 会为会话统一解析一次；TUI、WebUI、Native/ACP 与渠道入口只投影这一份共享状态。
 
 ## 用主角启动
 
@@ -10293,8 +10129,7 @@ MothX 会通过 npm registry 检测是否有新版本，并在有可用更新时
 以下能力已集成到当前运行时，使用时请以配置和模型能力为准：
 
 - **OpenAI Responses**：支持原生 response item 回放、reasoning、结构化输出、hosted tools、prompt cache，以及可选的 `responses.background` 持久后台运行。后台任务可查询、取消、重连、放弃，并在 Serve 重启后恢复。
-- **桌面客户端**：独立的 Electron ACP 应用，提供聊天、工具/diff 卡片、审批、提问、制品、主角团、知识库、worktree 与管理面板；它启动内置 `mothx acp` 运行时，不会启动 `mothx serve`。
-- **知识库**：由 Desktop/WebUI 管理、可重建的只读目录索引。索引使用共享 Runtime 的规范 Run，快照原子发布，会话通过标准 Knowledge MCP 服务器查询证据。
+- **知识库**：由 Native/WebUI 管理、可重建的只读目录索引。索引使用共享 Runtime 的规范 Run，快照原子发布，会话通过标准 Knowledge MCP 服务器查询证据。
 - **附件与制品**：由 Runtime 统一负责接收、存储、重放、provider 转换与投递；`publish_artifact` 是唯一能把完成文件变成可交付制品的路径。
 - **Web UI 管理**：提供会话搜索与分页、运行状态与取消、审批中心、工具结果、技能启用、MCP 配置、Provider/Serve 设置和 `/stats` 统计页面。
 - **MCP**：支持 stdio、streamable HTTP 和 legacy SSE
@@ -10680,7 +10515,7 @@ Source: https://mothx.net/zh/knowledge-bases.md
 
 # 知识库
 
-知识库是由 Desktop/WebUI 管理的、可重建的目录索引。它不是聊天附件仓库，不是
+知识库是由 Native/WebUI 管理的、可重建的目录索引。它不是聊天附件仓库，不是
 通用 RAG 路径，也不是特殊的 Agent 模式。源目录是**只读**的：MothX 不会写入源
 目录，删除知识库也绝不会删除源目录。
 
@@ -10807,15 +10642,13 @@ Source: https://mothx.net/zh/native.md
 
 MothX Native 是 MothX 的**主力桌面客户端**。它是用
 [MyGo](https://github.com/egoist/mygo) 的 `ui` 包编写的纯 Go 应用：所有控件都由
-应用自绘——没有 HTML、没有 JavaScript、没有 webview、没有 Electron。与已弃用的
-Desktop 客户端一样，它是**纯 ACP（Agent Client Protocol）客户端**：通过 stdio
+应用自绘——没有 HTML、没有 JavaScript、没有 webview、没有 Electron。
+它是**纯 ACP（Agent Client Protocol）客户端**：通过 stdio
 启动 `mothx acp` 子进程，使用 ACP v1（newline-delimited JSON-RPC 2.0）与增量
 `mothx.dev` 扩展通信。会话、运行、设置、供应商、技能、知识库与全部管理面都由
 Runtime 持有；Native 只做投影。
 
-> **状态：** Native 取代 Electron [Desktop 客户端](desktop.md)，后者已弃用。
-> 版本 tag 的发布页自动发布 Native 桌面产物；迁移窗口内 Electron 构建仅保留
-> 手动兼容构建。
+> **状态：** Native 是主要的桌面客户端。版本 tag 的发布页自动发布 Native 桌面产物。
 
 ## 安装
 
@@ -10856,36 +10689,21 @@ make native-dist-windows # windows/amd64
   link，工作区外文件与剪贴板图片内嵌）、斜杠指令、带最近目录历史的工作区菜单。
 - **页面：** 技能（指令卡 + SkillHub 市场）、自动化（cron）、资料库（知识库
   状态），均带页面级管理对话框。
-- **设置：** 与 Desktop 完全相同的管理面——应用默认、供应商、MCP、技能、
-  SkillHub、主角团、ACP 工作器、环境变量、消息通道 + 投递、记忆、定时任务、
+- **设置：** 完整的管理面——应用默认、供应商、MCP、技能、
+  SkillHub、主角团、环境变量、消息通道 + 投递、记忆、定时任务、
   serve、知识库、统计——以及本地外观（主题、语言、首页预设/Logo/背景，背景
   可选全应用或仅首页作用域）、运行时（连接、doctor、日志、二进制选择）、关于。
-- **协作：** 隔离 git worktree、Router 工作器选择与只读 worker 证据、只读
-  子代理名册/转录。
+- **协作：** 隔离 git worktree 与只读子代理名册/转录。
 - **外壳：** 深/浅/跟随系统主题、中英文界面、Toast、按会话缓存后台运行、
   后台审批待处理徽标。
 
-与 Desktop 一致：新进程的首个草稿获得私有 `~/MothX/mothx_projects_*`
+新进程的首个草稿获得私有 `~/MothX/mothx_projects_*`
 quick-start 目录；显式选择过的目录只作为选择器历史被记住。**新任务**草稿不
 继承目录：创建任务时外壳会询问一次，发送时若仍未设置会再问一次（取消则保留
-草稿）。在目录存在之前，供应商/模型菜单按 Desktop 的做法直接从供应商目录
+草稿）。在目录存在之前，供应商/模型菜单直接从供应商目录
 投影（`draft-config-options` 需要 cwd）。两者都属于
 `native-preferences.json` 中的展示状态（主题、语言、首页外观、运行时二进制、
 目录历史）——绝不是会话或配置权威。
-
-## 从 Desktop 迁移
-
-没有任何权威数据需要搬移：会话、转录、供应商、MCP 服务器、技能、主角团、
-知识库、计划任务与通道配置都在共享 Runtime 中，在 Native 里与 Desktop
-（以及 TUI/WebUI）完全一致地出现。留在原地的只有 Electron 本地展示状态：
-
-| Desktop（Electron） | Native |
-|---|---|
-| `desktop-store.json` 主题/语言 | 设置 → 外观（重新选择一次） |
-| 首页 Logo/背景、透明度/模糊/fit/position | 设置 → 外观，另新增全应用/仅首页作用域 |
-| 内置/自定义运行时二进制 | 设置 → 运行时二进制选择（失败自动回滚） |
-| 上次/最近工作区选择历史 | Native 偏好自动记住 |
-| DevTools / 本地 CDP 调试 | 设置 → 运行时诊断与 ACP stderr 日志 |
 
 能力门控面板的行为不变：面板缺失说明运行时没有声明对应能力键——应更新
 运行时二进制，而不是外壳。
@@ -13450,7 +13268,7 @@ MothX 的会话设计在不同运行模式下有所区别：
 - 进程崩溃（kill -9、panic）不丢失任何数据；
 - 操作系统崩溃或断电时，数据库不会损坏，但最近一次 checkpoint 之后（通常为秒级）的提交可能回退；缺失的 run 终态由租约过期 → 孤儿恢复路径收敛，会话不会永久停留在“运行中”。
 
-对断电敏感的部署（不稳定电源、部分网络盘等）可用环境变量 `MOTHX_SQLITE_SYNCHRONOUS=FULL` 恢复旧的每提交 fsync 行为；该变量按进程生效，新旧进程混布共享同一库文件是安全的。会话库使用前会在启动阶段执行 SQLite `quick_check`。超大数据库可用 `MOTHX_SQLITE_QUICK_CHECK=off` 跳过这项固定开销；`mothx doctor` 仍会执行按需的只读完整性检查，并报告 `sessions.integrity`。会话存储维护（`maintenance.reclaimSessionStorage`）永远不会删除转录消息：只有当 `toolExecutionRetentionDays` 配置大于 `0` 时才会清理已完成/已放弃的工具执行幂等记录，可选择执行 `VACUUM`，并会为最多 512 个会话补建派生搜索索引与列表展示投影。以 `--debug` 启动时，`/debug/vars` 端点的 `mothx_sqlite` 指标（busy 重试次数与退避总时长、事务 begin 次数/等待总时长/单次最大等待与按桶近似的 p50/p99、checkpoint 次数/失败与帧计数、每个已打开库的 WAL 大小与连接池等待计数）以及 `mothx_runtime_lease` 指标（租约围栏丢失次数与每库心跳健康）可用于观测跨进程写锁竞争与租约健康。完整设计与压测矩阵见 `docs/proposal/sqlite-write-pressure-reduction-proposal.md`。
+对断电敏感的部署（不稳定电源、部分网络盘等）可用环境变量 `MOTHX_SQLITE_SYNCHRONOUS=FULL` 恢复旧的每提交 fsync 行为；该变量按进程生效，新旧进程混布共享同一库文件是安全的。启动时会对会话库执行 SQLite `quick_check`。打开数据库最多等待结论 1 秒，超时后检查转入后台继续，因此超大数据库最多只拖慢启动 1 秒，而不是整段扫描时间。结论本身没有变化：失效的二级索引会被重建，结构性损坏永远不会被自动修改。检查在等待窗口内完成时，损坏会让打开直接失败；否则改为报告（TUI 显示提示，一次性命令打印到 stderr，ACP 向客户端发送附加的 `mothx/database/integrity` 通知）。检查尚未出结论时失败的 schema 迁移会先等结论，因此损坏的数据库绝不会因为迁移错误而被备份并重建成空库；关闭连接会中断正在运行的检查，而不是等待它。`MOTHX_SQLITE_QUICK_CHECK=sync` 恢复完全阻塞的检查，`async` 完全不等待，`off` 跳过检查；`mothx doctor` 仍会执行按需的只读完整性检查，并报告 `sessions.integrity`。会话存储维护（`maintenance.reclaimSessionStorage`）永远不会删除转录消息：只有当 `toolExecutionRetentionDays` 配置大于 `0` 时才会清理已完成/已放弃的工具执行幂等记录，可选择执行 `VACUUM`，并会为最多 512 个会话补建派生搜索索引与列表展示投影。以 `--debug` 启动时，`/debug/vars` 端点的 `mothx_sqlite` 指标（busy 重试次数与退避总时长、事务 begin 次数/等待总时长/单次最大等待与按桶近似的 p50/p99、checkpoint 次数/失败与帧计数、每个已打开库的 WAL 大小与连接池等待计数）以及 `mothx_runtime_lease` 指标（租约围栏丢失次数与每库心跳健康）可用于观测跨进程写锁竞争与租约健康。完整设计与压测矩阵见 `docs/proposal/sqlite-write-pressure-reduction-proposal.md`。
 
 ## 会话操作
 
@@ -14269,7 +14087,6 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | [`subagent_status`](#subagent_---子-agent-委托) | 多 Agent | 查询子 Agent 执行状态与结果 | 只读 | 仅多 Agent 模式 |
 | [`subagent_send`](#subagent_---子-agent-委托) | 多 Agent | 向子 Agent 发送后续追问或指令 | 发送消息 | 仅多 Agent 模式 |
 | [`subagent_wait`](#subagent_---子-agent-委托) | 多 Agent | 关键路径被阻塞时等待成员活动 | 有界等待（2.5s-120s） | 仅多 Agent 模式 |
-| [`delegate_worker_mgr`](#delegate_worker_mgr---router-worker-生命周期) | Router | 管理外部 ACP worker 生命周期 | Provider profile + Runtime 策略 | 仅 Router 模式 |
 | [`subagent_answer`](#subagent_---子-agent-委托) | 多 Agent | 回答成员的阻塞提问，让其继续执行 | 提问作用域 | 仅多 Agent 模式 |
 | [`subagent_destroy`](#subagent_---子-agent-委托) | 多 Agent | 销毁子 Agent 释放其上下文资源 | 销毁释放 | 仅多 Agent 模式 |
 | [`delegate_subagent`](#delegate_subagent---阻塞式单子-agent-委托) | 委托模式 | 同步执行一个子 Agent 任务 | 子 Agent 级权限限制 | 仅 Delegate 模式 |
@@ -14622,7 +14439,7 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 
 ### publish_artifact - 生成制品发布
 
-Agent 声明“完成文件可作为交付制品”的唯一入口。它会先解析符号链接，拒绝目录以及任何逃逸会话工作目录的路径，成功前再把文件复制到 Runtime 管理的附件存储，因此后续写入不会改变即将交付的内容。制品发布默认关闭，并按终端（`enableArtifact`）、ACP/Desktop（`enableACPArtifact`）与 Serve/渠道会话分别配置。
+Agent 声明“完成文件可作为交付制品”的唯一入口。它会先解析符号链接，拒绝目录以及任何逃逸会话工作目录的路径，成功前再把文件复制到 Runtime 管理的附件存储，因此后续写入不会改变即将交付的内容。制品发布默认关闭，并按终端（`enableArtifact`）、ACP/Native（`enableACPArtifact`）与 Serve/渠道会话分别配置。
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
@@ -14840,67 +14657,6 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 ```
 
 Delegate 模式适用于大范围代码搜索、多步调查、聚焦实现或验证任务。不适用于单步操作、需要向用户澄清的任务或强依赖完整会话历史的有状态工作。
-
-#### Router 外部 worker
-
-> **状态：Beta（预览）模式。** Router 仍处于评估阶段：工具、action 与 profile 结构可能在任何版本中变更，且不提供兼容性迁移路径。请在临时会话中试用外部 ACP worker，不要当作生产集成契约。
-
-Router 模式（`/router` 面板、`/router <id>[,<id>...]` 或 `--router --acp-agent <id>[,<id>...]`）只暴露一个管理工具 `delegate_worker_mgr`。本地 `delegate_subagent` 与 `subagent_*` 工具在 Router 下不会注册：worker 生命周期的每个操作都是同一签名的 `action`，共享同一个 handle、权限与状态。
-
-```json
-{"action": "delegate", "task": "…", "agent": "opencode", "role": "implement", "write_scope": ["internal/retry/"], "verification": "go test ./internal/retry"}
-```
-
-| action | 必填 | 行为 |
-|---|---|---|
-| `delegate` | `task`, `agent` | 阻塞执行一个有界 worker turn；返回 `{status, handle, result, worker}`。 |
-| `spawn` | `task`, `agent` | 异步创建 worker，立即返回 handle。 |
-| `status` | `handle` | 读取单个 worker 的规范 manager 状态与元数据。 |
-| `list` | 无 | 列出本会话的 worker（含已完成的保留历史）。 |
-| `send` | `handle`, `message` | 向空闲 worker 的同一远程 session 追加一轮。 |
-| `wait` | `handle` 或 `handles` | 等待终态或有界时间窗口；只返回摘要，不返回全文。 |
-| `destroy` | `handle` | 关闭远程 session 并释放 permit。 |
-| `integrate` | `changes` | 通过独占 Runtime 通道应用不可变变更集快照。 |
-| `answer` | `question_id`, `answer` | 通过 Runtime 拥有的 `DecisionService` 回答 worker 问题。 |
-
-`delegate`/`spawn` 接受有界契约字段 `task`、`agent`、`role`、`read_scope`、`write_scope`、`expected_deliverables`、`verification`、`stop_conditions`、`system_prompt_extra` 与 `attachments`。`agent` 在单 worker 时投影为 JSON `const`，多 worker 时为有序 `enum`；未绑定 profile 会带绑定允许列表报错。`mode`、`work_dir`、`worktree`、`tools`、`max_iterations` 不再接受：worker 的模式、工具、生命周期与工作目录由 ACP profile 和 Runtime 解析的会话目录决定。Runtime 校验每个 action 的必填组合，并在错误中直接点名字段。
-
-`wait` 接受 `timeout_seconds`（上限 120 秒；字符串形式也接受单个 handle）。它只限制等待，不取消 worker。`integrate` 多选时 all-or-nothing，并复用现有回滚证据。`answer` 仅 lead 可调用；来自其他会话的 question ID 会被拒绝。
-
-spawn 的外部 worker 会在创建它的 lead turn 结束后继续存活：生命周期由共享 Agent Core/Runtime 拥有，因此 TUI、CLI、WebUI/API、ACP 与 Channel 入口行为一致；仍可由 `destroy` 与 Runtime shutdown 显式取消。只读 worker 可按 profile 的 `maxConcurrentChildren` 并发；主工作区 writer（包括 `integrate`）仍然双向独占。Runtime 会为同 profile/workdir 复用已初始化的 ACP 进程，但每个 child 保留独立远程 session ID 与规范事件流。传输断开后优先使用能力协商的 `session/resume`，回退 `session/load`；已发出的 prompt 不会重放。
-
-#### Worker MCP bridge（`worker_mgr`）
-
-当 Runtime 拥有可用的 loopback bridge 时，本地 stdio worker 会在 `session/new|load|resume` 收到一个名为 `mothx-worker` 的 MCP server，使用每 child 独立的 bearer token 鉴权。worker 只能看到一个工具：
-
-| action | 必填 | 行为 |
-|---|---|---|
-| `context` | 无 | 返回任务契约、工作目录与 bridge 能力。 |
-| `report` | `kind`, `text` | 写入该会话私有的 `worker-messages/<sessionId>/worker_messages.jsonl`。`notice`/`progress` 不进入 lead 上下文；`finding` 作为 `[WORKER_FINDING]` steering 注入，并可唤醒空闲 lead。 |
-| `ask` | `text` | 创建 durable `DecisionQuestion`，作为 `[MEMBER_QUESTION]` 排队，并阻塞直到 lead 调用 `delegate_worker_mgr(action=answer)`、超时或 worker turn 被取消。 |
-
-没有 spawn/send/destroy/steer 控制面，也没有 `childId` 参数：token 即作用域。`report` 上限 8 KiB，`ask` 上限 4 KiB，options 最多 8 个，每 child 每分钟 20 次。`dedupe_key` 在 `(session, child, key)` 上唯一，重复返回同一 message ID。per-child token 的生命周期是 worker 的 remote session，而不是单个 turn：turn 结束后 scope 会以 MCP tool error 拒绝 bridge 调用并命名为 `child_terminal`（HTTP 200、`isError=true`），下一次 `send`/follow-up 会重新启用同一凭证。销毁/关闭、会话 shutdown 或进程退出时撤销 token；remote session resume 时会获得新 token。只实现 loopback HTTP；SSE 与 stdio 被拒绝/仅作诊断。远程或容器 worker 无法访问宿主 loopback，因此投影为 `mcpBridge=unreachable` 并在无 bridge 的情况下继续执行。远程 ACP worker 的完成文本仍是 `worker-reported` 证据；未经工作区核对不得升级为 verified。
-
-所有入口都以只读方式投影 worker 活动：TUI 的 `/router` 面板列出最近 worker 消息与待回答问题；ACP 暴露 `mothx/worker/messages`（feature key `workerMessages`），WebUI 通过 `GET /api/sessions/{id}/router` 读取同一投影；Desktop 在 Router composer 中渲染。以上界面都不能回答 worker 问题，只有 lead 的 `delegate_worker_mgr(action=answer)` 能解析 durable `DecisionQuestion`。Profile 行为元数据（`model`、`driver`、`mcpBridge`、`capabilityOverrides`）可在 TUI `/router` 面板、WebUI 设置 → Router Worker（`PATCH /api/acp/profiles`）与 Desktop 设置 → Router Workers（`mothx/manage/acp/profiles/patch`）中编辑；这些界面只提交上述字段，argv、URL、环境变量名与授权标志仍由运维方持有。
-
-#### Worker 集成与能力桥
-
-`delegate_worker_mgr(action=integrate)` 把已完成的外部 Router worker 的选定不可变变更集应用到会话工作区。它不会复制可变的子级 worktree，不会重跑 worker，也不会启动第二个 Runner：Runtime 读取持久化快照，校验 digest、状态、截断标记与受管 worktree 身份，然后通过唯一的独占集成通道执行。一次选择多个快照时，该调用内是 all-or-nothing 的：如果后续快照冲突，本次调用已经应用的快照会被回滚，并更新对应证据。
-
-```json
-{"action": "integrate", "changes": [{"handle": "worker-1", "digest": "sha256:..."}]}
-```
-
-结果包含 `integrationId`、`status`、已应用文件与逐 child 证据。缺失、截断、失败或 digest 不匹配的快照会在写入前被拒绝。git apply 冲突以结构化 `conflict` 证据返回，工具错误为 nil，便于 lead 检查主工作区并决定恢复方式；同一调用中更早的快照会先回滚。已应用的 `{handle, digest}` 是幂等的。集成证据写入 `session_child_runs`（migration 57）。
-
-解析后的 worker 能力（`sessionResume`、`sessionLoad`、`sessionClose`、`additionalDirectories`、prompt media、`mcpHttp`、文件系统/terminal 桥、config-option/thought/subagent 支持）写入 `session_child_runs`（migration 58）的 `resolved_capabilities_json`、`capability_degradations_json` 与 `mcp_bridge`，并投影到 child metadata。Runtime 不会启用 Agent 未广告的能力，profile 的 `capabilityOverrides` 只能收紧。`delegate_worker_mgr` 的描述会发布由同一解析器生成的简短 per-worker 摘要（report/ask、attachments、write、terminal、resume），并为 remote、`mcpBridge=off`、listener 已关闭或被 override 收紧的 profile 说明 bridge 不可用的原因。
-
-当 Runtime 绑定了工作区 Registry 时，外部 worker 还可以请求 `fs/read_text_file`。Runtime 会通过会话工作区根与符号链接围栏解析绝对路径，只返回不超过 1 MiB 的合法 UTF-8 文本，并支持 ACP 可选的 1-based `line`/`limit`。只有当 Agent 声明 `sessionCapabilities.additionalDirectories` 时，`session/new` 才会以 `cwd` 加 `additionalDirectories` 的形式发送同一组 Runtime 授权根；`session/load` 与 `session/resume` 遵循同一规则。绑定 Registry 的连接会在能力并集中广播 `fs/write_text_file`；带非空 `write_scope` 的写入角色任务可以使用它。每次写入都必须解析到该任务 scope 内，并复用共享文件锁和原子写入路径。这个桥是可选便利能力，不是 containment：外部 Agent 自己的工具仍在 MothX 写入范围之外。设置 `"terminal": true` 的 profile 还会获得 `terminal/create`、`terminal/output`、`terminal/wait_for_exit`、`terminal/kill`、`terminal/release`；命令通过共享沙箱与进程组回收执行，并使用有界、非交互的输出缓冲。不实现终端认证或 URL 认证。
-
-`attachments` 接受请求 manifest 中的 Runtime 输入资源 ID。Runtime 会校验归属、大小和哈希，再按 Agent 在 ACP `promptCapabilities` 中声明的能力协商发送：`image` 内容、`audio` 内容，或使用 `embeddedContext` 的嵌入 `resource`。不支持的类型不会被静默丢弃；worker prompt 会明确说明未内联的原因、Runtime 资源 ID 与会话相对路径。由于隔离 worker 运行在全新的 worktree 中，该路径仅用于说明来源，并不保证文件存在于 worker 的工作区。
-
-Router 不能与 Expert Team 组合使用：激活 Router 前需先解绑团队，也不能把团队绑定到已有的 Router 会话。单人格 expert 仍然兼容，因为它只提供身份与技能，不会启用团队的本地多 Agent 工具面。
-
 
 ---
 

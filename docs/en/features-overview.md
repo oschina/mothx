@@ -569,8 +569,7 @@ Disable via `settings.json` with `"updateCheck": false`, or via `VIBECODING_NO_U
 The following capabilities are integrated into the current runtime; actual availability depends on configuration and model compatibility:
 
 - **OpenAI Responses**: Supports native response item replay, reasoning, structured output, hosted tools, prompt cache, and optional durable background runs through `responses.background`. Background runs can be queried, canceled, reconnected, or abandoned and recover after Serve restarts.
-- **Desktop client**: A separate Electron ACP app with chat, tool/diff cards, approvals, questions, artifacts, Expert Teams, knowledge bases, worktrees, and management panels; it starts the bundled `mothx acp` runtime and never starts `mothx serve`.
-- **Knowledge bases**: A Desktop/WebUI-managed, rebuildable index of a read-only directory. Canonical index runs use the shared Runtime, snapshots publish atomically, and sessions query evidence through a standard Knowledge MCP server.
+- **Knowledge bases**: A Native/WebUI-managed, rebuildable index of a read-only directory. Canonical index runs use the shared Runtime, snapshots publish atomically, and sessions query evidence through a standard Knowledge MCP server.
 - **Attachments and artifacts**: Runtime-owned intake, storage, replay, provider conversion, and delivery; `publish_artifact` is the only path that turns a completed file into a deliverable artifact.
 - **Web UI management**: Provides session search and pagination, run status and cancellation, an approval center, tool results, skill activation, MCP configuration, Provider/Serve settings, and a `/stats` dashboard.
 - **MCP**: Supports stdio, streamable HTTP, and legacy SSE.

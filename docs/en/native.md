@@ -3,16 +3,14 @@
 MothX Native is the **primary desktop client** for MothX. It is a pure-Go
 application built with [MyGo](https://github.com/egoist/mygo)'s `ui` package:
 every widget is drawn by the app itself — no HTML, no JavaScript, no webview,
-no Electron. Like the deprecated Desktop client, it is a **pure ACP (Agent
+no Electron. It is a **pure ACP (Agent
 Client Protocol) client**: it launches a `mothx acp` child over stdio and
 speaks ACP v1 (newline-delimited JSON-RPC 2.0) plus the additive `mothx.dev`
 extensions. Sessions, runs, settings, providers, skills, knowledge bases, and
 every management surface stay Runtime-owned; Native only projects them.
 
-> **Status:** Native replaces the Electron [Desktop client](desktop.md), which
-> is deprecated. Release pages publish Native desktop artifacts automatically
-> on version tags; Electron builds remain available only as manual
-> compatibility builds during the migration window.
+> **Status:** Native is the primary desktop client. Release pages publish
+> Native desktop artifacts automatically on version tags.
 
 ## Install
 
@@ -60,42 +58,27 @@ make native-dist-windows # windows/amd64
   history.
 - **Pages:** Skills (command cards + SkillHub marketplace), Automation (cron),
   Library (knowledge-base status), each with page-level management dialogs.
-- **Settings:** the full Desktop management surface — application defaults,
-  providers, MCP, skills, SkillHub, experts, ACP workers, environment,
+- **Settings:** the full management surface — application defaults,
+  providers, MCP, skills, SkillHub, experts, environment,
   channels + deliveries, memory, cron, serve, knowledge bases, stats — plus
   local Appearance (theme, language, home preset/logo/background with an
   app-wide or home-only scope), Runtime (connection, doctor, logs, binary
   choice), and About.
-- **Collaboration:** isolated git worktrees, Router worker selection with
-  read-only worker evidence, and the read-only sub-agent roster/transcript.
+- **Collaboration:** isolated git worktrees and the read-only sub-agent
+  roster/transcript.
 - **Shell:** light/dark/system theme, Chinese/English UI, toasts, background
   run caches per session, and background-approval attention badges.
 
-Like Desktop, a fresh process gives the first draft a private
+A fresh process gives the first draft a private
 `~/MothX/mothx_projects_*` quick-start directory; explicitly picked directories
 are remembered only as picker history. A **New Task** draft inherits no
 directory: the shell asks for one when the task is created and asks again at
 send time if it is still unset (cancelling keeps the draft). Until a directory
-exists, the provider/model menu is projected from the provider catalog, exactly
-as Desktop does before `draft-config-options` can resolve a cwd. Both are
+exists, the provider/model menu is projected from the provider catalog, before
+`draft-config-options` can resolve a cwd. Both are
 presentation state in
 `native-preferences.json` (theme, language, home appearance, runtime binary,
 directory history) — never session or configuration authority.
-
-## Migrating from Desktop
-
-Nothing canonical moves: sessions, transcripts, providers, MCP servers,
-skills, experts, knowledge bases, schedules, and channel configuration live in
-the shared Runtime and appear in Native exactly as they did in Desktop (and in
-the TUI/WebUI). Only Electron-local presentation state is left behind:
-
-| Desktop (Electron) | Native |
-|---|---|
-| `desktop-store.json` theme/language | Settings → Appearance (re-pick once) |
-| Home logo/background, opacity/blur/fit/position | Settings → Appearance, plus a new app-wide/home-only scope |
-| Bundled vs. custom runtime binary | Settings → Runtime binary choice (with automatic rollback) |
-| Last/recent workspace picker history | Remembered automatically in Native preferences |
-| DevTools / local CDP debugging | Settings → Runtime diagnostics and ACP stderr log |
 
 Feature-gated panels behave the same way: if a panel is missing, the runtime
 did not advertise its feature key — update the runtime binary, not the shell.

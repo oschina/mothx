@@ -2,7 +2,7 @@
 
 ![MothX 架构总览](assets/image/architecture-zh.webp)
 
-> 入口层（TUI、CLI、WebUI/Serve、Desktop/ACP 与消息通道）统一汇入前端中立的 Agent Runtime，由它拥有会话、运行、决策、输入内容、附件/制品、MCP、技能与策略解析，并向下复用唯一的核心 Agent 循环、Provider 抽象、SQLite 会话、沙箱、统计、记忆与工作流基础设施。
+> 入口层（TUI、CLI、WebUI/Serve、Native/ACP 与消息通道）统一汇入前端中立的 Agent Runtime，由它拥有会话、运行、决策、输入内容、附件/制品、MCP、技能与策略解析，并向下复用唯一的核心 Agent 循环、Provider 抽象、SQLite 会话、沙箱、统计、记忆与工作流基础设施。
 
 
 ## 项目结构
@@ -12,7 +12,6 @@ mothx/
 ├── agent/                       # 公共 SDK 类型（Agent、Provider、Builder）
 ├── bootstrap/                   # 将公共 SDK 接口接到内部实现
 ├── cmd/mothx/                   # CLI 入口与子命令
-├── desktop/                     # Electron 桌面客户端（纯 ACP 投影；已弃用）
 ├── native/                      # 主力桌面客户端：纯 Go MyGo 应用（纯 ACP 投影）
 ├── ui/                          # 内嵌到 Serve 的 Svelte Web UI
 ├── internal/
@@ -79,7 +78,7 @@ MothX 支持 6 种运行模式，共享同一套 Agent、Provider、Tools、Sess
 ### 0. 共享 Agent Runtime
 
 Agent Runtime 是入口层与 Agent Core 之间的唯一边界。TUI、CLI、WebUI/API、
-Desktop/ACP、微信/飞书、Cron、ESM 与 A2A 适配器只解码各自协议并投影事件，
+Native/ACP、微信/飞书、Cron、ESM 与 A2A 适配器只解码各自协议并投影事件，
 不拥有执行语义。
 
 - **构造**：生产代码只能通过 `SessionRuntime.BuildAgent`、`BuildTransientAgent`
@@ -503,7 +502,7 @@ A2A Master 模式通过 `--enable-a2a-master` 启用，加载 `a2a-list.json`
 ### 完整请求流程
 
 ```
-1. 用户输入 (来自 TUI / CLI / HTTP / Messaging / A2A / ACP stdio / Desktop)
+1. 用户输入 (来自 TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
    │
    ▼
 2. 输入层捕获

@@ -2,7 +2,7 @@
 
 ![MothX Architecture Overview](assets/image/architecture-en.webp)
 
-> All entry points (TUI, CLI, WebUI/Serve, Desktop/ACP, and messaging channels) feed one front-end-neutral Agent Runtime, which owns sessions, runs, decisions, input/content, attachments/artifacts, MCP, skills, and policy resolution, and reuses one core Agent loop plus the provider abstraction, SQLite sessions, sandbox, stats, memory, and workflow infrastructure.
+> All entry points (TUI, CLI, WebUI/Serve, Native/ACP, and messaging channels) feed one front-end-neutral Agent Runtime, which owns sessions, runs, decisions, input/content, attachments/artifacts, MCP, skills, and policy resolution, and reuses one core Agent loop plus the provider abstraction, SQLite sessions, sandbox, stats, memory, and workflow infrastructure.
 
 
 ## Project Structure
@@ -12,7 +12,6 @@ mothx/
 ├── agent/                       # Public SDK types (Agent, Provider, Builder)
 ├── bootstrap/                   # Public SDK wiring into internal implementations
 ├── cmd/mothx/                   # CLI entry point and subcommands
-├── desktop/                     # Electron desktop client (pure ACP projection; deprecated)
 ├── native/                      # Primary desktop client: pure-Go MyGo app (pure ACP projection)
 ├── ui/                          # Svelte Web UI embedded into Serve
 ├── internal/
@@ -81,7 +80,7 @@ and Session infrastructure:
 ### 0. Shared Agent Runtime
 
 The Agent Runtime is the single boundary between front ends and the Agent Core.
-TUI, CLI, WebUI/API, Desktop/ACP, WeChat/Feishu, Cron, ESM, and A2A adapters decode
+TUI, CLI, WebUI/API, Native/ACP, WeChat/Feishu, Cron, ESM, and A2A adapters decode
 their own protocol and project events; they do not own execution semantics.
 
 - **Construction:** `SessionRuntime.BuildAgent`, `BuildTransientAgent`, and
@@ -168,7 +167,7 @@ HTTP, messaging, A2A, stdio) and output target.
 #### Execution Flow
 
 ```
-User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio / Desktop)
+User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
     │
     ▼
 ┌───────────────┐
@@ -589,7 +588,7 @@ external applications can embed an Agent without depending on internal packages.
 
 ### 7. Shared Agent Runtime and Agent Loop
 
-All running modes (TUI, CLI, WebUI/Serve, Channels, A2A, ACP, Desktop) reuse the
+All running modes (TUI, CLI, WebUI/Serve, Channels, A2A, ACP) reuse the
 same Agent Runtime and Agent loop. Adapters differ only in protocol decoding and
 event projection. Resource ownership, run lifecycle, decisions, and policy live
 in the Runtime so behavior cannot drift between entry points.

@@ -45,33 +45,7 @@ go test ./internal/tools/
 
 # Run specific test
 go test -run TestReadTool ./internal/tools/
-
-# Run the local-only TUI Router end-to-end suite (not part of CI)
-go test -tags tui_router_e2e ./internal/tui/ -run 'RouterE2E' -v
 ```
-
-The `tui_router_e2e` suite starts a fake ACP worker as a child process and
-drives the production TUI → Runtime → Router → ACP path. It is intentionally
-behind a build tag, so `make test` and CI neither compile nor run it. Run it
-locally after changing Router lifecycle, TUI projection, or ACP worker code;
-add `-race` when investigating concurrent worker behavior.
-
-### Browser and Desktop end-to-end checks
-
-The Router surfaces have browser-level coverage as well:
-
-```bash
-# WebUI: a real browser drives the composer, picks a worker, and activates it.
-cd ui && npm run e2e          # includes e2e/router.smoke.mjs
-
-# Desktop: the real runtime binary is driven over ACP stdio.
-cd desktop && npm run build:runtime && npm run e2e:router
-```
-
-The WebUI smoke test runs a headless Chromium against the built UI and a fake
-host, so it needs `npm run build` first. The Desktop round trip needs a runtime
-built from the current source, because it asserts the Router management
-projection that the host binary carries.
 
 ### Native desktop checks
 
@@ -96,7 +70,6 @@ mothx/
 ├── agent/                     # Public SDK types (Agent, Provider, Builder)
 ├── bootstrap/                 # Public SDK wiring into internal implementations
 ├── cmd/mothx/                 # CLI entry point and subcommands
-├── desktop/                   # Electron desktop client (pure ACP; deprecated)
 ├── native/                    # Primary desktop client: pure-Go MyGo app (pure ACP)
 ├── ui/                        # Svelte Web UI embedded into Serve
 ├── internal/
@@ -171,7 +144,7 @@ Production Agent construction and execution follow the shared Runtime boundary:
 - Use `DecisionService`/`DecisionRecord` for approvals and questions.
 - Put all SQL in `internal/dao`; use `internal/db` only for connection,
   transaction, and migration lifecycle.
-- Keep entry points thin: TUI, CLI, WebUI/API, Desktop/ACP, channels, Cron, ESM,
+- Keep entry points thin: TUI, CLI, WebUI/API, Native/ACP, channels, Cron, ESM,
   and A2A may decode protocols and render events, but not own sessions, run
   lifecycle, attachments, artifacts, or policy.
 - Run `go test ./internal/architecture` after moving production construction or
@@ -320,7 +293,6 @@ not covered by OpenAI Chat Completions or Anthropic Messages.
 
 ```bash
 make test
-make test-desktop     # Electron main/preload/renderer tests
 ```
 
 ### Run Tests for Specific Package
@@ -459,10 +431,6 @@ git push --tags
 # Build release packages
 make build-all
 ```
-
-### Desktop (deprecated)
-
-The Electron Desktop is a deprecated compatibility build, so its `desktop/package.json` version is not bumped on ordinary releases. If a manual Desktop build is cut, bump its version first; once a full release cycle ships with no Desktop assets, remove `desktop/`.
 
 ### Publish to npm
 
