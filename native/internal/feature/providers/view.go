@@ -118,7 +118,7 @@ func (p *Panel) defaultsCard(h host.Base, c *ui.Context, pal kit.Palette) {
 		}
 		previousProvider := p.DefaultsProvider
 		ui.Column(c).Gap(10).Children(func() {
-			p.labeledSelect(c, pal, "provider-default-provider", "默认供应商", providers, &p.DefaultsProvider)
+			p.labeledCombobox(c, pal, "provider-default-provider", "默认供应商", providers, &p.DefaultsProvider)
 			if p.DefaultsProvider != previousProvider {
 				p.DefaultsModel = DefaultModelFor(p.Catalog, p.DefaultsProvider, "")
 			}
@@ -127,7 +127,7 @@ func (p *Panel) defaultsCard(h host.Base, c *ui.Context, pal kit.Palette) {
 			if len(models) > 0 {
 				effective := DefaultModelFor(p.Catalog, p.DefaultsProvider, p.DefaultsModel)
 				p.DefaultsModel = effective
-				p.labeledSelect(c, pal, "provider-default-model", "默认模型", models, &p.DefaultsModel)
+				p.labeledCombobox(c, pal, "provider-default-model", "默认模型", models, &p.DefaultsModel)
 			} else {
 				p.DefaultsModel = ""
 				ui.Text(c, i18n.T("所选供应商在模型目录中没有可用模型。")).FontSize(10.5).TextColor(pal.T.Warning)
@@ -147,6 +147,16 @@ func (p *Panel) defaultsCard(h host.Base, c *ui.Context, pal kit.Palette) {
 }
 
 func (p *Panel) labeledSelect(c *ui.Context, pal kit.Palette, key, label string, options []string, value *string) {
+	p.labeledChoice(c, pal, key, label, options, value, false)
+}
+
+// labeledCombobox is a searchable select: typing filters the options, which
+// matters for long provider and model lists.
+func (p *Panel) labeledCombobox(c *ui.Context, pal kit.Palette, key, label string, options []string, value *string) {
+	p.labeledChoice(c, pal, key, label, options, value, true)
+}
+
+func (p *Panel) labeledChoice(c *ui.Context, pal kit.Palette, key, label string, options []string, value *string, searchable bool) {
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		if len(options) == 0 {
@@ -155,6 +165,11 @@ func (p *Panel) labeledSelect(c *ui.Context, pal kit.Palette, key, label string,
 		}
 		if value != nil && *value != "" {
 			options = SelectOptions(*value, options)
+		}
+		if searchable {
+			ui.Combobox(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
+				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)
+			return
 		}
 		ui.Select(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
 			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)

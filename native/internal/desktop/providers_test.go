@@ -427,6 +427,40 @@ func TestProviderPanelHeadlessRendersCatalogEditorAndModels(t *testing.T) {
 	}
 }
 
+func TestProviderDefaultSelectsFilterByTyping(t *testing.T) {
+	a := providerTestApp(t, fullProviderFeatures())
+	tt := ui.NewTester(a.view, 1180, 900)
+
+	// The label names the combobox, which sits just below it. A plain select
+	// has no text field, so typing could not change the value.
+	focus := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("field label %q not found: %q", label, tt.Texts())
+		}
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H+20)
+		if !tt.Focused(label) {
+			t.Fatalf("field %q did not take the keyboard focus", label)
+		}
+	}
+
+	focus("默认供应商")
+	tt.Type("lo")
+	tt.Key(0, ui.KeyEnter)
+	if a.providers.DefaultsProvider != "local" {
+		t.Fatalf("default provider = %q after searching for local", a.providers.DefaultsProvider)
+	}
+
+	// The model field follows the provider and is searchable too.
+	focus("默认模型")
+	tt.Type("local-model")
+	tt.Key(0, ui.KeyEnter)
+	if a.providers.DefaultsModel != "local-model" {
+		t.Fatalf("default model = %q after searching", a.providers.DefaultsModel)
+	}
+}
+
 func TestProviderDeleteRequiresNativeConfirmationAndBlocksDefault(t *testing.T) {
 	a := providerTestApp(t, fullProviderFeatures())
 	a.providers.Draft.IsDefault = true
