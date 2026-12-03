@@ -47,8 +47,9 @@ var (
 	// workspace chase the sidebar instead of following it, and a queued toggle
 	// would appear to wait for the previous motion. Colors is set only to
 	// select properties explicitly — MyGo animates all of them when none is
-	// chosen — and the page itself paints no colors. Enter still moves and
-	// fades the whole surface.
+	// chosen — and the page itself paints no colors. surfaceHost fills Enter
+	// and Exit each frame: Enter moves and fades the surface in, and Exit keeps
+	// a copy of the outgoing page alive so it leaves instead of vanishing.
 	nativeSurfaceTransition = ui.ElementTransition{
 		Animation: &nativeSurfaceAnimation,
 		Colors:    true,
@@ -188,6 +189,10 @@ func (a *nativeApp) surfaceHost(c *ui.Context, p palette) {
 	host.Children(func() {
 		transition := nativeSurfaceTransition
 		transition.Enter = enter
+		// The page itself must carry Exit for MyGo to keep a copy of it
+		// going: ChildExit only overrides where that copy goes once one
+		// exists, so without this the old surface is dropped in place.
+		transition.Exit = &exit
 		page := ui.Column(c).Key(a.surfaceKey).Absolute().Fill()
 		page.Transition(transition)
 		page.Children(func() { a.renderSurface(c, p) })

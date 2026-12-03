@@ -95,7 +95,7 @@ func (a *nativeApp) sidebarRail(c *ui.Context, p palette) {
 		a.railButton(c, p, "appearance", a.appearanceIcon(), "切换外观", false, func() { a.toggleTheme() })
 		a.railButton(c, p, "expand", iconPanelLeft, "展开侧栏", false, func() { a.sidebar = true })
 		ui.Row(c).Height(22).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.connectionDotColor(p))
+			a.connectionDot(c, p)
 		})
 	})
 }
@@ -397,6 +397,17 @@ func (a *nativeApp) sidebarFooter(c *ui.Context, p palette) {
 		iconButton(c, p, iconGlobe, "切换语言", 14, func() { a.toggleLocale() })
 		iconButton(c, p, a.appearanceIcon(), "切换外观", 14, func() { a.toggleTheme() })
 		iconButton(c, p, iconPanelLeft, "收起侧栏", 14, func() { a.sidebar = false })
+		a.connectionDot(c, p)
+	})
+}
+
+// connectionDot draws the connection indicator with its canonical state on
+// hover, so the tiny light is not the only way to read it. The padded box keeps
+// the pointer target comfortable while the 6 DIP light stays visually small.
+func (a *nativeApp) connectionDot(c *ui.Context, p palette) {
+	dot := ui.Box(c).Size(14, 14).Justify(ui.Center).AlignItems(ui.Center)
+	dot.Tooltip(a.connectionLabel())
+	dot.Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Background(a.connectionDotColor(p))
 	})
 }

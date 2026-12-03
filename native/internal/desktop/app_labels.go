@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 )
 
 func (a *nativeApp) connectionLabel() string {
@@ -59,7 +60,10 @@ func (a *nativeApp) usageCacheSummary() (label, detail string) {
 		return "", ""
 	}
 	label = fmt.Sprintf("%s %d%%", T("缓存"), percent)
-	detail = fmt.Sprintf("%s%d · %s%d · %s%d",
-		T("命中"), cache.CacheRead, T("写入"), cache.CacheWrite, T("输入总量"), cache.TotalInputTokens)
+	detail = strings.NewReplacer(
+		"{read}", fmt.Sprint(cache.CacheRead),
+		"{write}", fmt.Sprint(cache.CacheWrite),
+		"{total}", fmt.Sprint(cache.TotalInputTokens),
+	).Replace(T("提示词缓存：命中 {read} · 写入 {write} · 输入总量 {total}"))
 	return label, detail
 }

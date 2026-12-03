@@ -93,7 +93,7 @@ func TestEnglishDefaultSessionTitleIsLocalized(t *testing.T) {
 	}
 }
 
-func TestHeaderOwnsTheUsageProjection(t *testing.T) {
+func TestComposerOwnsTheUsageProjection(t *testing.T) {
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
 	a := testApp()
@@ -111,14 +111,23 @@ func TestHeaderOwnsTheUsageProjection(t *testing.T) {
 			t.Fatalf("bottom status bar is still rendered: %q", tt.Texts())
 		}
 	}
-	if !textPresent(tt, "5000 / 100000 (5%)") {
-		t.Fatalf("header usage projection missing: %q", tt.Texts())
+	if textPresent(tt, "5000 / 100000 (5%)") {
+		t.Fatalf("context usage still takes header room: %q", tt.Texts())
+	}
+	if !textPresent(tt, "5.0k tokens") {
+		t.Fatalf("composer token projection missing: %q", tt.Texts())
+	}
+	if !textPresent(tt, "cache 10%") {
+		t.Fatalf("composer cache hit-rate projection missing: %q", tt.Texts())
+	}
+	if !textPresent(tt, "·") {
+		t.Fatalf("composer usage separator missing: %q", tt.Texts())
 	}
 	label, detail := a.usageCacheSummary()
 	if label != "cache 10%" {
 		t.Fatalf("cache label = %q, want cache 10%%", label)
 	}
-	if !strings.Contains(detail, "100") || !strings.Contains(detail, "1000") {
+	if detail != "Prompt cache: 100 hit · 0 written · 1000 input tokens" {
 		t.Fatalf("cache detail = %q", detail)
 	}
 }

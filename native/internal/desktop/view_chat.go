@@ -36,12 +36,6 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 			}
 		})
 		ui.Spacer(c)
-		if a.usageLabel() != "" {
-			usage := ui.Text(c, a.usageLabel()).FontSize(10).TextColor(p.T.TextMuted).Margin(0, 8, 0, 4)
-			if _, detail := a.usageCacheSummary(); detail != "" {
-				usage.Tooltip(detail)
-			}
-		}
 		if plan := a.activePlanMessage(); plan != nil {
 			a.planSummaryButton(c, p, plan)
 		}

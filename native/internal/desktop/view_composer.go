@@ -114,8 +114,24 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 					ui.Text(c, T("Enter 发送 · Shift + Enter 换行")).FontSize(9.5).
 						TextColor(p.T.TextMuted).Grow(1)
 				}
-				if a.usageUsed > 0 && a.usageSize > 0 {
-					ui.Textf(c, "%s tokens", humanCount(a.usageUsed)).FontSize(9.5).TextColor(p.T.TextMuted)
+				cacheLabel, cacheDetail := a.usageCacheSummary()
+				hasTokens := a.usageUsed > 0
+				if hasTokens {
+					tokens := ui.Textf(c, "%s tokens", humanCount(a.usageUsed)).FontSize(9.5).TextColor(p.T.TextMuted)
+					// The header used to spell out the context limit and price; they now
+					// live on the compact usage text instead of taking permanent room.
+					if detail := a.usageLabel(); detail != "" {
+						tokens.Tooltip(detail)
+					}
+				}
+				if cacheLabel != "" {
+					if hasTokens {
+						ui.Text(c, "·").FontSize(9.5).TextColor(p.T.TextMuted).Margin(0, 4, 0, 4)
+					}
+					cache := ui.Text(c, cacheLabel).FontSize(9.5).TextColor(p.T.TextMuted)
+					if cacheDetail != "" {
+						cache.Tooltip(cacheDetail)
+					}
 				}
 			})
 		})
