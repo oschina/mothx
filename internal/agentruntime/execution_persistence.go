@@ -167,6 +167,7 @@ func (r *ExecutionRuntime) beginDurableWithStart(parent context.Context, run Dur
 	if err != nil {
 		return nil, err
 	}
+	r.startFileEffectBaseline(run)
 	if leaseStore, ok := store.(interface{ LeaseLost(string) <-chan struct{} }); ok {
 		r.mu.Lock()
 		done := r.done
@@ -472,8 +473,12 @@ func (r *ExecutionRuntime) FinishDurable(runID string, state RunState, message s
 		return fmt.Errorf("execution terminal state is invalid: %s", state)
 	}
 	r.transitionMu.Lock()
-	defer r.transitionMu.Unlock()
-	return r.finishDurableLocked(runID, state, message, event)
+	err := r.finishDurableLocked(runID, state, message, event)
+	r.transitionMu.Unlock()
+	if err == nil {
+		r.completeFileEffects(runID)
+	}
+	return err
 }
 
 // FinishDurableWithRetry keeps the execution lease and local registration

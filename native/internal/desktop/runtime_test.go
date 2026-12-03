@@ -1,11 +1,36 @@
 package desktop
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestRepoExecutableCandidateAcceptsPlatformSuffix(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "mothx")
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(base+".exe", []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := repoExecutableCandidate(base); got != base+".exe" {
+			t.Fatalf("Windows repo fallback = %q, want %q", got, base+".exe")
+		}
+	} else {
+		if err := os.WriteFile(base, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := repoExecutableCandidate(base); got != base {
+			t.Fatalf("repo fallback = %q, want %q", got, base)
+		}
+	}
+	if got := repoExecutableCandidate(filepath.Join(dir, "missing")); got != "" {
+		t.Fatalf("missing repo binary resolved to %q", got)
+	}
+}
 
 func TestParseLaunchBinaryArg(t *testing.T) {
 	cases := []struct {

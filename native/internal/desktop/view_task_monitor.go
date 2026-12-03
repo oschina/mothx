@@ -1,0 +1,524 @@
+package desktop
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
+)
+
+// nativeTaskMonitorWidth is the right dock's fixed width; the host springs
+// between it and zero exactly like the shell sidebar.
+const nativeTaskMonitorWidth float32 = 320
+
+// taskMonitorHost mirrors sidebarHost: a keyed column whose width springs
+// between 0 and the dock width. The panel is a fixed-width absolute child so
+// the spring clips it instead of reflowing its rows.
+func (a *nativeApp) taskMonitorHost(c *ui.Context, p palette) {
+	target := float32(0)
+	border := float32(0)
+	if a.taskMonitor {
+		target = nativeTaskMonitorWidth
+		border = 1
+	}
+	host := ui.Column(c).Key("shell-task-monitor").FillHeight().ClipX().
+		Background(p.Sidebar).BorderWidth(0, 0, 0, border).BorderColor(p.T.Border)
+	host.Width(host.AnimateTo("width", target, nativeSidebarAnimation))
+	host.Children(func() {
+		if !a.taskMonitor {
+			return
+		}
+		panel := ui.Column(c).Key("shell-task-monitor-panel").
+			Absolute().Right(0).Top(0).Bottom(0).Width(nativeTaskMonitorWidth)
+		panel.Transition(nativeSidebarContentTransition)
+		panel.Children(func() { a.taskMonitorView(c, p) })
+	})
+}
+
+func (a *nativeApp) taskMonitorView(c *ui.Context, p palette) {
+	ui.Column(c).Width(nativeTaskMonitorWidth).FillHeight().Background(p.Sidebar).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(10, 12, 8, 14).Children(func() {
+			ui.Text(c, T("任务监控")).FontSize(12).FontWeight(650).TextColor(p.T.Text).SingleLine().Grow(1)
+			iconButton(c, p, iconRefresh, "刷新监控数据", 13, func() { a.refreshTaskMonitorCatalogs() })
+			iconButton(c, p, iconPanelRight, "隐藏任务监控", 13, func() { a.toggleTaskMonitor() })
+		})
+		ui.Box(c).Height(1).Background(p.T.Border)
+		ui.Scroll(c).Grow(1).Padding(8, 14, 24, 14).Children(func() {
+			a.taskMonitorSummary(c, p)
+			a.taskMonitorConversationDigest(c, p)
+			a.taskMonitorEnvironment(c, p)
+			a.taskMonitorSubagentSection(c, p)
+			a.taskMonitorProcessSection(c, p)
+			a.taskMonitorCatalogSection(c, p)
+			a.taskMonitorArtifactSection(c, p)
+			a.taskMonitorWebSection(c, p)
+			a.taskMonitorSourceSection(c, p)
+		})
+	})
+}
+
+func (a *nativeApp) taskMonitorSummary(c *ui.Context, p palette) {
+	ui.Column(c).Padding(14, 16, 14, 16).Radius(14).Background(p.T.Surface).Border(1, p.T.Border).Gap(8).Children(func() {
+		title := a.sessionTitle()
+		if title == "" {
+			title = T("未命名会话")
+		}
+		ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(p.T.Text).SingleLine()
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			if a.running {
+				statusPill(c, p, "running")
+			} else {
+				badge(c, p, "空闲")
+			}
+			if a.mode != "" {
+				badge(c, p, a.mode)
+			}
+			if a.modelLabel != "" {
+				ui.Text(c, a.modelLabel).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+			}
+		})
+		if a.usageSize > 0 {
+			line := Tf("上下文 %d / %d", a.usageUsed, a.usageSize)
+			if a.usageCost > 0 {
+				line += " · " + Tf("费用 %.4f %s", a.usageCost, a.usageCurrency)
+			}
+			ui.Text(c, line).FontSize(10).TextColor(p.T.TextMuted).SingleLine()
+		}
+	})
+}
+
+// taskMonitorConversationDigest 渲染"对话摘要"悬浮卡：平时收起为一行最新
+// AI 摘要；鼠标悬浮时弹簧展开为最近三轮「我/AI」对照，帮助在同一会话里快速
+// 找回上下文与区分双方发言。纯会话内容投影，不产生新状态。
+func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
+	turns := a.conversationDigest(3)
+	card := ui.Column(c).Key("tm-digest").Radius(12).Background(p.T.Surface).Border(1, p.T.Border).ClipY().Gap(6)
+	target := float32(58)
+	if card.Hovered() {
+		target = float32(58 + len(turns)*52)
+	}
+	card.Height(card.AnimateTo("digest-height", target, nativeSidebarAnimation))
+	card.Children(func() {
+		hovered := card.Hovered()
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(12, 14, 4, 14).Children(func() {
+			ui.Icon(c, iconChat).FontSize(13).TextColor(p.T.Accent)
+			ui.Text(c, T("对话摘要")).FontSize(11).FontWeight(650).TextColor(p.T.Text).Grow(1)
+			hint := T("悬停展开")
+			if hovered {
+				hint = T("最近三轮")
+			}
+			ui.Text(c, hint).FontSize(9).TextColor(p.T.TextMuted.Alpha(0.85))
+		})
+		if len(turns) == 0 {
+			ui.Text(c, T("暂无对话内容")).FontSize(10).TextColor(p.T.TextMuted).Padding(0, 12, 8, 12)
+			return
+		}
+		if !hovered {
+			last := turns[len(turns)-1]
+			line := last.Assistant
+			if line == "" {
+				line = last.User
+			}
+			ui.Text(c, line).FontSize(10).TextColor(p.T.TextMuted).SingleLine().Padding(0, 14, 12, 14)
+			return
+		}
+		ui.Column(c).Padding(0, 10, 12, 10).Gap(5).Children(func() {
+			for _, turn := range turns {
+				turn := turn
+				// 每一轮是可点击的锚点：点击把转录滚到该轮用户消息所在行。
+				b := ui.ButtonBase(c.Key("digest-dock-jump:" + turn.UserID)).Padding(3, 5).Radius(7).Gap(2)
+				if b.Hovered() {
+					b.Background(p.Hover)
+				}
+				b.Children(func() {
+					ui.Column(c).Gap(1).Children(func() {
+						ui.Row(c).AlignItems(ui.Start).Gap(7).Children(func() {
+							ui.Box(c).Padding(1, 5).Radius(5).Background(p.Active).Children(func() {
+								ui.Text(c, T("我")).FontSize(8.5).FontWeight(700).TextColor(p.T.Accent)
+							})
+							ui.Text(c, turn.User).FontSize(10).TextColor(p.T.Text).SingleLine().Grow(1)
+						})
+						if turn.Assistant != "" {
+							ui.Row(c).AlignItems(ui.Start).Gap(7).Children(func() {
+								ui.Box(c).Padding(1, 5).Radius(5).Background(p.OkBg).Children(func() {
+									ui.Text(c, "AI").FontSize(8.5).FontWeight(700).TextColor(p.T.Success)
+								})
+								ui.Text(c, turn.Assistant).FontSize(10).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+							})
+						}
+					})
+				})
+				b.Label(T("跳转到该轮开始")).Tooltip(T("跳转到该轮开始"))
+				if b.Clicked() {
+					a.jumpToDigestTurn(turn.UserID)
+				}
+			}
+		})
+	})
+}
+
+func (a *nativeApp) taskMonitorEnvironment(c *ui.Context, p palette) {
+	taskMonitorSectionHeader(c, p, "环境信息")
+	cwd := a.cwd
+	if cwd == "" {
+		cwd = a.workspace
+	}
+	if cwd == "" {
+		taskMonitorEmpty(c, p, "暂无环境信息")
+		return
+	}
+	a.taskMonitorRow(c, p, "tm-env-cwd", iconFolder, p.T.TextMuted, cwd, "", "", p.T.TextMuted, cwd, nil)
+	if a.mode != "" {
+		a.taskMonitorRow(c, p, "tm-env-mode", iconSliders, p.T.TextMuted, T("模式")+" · "+a.mode, "", "", p.T.TextMuted, a.mode, nil)
+	}
+	if a.modelLabel != "" {
+		a.taskMonitorRow(c, p, "tm-env-model", iconCpu, p.T.TextMuted, T("模型")+" · "+a.modelLabel, "", "", p.T.TextMuted, a.modelLabel, nil)
+	}
+	state := T("空闲")
+	if a.running {
+		state = T("正在此进程执行")
+	}
+	a.taskMonitorRow(c, p, "tm-env-run", iconServer, p.T.TextMuted, T("执行状态")+" · "+state, "", "", p.T.TextMuted, state, nil)
+}
+
+func (a *nativeApp) taskMonitorSubagentSection(c *ui.Context, p palette) {
+	if !a.subagentCapable() {
+		return
+	}
+	taskMonitorSectionHeader(c, p, "子智能体")
+	agents := a.taskMonitorSubagents()
+	if len(agents) == 0 {
+		taskMonitorEmpty(c, p, "暂无子智能体")
+		return
+	}
+	for i, ag := range agents {
+		name := ag.MemberDisplayName
+		if name == "" {
+			name = ag.AgentID
+		}
+		if ag.MemberRole != "" {
+			name += " · " + ag.MemberRole
+		}
+		status := ag.Status
+		if status == "started" || ag.Active {
+			status = "in_progress"
+		}
+		agentID := ag.AgentID
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-agent:%s:%d", agentID, i), iconUsers, p.T.Accent, name, status, "", p.T.TextMuted, name, func() {
+			a.openSubagentPanelFor(agentID)
+		})
+	}
+}
+
+func (a *nativeApp) taskMonitorProcessSection(c *ui.Context, p palette) {
+	taskMonitorSectionHeader(c, p, "后台进程")
+	procs := a.taskMonitorProcesses()
+	if len(procs) == 0 {
+		taskMonitorEmpty(c, p, "暂无后台进程")
+		return
+	}
+	shown := procs
+	if !a.taskMonitorProcsExpanded && len(shown) > 6 {
+		shown = shown[len(shown)-6:]
+	}
+	for i, m := range shown {
+		text := strings.TrimPrefix(m.ToolTitle, "bash: ")
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-proc:%s:%d", m.ToolID, i), iconTerminal, p.T.TextMuted, text, m.ToolStatus, "", p.T.TextMuted, m.ToolTitle, nil)
+	}
+	if len(procs) > 6 {
+		label := Tf("查看更多 (%d)", len(procs)-6)
+		if a.taskMonitorProcsExpanded {
+			label = T("收起")
+		}
+		b := ui.ButtonBase(c.Key("tm-procs-more")).Height(24).Padding(2, 8).Radius(6)
+		if b.Hovered() {
+			b.Background(p.Hover)
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(10.5).TextColor(p.T.TextMuted)
+		})
+		if b.Clicked() {
+			a.taskMonitorProcsExpanded = !a.taskMonitorProcsExpanded
+		}
+	}
+}
+
+func (a *nativeApp) taskMonitorCatalogSection(c *ui.Context, p palette) {
+	skills := a.featureEnabled("manageSkills")
+	mcp := a.featureEnabled("manageMcp")
+	if !skills && !mcp {
+		return
+	}
+	taskMonitorSectionHeader(c, p, "技能与 MCP")
+	cats := a.taskMonitorCatalogs
+	if cats.SessionID != a.currentSession {
+		taskMonitorEmpty(c, p, "正在读取…")
+		return
+	}
+	if cats.Err != "" {
+		ui.Text(c, T("读取监控数据失败：")+cats.Err).FontSize(10).TextColor(p.T.Danger).Padding(4, 8, 6, 8).LineHeight(1.35)
+	}
+	count := 0
+	if skills {
+		for i, s := range cats.Skills {
+			trail, color := T("已停用"), p.T.TextMuted
+			if s.Enabled == nil || *s.Enabled {
+				trail, color = T("已启用"), p.T.Success
+			}
+			a.taskMonitorRow(c, p, fmt.Sprintf("tm-skill:%s:%d", s.Name, i), iconZap, p.T.TextMuted, s.Name, "", trail, color, s.Name, nil)
+			count++
+		}
+	}
+	if mcp {
+		for i, s := range cats.Servers {
+			a.taskMonitorRow(c, p, fmt.Sprintf("tm-mcp:%s:%d", s.Name, i), iconServer, p.T.TextMuted, s.Name, "", "MCP", p.T.TextMuted, s.Name, nil)
+			count++
+		}
+	}
+	if count == 0 && cats.Err == "" {
+		taskMonitorEmpty(c, p, "暂无技能与 MCP")
+	}
+}
+
+func (a *nativeApp) taskMonitorArtifactSection(c *ui.Context, p palette) {
+	taskMonitorSectionHeader(c, p, "产出")
+	arts := a.taskMonitorArtifacts()
+	files := a.taskMonitorOutputFiles()
+	if len(arts) == 0 && len(files) == 0 {
+		taskMonitorEmpty(c, p, "暂无产出")
+		ui.Text(c, T("运行中先显示工具写出的文件；运行结束后 Runtime 台账补全所有新增/修改/删除文件（含 shell 生成）。")).
+			FontSize(9.5).TextColor(p.T.TextMuted).Padding(0, 8, 6, 8).LineHeight(1.45)
+		return
+	}
+	if len(arts) > 0 {
+		taskMonitorSubLabel(c, p, "制品")
+	}
+	for i, m := range arts {
+		icon, color := taskMonitorFileIcon(p, m.Filename, m.MediaType)
+		trail := ""
+		if m.ArtifactSize > 0 {
+			trail = humanBytes(int64(m.ArtifactSize))
+		}
+		msg := m
+		var action func()
+		if !m.ArtifactFromToolCall {
+			action = func() { a.openArtifactPreview(msg) }
+		}
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-artifact:%s:%d", m.ArtifactID, i), icon, color, m.Filename, "", trail, p.T.TextMuted, m.Filename, action)
+	}
+	if len(files) > 0 {
+		taskMonitorSubLabel(c, p, "文件变更")
+	}
+	for i, file := range files {
+		icon, color := taskMonitorFileIcon(p, file.Path, "")
+		trail, trailColor := "", p.T.TextMuted
+		status := file.Status
+		if file.Change != "" {
+			status = ""
+			trail, trailColor = taskMonitorChangeLabel(p, file.Change)
+		}
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-file:%d:%s", i, file.Path), icon, color, filepath.Base(file.Path), status, trail, trailColor, file.Path, nil)
+	}
+}
+
+// taskMonitorChangeLabel 把台账效果枚举投影为带状态色的尾标。
+func taskMonitorChangeLabel(p palette, change string) (string, ui.Color) {
+	switch change {
+	case "added":
+		return T("新增文件"), p.T.Success
+	case "modified":
+		return T("修改文件"), p.T.Warning
+	case "deleted":
+		return T("删除文件"), p.T.Danger
+	default:
+		return change, p.T.TextMuted
+	}
+}
+
+func taskMonitorSubLabel(c *ui.Context, p palette, text string) {
+	ui.Text(c, T(text)).FontSize(9.5).FontWeight(600).LetterSpacing(0.4).
+		TextColor(p.T.TextMuted).Padding(8, 10, 4, 10)
+}
+
+// taskMonitorFileIcon gives each produced content type its own mark and color.
+func taskMonitorFileIcon(p palette, name, mediaType string) (*ui.SVG, ui.Color) {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch {
+	case strings.HasPrefix(mediaType, "image/"), ext == ".png", ext == ".jpg", ext == ".jpeg", ext == ".gif", ext == ".webp", ext == ".svg", ext == ".bmp":
+		return iconImage, p.T.Success
+	case ext == ".md", ext == ".markdown", ext == ".txt":
+		return iconDoc, p.T.Accent
+	case ext == ".doc", ext == ".docx":
+		return iconDoc, p.T.AccentHover
+	case ext == ".pdf":
+		return iconFile, p.T.Danger
+	case ext == ".xls", ext == ".xlsx", ext == ".csv":
+		return iconList, p.T.Success
+	case ext == ".ppt", ext == ".pptx":
+		return iconSpark, p.T.Warning
+	case ext == ".zip", ext == ".tar", ext == ".gz", ext == ".7z", ext == ".rar":
+		return iconFolder, p.T.Warning
+	case ext == ".py", ext == ".sh", ext == ".js", ext == ".ts", ext == ".go", ext == ".java", ext == ".rs":
+		return iconTerminal, p.T.TextMuted
+	default:
+		return iconFile, p.T.TextMuted
+	}
+}
+
+func (a *nativeApp) taskMonitorWebSection(c *ui.Context, p palette) {
+	taskMonitorSectionHeader(c, p, "网页查阅")
+	webs := a.taskMonitorWebPages()
+	if len(webs) == 0 {
+		taskMonitorEmpty(c, p, "暂无网页查阅")
+		return
+	}
+	for i, m := range webs {
+		target := taskMonitorWebTarget(m)
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-web:%s:%d", m.ToolID, i), iconGlobe, p.T.TextMuted, target, m.ToolStatus, "", p.T.TextMuted, m.ToolTitle, nil)
+	}
+}
+
+func (a *nativeApp) taskMonitorSourceSection(c *ui.Context, p palette) {
+	if !a.featureEnabled("attachmentList") {
+		return
+	}
+	taskMonitorSectionHeader(c, p, "来源")
+	cats := a.taskMonitorCatalogs
+	if cats.SessionID != a.currentSession {
+		taskMonitorEmpty(c, p, "正在读取…")
+		return
+	}
+	if len(cats.Sources) == 0 {
+		taskMonitorEmpty(c, p, "暂无来源")
+		return
+	}
+	for i, s := range cats.Sources {
+		icon, color := iconFile, p.T.TextMuted
+		if strings.HasPrefix(s.MediaType, "image/") {
+			icon, color = iconImage, p.T.Success
+		} else if strings.HasPrefix(s.MediaType, "text/") {
+			icon, color = iconDoc, p.T.TextMuted
+		}
+		trail := ""
+		if s.Size > 0 {
+			trail = humanBytes(int64(s.Size))
+		}
+		a.taskMonitorRow(c, p, fmt.Sprintf("tm-source:%s:%d", s.AttachmentID, i), icon, color, s.Filename, "", trail, p.T.TextMuted, s.Filename, nil)
+	}
+}
+
+func taskMonitorEmpty(c *ui.Context, p palette, text string) {
+	ui.Text(c, T(text)).FontSize(10.5).TextColor(p.T.TextMuted).Padding(6, 10, 10, 10)
+}
+
+func taskMonitorStatusIcon(c *ui.Context, p palette, status string) {
+	switch status {
+	case "completed":
+		ui.Icon(c, iconCheck).FontSize(12).TextColor(p.T.Success)
+	case "failed":
+		ui.Icon(c, iconAlert).FontSize(12).TextColor(p.T.Danger)
+	case "cancelled":
+		ui.Icon(c, iconX).FontSize(12).TextColor(p.T.TextMuted)
+	default:
+		ui.Icon(c, iconClock).FontSize(12).TextColor(p.T.Warning)
+	}
+}
+
+// taskMonitorRow mirrors sessionRow: an icon chip, one ellipsized line, an
+// optional trailing status icon or label. Rows without an action stay plain
+// rows so they never offer a click affordance they cannot honor.
+func (a *nativeApp) taskMonitorRow(c *ui.Context, p palette, key string, icon *ui.SVG, iconColor ui.Color, text, status, trail string, trailColor ui.Color, tooltip string, action func()) {
+	children := func() {
+		ui.Row(c).Width(22).Height(22).Radius(6).Background(p.Chip).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon).FontSize(12).TextColor(iconColor)
+		})
+		ui.Text(c, text).FontSize(11.5).TextColor(p.T.Text).SingleLine().Grow(1)
+		if status != "" {
+			taskMonitorStatusIcon(c, p, status)
+		} else if trail != "" {
+			ui.Text(c, trail).FontSize(9.5).TextColor(trailColor).SingleLine()
+		}
+	}
+	if action == nil {
+		ui.Row(c).Height(32).Padding(6, 8).Radius(9).Gap(11).Margin(0, 0, 2, 0).AlignItems(ui.Center).Children(children)
+		return
+	}
+	b := ui.ButtonBase(c.Key(key)).Height(32).Padding(6, 8).Radius(9).Gap(11).Margin(0, 0, 2, 0).AlignItems(ui.Center)
+	if b.Hovered() {
+		b.Background(p.Hover)
+	}
+	b.Children(children)
+	b.Label(text).Tooltip(tooltip)
+	if b.Clicked() {
+		action()
+	}
+}
+
+// digestFloatingPanel 是对话区右侧的"提问小点轨"：每个我发给 AI 的消息渲染为
+// 一个独立小点（上下留间隔，整轨在会话右侧垂直居中），不展示 AI 内容；悬停某点
+// 在该点旁展开我的提问，点击小点把转录精确滚到该轮对话的开始。
+func (a *nativeApp) digestFloatingPanel(c *ui.Context, p palette) {
+	pips := a.conversationUserPips(12)
+	if len(pips) == 0 {
+		return
+	}
+	shadow := ui.RGBA(0, 0, 0, 0.18)
+	if a.dark {
+		shadow = ui.RGBA(0, 0, 0, 0.42)
+	}
+	ui.Overlay(c, func() {
+		rail := ui.Column(c).Key("digest-rail").Absolute().Right(12).TopPercent(50).
+			TranslatePercent(0, -50).Gap(10).AlignItems(ui.Center)
+		rail.Children(func() {
+			for _, pipTurn := range pips {
+				pipTurn := pipTurn
+				b := ui.ButtonBase(c.Key("digest-pip:" + pipTurn.UserID)).Size(18, 18).Radius(9).
+					Justify(ui.Center).AlignItems(ui.Center)
+				hovered := b.Hovered()
+				if hovered {
+					b.Background(p.Active)
+				}
+				b.Children(func() {
+					color := p.T.TextMuted.Alpha(0.55)
+					size := float32(10)
+					if hovered {
+						color = p.T.Accent
+						size = 12
+					}
+					ui.Box(c).Width(size).Height(size).Radius(size / 2).Background(color)
+				})
+				b.Label(pipTurn.User).Tooltip(T("悬停查看我发给 AI 的内容"))
+				if hovered && pipTurn.User != "" {
+					// 展开锚定在悬浮点左侧并纵向居中于该点，只显示我的提问内容。
+					ui.Column(c).Key("digest-peek:" + pipTurn.UserID).Absolute().Right(24).TopPercent(50).
+						TranslatePercent(0, -50).Width(240).Padding(10, 12).Gap(4).Radius(10).
+						Background(p.Composer).Border(1, p.T.Border).
+						Shadow(0, 10, 28, 0, shadow).
+						Material(kit.PopupSurface(c, p.Composer)).
+						HitTest(func(x, y float32, r ui.Rect) bool { return false }).
+						Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Icon(c, iconChat).FontSize(11).TextColor(p.T.Accent)
+							ui.Text(c, T("我发给 AI 的内容")).FontSize(9.5).FontWeight(650).TextColor(p.T.TextMuted)
+						})
+						ui.Text(c, pipTurn.User).FontSize(11).TextColor(p.T.Text).LineHeight(1.45).MaxLines(4)
+						ui.Text(c, T("点击跳转到该轮")).FontSize(9).TextColor(p.T.TextMuted.Alpha(0.8))
+					})
+				}
+				if b.Clicked() {
+					a.jumpToDigestTurn(pipTurn.UserID)
+				}
+			}
+		})
+	})
+}
+
+// taskMonitorSectionHeader 是任务监控 dock 的专用分区标题：比侧栏分区更宽松的
+// 上下留白，让监控卡片之间有呼吸感。
+func taskMonitorSectionHeader(c *ui.Context, p palette, title string) {
+	ui.Row(c).AlignItems(ui.Center).Height(30).Padding(14, 8, 6, 8).Children(func() {
+		ui.Text(c, T(title)).FontSize(11).FontWeight(650).LetterSpacing(0.4).TextColor(p.T.TextMuted)
+	})
+}

@@ -302,6 +302,9 @@ func (a *nativeApp) finishSessionLoad(sessionID string, res sessionResult, title
 		a.currentTitle = title
 	}
 	a.refreshSubagentRoster(sessionID)
+	if a.taskMonitor {
+		a.refreshTaskMonitorCatalogs()
+	}
 	a.settleWorktreeOpen()
 }
 

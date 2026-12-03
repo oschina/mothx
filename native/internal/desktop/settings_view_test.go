@@ -283,7 +283,7 @@ func TestSettingsRuntimePageShowsLaunchTimeSelection(t *testing.T) {
 	a.settingsTab = "runtime"
 
 	tt := ui.NewTester(a.view, 860, 760)
-	for _, want := range []string{"当前解析的运行时", "解析来源", "MOTHX_BIN", abs, "选择 mothx 二进制"} {
+	for _, want := range []string{"解析的运行时", "解析来源", "MOTHX_BIN", abs, "选择 mothx 二进制"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("runtime page missing %q; texts = %q", want, tt.Texts())
 		}
@@ -406,7 +406,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsTab = "about"
 	tt.Frame()
-	for _, want := range []string{"About MothX Native", "Runtime binary", "Platform"} {
+	for _, want := range []string{"About & credits", "Runtime binary", "Platform"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("english about missing %q: %q", want, tt.Texts())
 		}
@@ -447,7 +447,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsTab = "runtime"
 	tt.Frame()
-	for _, want := range []string{"Restart connection", "Status"} {
+	for _, want := range []string{"Restart connection", "Connection"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("english runtime actions missing %q: %q", want, tt.Texts())
 		}

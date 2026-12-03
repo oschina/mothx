@@ -61,7 +61,7 @@ func (p *Panel) View(h host.Base, c *ui.Context, pal kit.Palette) {
 			area := ui.TextAreaBase(c.Key("memory-content"), &p.Content).
 				FontSize(12).LineHeight(1.45).Lines(10, 20).Padding(8, 10).
 				Placeholder(i18n.T("在这里记录希望 Agent 长期遵守的全局记忆…")).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 				Label("memory.md")
 			area.Disabled(p.Saving)
 
@@ -86,7 +86,7 @@ func (p *Panel) View(h host.Base, c *ui.Context, pal kit.Palette) {
 				if p.Saving {
 					kit.StatusPill(c, pal, "running")
 				}
-				save := ui.PrimaryButton(c.Key("memory-save"), i18n.T("保存记忆"))
+				save := kit.DarkButtonE(c, pal, "memory-save", i18n.T("保存记忆"))
 				save.Label(i18n.T("保存全局记忆")).Tooltip(i18n.T("通过 mothx/manage/memory/put 整体替换 memory.md"))
 				save.Disabled(p.Saving || p.Loading || over)
 				if save.Clicked() && !p.Saving && !p.Loading && !over {
@@ -125,7 +125,7 @@ func (p *Panel) errCard(h host.Base, c *ui.Context, pal kit.Palette, message str
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("memory-retry"), i18n.T("重试")).Label(i18n.T("重试加载全局记忆")).Clicked() {
+			if kit.PillButtonE(c, pal, "memory-retry", i18n.T("重试")).Label(i18n.T("重试加载全局记忆")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}

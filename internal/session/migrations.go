@@ -11,7 +11,7 @@ import (
 	"github.com/oschina/mothx/internal/dao"
 )
 
-const currentSchemaVersion = 58
+const currentSchemaVersion = 59
 
 type schemaMigration struct {
 	version int
@@ -935,6 +935,40 @@ var schemaMigrations = []schemaMigration{
 			}
 		}
 		return nil
+	}},
+	{version: 59, name: "create_session_file_effects", apply: func(tx *sql.Tx) error {
+		// 会话文件效果台账：Runtime 对会话 cwd 做 run 前后有界差分快照后记录的
+		// 新增/修改/删除文件，供监控面板"产出"做可追溯文件清单。只读追溯投影，
+		// 不是制品/附件记录，不参与交付链路；归属由应用层维护，不做物理外键/唯一约束。
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS session_file_effects (
+			-- 自增主键：行排序与取每路径最新行
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			-- 所属会话 ID
+			session_id TEXT NOT NULL DEFAULT '',
+			-- 产生该效果的 durable run ID
+			run_id TEXT NOT NULL DEFAULT '',
+			-- 相对会话 cwd 的文件路径（正斜杠）
+			path TEXT NOT NULL DEFAULT '',
+			-- 效果类型枚举：added=新增、modified=修改、deleted=删除
+			change TEXT NOT NULL DEFAULT '',
+			-- 快照观测字节数；deleted 行记 0
+			byte_size INTEGER NOT NULL DEFAULT 0,
+			-- 快照观测修改时间（Unix 纳秒）；deleted 行记 0
+			mtime_ns INTEGER NOT NULL DEFAULT 0,
+			-- 台账写入时间（RFC3339Nano 文本）
+			recorded_at TEXT NOT NULL DEFAULT ''
+		)`); err != nil {
+			return fmt.Errorf("create session file effects: %w", err)
+		}
+		// 会话级时间线索引：支撑按会话倒序限量读取
+		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_session_file_effects_session
+			ON session_file_effects(session_id, recorded_at)`); err != nil {
+			return fmt.Errorf("index session file effects by session: %w", err)
+		}
+		// run 级索引：支撑单 run 效果回放与测试
+		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_session_file_effects_run
+			ON session_file_effects(session_id, run_id)`)
+		return err
 	}},
 }
 

@@ -33,6 +33,7 @@ type nativePreferences struct {
 	HomeBackgroundPosition   string   `json:"homeBackgroundPosition,omitempty"`
 	RuntimeBinary            string   `json:"runtimeBinary,omitempty"`
 	Locale                   string   `json:"locale,omitempty"`
+	TaskMonitorVisible       *bool    `json:"taskMonitorVisible,omitempty"`
 	// LastWorkspace/RecentWorkspaces are picker conveniences only, matching
 	// Desktop's desktop-store boundary: the session cwd stays Runtime-owned
 	// and a remembered directory never becomes a session fallback.
@@ -111,6 +112,7 @@ func (a *nativeApp) saveNativePreferences() {
 		HomeBackgroundPosition:   a.home.backgroundPosition,
 		RuntimeBinary:            runtimeBinaryPreference,
 		Locale:                   CurrentLocale(),
+		TaskMonitorVisible:       &a.taskMonitor,
 		LastWorkspace:            a.lastWorkspace,
 		RecentWorkspaces:         a.recentWorkspaces,
 	}
@@ -181,6 +183,9 @@ func (a *nativeApp) applyNativePreferences(prefs nativePreferences) {
 	switch strings.ToLower(strings.TrimSpace(prefs.Locale)) {
 	case "zh", "en":
 		SetNativeLocale(strings.ToLower(strings.TrimSpace(prefs.Locale)))
+	}
+	if prefs.TaskMonitorVisible != nil {
+		a.taskMonitor = *prefs.TaskMonitorVisible
 	}
 	a.lastWorkspace = strings.TrimSpace(prefs.LastWorkspace)
 	a.recentWorkspaces = nil

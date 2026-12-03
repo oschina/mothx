@@ -189,6 +189,12 @@ type nativeApp struct {
 	subagentRosters   map[string][]subagentInfoView
 	subagentRosterSeq map[string]int64
 	sidebar           bool
+	// taskMonitor is the right task-monitor dock's visibility; it persists as
+	// a native presentation preference. The expanded process list and the
+	// manage-list catalogs below are transient panel projections only.
+	taskMonitor              bool
+	taskMonitorProcsExpanded bool
+	taskMonitorCatalogs      taskMonitorCatalogs
 	// surfaceKey is the navigation surface the last frame projected,
 	// surfaceRow the sidebar row it corresponds to, and surfaceDir the way
 	// the shell moved to it: 1 when the clicked row sits lower in the
@@ -294,6 +300,7 @@ func newNativeApp() *nativeApp {
 		draftCwd:         cwd,
 		draftSource:      "quick-start",
 		sidebar:          true,
+		taskMonitor:      true,
 		surfaceKey:       "chat",
 		surfaceRow:       nativeSurfaceOrder["chat"],
 		expandedProjects: make(map[string]bool),

@@ -69,7 +69,7 @@ func (p *Panel) PaneHeader(c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.T("将本地目录建立为可重建的图谱索引。资料只通过 Runtime 与 ACP 管理，不会被 Native 直接读取。")).
 				FontSize(10.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
 		})
-		add := ui.PrimaryButton(c.Key("knowledge-add"), i18n.T("新建知识库"))
+		add := kit.DarkButtonE(c, pal, "knowledge-add", i18n.T("新建知识库"))
 		add.Label(i18n.T("新建知识库")).Tooltip(i18n.T("创建目录知识库"))
 		add.Disabled(!p.Loaded || p.Loading || p.Creating || p.Defaults == nil)
 		if add.Clicked() && p.Loaded && !p.Loading && !p.Creating && p.Defaults != nil {
@@ -87,7 +87,7 @@ func (p *Panel) ErrCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("knowledge-retry"), i18n.T("重试")).Label(i18n.T("重试加载知识库")).Clicked() {
+			if kit.PillButtonE(c, pal, "knowledge-retry", i18n.T("重试")).Label(i18n.T("重试加载知识库")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}
@@ -187,7 +187,7 @@ func (p *Panel) BaseCard(h Host, c *ui.Context, pal kit.Palette, view *BaseView,
 			if creating {
 				saveLabel = "创建知识库"
 			}
-			save := ui.PrimaryButton(c.Key(knowledgeFieldKey(key, "save")), i18n.T(saveLabel))
+			save := kit.DarkButtonE(c, pal, knowledgeFieldKey(key, "save"), i18n.T(saveLabel))
 			save.Label(i18n.T(saveLabel))
 			save.Disabled(busy)
 			if save.Clicked() && !busy {
@@ -198,26 +198,26 @@ func (p *Panel) BaseCard(h Host, c *ui.Context, pal kit.Palette, view *BaseView,
 				p.Save(h, id)
 			}
 			if creating {
-				cancel := ui.Button(c.Key(knowledgeFieldKey(key, "cancel")), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "cancel"), i18n.T("取消"))
 				cancel.Label(i18n.T("取消新建知识库"))
 				if cancel.Clicked() {
 					p.CancelNew()
 				}
 				return
 			}
-			refresh := ui.Button(c.Key(knowledgeFieldKey(key, "refresh")), i18n.T("刷新"))
+			refresh := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "refresh"), i18n.T("刷新"))
 			refresh.Label(i18n.T("刷新知识库状态"))
 			refresh.Disabled(busy)
 			if refresh.Clicked() && !busy && view != nil {
 				p.Refresh(h, view.KnowledgeBase.ID)
 			}
-			scan := ui.Button(c.Key(knowledgeFieldKey(key, "scan")), i18n.T("立即扫描"))
+			scan := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "scan"), i18n.T("立即扫描"))
 			scan.Label(i18n.T("立即扫描知识库"))
 			scan.Disabled(busy || !draft.Enabled)
 			if scan.Clicked() && !busy && draft.Enabled && view != nil {
 				p.Scan(h, view.KnowledgeBase.ID)
 			}
-			remove := ui.Button(c.Key(knowledgeFieldKey(key, "delete")), i18n.T("删除"))
+			remove := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "delete"), i18n.T("删除"))
 			remove.Label(i18n.T("删除知识库配置和索引"))
 			remove.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 			remove.Disabled(busy)
@@ -233,8 +233,8 @@ func (p *Panel) RootField(h Host, c *ui.Context, pal kit.Palette, key string, dr
 		ui.Text(c, i18n.T("知识源目录")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.TextInput(c.Key(knowledgeFieldKey(key, "root")), &draft.RootDir).FontSize(12).Height(32).Padding(0, 8).
-				Placeholder(i18n.T("选择本地目录…")).Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Grow(1)
-			choose := ui.Button(c.Key(knowledgeFieldKey(key, "choose-root")), i18n.T("选择目录"))
+				Placeholder(i18n.T("选择本地目录…")).Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Grow(1)
+			choose := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "choose-root"), i18n.T("选择目录"))
 			choose.Label(i18n.T("选择知识源目录"))
 			if choose.Clicked() {
 				p.ChooseRoot(h, key)
@@ -288,7 +288,7 @@ func (p *Panel) ScheduleStatus(h Host, c *ui.Context, pal kit.Palette, id, key s
 		return
 	}
 	busy := p.MutationBlocked()
-	ui.Column(c).Gap(5).Padding(9).Radius(9).Background(pal.T.Background).
+	ui.Column(c).Gap(5).Padding(9).Radius(9).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
 			ui.Icon(c, icons.IconClock).FontSize(13).TextColor(pal.T.TextMuted)
@@ -309,7 +309,7 @@ func (p *Panel) ScheduleStatus(h Host, c *ui.Context, pal kit.Palette, id, key s
 				label = "暂停"
 				action = "暂停知识库扫描计划"
 			}
-			btn := ui.Button(c.Key(knowledgeFieldKey(key, "schedule-toggle")), i18n.T(label))
+			btn := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "schedule-toggle"), i18n.T(label))
 			btn.Label(i18n.T(action))
 			btn.Disabled(busy)
 			if btn.Clicked() && !busy {
@@ -338,14 +338,14 @@ func (p *Panel) MCPCard(h Host, c *ui.Context, pal kit.Palette, id, key string, 
 	} else {
 		action = "停用 MCP 工具"
 	}
-	ui.Column(c).Padding(10).Radius(10).Background(pal.T.Background).
+	ui.Column(c).Padding(10).Radius(10).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(6).Children(func() {
 		ui.Text(c, i18n.T("MCP 快速接入")).FontSize(12).FontWeight(650).TextColor(pal.T.Text)
 		ui.Text(c, i18n.T("一键添加标准 MCP 工具，让新会话可搜索此知识库。无需填写命令或参数。")).
 			FontSize(10.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, i18n.T("MCP 状态：")+i18n.T(status)).FontSize(11).TextColor(pal.T.TextMuted).Grow(1)
-			btn := ui.Button(c.Key(knowledgeFieldKey(key, "mcp")), i18n.T(action))
+			btn := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "mcp"), i18n.T(action))
 			btn.Label(i18n.T(action))
 			btn.Disabled(busy)
 			if btn.Clicked() && !busy {
@@ -370,7 +370,7 @@ func (p *Panel) InsightsPanel(h Host, c *ui.Context, pal kit.Palette, id, key st
 		ins.Tab = 0
 	}
 
-	ui.Column(c).Padding(10).Radius(10).Background(pal.T.Background).
+	ui.Column(c).Padding(10).Radius(10).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(7).Children(func() {
 		tabKinds := make([]string, 0, 2)
 		labels := make([]string, 0, 2)
@@ -384,7 +384,7 @@ func (p *Panel) InsightsPanel(h Host, c *ui.Context, pal kit.Palette, id, key st
 		}
 
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-			clear := ui.Button(c.Key(knowledgeFieldKey(key, "clear")), i18n.T("清除索引"))
+			clear := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "clear"), i18n.T("清除索引"))
 			clear.Label(i18n.T("清除知识库索引"))
 			clear.Disabled(busy)
 			if clear.Clicked() && !busy {
@@ -428,7 +428,7 @@ func (p *Panel) RunsTab(h Host, c *ui.Context, pal kit.Palette, id, key string, 
 					kit.Badge(c, pal, "当前活动")
 				}
 				ui.Box(c).Grow(1)
-				detail := ui.Button(c.Key("knowledge:"+key+":run-detail:"+run.RunID), i18n.T("详情"))
+				detail := kit.PillButtonE(c, pal, "knowledge:"+key+":run-detail:"+run.RunID, i18n.T("详情"))
 				detail.Label(i18n.T("查看索引运行详情"))
 				detail.Disabled(ins.RunDetailBusy)
 				if detail.Clicked() && !ins.RunDetailBusy {
@@ -507,7 +507,7 @@ func (p *Panel) QueryPreview(h Host, c *ui.Context, pal kit.Palette, id, key str
 			ui.TextInput(c.Key(knowledgeFieldKey(key, "query")), &ins.Query).FontSize(12).Height(32).
 				Padding(0, 8).Placeholder(i18n.T("输入关键词…")).
 				Background(pal.T.Surface).Radius(8).Border(1, pal.T.Border).Grow(1)
-			btn := ui.Button(c.Key(knowledgeFieldKey(key, "query-run")), i18n.T("查询"))
+			btn := kit.PillButtonE(c, pal, knowledgeFieldKey(key, "query-run"), i18n.T("查询"))
 			btn.Label(i18n.T("预览查询知识库"))
 			btn.Disabled(ins.QueryBusy)
 			if btn.Clicked() && !ins.QueryBusy {
@@ -563,7 +563,7 @@ func (p *Panel) TextInput(c *ui.Context, pal kit.Palette, key, label, placeholde
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border)
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border)
 		if placeholder != "" {
 			input.Placeholder(placeholder)
 		}
@@ -574,7 +574,7 @@ func (p *Panel) SelectField(c *ui.Context, pal kit.Palette, key, label string, o
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		ui.Select(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
 	})
 }
 
@@ -601,7 +601,7 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 	panel := p
 	dialog := kit.Dialog(c, "knowledge-delete", &panel.PendingDeleteOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(460).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(460).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -617,12 +617,12 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.T("知识源目录及其中的文件不会被删除。")).
 				FontSize(11.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("knowledge-delete-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "knowledge-delete-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消删除知识库"))
 				if cancel.Clicked() {
 					p.CancelDelete()
 				}
-				confirm := ui.Button(c.Key("knowledge-delete-confirm"), i18n.T("确认删除"))
+				confirm := kit.PillButtonE(c, pal, "knowledge-delete-confirm", i18n.T("确认删除"))
 				confirm.Label(i18n.T("确认删除知识库"))
 				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 				if confirm.Clicked() {
@@ -640,7 +640,7 @@ func (p *Panel) ClearDialog(h Host, c *ui.Context, pal kit.Palette) {
 	panel := p
 	dialog := kit.Dialog(c, "knowledge-clear", &panel.PendingClearOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(440).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(440).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -652,12 +652,12 @@ func (p *Panel) ClearDialog(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.T("配置与知识源目录会保留；重新扫描前无法查询该知识库。")).
 				FontSize(11.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("knowledge-clear-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "knowledge-clear-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消清除知识库索引"))
 				if cancel.Clicked() {
 					p.CancelClear()
 				}
-				confirm := ui.Button(c.Key("knowledge-clear-confirm"), i18n.T("确认清除"))
+				confirm := kit.PillButtonE(c, pal, "knowledge-clear-confirm", i18n.T("确认清除"))
 				confirm.Label(i18n.T("确认清除知识库索引"))
 				confirm.Background(pal.WarnBg).Border(1, pal.T.Warning)
 				if confirm.Clicked() {
