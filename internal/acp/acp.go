@@ -148,7 +148,6 @@ type server struct {
 	ruleContent   string
 	contextFiles  string
 
-
 	multiAgent        bool
 	delegate          bool
 	workflows         bool
@@ -1787,15 +1786,11 @@ func (s *server) newToolRegistry(cwd string, mgr *session.Manager) *tools.Regist
 // A process-wide ACP manager cannot own team state: member definitions and
 // completion mailboxes are session resources and must never be shared between
 // ACP sessions.
-//
-// A Router session also needs a session-scoped manager: its delegation tools
-// resolve the activated worker per session, and the manager must own the
-// session's binding rather than the process-wide one.
 func (s *server) registerTeamExpertTools(runtime *agentruntime.SessionRuntime, registry *tools.Registry) (*agent.AgentManager, error) {
 	if runtime == nil || registry == nil {
 		return nil, fmt.Errorf("session runtime is unavailable")
 	}
-	// Team experts and Router sessions receive a session-scoped manager. A
+	// Team experts receive a session-scoped manager. A
 	// non-team session keeps the process-wide ACP manager so the Runtime handle
 	// never owns a shared resource that another session can mutate.
 	rebuild := runtime.TeamExpertActive()
@@ -1835,7 +1830,7 @@ func (s *server) registerTeamExpertTools(runtime *agentruntime.SessionRuntime, r
 
 // managerToolGroupPolicy projects the ACP server's capability flags for the
 // shared Runtime reconciliation. The Runtime resolves the effective mode and
-// any forced team/Router capability itself.
+// any forced team capability itself.
 func (s *server) managerToolGroupPolicy() agentruntime.ToolGroupPolicy {
 	if s == nil {
 		return agentruntime.ToolGroupPolicy{}
@@ -3617,9 +3612,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		agentMgr = s.agentMgr
 	}
 	// The lead must be registered whenever the session exposes a manager-backed
-	// delegation tool. Router mode installs that surface without any of the
-	// adapter's multi-agent/delegate/workflow flags, and an unregistered lead
-	// makes every sub-agent spawn fail with "parent agent <id> not found".
+	// delegation tool. An unregistered lead makes every sub-agent spawn fail
+	// with "parent agent <id> not found".
 	if agentruntime.ManagerBackedToolsEnabled(rt.runtime, s.multiAgent, s.delegate, s.workflows) && agentMgr != nil {
 		agentMgr.Register(agent.NewAgentAdapter(a))
 	}
@@ -6600,4 +6594,3 @@ func (s *server) writeMessage(v any) error {
 	}
 	return nil
 }
-

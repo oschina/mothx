@@ -46,7 +46,7 @@ func (t *SubAgentWaitTool) PromptSnippet() string {
 func (t *SubAgentWaitTool) PromptGuidelines() []string {
 	return []string{
 		"Use subagent_wait only when the critical path is blocked on a member's result; do non-overlapping local work while members run",
-		"For an external Router worker, pass the handle returned by subagent_spawn; the session mailbox still receives its completion",
+		"For an asynchronously spawned sub-agent, pass the handle returned by subagent_spawn; the session mailbox still receives its completion",
 		"Completion content is delivered automatically after the wait returns; never call subagent_wait again immediately after a wait (no reflexive waiting)",
 	}
 }
@@ -55,7 +55,7 @@ func (t *SubAgentWaitTool) Parameters() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
-			"handle": {"type": "string", "description": "Optional sub-agent handle. Use this for an external Router worker; waits for that child's terminal state instead of the team mailbox."},
+			"handle": {"type": "string", "description": "Optional sub-agent handle returned by subagent_spawn; waits for that child's terminal state instead of the team mailbox."},
 			"timeout_ms": {"type": "integer", "description": "Maximum wait time in milliseconds (clamped to 2500-120000, default 30000)"}
 		}
 	}`)
@@ -191,13 +191,12 @@ func newSubAgentHandleWaitResult(message string, timedOut bool, status ManagedAg
 		state = "unknown"
 	}
 	payload := struct {
-		Message  string         `json:"message"`
-		TimedOut bool           `json:"timed_out"`
-		Handle   string         `json:"handle"`
-		Status   string         `json:"status"`
-		Result   string         `json:"result,omitempty"`
-		Error    string         `json:"error,omitempty"`
-		Worker   map[string]any `json:"worker,omitempty"`
+		Message  string `json:"message"`
+		TimedOut bool   `json:"timed_out"`
+		Handle   string `json:"handle"`
+		Status   string `json:"status"`
+		Result   string `json:"result,omitempty"`
+		Error    string `json:"error,omitempty"`
 	}{
 		Message:  message,
 		TimedOut: timedOut,
@@ -205,7 +204,6 @@ func newSubAgentHandleWaitResult(message string, timedOut bool, status ManagedAg
 		Status:   state,
 		Result:   status.Result,
 		Error:    status.Error,
-		Worker:   status.Metadata,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

@@ -216,17 +216,6 @@ func (m *MemoryStore) GetLatestModeChange() (ModeChangeEntry, bool) {
 	return ModeChangeEntry{}, false
 }
 
-func (m *MemoryStore) GetLatestRouterBinding() (RouterBindingEntry, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	for i := len(m.entries) - 1; i >= 0; i-- {
-		if entry, ok := m.entries[i].(RouterBindingEntry); ok {
-			return entry, true
-		}
-	}
-	return RouterBindingEntry{}, false
-}
-
 func (m *MemoryStore) GetLatestThinkingLevelChange() (ThinkingLevelChangeEntry, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

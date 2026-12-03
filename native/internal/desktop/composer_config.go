@@ -324,14 +324,7 @@ func (a *nativeApp) modeMenu(c *ui.Context, p palette) {
 		for _, choice := range a.modeChoices() {
 			choice := choice
 			item := m.Item(choice.Name).ID("mode:" + choice.Value).Radio(choice.Value == current)
-			if choice.Value == "router" {
-				item.Disabled(a.currentSession == "")
-			}
 			if item.Chosen() {
-				if choice.Value == "router" {
-					a.openRouterPanel()
-					continue
-				}
 				a.setConfigOption("mode", choice.Value)
 			}
 		}

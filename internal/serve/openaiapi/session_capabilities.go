@@ -20,7 +20,7 @@ func IsSessionCapabilityMutationBusy(err error) bool {
 }
 
 // applySessionMode is the adapter's single mode-mutation path. The Runtime owns
-// mode resolution, the Router binding fence, durable mode-entry persistence, and
+// mode resolution, durable mode-entry persistence, and
 // the in-memory binding, so the WebUI must not write a mode anywhere else: a
 // capability-row-only write would leave the Runtime (and therefore the next
 // session attach) on the previous mode.

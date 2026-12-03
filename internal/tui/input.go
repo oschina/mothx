@@ -1184,7 +1184,7 @@ func (a *App) activateSession(sess *session.Manager) error {
 	a.cwd = sess.GetHeader().Cwd
 	// Adopt the Runtime-resolved persisted mode. The Runtime is the single owner
 	// of mode replay; the adapter must not keep its own copy, or a session
-	// resumed in Router/Plan would silently rebuild its Agent with the previous
+	// resumed in Plan would silently rebuild its Agent with the previous
 	// session's mode and lose that mode's tool fence.
 	if persisted := a.runtime.PersistedMode(); persisted != "" {
 		a.mode = persisted

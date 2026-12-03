@@ -29,7 +29,7 @@ type ToolGroupPolicy struct {
 	// WorkflowTools optionally narrows the workflow set by tool name with the
 	// same team semantics as SubAgentTools. Nil means the full canonical set.
 	WorkflowTools map[string]bool
-	// Mode optionally overrides the mode used for Router-only availability. An
+	// Mode optionally overrides the mode used for capability availability. An
 	// adapter that projects a locally edited mode (for example the TUI /mode
 	// command) passes it here instead of duplicating registration logic. Empty
 	// means use the Runtime's persisted/resolved mode.
@@ -108,7 +108,7 @@ type ManagerBackedToolsOptions struct {
 	// Manager is nil or Rebuild is true.
 	Build ManagerFactory
 	// Rebuild discards Manager before Build so manager-owned session state
-	// (expert roster/mailbox, Router worker binding, provider/model changes) is
+	// (expert roster/mailbox, provider/model changes) is
 	// recreated instead of reusing a stale roster. Build is required when
 	// Rebuild is set and Manager is non-nil; the Runtime fails closed otherwise.
 	Rebuild bool
@@ -122,7 +122,7 @@ type ManagerBackedToolsOptions struct {
 // ReconcileManagerBackedTools is the one Runtime entry point for the
 // "ensure the session manager, then synchronize the manager-backed tool
 // groups" sequence. It decides from resolved Runtime capability (including a
-// bound expert team and Router mode) whether a manager is required, builds or
+// bound expert team) whether a manager is required, builds or
 // reuses one, and installs/removes the tool groups against that exact manager.
 //
 // On a build error the current manager handle is preserved and returned with
@@ -183,10 +183,8 @@ func (r *SessionRuntime) ReconcileManagerBackedTools(opts ManagerBackedToolsOpti
 //
 // The lead agent must be registered into the manager before it can spawn a
 // child: AgentManager.Create validates the parent ID against the registered
-// agents and fails with "parent agent <id> not found" otherwise. Router mode
-// installs the same delegation surface as a multi-agent session, so it must
-// count here even when the adapter's multi-agent/delegate/workflow flags are
-// all false. Every entry point must use this predicate so a session can never
+// agents and fails with "parent agent <id> not found" otherwise. Every entry
+// point must use this predicate so a session can never
 // expose a delegation tool whose parent is unknown to the manager.
 func ManagerBackedToolsEnabled(rt *SessionRuntime, multiAgent, delegate, workflows bool) bool {
 	if SubAgentToolsEnabled(rt, multiAgent) || delegate || workflows {
@@ -215,4 +213,3 @@ func trimToolSelection(registry *tools.Registry, names []string, selection map[s
 		}
 	}
 }
-

@@ -143,7 +143,6 @@ func (a *nativeApp) openHistory() {
 	if a.settingsOpen {
 		a.closeSettings()
 	}
-	a.closeRouterPanel()
 	a.closeSubagentPanel()
 	a.closeWorktreePanel()
 	a.history = true

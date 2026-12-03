@@ -242,9 +242,7 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 	}
 	// The lead must be registered whenever the session exposes a
 	// manager-backed delegation tool: AgentManager.Create resolves the parent
-	// ID against the registered agents. Router mode installs that surface
-	// without any of the adapter's multi-agent/delegate/workflow flags, so the
-	// Runtime owns the decision.
+	// ID against the registered agents. The Runtime owns that decision.
 	if agentruntime.ManagerBackedToolsEnabled(runtime, multiAgent, delegateMode, workflows) && agentMgr != nil {
 		agentMgr.Register(agent.NewAgentAdapter(a))
 	}

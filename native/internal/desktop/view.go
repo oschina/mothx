@@ -150,9 +150,6 @@ func (a *nativeApp) view(c *ui.Context) {
 	if a.worktree.Open {
 		a.worktreeDialog(c, p)
 	}
-	if a.router.Open {
-		a.routerDialog(c, p)
-	}
 	if a.subagent.Open {
 		a.subagentDialog(c, p)
 	}

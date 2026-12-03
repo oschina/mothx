@@ -185,7 +185,6 @@ func (a *nativeApp) connect() {
 		a.projectsErr = ""
 		a.resetSessionPages()
 		atomic.AddInt64(&a.projectsSeq, 1)
-		a.invalidateRouterPanel()
 		a.invalidateSubagentPanel()
 		a.closeWorktreePanel()
 	})

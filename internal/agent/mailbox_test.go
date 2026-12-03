@@ -116,26 +116,6 @@ func TestMemberMailboxDrainSteeringErrorShortPayloadKeepsNextStep(t *testing.T) 
 	}
 }
 
-func TestMemberMailboxExternalCompletionNamesChildHandle(t *testing.T) {
-	m := NewMemberMailbox()
-	m.Enqueue(MemberCompletion{Wake: true,
-		MemberID: "agent-child-1", DisplayName: "ACP worker opencode",
-		Status: MemberStatusError, Payload: "worker exited", External: true,
-	})
-	msgs := m.DrainSteering()
-	if len(msgs) != 1 {
-		t.Fatalf("drained %d messages, want 1", len(msgs))
-	}
-	content := msgs[0].Content
-	if !strings.Contains(content, "member: agent-child-1（ACP worker opencode）") {
-		t.Fatalf("external completion lost the child handle: %q", content)
-	}
-	if !strings.Contains(content, `delegate_worker_mgr(action:"send", handle:"agent-child-1"`) ||
-		strings.Contains(content, `subagent_spawn(member:`) {
-		t.Fatalf("external completion used the member-only next step: %q", content)
-	}
-}
-
 func TestMemberMailboxPendingSummaryDoesNotDrain(t *testing.T) {
 	m := NewMemberMailbox()
 	if summary := m.PendingSummary(); summary != nil {
@@ -300,29 +280,5 @@ func TestMemberMailboxReportsCoalescedFindingForEvidence(t *testing.T) {
 	mailbox.EnqueueCoalesced(MemberCompletion{Kind: MemberItemFinding, MemberID: "worker-1", Payload: "latest", MessageID: "wm_2", Wake: true})
 	if len(superseded) != 1 || superseded[0].MessageID != "wm_1" || superseded[0].Payload != "first" {
 		t.Fatalf("superseded items = %#v, want the replaced finding", superseded)
-	}
-}
-
-func TestMemberMailboxExternalHintsPointAtWorkerManager(t *testing.T) {
-	mailbox := NewMemberMailbox()
-	mailbox.Enqueue(MemberCompletion{
-		Kind: MemberItemFinding, MemberID: "worker-1", Status: MemberStatusFinding,
-		Payload: "a race is possible", External: true, Wake: true,
-	})
-	mailbox.Enqueue(MemberCompletion{
-		Kind: MemberItemCompletion, MemberID: "worker-1", Status: MemberStatusError,
-		Payload: "worker failed", External: true, Wake: true,
-	})
-	steering := mailbox.DrainSteering()
-	if len(steering) != 2 {
-		t.Fatalf("steering = %#v, want finding and completion", steering)
-	}
-	for _, message := range steering {
-		if !strings.Contains(message.Content, "delegate_worker_mgr") {
-			t.Fatalf("external hint does not name delegate_worker_mgr: %q", message.Content)
-		}
-		if strings.Contains(message.Content, "subagent_status") || strings.Contains(message.Content, "subagent_send") || strings.Contains(message.Content, "subagent_spawn") {
-			t.Fatalf("external hint names a Router-removed tool: %q", message.Content)
-		}
 	}
 }

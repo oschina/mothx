@@ -42,7 +42,6 @@ func TestEnglishSettingsHaveNoUntranslatedChinese(t *testing.T) {
 		"manageSkillHub":            true,
 		"manageSkillHubCatalog":     true,
 		"manageExperts":             true,
-		"manageACPProfiles":         true,
 		"manageEnv":                 true,
 		"manageChannels":            true,
 		"manageMcp":                 true,
@@ -115,7 +114,6 @@ func TestEnglishSettingsErrorStatesHaveNoUntranslatedChinese(t *testing.T) {
 		"manageSkillHub":            true,
 		"manageSkillHubCatalog":     true,
 		"manageExperts":             true,
-		"manageACPProfiles":         true,
 		"manageEnv":                 true,
 		"manageChannels":            true,
 		"manageMcp":                 true,
@@ -147,8 +145,6 @@ func TestEnglishSettingsErrorStatesHaveNoUntranslatedChinese(t *testing.T) {
 	a.knowledge.Err = "读取知识库列表失败：boom"
 	a.channels.Loaded = true
 	a.channels.Err = "读取消息通道失败：boom"
-	a.acpWorkers.Loaded = true
-	a.acpWorkers.Err = "读取 ACP 工作器配置失败：boom"
 	a.experts.Loaded = true
 	a.experts.Err = "读取团队失败：boom"
 	a.providers.Loaded = true

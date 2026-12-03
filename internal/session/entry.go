@@ -17,7 +17,7 @@ const (
 	EntryMessage               EntryType = "message"
 	EntryModelChange           EntryType = "model_change"
 	EntryModeChange            EntryType = "mode_change"
-	EntryRouterBinding         EntryType = "router_binding"
+	EntryRouterBinding         EntryType = "router_binding" // legacy: decode-only, Router mode was removed
 	EntryThinkingChange        EntryType = "thinking_level_change"
 	EntryAdditionalDirectories EntryType = "additional_directories"
 	EntryCompaction            EntryType = "compaction"
@@ -76,27 +76,17 @@ type ModeChangeEntry struct {
 	Mode string `json:"mode"`
 }
 
-// RouterProfileBinding is one external ACP worker selected for a Router-mode
-// session, together with the non-blocking strategy recorded at activation.
+// RouterProfileBinding is one external ACP worker selected for a legacy
+// Router-mode session. Router mode has been removed; the shape stays only so
+// persisted router_binding entries keep decoding.
 type RouterProfileBinding struct {
 	ProfileID        string `json:"profileId"`
 	ApprovalStrategy string `json:"approvalStrategy"`
 }
 
-// RouterBindingSelection is the ordered Router worker selection persisted in a
-// RouterBindingEntry. PrimaryProfileID is the default target when a tool call
-// does not choose an explicit profile.
-type RouterBindingSelection struct {
-	PrimaryProfileID string
-	Profiles         []RouterProfileBinding
-	PolicyRevision   string
-}
-
-// RouterBindingEntry records the selected external ACP workers and their
-// non-blocking permission strategies for a Router-mode session. The mode itself
-// remains a regular ModeChangeEntry so every projection keeps one mode source.
-// The singular ACPProfileID/ApprovalStrategy fields are the legacy single-worker
-// shape and stay populated with the primary selection.
+// RouterBindingEntry records the external ACP workers selected for a legacy
+// Router-mode session. Router mode has been removed; this entry is decode-only
+// so old sessions still load and replay. Nothing reads the binding anymore.
 type RouterBindingEntry struct {
 	EntryBase
 	ACPProfileID     string                 `json:"acpProfileId"`

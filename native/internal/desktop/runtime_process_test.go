@@ -76,7 +76,7 @@ func TestACPProcessManagementContracts(t *testing.T) {
 		t.Fatalf("initialize response: %v", err)
 	}
 	features := parseFeatures(init)
-	for _, feature := range []string{"sessionListAll", "projects", "manageEnv", "manageStats", "manageDeliveries", "manageACPProfiles", "worktrees"} {
+	for _, feature := range []string{"sessionListAll", "projects", "manageEnv", "manageStats", "manageDeliveries", "worktrees"} {
 		if !features[feature] {
 			t.Fatalf("real runtime did not advertise %q: %#v", feature, features)
 		}
@@ -160,16 +160,6 @@ func TestACPProcessManagementContracts(t *testing.T) {
 	}
 	callWithin(t, client, "mothx/projects/rename", buildProjectRequest(project.ID, "Native Smoke Renamed"))
 	callWithin(t, client, "mothx/projects/delete", map[string]any{"id": project.ID})
-
-	// ACP worker catalog is the Router selection source.
-	raw = callWithin(t, client, "mothx/manage/acp/profiles/list", map[string]any{})
-	var catalog acpWorkerCatalogView
-	if err := json.Unmarshal(raw, &catalog); err != nil {
-		t.Fatalf("acp profiles/list: %v", err)
-	}
-	if catalog.Profiles == nil {
-		t.Fatalf("acp profiles/list must return an array: %s", raw)
-	}
 
 	// Delivery list is an array even when the isolated store is empty.
 	raw = callWithin(t, client, "mothx/manage/deliveries/list", map[string]any{})

@@ -147,13 +147,13 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 	if defaultMode == "" {
 		defaultMode = ModeYolo
 	}
-	if !IsValidMode(defaultMode) {
-		return "", fmt.Errorf("invalid default mode %q", defaultMode)
-	}
 	// Legacy "router" values from older settings map to the read-only plan
 	// surface. Router mode has been removed.
 	if defaultMode == "router" {
 		return ModePlan, nil
+	}
+	if !IsValidMode(defaultMode) {
+		return "", fmt.Errorf("invalid default mode %q", defaultMode)
 	}
 	return defaultMode, nil
 }
@@ -170,8 +170,8 @@ func IsValidMode(mode string) bool {
 
 // ResolveUnattendedMode derives the execution mode for unattended derived
 // runs such as ESM role sub-agents. Unattended runs must never stop on
-// interactive approval, so os and router preserve their intentionally narrow
-// tool surfaces; every other session mode (plan/agent/yolo/empty/unknown)
+// interactive approval, so os preserves its intentionally narrow
+// tool surface; every other session mode (plan/agent/yolo/empty/unknown)
 // falls back to yolo. Hard high-risk-command protections remain
 // mode-independent.
 func ResolveUnattendedMode(sessionMode string) string {

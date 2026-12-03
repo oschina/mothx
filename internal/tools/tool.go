@@ -742,18 +742,6 @@ func (r *Registry) ModeTools(mode string) []provider.ToolDefinition {
 			}
 		}
 		return defs
-	case "router":
-		// Router is a lead-only orchestration mode. Keep its local surface
-		// deliberately read-only; the single management tool covers the whole
-		// external worker lifecycle.
-		var defs []provider.ToolDefinition
-		for _, t := range r.All() {
-			switch t.Name() {
-			case "read", "grep", "find", "ls", "plan", "skill_ref", "delegate_worker_mgr":
-				defs = append(defs, ToolDefinition(t))
-			}
-		}
-		return defs
 	case "agent":
 		// Agent mode: all tools, including the interactive question tool.
 		var defs []provider.ToolDefinition

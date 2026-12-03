@@ -755,7 +755,7 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 		ID: sessionID, Source: agentruntime.SourceTUI, WorkDir: workDir, Manager: sessionMgr,
 		Workflows: opts.workflows, Browser: opts.browser,
 		ArtifactEnabled: opts.artifact || settings.IsArtifactEnabled(), RegistryHooks: hooks,
-		MCP:          mcpPolicy,
+		MCP: mcpPolicy,
 	})
 	if err != nil {
 		return runtimeSetup{}, err

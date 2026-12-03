@@ -58,10 +58,6 @@ type MemberCompletion struct {
 	Payload     string // final result, error explanation, or question text
 	QuestionID  string
 	Options     []string
-	// External marks a completion from an external ACP worker instead of an
-	// expert-team member. MemberID then carries the canonical child handle and
-	// the next-step hint points at the external-worker tools.
-	External bool
 	// Wake marks an item that may start or wake a lead Run. Completion and
 	// question items are waking; a non-waking item (for example a future
 	// progress/notice projection) stays readable through HasPending but never
@@ -381,11 +377,7 @@ func formatMemberFinding(c MemberCompletion) string {
 	b.WriteString("payload:\n")
 	b.WriteString(truncateMemberPayload(c.Payload, memberPayloadRunes))
 	b.WriteString("\n")
-	if c.External {
-		fmt.Fprintf(&b, "下一步：用 delegate_worker_mgr(action:%q, handle:%q) 核对证据；worker 仍在运行，除非你决定 send 或 destroy。", "status", c.MemberID)
-	} else {
-		fmt.Fprintf(&b, "下一步：用 subagent_status(handle:%q) 核对证据；worker 仍在运行，除非你决定 send 或 destroy。", c.MemberID)
-	}
+	fmt.Fprintf(&b, "下一步：用 subagent_status(handle:%q) 核对证据；worker 仍在运行，除非你决定 send 或 destroy。", c.MemberID)
 	return b.String()
 }
 
@@ -406,11 +398,7 @@ func formatMemberQuestion(c MemberCompletion) string {
 	if len(c.Options) > 0 {
 		fmt.Fprintf(&b, "options: %s\n", strings.Join(c.Options, " | "))
 	}
-	if c.External {
-		fmt.Fprintf(&b, "下一步：用 delegate_worker_mgr(action:%q, question_id:%q, answer:\"…\") 回答；worker 会继续执行。", "answer", c.QuestionID)
-	} else {
-		fmt.Fprintf(&b, "下一步：用 subagent_answer(handle:%q, question_id:%q, answer:\"…\") 回答；成员会继续执行。", c.MemberID, c.QuestionID)
-	}
+	fmt.Fprintf(&b, "下一步：用 subagent_answer(handle:%q, question_id:%q, answer:\"…\") 回答；成员会继续执行。", c.MemberID, c.QuestionID)
 	return b.String()
 }
 
@@ -431,11 +419,7 @@ func formatMemberCompletion(c MemberCompletion) string {
 	if c.Status == MemberStatusError {
 		b.WriteString(truncateMemberPayload(c.Payload, memberErrorPayloadRunes))
 		b.WriteString("\n")
-		if c.External {
-			fmt.Fprintf(&b, "下一步：如仍需该外部 worker，用 delegate_worker_mgr(action:%q, handle:%q) 检查状态，或用 delegate_worker_mgr(action:%q, handle:%q, message:\"…\") 继续；需要新任务时用 delegate_worker_mgr(action:%q, agent:<绑定的 profile>, task:…)。", "status", c.MemberID, "send", c.MemberID, "spawn")
-		} else {
-			fmt.Fprintf(&b, "下一步：如仍需该成员，用 subagent_spawn(member:%q, task:…) 重新派发任务。", c.MemberID)
-		}
+		fmt.Fprintf(&b, "下一步：如仍需该成员，用 subagent_spawn(member:%q, task:…) 重新派发任务。", c.MemberID)
 	} else {
 		b.WriteString(truncateMemberPayload(c.Payload, memberPayloadRunes))
 	}

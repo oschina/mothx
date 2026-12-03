@@ -585,7 +585,6 @@ func TestSettingsViewIsThreePane(t *testing.T) {
 		"manageSkills":              true,
 		"manageSkillHub":            true,
 		"manageExperts":             true,
-		"manageACPProfiles":         true,
 		"manageEnv":                 true,
 		"manageChannels":            true,
 		"manageMcp":                 true,
@@ -623,9 +622,6 @@ func TestSettingsViewFiltersSectionsByCapability(t *testing.T) {
 	}
 	if !tt.HasText("知识库") {
 		t.Fatalf("knowledge section should be visible: %q", tt.Texts())
-	}
-	if tt.HasText("ACP 工作器") {
-		t.Fatalf("acpWorkers section should be hidden without manageACPProfiles: %q", tt.Texts())
 	}
 }
 

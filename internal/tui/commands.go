@@ -1077,20 +1077,4 @@ func (a *App) composePreSessionExtraContext() {
 	a.extraContext = base + activeContext
 }
 
-// splitRouterProfileIDs parses `/router id1,id2` into an ordered allowlist.
-// The TUI never validates profile eligibility; Runtime does that on activation.
-func splitRouterProfileIDs(raw string) []string {
-	seen := make(map[string]bool)
-	var ids []string
-	for _, part := range strings.Split(raw, ",") {
-		id := strings.TrimSpace(part)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	return ids
-}
-
 // getSessionDir returns the session directory path.

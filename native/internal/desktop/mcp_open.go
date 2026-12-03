@@ -40,7 +40,6 @@ func (a *nativeApp) openMCPPanelForScope(scope string) {
 	}
 	a.historyOpen = false
 	a.history = false
-	a.closeRouterPanel()
 	a.closeSubagentPanel()
 	a.closeWorktreePanel()
 	a.settingsOpen = true

@@ -70,7 +70,4 @@ func TestLocalSubAgentSchemasDoNotAdvertiseRouterFields(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := delegate.RouterTarget(); ok {
-		t.Fatal("local delegate tool unexpectedly has a Router target")
-	}
 }

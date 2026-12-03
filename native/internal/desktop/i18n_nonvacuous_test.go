@@ -673,12 +673,6 @@ func TestEnglishPopulatedSidebarAndPanelsHaveNoUntranslatedChinese(t *testing.T)
 	a.worktree.Worktrees = []worktreeView{{ID: "wt1", Name: "Alpha", Directory: "/work/alpha", Status: "ready", Error: ""}}
 	tt = ui.NewTester(a.view, 1180, 900)
 	assertNoChineseUI(t, "worktree panel", tt.Texts())
-
-	a.router.Open = true
-	a.router.Loaded = true
-	a.router.Status = "Router 已启用"
-	tt = ui.NewTester(a.view, 1180, 900)
-	assertNoChineseUI(t, "router panel", tt.Texts())
 }
 
 func TestEnglishHomePresetsHaveNoUntranslatedChinese(t *testing.T) {

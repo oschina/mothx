@@ -873,8 +873,6 @@ type SessionBindings struct {
 	HasModelChange           bool
 	ModeChange               ModeChangeEntry
 	HasModeChange            bool
-	RouterBinding            RouterBindingEntry
-	HasRouterBinding         bool
 	ThinkingLevelChange      ThinkingLevelChangeEntry
 	HasThinkingLevelChange   bool
 	AdditionalDirectories    AdditionalDirectoriesEntry
@@ -884,7 +882,6 @@ type SessionBindings struct {
 var sessionBindingEntryTypes = []string{
 	string(EntryModelChange),
 	string(EntryModeChange),
-	string(EntryRouterBinding),
 	string(EntryThinkingChange),
 	string(EntryAdditionalDirectories),
 }
@@ -982,12 +979,6 @@ func applySessionBindingEntry(state *SessionBindings, entryType, data string) bo
 			return false
 		}
 		state.ModeChange, state.HasModeChange = entry, true
-	case EntryRouterBinding:
-		var entry RouterBindingEntry
-		if json.Unmarshal([]byte(data), &entry) != nil {
-			return false
-		}
-		state.RouterBinding, state.HasRouterBinding = entry, true
 	case EntryThinkingChange:
 		var entry ThinkingLevelChangeEntry
 		if json.Unmarshal([]byte(data), &entry) != nil {
@@ -1615,21 +1606,6 @@ func (m *Manager) GetLatestModeChange() (ModeChangeEntry, bool) {
 		}
 	}
 	return ModeChangeEntry{}, false
-}
-
-// GetLatestRouterBinding returns the newest Router-specific policy binding.
-func (m *Manager) GetLatestRouterBinding() (RouterBindingEntry, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.bindingOverrides != nil && m.bindingOverrides.HasRouterBinding {
-		return m.bindingOverrides.RouterBinding, true
-	}
-	for i := len(m.entries) - 1; i >= 0; i-- {
-		if entry, ok := m.entries[i].(RouterBindingEntry); ok {
-			return entry, true
-		}
-	}
-	return RouterBindingEntry{}, false
 }
 
 // GetLatestThinkingLevelChange returns the newest thinking level in the session.

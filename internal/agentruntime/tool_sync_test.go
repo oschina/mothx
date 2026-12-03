@@ -274,4 +274,3 @@ func TestReconcileManagerBackedToolsKeepsManagerWithRunningChild(t *testing.T) {
 	}
 	assertToolsPresent(t, registry, toolGroupNames(), false)
 }
-

@@ -38,9 +38,6 @@ func (a *nativeApp) header(c *ui.Context, p palette) {
 		if a.worktreeCapable() && a.worktreeBaseDir() != "" {
 			iconButton(c, p, iconBranch, "隔离工作树", 15, a.openWorktreePanel)
 		}
-		if a.routerCapable() && a.currentSession != "" && a.loadingSession == "" {
-			iconButton(c, p, iconCpu, "Router 协作", 15, a.openRouterPanel)
-		}
 		if a.subagentCapable() && a.currentSession != "" && a.loadingSession == "" {
 			a.subagentSummaryButton(c, p)
 		}
