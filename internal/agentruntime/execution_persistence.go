@@ -473,12 +473,10 @@ func (r *ExecutionRuntime) FinishDurable(runID string, state RunState, message s
 		return fmt.Errorf("execution terminal state is invalid: %s", state)
 	}
 	r.transitionMu.Lock()
-	err := r.finishDurableLocked(runID, state, message, event)
-	r.transitionMu.Unlock()
-	if err == nil {
-		r.completeFileEffects(runID)
-	}
-	return err
+	defer r.transitionMu.Unlock()
+	// File-effect ledger completion is owned by finishInMemory (the shared
+	// terminal-retirement epilogue), not by this entry point alone.
+	return r.finishDurableLocked(runID, state, message, event)
 }
 
 // FinishDurableWithRetry keeps the execution lease and local registration

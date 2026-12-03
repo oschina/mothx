@@ -17,7 +17,8 @@ type FileEffectRecord struct {
 	SessionID string `bun:"session_id"`
 	// RunID 产生该效果的 durable run ID。
 	RunID string `bun:"run_id"`
-	// Path 相对会话 cwd 的文件路径（正斜杠）。
+	// Path 观测到的文件路径（正斜杠）：会话 cwd 下的文件为相对路径，
+	// 附加目录下的文件为绝对路径。
 	Path string `bun:"path"`
 	// Change 效果类型枚举：added=新增、modified=修改、deleted=删除。
 	Change string `bun:"change"`

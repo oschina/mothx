@@ -871,6 +871,11 @@ func (s *server) handleSessionFileEffects(req rpcRequest) {
 		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32602, "invalid_params", "sessionId is required", nil))
 		return
 	}
+	// Clamp the client-supplied bound; the session layer defaults <=0 to 200.
+	const sessionFileEffectsMaxLimit = 500
+	if in.Limit > sessionFileEffectsMaxLimit {
+		in.Limit = sessionFileEffectsMaxLimit
+	}
 	if s.currentSettings() == nil {
 		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "file_effects_unavailable", "ACP settings are unavailable", nil))
 		return

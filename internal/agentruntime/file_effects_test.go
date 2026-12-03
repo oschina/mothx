@@ -62,6 +62,23 @@ func TestFileSnapshotDiffAndIgnoreRules(t *testing.T) {
 	}
 }
 
+// waitFileEffectBaselineReady 等待异步基线采集落定，让测试对
+// "run 期间写入" 的观测窗口保持确定性。
+func waitFileEffectBaselineReady(t *testing.T, r *ExecutionRuntime, runID string) {
+	t.Helper()
+	r.fileEffectMu.Lock()
+	b := r.fileEffectBaselines[runID]
+	r.fileEffectMu.Unlock()
+	if b == nil {
+		t.Fatalf("baseline for %s was not started", runID)
+	}
+	select {
+	case <-b.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("baseline capture never finished")
+	}
+}
+
 // begin/finish 挂点端到端：基线异步采集 → 终态后差分 → 会话台账可读。
 func TestFileEffectHooksPersistLedgerAfterFinish(t *testing.T) {
 	sessionDir := t.TempDir()
@@ -77,6 +94,9 @@ func TestFileEffectHooksPersistLedgerAfterFinish(t *testing.T) {
 	}
 	r := &ExecutionRuntime{sessionDir: sessionDir}
 	r.startFileEffectBaseline(DurableRun{ID: "run-hook", SessionID: sessionID, WorkDir: cwd})
+	// 基线是异步采集：必须等 walk 完成后再模拟 run 期间写出的文件，否则写入
+	// 可能被吸收进基线（真实运行中的已知观测窗口），差分就观测不到。
+	waitFileEffectBaselineReady(t, r, "run-hook")
 	// 模拟 run 期间 shell 直接写出的文件（不经任何工具 locations）。
 	if err := os.WriteFile(filepath.Join(cwd, "shell-output.docx"), []byte("docx"), 0o644); err != nil {
 		t.Fatal(err)

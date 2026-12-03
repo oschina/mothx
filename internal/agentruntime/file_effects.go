@@ -180,7 +180,10 @@ func diffFileSnapshots(before, after fileSnapshot) []session.FileEffect {
 }
 
 // startFileEffectBaseline 在 run admit 成功后立即异步采集基线，尽量缩小
-// "基线就绪前产生的文件" 的观测窗口；不阻塞提交路径。
+// "基线就绪前产生的文件" 的观测窗口；不阻塞提交路径。已知语义：基线 walk
+// 完成之前写出的文件会被吸收进基线而漏记（台账是 best-effort 追溯数据，
+// 缺失行表示"未观测到"，不表示"未发生"）。附加目录解析（一次 SQLite 读）
+// 也留在后台，不给提交路径加同步延迟。
 func (r *ExecutionRuntime) startFileEffectBaseline(run DurableRun) {
 	if r == nil || run.WorkDir == "" || run.SessionID == "" {
 		return
@@ -188,7 +191,6 @@ func (r *ExecutionRuntime) startFileEffectBaseline(run DurableRun) {
 	b := &fileEffectBaseline{
 		workDir:   run.WorkDir,
 		sessionID: run.SessionID,
-		roots:     fileEffectRoots(r.runtimeSessionDir(), run.SessionID, run.WorkDir),
 		ready:     make(chan struct{}),
 	}
 	r.fileEffectMu.Lock()
@@ -198,13 +200,16 @@ func (r *ExecutionRuntime) startFileEffectBaseline(run DurableRun) {
 	r.fileEffectBaselines[run.ID] = b
 	r.fileEffectMu.Unlock()
 	go func() {
+		b.roots = fileEffectRoots(r.runtimeSessionDir(), run.SessionID, run.WorkDir)
 		b.snap = captureRootsSnapshot(context.Background(), b.roots)
 		close(b.ready)
 	}()
 }
 
-// completeFileEffects 在终态事务成功之后差分并写入台账；在锁外异步执行，
-// 任何失败都只放弃追溯记录，绝不回写或重试 run 终态。
+// completeFileEffects 在终态事务成功之后差分并写入台账；由 finishInMemory
+// 在每个终态退休路径（FinishDurable/FinishWithState/FinishWithEvent、shutdown、
+// lease 丢失、canonical 终态收养）统一收口，幂等且无基线时是空操作。在锁外
+// 异步执行，任何失败都只放弃追溯记录，绝不回写或重试 run 终态。
 func (r *ExecutionRuntime) completeFileEffects(runID string) {
 	if r == nil {
 		return

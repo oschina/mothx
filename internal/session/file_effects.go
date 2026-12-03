@@ -12,7 +12,8 @@ import (
 // 新增/修改/删除文件。它服务于监控面板的可追溯文件清单，不是制品/附件，
 // 也不携带内容字节；所有 SQL 仍留在 DAO。
 type FileEffect struct {
-	// Path 相对会话 cwd 的文件路径（正斜杠）。
+	// Path 观测到的文件路径（正斜杠）：会话 cwd 下的文件为相对路径，
+	// 附加目录（额外工作区）下的文件为绝对路径。
 	Path string
 	// Change 效果类型枚举：added=新增、modified=修改、deleted=删除。
 	Change string
@@ -33,6 +34,11 @@ const (
 	FileEffectDeleted  = "deleted"
 )
 
+// fileEffectTimeLayout 是台账写入时间的固定精度文本格式：RFC3339 的定长
+// 纳秒形式，保证文本排序与时间排序一致（RFC3339Nano 的可变小数位会破坏
+// recorded_at 的字典序），仍可被 parseSessionTimestamp 的 RFC3339Nano 解析。
+const fileEffectTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
 // RecordFileEffects 批量写入一次 run 差分产生的文件效果。空切片直接返回；
 // 未知 change 值在写入前拒绝。台账是 best-effort 追溯记录，调用方（Runtime）
 // 在终态事务之外写入，失败不影响 run 终态语义。
@@ -44,7 +50,7 @@ func RecordFileEffects(ctx context.Context, sessionDir, sessionID, runID string,
 		return nil
 	}
 	records := make([]dao.FileEffectRecord, 0, len(effects))
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := time.Now().UTC().Format(fileEffectTimeLayout)
 	for _, effect := range effects {
 		switch effect.Change {
 		case FileEffectAdded, FileEffectModified, FileEffectDeleted:
@@ -56,7 +62,7 @@ func RecordFileEffects(ctx context.Context, sessionDir, sessionID, runID string,
 		}
 		recordedAt := now
 		if !effect.RecordedAt.IsZero() {
-			recordedAt = effect.RecordedAt.UTC().Format(time.RFC3339Nano)
+			recordedAt = effect.RecordedAt.UTC().Format(fileEffectTimeLayout)
 		}
 		records = append(records, dao.FileEffectRecord{
 			SessionID:  sessionID,

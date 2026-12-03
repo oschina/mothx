@@ -947,7 +947,7 @@ var schemaMigrations = []schemaMigration{
 			session_id TEXT NOT NULL DEFAULT '',
 			-- 产生该效果的 durable run ID
 			run_id TEXT NOT NULL DEFAULT '',
-			-- 相对会话 cwd 的文件路径（正斜杠）
+			-- 观测到的文件路径（正斜杠）：会话 cwd 下为相对路径，附加目录下为绝对路径
 			path TEXT NOT NULL DEFAULT '',
 			-- 效果类型枚举：added=新增、modified=修改、deleted=删除
 			change TEXT NOT NULL DEFAULT '',
@@ -955,7 +955,7 @@ var schemaMigrations = []schemaMigration{
 			byte_size INTEGER NOT NULL DEFAULT 0,
 			-- 快照观测修改时间（Unix 纳秒）；deleted 行记 0
 			mtime_ns INTEGER NOT NULL DEFAULT 0,
-			-- 台账写入时间（RFC3339Nano 文本）
+			-- 台账写入时间（RFC3339 定长纳米精度文本，字典序即时间序）
 			recorded_at TEXT NOT NULL DEFAULT ''
 		)`); err != nil {
 			return fmt.Errorf("create session file effects: %w", err)
