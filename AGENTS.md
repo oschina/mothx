@@ -125,7 +125,7 @@ go test ./internal/tools/...       # focused package tests
 go test -run TestName ./path/...   # focused test
 make lint                          # golangci-lint run ./...
 make fmt                           # gofmt and goimports
-make fuzz                          # internal/esm, internal/mcp, internal/util
+make fuzz                          # internal/agent, internal/esm, internal/mcp, internal/tools, internal/util
 ```
 
 Web UI:

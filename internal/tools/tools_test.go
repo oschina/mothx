@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1175,6 +1176,129 @@ func TestGrepToolExecuteFallsBackToLiteralPattern(t *testing.T) {
 	}
 }
 
+func TestGrepToolExecuteGlobPrecedence(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, "one.go"), []byte("Hello go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "two.txt"), []byte("Hello text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{
+		"pattern": "Hello",
+		"path":    ".",
+		"include": "*.go",
+		"glob":    "*.txt",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result.Text, "two.txt") || strings.Contains(result.Text, "one.go") {
+		t.Fatalf("glob should take precedence over include, got: %s", result.Text)
+	}
+}
+
+func TestGrepToolExecuteIgnoreCaseAndContext(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("before\nHello\nafter\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{
+		"pattern":    "hello",
+		"path":       ".",
+		"ignoreCase": true,
+		"context":    float64(1),
+		"maxResults": float64(1),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for _, want := range []string{"before", "Hello", "after"} {
+		if !strings.Contains(result.Text, want) {
+			t.Errorf("context output missing %q: %s", want, result.Text)
+		}
+	}
+	if !strings.Contains(result.Text, "-1-before") || !strings.Contains(result.Text, "-3-after") {
+		t.Fatalf("context lines should use grep separators: %s", result.Text)
+	}
+}
+
+func TestGrepToolExecuteExplicitLiteral(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, "test.txt"), []byte("value [ literal\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{
+		"pattern": "[",
+		"path":    ".",
+		"literal": true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result.Text, "value [ literal") || strings.Contains(result.Text, "invalid regex") {
+		t.Fatalf("explicit literal search produced wrong output: %s", result.Text)
+	}
+}
+
+func TestGrepToolExecuteRejectsInvalidContext(t *testing.T) {
+	tool := NewGrepTool(NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	for _, value := range []any{float64(-1), float64(21), 1.5} {
+		if _, err := tool.Execute(context.Background(), map[string]any{"pattern": "x", "context": value}); err == nil {
+			t.Errorf("expected context %v to be rejected", value)
+		}
+	}
+}
+
+func TestGrepToolExecuteLimitsOutputBytes(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, "large.txt"), []byte("match "+strings.Repeat("x", maxGrepOutputBytes)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{"pattern": "match", "path": "."})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result.Text, "truncated at 200000 bytes") {
+		t.Fatalf("expected byte-limit notice, got: %s", result.Text)
+	}
+	if strings.Contains(result.Text, "no matches found") || strings.Contains(result.Text, "showing first") {
+		t.Fatalf("byte truncation was misreported: %s", result.Text)
+	}
+}
+
+func TestGrepToolExecuteContextLimitsOutputBytes(t *testing.T) {
+	tmpDir := t.TempDir()
+	content := strings.Repeat("x", maxGrepOutputBytes+1) + "\nmatch\nafter\n"
+	if err := os.WriteFile(filepath.Join(tmpDir, "large-context.txt"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewGrepTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{
+		"pattern": "match",
+		"path":    ".",
+		"context": float64(1),
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result.Text, "truncated at 200000 bytes") {
+		t.Fatalf("expected context byte-limit notice, got: %s", result.Text)
+	}
+	if strings.Contains(result.Text, "no matches found") || strings.Contains(result.Text, "showing first") {
+		t.Fatalf("context byte truncation was misreported: %s", result.Text)
+	}
+}
+
 func TestFindTool(t *testing.T) {
 	sb := sandbox.NewNoneSandbox()
 	r := NewRegistry("/tmp", sb)
@@ -1300,6 +1424,71 @@ func TestLsToolExecute(t *testing.T) {
 
 	if result.Text == "" {
 		t.Error("expected non-empty result")
+	}
+}
+
+func TestLsToolExecuteLimit(t *testing.T) {
+	tmpDir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(tmpDir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, ".hidden"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := NewLsTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{"path": ".", "limit": float64(2)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(result.Text, "a.txt") || !strings.Contains(result.Text, "b.txt") || strings.Contains(result.Text, "c.txt") {
+		t.Fatalf("limit did not select the first two entries: %s", result.Text)
+	}
+	if strings.Contains(result.Text, ".hidden") || !strings.Contains(result.Text, "truncated") {
+		t.Fatalf("unexpected ls output: %s", result.Text)
+	}
+}
+
+func TestLsToolExecuteDefaultLimit(t *testing.T) {
+	tmpDir := t.TempDir()
+	for i := 0; i < 501; i++ {
+		if err := os.WriteFile(filepath.Join(tmpDir, fmt.Sprintf("file-%03d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tool := NewLsTool(NewRegistry(tmpDir, sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{"path": "."})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := strings.Count(result.Text, "📄"); got != 500 {
+		t.Fatalf("listed entries = %d, want 500", got)
+	}
+	if !strings.Contains(result.Text, "truncated") {
+		t.Fatalf("expected default-limit truncation notice: %s", result.Text)
+	}
+}
+
+func TestLsToolExecuteRejectsInvalidLimit(t *testing.T) {
+	tool := NewLsTool(NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	for _, value := range []any{float64(0), float64(-1), 1.5, "2", float64(1 << 63), math.MaxFloat64} {
+		if _, err := tool.Execute(context.Background(), map[string]any{"path": ".", "limit": value}); err == nil {
+			t.Errorf("expected limit %v to be rejected", value)
+		}
+	}
+}
+
+func TestLsToolExecuteAcceptsMaxIntLimit(t *testing.T) {
+	tool := NewLsTool(NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	result, err := tool.Execute(context.Background(), map[string]any{"path": ".", "limit": int(^uint(0) >> 1)})
+	if err != nil {
+		t.Fatalf("MaxInt limit should be accepted: %v", err)
+	}
+	if !strings.Contains(result.Text, "empty directory") {
+		t.Fatalf("unexpected ls output: %s", result.Text)
 	}
 }
 

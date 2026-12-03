@@ -17,7 +17,10 @@ import (
 	"github.com/startvibecoding/go-ripgrep/pkg/searcher"
 )
 
-const maxGrepOutputBytes = 200000
+const (
+	maxGrepOutputBytes  = 200000
+	maxGrepContextLines = 20
+)
 
 // GrepTool searches file contents using the go-ripgrep SDK.
 type GrepTool struct {
@@ -32,7 +35,7 @@ func NewGrepTool(r *Registry) *GrepTool {
 func (t *GrepTool) Name() string { return "grep" }
 
 func (t *GrepTool) Description() string {
-	return "Search file contents using regex patterns. Returns matching lines with file paths and line numbers. If the pattern is an invalid regex, it automatically falls back to a literal search. Use for finding code patterns, function definitions, etc."
+	return "Search file contents using regex or literal patterns. Returns matching lines with file paths and line numbers, with optional context lines. Invalid regex patterns automatically fall back to literal search unless literal is explicitly set."
 }
 
 func (t *GrepTool) PromptSnippet() string {
@@ -57,11 +60,29 @@ func (t *GrepTool) Parameters() json.RawMessage {
 			},
 			"include": {
 				"type": "string",
-				"description": "File pattern to include (e.g. '*.go')"
+				"description": "File pattern to include (e.g. '*.go'); ignored when glob is set"
+			},
+			"glob": {
+				"type": "string",
+				"description": "File glob filter relative to path (e.g. 'src/**/*.go'); takes precedence over include"
+			},
+			"ignoreCase": {
+				"type": "boolean",
+				"description": "Case-insensitive search (default false)"
+			},
+			"literal": {
+				"type": "boolean",
+				"description": "Treat pattern as a literal string instead of regex (default false)"
+			},
+			"context": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 20,
+				"description": "Number of lines to show before and after each match (default 0, max 20)"
 			},
 			"maxResults": {
 				"type": "integer",
-				"description": "Maximum number of results (default 100)"
+				"description": "Maximum number of matching lines, excluding context (default 100)"
 			}
 		},
 		"required": ["pattern"]
@@ -87,16 +108,25 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	}
 
 	include, _ := params["include"].(string)
+	if glob, _ := params["glob"].(string); glob != "" {
+		include = glob
+	}
+	ignoreCase, _ := params["ignoreCase"].(bool)
+	literal, _ := params["literal"].(bool)
+	contextLines, err := optionalNonNegativeInt(params, "context", 0, maxGrepContextLines)
+	if err != nil {
+		return ToolResult{}, err
+	}
 	maxResults := 100
 	if v, ok := params["maxResults"].(float64); ok && v > 0 {
 		maxResults = int(v)
 	}
 
-	m, err := matcher.BuildMatcher(pattern, false, false, false)
+	m, err := matcher.BuildMatcher(pattern, literal, ignoreCase, false)
 	literalFallback := false
-	if err != nil {
+	if err != nil && !literal {
 		// Tool callers may provide literal code containing regex metacharacters.
-		m, err = matcher.BuildMatcher(pattern, true, false, false)
+		m, err = matcher.BuildMatcher(pattern, true, ignoreCase, false)
 		literalFallback = err == nil
 	}
 	if err != nil {
@@ -138,6 +168,7 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		results []*printer.FileResult
 	}
 	resultCh := make(chan grepResult, workerCount*2)
+	searchErrCh := make(chan error, 1)
 	fileCh := make(chan struct {
 		index int
 		file  grepFile
@@ -147,7 +178,7 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			workerSearcher := searcher.NewSearcher(m, 0, 0, 0, false)
+			workerSearcher := searcher.NewSearcher(m, contextLines, contextLines, 0, false)
 			workerSearcher.SetContext(searchCtx)
 			for {
 				select {
@@ -157,13 +188,22 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 					if !ok {
 						return
 					}
-					results, err := workerSearcher.SearchFile(job.file.Path)
-					if err == nil {
+					results, err, panicErr := searchGrepFile(workerSearcher, job.file.Path)
+					if panicErr != nil {
 						select {
-						case resultCh <- grepResult{index: job.index, results: results}:
-						case <-searchCtx.Done():
-							return
+						case searchErrCh <- panicErr:
+						default:
 						}
+						cancel()
+						return
+					}
+					if err != nil {
+						continue
+					}
+					select {
+					case resultCh <- grepResult{index: job.index, results: results}:
+					case <-searchCtx.Done():
+						return
 					}
 				}
 			}
@@ -206,6 +246,11 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			cancel()
 		}
 	}
+	select {
+	case err := <-searchErrCh:
+		return ToolResult{}, fmt.Errorf("grep search failed: %w", err)
+	default:
+	}
 
 	var lines []string
 	bytesUsed := 0
@@ -217,21 +262,24 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 				continue
 			}
 			for _, match := range res.Matches {
-				if match.IsContext {
-					continue
-				}
-				if maxResults > 0 && count >= maxResults {
+				if !match.IsContext && maxResults > 0 && count >= maxResults {
 					truncated = true
 					break
 				}
-				line := fmt.Sprintf("%s:%d:%s", res.Path, match.LineNum, strings.TrimRight(match.Line, "\r\n"))
+				separator := ":"
+				if match.IsContext {
+					separator = "-"
+				}
+				line := fmt.Sprintf("%s%s%d%s%s", res.Path, separator, match.LineNum, separator, strings.TrimRight(match.Line, "\r\n"))
 				if bytesUsed+len(line) > maxGrepOutputBytes {
 					truncated = true
 					break
 				}
 				lines = append(lines, line)
 				bytesUsed += len(line)
-				count++
+				if !match.IsContext {
+					count++
+				}
 			}
 			if truncated {
 				break
@@ -243,6 +291,9 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	}
 
 	if len(lines) == 0 {
+		if truncated {
+			return NewTextToolResult(fmt.Sprintf("... (truncated at %d bytes; no complete line fit)", maxGrepOutputBytes)), nil
+		}
 		if literalFallback {
 			return NewTextToolResult("(invalid regex; fell back to literal search)\n(no matches found)"), nil
 		}
@@ -267,6 +318,20 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 type grepFile struct {
 	Path string
 	Rel  string
+}
+
+// searchGrepFile contains panics from the third-party searcher at the tool
+// boundary. Some matcher builds panic on invalid UTF-8; returning an error keeps
+// a malformed or binary file from terminating the Agent process.
+func searchGrepFile(searcher *searcher.Searcher, path string) (results []*printer.FileResult, err error, panicErr error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			results = nil
+			panicErr = fmt.Errorf("search %s: %v", path, recovered)
+		}
+	}()
+	results, err = searcher.SearchFile(path)
+	return results, err, nil
 }
 
 func collectGrepFiles(ctx context.Context, root string, includeGlob *globset.GlobSet) ([]grepFile, error) {
