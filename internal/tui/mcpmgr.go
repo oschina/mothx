@@ -461,7 +461,7 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	}
 	switch {
 	case msg.Type == tea.KeyCtrlC:
-		a.finalizeForQuit()
+		a.finalizeForShutdown()
 		a.stopPrintLoop()
 		return true, tea.Quit
 	case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):

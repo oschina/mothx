@@ -2441,6 +2441,14 @@ func (d *Dispatcher) compactSession(ctx context.Context, sess *ChannelSession) e
 	a, cleanup := d.buildAgent(ctx, sess, nil)
 	defer cleanup(nil)
 
+	// Compaction is admitted against the session execution lease so it cannot
+	// race an in-flight channel run. It is not a durable Run.
+	guard, err := session.AcquireExecutionAdmission(sess.Manager.GetSessionDir(), sess.Manager.GetHeader().ID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+
 	eventCh := make(chan agent.Event, 16)
 	if err := a.CompactForced(ctx, eventCh); err != nil {
 		return err
@@ -2464,12 +2472,26 @@ func (d *Dispatcher) channelDecisionService(sess *ChannelSession) *agentruntime.
 	return sess.Decisions
 }
 
-func (d *Dispatcher) registerChannelDecision(sess *ChannelSession, id string, kind agentruntime.DecisionKind) {
+func (d *Dispatcher) registerChannelDecision(sess *ChannelSession, id string, kind agentruntime.DecisionKind) error {
 	if sess == nil || id == "" {
-		return
+		return nil
 	}
-	_ = d.channelDecisionService(sess).Register(agentruntime.DecisionRequest{
+	return d.channelDecisionService(sess).Register(agentruntime.DecisionRequest{
 		ID: id, RunID: sess.runID, SessionID: sess.ID, Kind: kind,
+	})
+}
+
+// registerChannelDecisionWithPersist registers a channel decision and commits
+// its durable pending record atomically, so a failed write cannot leave an
+// agent waiting on a decision with neither a callback nor a durable record.
+func (d *Dispatcher) registerChannelDecisionWithPersist(sess *ChannelSession, id string, kind agentruntime.DecisionKind, payload map[string]any) error {
+	if sess == nil || id == "" {
+		return nil
+	}
+	return d.channelDecisionService(sess).RegisterWithPersist(agentruntime.DecisionRequest{
+		ID: id, RunID: sess.runID, SessionID: sess.ID, Kind: kind,
+	}, func(agentruntime.DecisionRequest) error {
+		return d.persistChannelDecisionRequestWithDeadline(sess, id, kind, payload, time.Now())
 	})
 }
 
@@ -2489,7 +2511,9 @@ func (d *Dispatcher) clearChannelDecisions(sess *ChannelSession) {
 func (d *Dispatcher) messagingApprovalHandler(ctx context.Context, sess *ChannelSession, progress func(string)) agentApprovalHandler {
 	runtime := d.runtimeSnapshot()
 	return func(toolCallID, toolName string, args map[string]any) bool {
-		d.registerChannelDecision(sess, toolCallID, agentruntime.DecisionApproval)
+		if err := d.registerChannelDecision(sess, toolCallID, agentruntime.DecisionApproval); err != nil {
+			log.Printf("[channels] register approval decision %s: %v", toolCallID, err)
+		}
 		defer func() {
 			if sess.Decisions != nil {
 				if _, err := sess.Decisions.ResolveWith(agentruntime.DecisionResolution{ID: toolCallID, Kind: agentruntime.DecisionApproval, Status: "resolved"}, func(_ agentruntime.DecisionRequest) error {
@@ -2651,8 +2675,14 @@ func (d *Dispatcher) runAgent(ctx context.Context, sess *ChannelSession, userMes
 			d.notifyRunObserver(sess.Manager.GetHeader().ID)
 		case agent.EventQuestionRequest:
 			questionID := ev.QuestionID
-			d.registerChannelDecision(sess, questionID, agentruntime.DecisionQuestion)
-			d.persistChannelDecisionRequestWithDeadline(sess, questionID, agentruntime.DecisionQuestion, map[string]any{"question": ev.QuestionText, "options": ev.QuestionOptions, "context": ev.QuestionContext}, time.Now())
+			if err := d.registerChannelDecisionWithPersist(sess, questionID, agentruntime.DecisionQuestion, map[string]any{"question": ev.QuestionText, "options": ev.QuestionOptions, "context": ev.QuestionContext}); err != nil {
+				// Registration+persistence failed; unblock the agent with an empty
+				// answer instead of leaving it parked on an unregistered question.
+				log.Printf("[channels] register question %s: %v", questionID, err)
+				if qh, ok := any(a).(agentpkg.QuestionHandler); ok {
+					qh.HandleQuestionResponse(questionID, "")
+				}
+			}
 			if sess.Execution != nil {
 				_ = sess.Execution.WaitForQuestion(sess.runID)
 			}

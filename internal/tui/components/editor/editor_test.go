@@ -478,3 +478,49 @@ func TestDisplayWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorVisualNavigationWrappedLine(t *testing.T) {
+	m := New(20)                                           // style padding 0,1 → frame 2 → content 18 → avail 18
+	m = m.SetValue("abcdefghijklmnopqrstuvwxyz0123456789") // 36 runes
+	w := m.VisualWidth()
+	if w != 18 {
+		t.Fatalf("visual width = %d, want 18", w)
+	}
+	row, col := m.CursorDisplayPosition(w)
+	if row != 1 || col != 18 {
+		t.Fatalf("display pos = (%d,%d), want (1,18)", row, col)
+	}
+	if !m.MoveVisualUp(w) {
+		t.Fatal("up from the second visual line must move")
+	}
+	line, c := m.CursorPos()
+	if line != 0 || c != 18 {
+		t.Fatalf("cursor = (%d,%d), want (0,18)", line, c)
+	}
+	if m.MoveVisualUp(w) {
+		t.Fatal("first visual line must report no movement")
+	}
+	if !m.MoveVisualDown(w) {
+		t.Fatal("down from the first visual line must move")
+	}
+	line, c = m.CursorPos()
+	if line != 0 || c != 36 {
+		t.Fatalf("cursor after down = (%d,%d), want (0,36)", line, c)
+	}
+	if m.MoveVisualDown(w) {
+		t.Fatal("last visual line must report no movement")
+	}
+}
+
+func TestEditorVisualNavigationAcrossLogicalLines(t *testing.T) {
+	m := New(20)
+	m = m.SetValue("one\ntwo")
+	w := m.VisualWidth()
+	if !m.MoveVisualUp(w) {
+		t.Fatal("up across logical lines must move")
+	}
+	line, col := m.CursorPos()
+	if line != 0 || col != 3 {
+		t.Fatalf("cursor = (%d,%d), want (0,3)", line, col)
+	}
+}

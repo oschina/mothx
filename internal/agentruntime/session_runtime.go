@@ -95,38 +95,6 @@ type SessionRuntime struct {
 	mailboxWakeCancel context.CancelFunc
 	mailboxWakeDone   chan struct{}
 
-	// acpWorkersLive counts this session's live external ACP workers against the
-	// profile ceiling. It is intentionally Runtime-owned so no adapter can create
-	// a second worker side channel.
-	acpWorkerMu        sync.Mutex
-	acpWorkersLive     int
-	acpBaseWritersLive int
-	// acpBaseWriterScopes records the declared write scope of every live
-	// base-workspace writer so a parallel writer can be refused when its scope
-	// overlaps one that is already running. The scope is the contract the worker
-	// was given; it cannot prove what the worker's own tools really touch.
-	acpBaseWriterScopes []acpBaseWriterScope
-	// acpConnections owns reusable external ACP processes. The pool is created
-	// lazily by the Runtime and closed only by Close/Shutdown.
-	acpConnections *acpConnectionPool
-
-	// WorkerBridge is the process-wide loopback MCP bridge shared by sessions. It
-	// is injected by top-level assembly; a nil bridge simply degrades every ACP
-	// worker to mcpBridge=unavailable.
-	WorkerBridge *WorkerBridgeServer
-	// workerMessages is this session's append-only worker message log. It is
-	// created lazily on the first bridge registration.
-	workerMessagesMu sync.Mutex
-	workerMessages   *WorkerMessageLog
-	// workerDeliveryObserver records that this mailbox is already wired to the
-	// worker message log's delivery projection.
-	workerDeliveryObserver bool
-	// workerAdvertised is the last initialize capability advertisement seen for
-	// each bound profile. It only enriches the model-facing Router summary after
-	// a worker has negotiated; the authoritative resolved capabilities stay on
-	// the child run. It is keyed by profile ID and never persisted.
-	workerAdvertised map[string]map[string]any
-
 	// resourceSettings and the two capability flags record the shared resource
 	// assembly policy used to create this runtime. They let a lazily-bound
 	// session rebuild context and package skills after its persisted identity is
@@ -284,9 +252,6 @@ func (r *SessionRuntime) Shutdown(ctx context.Context) error {
 		r.mu.Unlock()
 		releaseSubmissionCoordinator(submissions)
 	}
-	if bridge := r.workerBridge(); bridge != nil {
-		bridge.RevokeSession(r.sessionIDForWorkerBridge())
-	}
 	if decisions != nil {
 		if runID != "" {
 			decisions.ClearRunWithValue(runID, "cancelled")
@@ -321,19 +286,9 @@ func (r *SessionRuntime) Close() {
 	r.MCPClients = nil
 	submissions := r.Submissions
 	r.Submissions = nil
-	acpConnections := r.acpConnections
-	r.acpConnections = nil
-	workerBridge := r.WorkerBridge
-	workerMessages := r.workerMessages
-	r.workerMessages = nil
 	r.mu.Unlock()
 	r.cancelMailboxWake()
 	releaseSubmissionCoordinator(submissions)
-	if workerBridge != nil {
-		workerBridge.RevokeSession(r.sessionIDForWorkerBridge())
-	}
-	acpConnections.Close()
-	_ = workerMessages.Close()
 	mcp.CloseClients(clients)
 }
 
@@ -557,15 +512,6 @@ func replayPersistedMode(manager *session.Manager, source SourceResolution, entr
 	_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{Current: source.Source, Requested: entrySource}, "", entry.Mode, ModeYolo)
 	if err != nil {
 		return "", err
-	}
-	if mode == ModeRouter {
-		// Router is only valid with a persisted worker binding. Activation
-		// writes the binding before the mode, so a mode-only entry means a
-		// partially written or damaged session. Fail closed to the read-only plan
-		// surface instead of exposing Router with no worker to delegate to.
-		if _, ok := manager.GetLatestRouterBinding(); !ok {
-			return ModePlan, nil
-		}
 	}
 	return mode, nil
 }
@@ -998,15 +944,6 @@ func (r *SessionRuntime) applyModeOption(currentMode, value string) error {
 		return err
 	}
 	_ = resolution
-	if mode == ModeRouter {
-		// Router is not an independent execution mode: it is the read-only lead
-		// surface for one selected external worker. Selecting it without a
-		// persisted, eligible binding would expose the Router tool fence with no
-		// way to delegate. Activation is owned by ActivateRouter.
-		if _, ok := r.RouterBinding(); !ok {
-			return fmt.Errorf("Router mode requires an activated ACP worker profile; use /router <profile> or --router --acp-agent <profile>")
-		}
-	}
 	r.mu.RLock()
 	manager := r.Manager
 	r.mu.RUnlock()
@@ -1246,10 +1183,6 @@ type BuildOptions struct {
 	Browser         bool
 	ArtifactEnabled bool
 	RegistryHooks   []RegistryHook
-	// WorkerBridge is the process-wide loopback MCP bridge for Router workers.
-	// It is created by top-level assembly (TUI/CLI, serve, ACP) and shared by
-	// every session; nil disables the bridge without changing any task path.
-	WorkerBridge *WorkerBridgeServer
 	// MCP controls how configured MCP servers are connected during build. The
 	// zero value preserves strict, synchronous connection; an interactive entry
 	// point defers it so a slow server cannot freeze first paint.
@@ -1379,7 +1312,6 @@ func (b Builder) Build(ctx context.Context, opts BuildOptions) (*SessionRuntime,
 		resourceSettings:    b.Settings,
 		resourceWorkflows:   opts.Workflows,
 		resourceBrowser:     opts.Browser,
-		WorkerBridge:        opts.WorkerBridge,
 	}
 	runtime.Mailbox = agent.NewMemberMailbox()
 	runtime.ExpertCenter = &expert.Center{ProjectDir: opts.WorkDir}

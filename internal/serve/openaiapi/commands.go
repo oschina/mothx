@@ -481,6 +481,13 @@ func (s *Server) cmdCompact(sess *APISession) *CommandResult {
 	if len(replayState.Messages) > 0 {
 		a.LoadHistoryState(replayState.Messages, replayState.EntryIDs)
 	}
+	// Compaction is admitted against the session execution lease so it cannot
+	// race an in-flight request on the same session. It is not a durable Run.
+	guard, err := session.AcquireExecutionAdmission(sess.Manager.GetSessionDir(), sess.Manager.GetHeader().ID)
+	if err != nil {
+		return &CommandResult{Message: fmt.Sprintf("Context compaction is unavailable while a request is active: %v", err), Error: true}
+	}
+	defer guard.Release()
 	eventCh := make(chan agent.Event, 16)
 	if err := a.CompactForced(context.Background(), eventCh); err != nil {
 		return &CommandResult{Message: fmt.Sprintf("Context compaction failed: %v", err), Error: true}

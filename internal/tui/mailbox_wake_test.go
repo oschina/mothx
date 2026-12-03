@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/session"
 )
 
 func TestMailboxWakeProjectionUsesCanonicalRunWithoutForegroundTerminal(t *testing.T) {
@@ -84,3 +86,57 @@ func TestMailboxWakeTerminalEventClearsPendingDecisions(t *testing.T) {
 type assertError string
 
 func (e assertError) Error() string { return string(e) }
+
+func newMailboxWakeSessionTestApp(t *testing.T) (*App, string, string) {
+	t.Helper()
+	dirA, dirB := t.TempDir(), t.TempDir()
+	sessA := session.New(dirA, filepath.Join(dirA, "sessions"))
+	if err := sessA.Init(); err != nil {
+		t.Fatal(err)
+	}
+	sessB := session.New(dirB, filepath.Join(dirB, "sessions"))
+	if err := sessB.Init(); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a.runtime = &agentruntime.SessionRuntime{Execution: &agentruntime.ExecutionRuntime{}}
+	return a, sessA.GetHeader().ID, sessB.GetHeader().ID
+}
+
+func TestStartMailboxWakeRunDropsOtherSession(t *testing.T) {
+	a, otherSession, currentSession := newMailboxWakeSessionTestApp(t)
+
+	a.startMailboxWakeRun(mailboxWakeStartedMsg{run: agentruntime.MailboxWakeRun{
+		RunID: "run-old", SessionID: otherSession,
+	}})
+	if a.run != nil || a.isThinking {
+		t.Fatal("wake projection from another session was installed")
+	}
+
+	a.startMailboxWakeRun(mailboxWakeStartedMsg{run: agentruntime.MailboxWakeRun{
+		RunID: "run-current", SessionID: currentSession,
+	}})
+	if a.run == nil || a.run.id != "run-current" || !a.isThinking {
+		t.Fatal("wake projection for the current session was not installed")
+	}
+}
+
+func TestFinishMailboxWakeRunDropsOtherSession(t *testing.T) {
+	a, otherSession, currentSession := newMailboxWakeSessionTestApp(t)
+	a.run = &tuiRun{id: "run-1", sessionID: currentSession}
+	a.isThinking = true
+
+	a.finishMailboxWakeRun(mailboxWakeFinishedMsg{run: agentruntime.MailboxWakeRun{
+		RunID: "run-1", SessionID: otherSession,
+	}})
+	if a.run == nil {
+		t.Fatal("terminal projection from another session cleared the current run")
+	}
+
+	a.finishMailboxWakeRun(mailboxWakeFinishedMsg{run: agentruntime.MailboxWakeRun{
+		RunID: "run-1", SessionID: currentSession,
+	}, state: agentruntime.RunStateCompleted})
+	if a.run != nil || a.isThinking {
+		t.Fatal("current-session terminal projection was not applied")
+	}
+}

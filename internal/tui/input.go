@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -259,11 +260,27 @@ func (a *App) startRunFinalization(run *tuiRun) {
 
 // waitForRunFinalization is the quit/session-teardown barrier for runs whose
 // stop+finish projection is still running off the update loop.
-func (a *App) waitForRunFinalization() {
+// waitForRunFinalization waits for off-loop run finalization, bounded by the
+// supplied deadline. It returns false on timeout; the caller must treat that as
+// an abnormal shutdown rather than an error to retry inline.
+func (a *App) waitForRunFinalization(deadline time.Duration) bool {
 	if a == nil {
-		return
+		return true
 	}
-	a.runFinalizeWG.Wait()
+	if deadline <= 0 {
+		deadline = 5 * time.Second
+	}
+	done := make(chan struct{})
+	go func() {
+		a.runFinalizeWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(deadline):
+		return false
+	}
 }
 
 func (a *App) abortAndResetAgent(reason string) {
@@ -306,11 +323,6 @@ func (a *App) cycleMode() {
 	case "yolo":
 		next = "os"
 	case "os":
-		// Router is deliberately absent from the Tab cycle: it is not a mode the
-		// user can switch into, because it only exists for one activated external
-		// worker. Use /router to select and activate a worker instead.
-		next = "plan"
-	case "router":
 		next = "plan"
 	default:
 		next = "yolo"
@@ -353,8 +365,6 @@ func (a *App) cycleMode() {
 		modeLabel = "🚀 YOLO - Full access"
 	case "os":
 		modeLabel = "🖥 OS - Bash only, no sandbox"
-	case "router":
-		modeLabel = "🧭 ROUTER (BETA) - External ACP worker delegation, preview build"
 	}
 	a.addMessage(statusStyle.Render(fmt.Sprintf("Mode: %s", modeLabel)))
 }
@@ -433,6 +443,7 @@ func (a *App) handleInputSubmit() tea.Cmd {
 
 	// Check if waiting for a question
 	if a.waitingForQuestion {
+		resolveFailed := false
 		if a.agent != nil {
 			answer := strings.TrimSpace(input)
 			if answer == "" {
@@ -443,30 +454,59 @@ func (a *App) handleInputSubmit() tea.Cmd {
 				return nil
 			}
 
-			// Resolve numbered selections to the actual option text so the
-			// question tool result is meaningful to the model.
-			var num int
-			if _, err := fmt.Sscanf(answer, "%d", &num); err == nil && num > 0 && num <= len(a.currentQuestion.options) {
-				answer = a.currentQuestion.options[num-1]
+			if a.questionCustomInput {
+				// Free-text answer for the explicit custom-input option.
+				a.questionCustomInput = false
 				if err := a.resolveQuestionAnswer(answer); err != nil {
-					a.addCommandError(fmt.Sprintf("Failed to record answer: %v", err))
-				}
-				a.addMessage(statusStyle.Render(fmt.Sprintf("✅ Selected: %s", answer)))
-			} else {
-				// Custom text input, including out-of-range numbers.
-				if err := a.resolveQuestionAnswer(answer); err != nil {
+					resolveFailed = true
 					a.addCommandError(fmt.Sprintf("Failed to record answer: %v", err))
 				}
 				a.addMessage(statusStyle.Render(fmt.Sprintf("✅ Answer: %s", answer)))
+			} else {
+				// Resolve numbered selections strictly: "1abc" or "2.5" are
+				// custom text, never an option.
+				num, err := strconv.Atoi(answer)
+				switch {
+				case err == nil && num > 0 && num <= len(a.currentQuestion.options):
+					answer = a.currentQuestion.options[num-1]
+					if err := a.resolveQuestionAnswer(answer); err != nil {
+						resolveFailed = true
+						a.addCommandError(fmt.Sprintf("Failed to record answer: %v", err))
+					}
+					a.addMessage(statusStyle.Render(fmt.Sprintf("✅ Selected: %s", answer)))
+				case err == nil && len(a.currentQuestion.options) > 0 && num == len(a.currentQuestion.options)+1:
+					// Custom-input option: enter a free-text flow instead of
+					// submitting the option number itself.
+					a.questionCustomInput = true
+					a.input.Reset()
+					a.resetInputHistoryNavigation()
+					a.addMessage(statusStyle.Render("✍️  " + a.translator.Text(i18n.MsgApprovalCustomInput)))
+					a.scheduleRender()
+					return nil
+				default:
+					// Custom text input, including out-of-range numbers.
+					if err := a.resolveQuestionAnswer(answer); err != nil {
+						resolveFailed = true
+						a.addCommandError(fmt.Sprintf("Failed to record answer: %v", err))
+					}
+					a.addMessage(statusStyle.Render(fmt.Sprintf("✅ Answer: %s", answer)))
+				}
 			}
 		}
-		// Show next queued question or clear waiting state
+		// Show the next queued question, keep waiting while the Runtime ledger
+		// still holds pending questions, or resume the run after the last answer.
 		if len(a.questionQueue) > 0 {
 			a.showNextQuestion()
+		} else if a.agent != nil && !resolveFailed && a.hasPendingQuestionDecisions() {
+			// A pending question has no queued UI projection yet; keep waiting.
+			a.scheduleRender()
+			return nil
 		} else {
 			a.waitingForQuestion = false
 			a.pendingQuestionID = ""
 			a.currentQuestion = pendingQuestion{}
+			a.questionCustomInput = false
+			a.resumeRunAfterDecision()
 		}
 		a.input.Reset()
 		a.resetInputHistoryNavigation()
@@ -494,19 +534,12 @@ func (a *App) processInput(input string) tea.Cmd {
 		a.addCommandError("Cannot send input while context compaction is running.")
 		return nil
 	}
-	// Router activation is a Runtime write that changes the next Run's mode and
-	// tool surface. Do not admit input against the previous resolution while
-	// the command is still in flight.
-	if a.routerActivating {
-		a.addCommandError(a.translator.Text(i18n.MsgCommandRouterInProgress))
-		return nil
-	}
 	// Session creation for the very first submission runs off the Bubble Tea
 	// update loop. While it is in flight the Runtime has no session to admit
 	// against, so additional submissions are staged locally and flushed into the
 	// shared SubmissionCoordinator once the session activates.
 	if a.preparingSession {
-		if strings.HasPrefix(strings.TrimSpace(input), "/") {
+		if isCommandInput(input) {
 			a.addCommandError(a.translator.Text(i18n.MsgCommandsNotQueued))
 			return nil
 		}
@@ -520,7 +553,7 @@ func (a *App) processInput(input string) tea.Cmd {
 	// submissions are queued by the shared coordinator; the TUI only records the
 	// projection and stages pre-session/headless prompts locally.
 	if a.run != nil || a.isThinking || a.hasPendingSubmissions() {
-		if strings.HasPrefix(strings.TrimSpace(input), "/") {
+		if isCommandInput(input) {
 			a.addCommandError(a.translator.Text(i18n.MsgCommandsNotQueued))
 			return nil
 		}
@@ -542,7 +575,7 @@ func (a *App) processInput(input string) tea.Cmd {
 		return nil
 	}
 
-	if strings.HasPrefix(input, "/") {
+	if isCommandInput(input) {
 		return a.handleCommand(input)
 	}
 
@@ -1081,14 +1114,17 @@ func (a *App) submitAgentPrompt(prompt string) tea.Cmd {
 	a.ensureAgent()
 	a.registerManagedAgent()
 	runtimeAgent := a.agent
-	ctx := context.Background()
-	return func() tea.Msg {
-		return agentStreamStartMsg{
-			input:      "",
-			eventCh:    runtimeAgent.Run(ctx, prompt),
-			compacting: false,
-		}
+	// Internally generated prompts share the foreground admission queue instead
+	// of calling Agent.Run directly. Like compaction, this is an admitted
+	// operation rather than a new durable Run, so Run history/stats are not
+	// polluted by system operations.
+	if err := a.submitAgentOperation("tui_system_"+session.GenerateID(), false, func(ctx context.Context, eventCh chan<- agent.Event) error {
+		defer close(eventCh)
+		return forwardAgentEvents(ctx, runtimeAgent.Run(ctx, prompt), eventCh)
+	}); err != nil {
+		a.addCommandError(fmt.Sprintf("Failed to submit prompt: %v", err))
 	}
+	return nil
 }
 
 func (a *App) ensureSession() error {
@@ -1120,7 +1156,13 @@ func (a *App) activateSession(sess *session.Manager) error {
 	if sess == nil || sess.GetHeader() == nil {
 		return fmt.Errorf("initialized session manager is required")
 	}
-	if err := recoverTUIOrphanedDecisions(a.getSessionDir(), sess.GetHeader().ID); err != nil {
+	// Session-load decision rehydration is Runtime-owned: expired/unrecoverable
+	// decisions are terminalized using durable execution facts, and an active
+	// run's pending decisions are rehydrated for projection. Run-side recovery
+	// stays with admission (RecoverOrphanedSessionRunContext).
+	if err := agentruntime.RehydrateSessionDecisions(context.Background(), nil, agentruntime.DecisionRehydrateOptions{
+		SessionDir: a.getSessionDir(), SessionID: sess.GetHeader().ID, Source: "tui",
+	}); err != nil {
 		return err
 	}
 	if err := a.bindRuntimeSession(sess); err != nil {
@@ -1215,15 +1257,15 @@ func (a *App) rebuildAgentWithCurrentConfig(cause error) {
 
 func (a *App) startManualCompaction() tea.Cmd {
 	compactAgent := a.agent
-	return func() tea.Msg {
-		eventCh := make(chan agent.Event, 100)
-		go func() {
-			defer close(eventCh)
-			_ = compactAgent.CompactForced(context.Background(), eventCh)
-		}()
-		return agentStreamStartMsg{
-			eventCh:    eventCh,
-			compacting: true,
-		}
+	// Compaction is an admitted operation, not a durable Run: route it through
+	// the shared SubmissionCoordinator so it serializes with prompts and ESM
+	// continuations instead of replacing their event streams. The runner lives
+	// behind the shared admission; the TUI only renders the compaction stream.
+	if err := a.submitAgentOperation("tui_compact_"+session.GenerateID(), true, func(ctx context.Context, eventCh chan<- agent.Event) error {
+		defer close(eventCh)
+		return compactAgent.CompactForced(ctx, eventCh)
+	}); err != nil {
+		a.addCommandError(fmt.Sprintf("Failed to start compaction: %v", err))
 	}
+	return nil
 }

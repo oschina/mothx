@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -48,53 +49,93 @@ func (systemFileOpener) Open(path string) error {
 	return platform.OpenFile(path)
 }
 
-func (a *App) handlePasteImageCommand() {
+// clipboardImageReadyMsg carries the result of an asynchronous clipboard image
+// read. The session identity is captured when the command starts so a late
+// result can never attach to a different session.
+type clipboardImageReadyMsg struct {
+	sessionID string
+	prepared  agentruntime.PreparedInput
+	ok        bool
+	err       error
+}
+
+func (a *App) handlePasteImageCommand() tea.Cmd {
 	// Keep the old injected saver usable for existing package tests. It is not
 	// installed by NewApp and therefore cannot become the production path.
 	if a.clipboardImageSaver != nil {
 		path, ok, err := a.clipboardImageSaver.SaveImage(context.Background(), a.currentCwd())
 		if err != nil {
 			a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, err))
-			return
+			return nil
 		}
 		if !ok {
 			a.addCommandStatus(a.translator.Text(i18n.MsgClipboardNoPNG))
-			return
+			return nil
 		}
 		a.insertPastedImage(path)
-		return
+		return nil
 	}
 	if err := a.ensureSession(); err != nil {
 		a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, err))
-		return
+		return nil
 	}
 	if err := a.ensureRuntime(); err != nil {
 		a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, err))
-		return
+		return nil
 	}
 	if a.clipboardImageSource == nil {
 		a.clipboardImageSource = newSystemClipboardImageSource()
 	}
-	stream, ok, err := a.clipboardImageSource.OpenImage(context.Background())
-	if err != nil {
-		a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, err))
+	source := a.clipboardImageSource
+	rt := a.runtime
+	sessionID := a.currentSessionID()
+	return func() tea.Msg {
+		// Clipboard helpers (pngpaste, wl-paste, xclip, PowerShell) can hang;
+		// never run them on the Bubble Tea update loop without a deadline.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		stream, ok, err := source.OpenImage(ctx)
+		if err != nil {
+			return clipboardImageReadyMsg{sessionID: sessionID, err: err}
+		}
+		if !ok {
+			return clipboardImageReadyMsg{sessionID: sessionID}
+		}
+		prepared, err := rt.PrepareInput(ctx, agentruntime.InputIngress{
+			Origin: "tui", EventID: "tui-paste-" + session.GenerateID(), Kind: agentruntime.AttachmentImage,
+			FilenameHint: "clipboard.png", MediaTypeHint: "image/png",
+			Open: func(context.Context) (agentruntime.InputStream, error) { return stream, nil },
+		})
+		if err != nil {
+			// PrepareInput did not consume the stream; release it here.
+			if stream.Reader != nil {
+				_ = stream.Reader.Close()
+			}
+			return clipboardImageReadyMsg{sessionID: sessionID, err: err}
+		}
+		return clipboardImageReadyMsg{sessionID: sessionID, prepared: prepared, ok: true}
+	}
+}
+
+func (a *App) applyClipboardImageReady(msg clipboardImageReadyMsg) {
+	if msg.sessionID != a.currentSessionID() {
+		// The session changed while the clipboard command was in flight; drop
+		// the prepared resource instead of attaching it to the new session.
+		if msg.prepared.ResourceID != "" && a.runtime != nil {
+			a.runtime.DiscardInput(context.Background(), agentruntime.InputSubmission{Resources: []agentruntime.PreparedInput{msg.prepared}})
+		}
 		return
 	}
-	if !ok {
+	if msg.err != nil {
+		a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, msg.err))
+		return
+	}
+	if !msg.ok {
 		a.addCommandStatus(a.translator.Text(i18n.MsgClipboardNoPNG))
 		return
 	}
-	prepared, err := a.runtime.PrepareInput(context.Background(), agentruntime.InputIngress{
-		Origin: "tui", EventID: "tui-paste-" + session.GenerateID(), Kind: agentruntime.AttachmentImage,
-		FilenameHint: "clipboard.png", MediaTypeHint: "image/png",
-		Open: func(context.Context) (agentruntime.InputStream, error) { return stream, nil },
-	})
-	if err != nil {
-		a.addCommandError(a.translator.Text(i18n.MsgClipboardPasteFailed, err))
-		return
-	}
-	a.pendingInputResources = append(a.pendingInputResources, prepared)
-	path := filepath.Join(a.currentCwd(), filepath.FromSlash(prepared.RelativePath))
+	a.pendingInputResources = append(a.pendingInputResources, msg.prepared)
+	path := filepath.Join(a.currentCwd(), filepath.FromSlash(msg.prepared.RelativePath))
 	a.insertPastedImage(path)
 }
 

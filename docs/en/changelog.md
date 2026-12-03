@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Bug Fixes
+
+- **TUI execution correctness and lifecycle hardening.** System-initiated work (`/systeminit`, `/compact`, ESM automatic continuations) now goes through the shared `SubmissionCoordinator` and execution admission instead of calling the Agent directly, so it can no longer replace a queued prompt's event stream; `/compact` also takes the session execution lease in Serve and channels. Answering the last pending question resumes the durable run from `waiting_for_question`, strict numeric parsing no longer turns `1abc` into option 1, and the custom-input option enters a real free-text flow. Tool approvals no longer silently cancel queued follow-up prompts. Multi-line pastes that start with a command name are submitted as prompt text rather than executed. `/clear` is view-only: it resets the TUI transcript rendering without cancelling runs, discarding the agent, resetting usage, or dropping pending attachments and active skills. Session-load decision recovery is owned by the shared Runtime and uses durable execution facts, so opening a session cannot terminalize another live process's pending approvals/questions; decision registration rolls back when the pending record cannot be persisted. `/reload` shares the bounded shutdown path (ESM abort, run finalization, print-queue drain) and, on a shutdown timeout, never closes databases or spawns the reload child on top of an in-flight write. Clipboard image reads run asynchronously with a deadline and discard results that arrive after a session switch. Background-run replay attributes messages by RunID through the canonical EventStore instead of transcript-length heuristics, mailbox-wake projections verify the session identity, and editor Up/Down navigate wrapped visual lines before falling back to input history.
+- **Configuration safety and dialog polish.** The `/env` dialog no longer overwrites a corrupt or unreadable `env.json` with an empty configuration: load failures block saving and offer an explicit back-up-and-rebuild path. `/cron enable|disable|run` now surface update failures instead of printing success. Model and environment dialogs are fully translated, and stale online-model discovery results are dropped by fetch generation.
+
 ## v1.3.109
 
 ### 💥 Behavior Changes
@@ -17,6 +24,9 @@
 
 - **New Gitee/Moark Model: `hy4`**
   - Added `hy4` to the `gitee` and `moark` providers: a reasoning model with a 1M context window and text-only input, using the `deepseek-v4.1` reasoning-effort scale with no default max_tokens.
+
+- **New Gitee/Moark Model: `step-5`**
+  - Added `step-5` to the `gitee` and `moark` providers: StepFun's flagship reasoning model with a 1M-token context window, a 64K-token output ceiling, and text+image+video input. Thinking strength uses the verified `reasoning_effort` parameter with StepFun's documented `low`/`medium`/`high`/`xhigh`/`max` scale (MothX's `minimal` folds onto `low`); Step 5 always reasons, so an explicit off leaves the endpoint's default enabled mode.
 
 - **New Xiaomi MiMo Token Plan Model: `mimo-v2.6-pro-ultraspeed`**
   - Added `mimo-v2.6-pro-ultraspeed` to all three MiMo token-plan channels (`xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`, `xiaomi-token-plan-sgp`). The faster variant of `mimo-v2.6-pro` keeps a 1M-token context window, a 128K-token maximum output, reasoning support, and multimodal (`text,image`) input.

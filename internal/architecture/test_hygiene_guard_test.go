@@ -89,6 +89,8 @@ var legacyTestAllowlist = map[string]string{
 	"internal/tui/cache_test.go":                                  "builds a low-level agent to drive the /compact command path",
 	"internal/tui/decision_resolution_test.go":                    "builds a low-level agent to drive decision resolution",
 	"internal/tui/quit_finalize_test.go":                          "builds a low-level agent to verify quit aborts active compaction",
+	"internal/tui/command_input_test.go":                          "builds a low-level agent to verify /clear preserves runtime state and to drive command-input gating",
+	"internal/tui/question_answer_test.go":                        "builds a low-level agent to drive question resolution and run resume",
 }
 
 func sortedAllowlist() []string {

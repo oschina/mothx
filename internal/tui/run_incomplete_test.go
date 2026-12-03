@@ -121,7 +121,7 @@ func TestIncompleteRunTerminalizesAndAcceptsNextInput(t *testing.T) {
 		// Abort the follow-up run so the test does not leave an active provider
 		// loop behind.
 		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-		app.waitForRunFinalization()
+		app.waitForRunFinalization(10 * time.Second)
 		app.retireEventStream()
 	case <-time.After(15 * time.Second):
 		t.Fatal("second input never started; session lease was not released")

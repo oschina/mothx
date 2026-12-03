@@ -355,6 +355,26 @@ func (b *buffer) CursorPos() (int, int) {
 	return b.cursorLine, b.cursorCol
 }
 
+// setCursor moves the cursor to an exact logical (line, col) position.
+func (b *buffer) setCursor(line, col int) {
+	if line < 0 {
+		line = 0
+	}
+	if line >= len(b.lines) {
+		line = len(b.lines) - 1
+	}
+	b.cursorLine = line
+	lineLen := len([]rune(b.lines[line]))
+	if col < 0 {
+		col = 0
+	}
+	if col > lineLen {
+		col = lineLen
+	}
+	b.cursorCol = col
+	b.preferredCol = col
+}
+
 func (b *buffer) absoluteCursor() int {
 	pos := 0
 	for i := 0; i < b.cursorLine && i < len(b.lines); i++ {

@@ -151,7 +151,16 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		}
 		if a.run != nil {
 			if err := a.run.registerDecision(event.ApprovalID, agentruntime.DecisionApproval); err != nil {
-				a.addCommandError(fmt.Sprintf("duplicate approval request: %v", err))
+				// Registration+persistence failed: unblock the agent with a safe
+				// denial instead of leaving it waiting on an unregistered decision.
+				a.addCommandError(fmt.Sprintf("failed to register approval request: %v", err))
+				if event.AgentID != "" && a.agentMgr != nil {
+					if target, ok := a.agentMgr.Get(event.AgentID); ok {
+						target.HandleApprovalResponse(event.ApprovalID, false)
+					}
+				} else if target := a.activeRunAgent(); target != nil {
+					target.HandleApprovalResponse(event.ApprovalID, false)
+				}
 				return a.listenAgentEvents()
 			} else {
 				_ = a.run.decisions.Bind(event.ApprovalID, func(value string) error {
@@ -198,7 +207,12 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		a.commitActiveStream()
 		if a.run != nil {
 			if err := a.run.registerDecision(event.QuestionID, agentruntime.DecisionQuestion); err != nil {
-				a.addCommandError(fmt.Sprintf("duplicate question request: %v", err))
+				// Registration+persistence failed: unblock the agent with an empty
+				// answer instead of leaving it waiting on an unregistered decision.
+				a.addCommandError(fmt.Sprintf("failed to register question request: %v", err))
+				if target := a.activeRunAgent(); target != nil {
+					target.HandleQuestionResponse(event.QuestionID, "")
+				}
 				return a.listenAgentEvents()
 			}
 			_ = a.run.decisions.Bind(event.QuestionID, func(value string) error {

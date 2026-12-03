@@ -48,6 +48,7 @@ const (
 	MsgBTWNoAnswer                         MessageID = "btw.no_answer"
 	MsgBTWStatus                           MessageID = "btw.status"
 	MsgBackgroundRunStatus                 MessageID = "background.run.status"
+	MsgBackgroundReplayUnavailable         MessageID = "background.replay.unavailable"
 	MsgSettingsDone                        MessageID = "settings.done"
 	MsgSettingsReturn                      MessageID = "settings.return"
 	MsgEnterSelect                         MessageID = "dialog.enter_select"
@@ -347,67 +348,32 @@ const (
 	MsgCommandPermissionsAgent             MessageID = "commands.permissions.agent"
 	MsgCommandPermissionsYolo              MessageID = "commands.permissions.yolo"
 	MsgCommandPermissionsOS                MessageID = "commands.permissions.os"
-	MsgCommandPermissionsRouter            MessageID = "commands.permissions.router"
 	MsgCommandInvalidMode                  MessageID = "commands.invalid_mode"
-	MsgCommandRouterUsage                  MessageID = "commands.router.usage"
-	MsgCommandRouterDescription            MessageID = "commands.router.description"
-	MsgCommandRouterActivated              MessageID = "commands.router.activated"
-	MsgCommandRouterFailed                 MessageID = "commands.router.failed"
-	MsgCommandRouterInProgress             MessageID = "commands.router.in_progress"
-	MsgRouterPanelTitle                    MessageID = "router_panel.title"
-	MsgRouterPanelActivating               MessageID = "router_panel.activating"
-	MsgRouterPanelKeys                     MessageID = "router_panel.keys"
-	MsgRouterPanelEmpty                    MessageID = "router_panel.empty"
-	MsgRouterPanelLoadFailed               MessageID = "router_panel.load_failed"
-	MsgRouterPanelSaveFailed               MessageID = "router_panel.save_failed"
-	MsgRouterPanelInvalidProfile           MessageID = "router_panel.invalid_profile"
-	MsgRouterPanelSaved                    MessageID = "router_panel.saved"
-	MsgRouterPanelDeleted                  MessageID = "router_panel.deleted"
-	MsgRouterPanelConfirmDelete            MessageID = "router_panel.confirm_delete"
-	MsgRouterPanelConfigure                MessageID = "router_panel.configure"
-	MsgRouterPanelFormHint                 MessageID = "router_panel.form_hint"
-	MsgRouterPanelInputHint                MessageID = "router_panel.input_hint"
-	MsgRouterPanelSetField                 MessageID = "router_panel.set_field"
-	MsgRouterPanelChoosePermission         MessageID = "router_panel.choose_permission"
-	MsgRouterPanelChooseHint               MessageID = "router_panel.choose_hint"
-	MsgRouterPanelStateEligible            MessageID = "router_panel.state.eligible"
-	MsgRouterPanelStateIneligible          MessageID = "router_panel.state.ineligible"
-	MsgRouterPanelStateInvalid             MessageID = "router_panel.state.invalid"
-	MsgRouterPanelStateActive              MessageID = "router_panel.state.active"
-	MsgRouterPanelStateInteractive         MessageID = "router_panel.state.interactive"
-	MsgRouterPanelChoosePreset             MessageID = "router_panel.choose_preset"
-	MsgRouterPanelPresetCustom             MessageID = "router_panel.preset.custom"
-	MsgRouterPanelPresetHint               MessageID = "router_panel.preset.hint"
-	MsgRouterPanelFieldID                  MessageID = "router_panel.field.id"
-	MsgRouterPanelFieldTitle               MessageID = "router_panel.field.title"
-	MsgRouterPanelFieldModel               MessageID = "router_panel.field.model"
-	MsgRouterPanelFieldTransport           MessageID = "router_panel.field.transport"
-	MsgRouterPanelFieldURL                 MessageID = "router_panel.field.url"
-	MsgRouterPanelFieldCommand             MessageID = "router_panel.field.command"
-	MsgRouterPanelFieldEnvironment         MessageID = "router_panel.field.environment"
-	MsgRouterPanelFieldPermission          MessageID = "router_panel.field.permission"
-	MsgRouterPanelFieldTerminal            MessageID = "router_panel.field.terminal"
-	MsgRouterPanelFieldParallelWrites      MessageID = "router_panel.field.parallel_writes"
-	MsgRouterPanelFieldDriver              MessageID = "router_panel.field.driver"
-	MsgRouterPanelFieldMCPBridge           MessageID = "router_panel.field.mcp_bridge"
-	MsgRouterPanelFieldCapabilityOverrides MessageID = "router_panel.field.capability_overrides"
-	MsgRouterPanelFieldEnabled             MessageID = "router_panel.field.enabled"
-	MsgRouterPanelFieldSave                MessageID = "router_panel.field.save"
-	MsgRouterPanelFieldSaveHint            MessageID = "router_panel.field.save_hint"
-	MsgRouterPanelFieldCancel              MessageID = "router_panel.field.cancel"
-	MsgRouterPanelFieldCancelHint          MessageID = "router_panel.field.cancel_hint"
-	MsgRouterPanelValueOn                  MessageID = "router_panel.value.on"
-	MsgRouterPanelValueOff                 MessageID = "router_panel.value.off"
-	MsgRouterPanelValueUnset               MessageID = "router_panel.value.unset"
-	MsgRouterPanelValueRequired            MessageID = "router_panel.value.required"
-	MsgRouterPanelWorkerMessages           MessageID = "router_panel.worker.messages"
-	MsgRouterPanelWorkerMessagesEmpty      MessageID = "router_panel.worker.messages_empty"
-	MsgRouterPanelPendingQuestions         MessageID = "router_panel.worker.pending_questions"
-	MsgRouterPanelWorkerReadOnly           MessageID = "router_panel.worker.read_only"
 	MsgCommandModelNotFound                MessageID = "commands.model.not_found"
 	MsgCommandModelSwitched                MessageID = "commands.model.switched"
 	MsgCommandRunningCannotOpen            MessageID = "commands.running.cannot_open"
 	MsgCommandNothingToCompact             MessageID = "commands.compact.empty"
+	MsgModelDialogTitle                    MessageID = "model_dialog.title"
+	MsgModelDialogFilterPlaceholder        MessageID = "model_dialog.filter_placeholder"
+	MsgModelDialogEmpty                    MessageID = "model_dialog.empty"
+	MsgModelDialogShowing                  MessageID = "model_dialog.showing"
+	MsgModelDialogHint                     MessageID = "model_dialog.hint"
+	MsgEnvDialogTitle                      MessageID = "env_dialog.title"
+	MsgEnvDialogNamePlaceholder            MessageID = "env_dialog.name_placeholder"
+	MsgEnvDialogValuePlaceholder           MessageID = "env_dialog.value_placeholder"
+	MsgEnvDialogNamePrompt                 MessageID = "env_dialog.name_prompt"
+	MsgEnvDialogValuePrompt                MessageID = "env_dialog.value_prompt"
+	MsgEnvDialogInputHint                  MessageID = "env_dialog.input_hint"
+	MsgEnvDialogAdd                        MessageID = "env_dialog.add"
+	MsgEnvDialogDone                       MessageID = "env_dialog.done"
+	MsgEnvDialogHint                       MessageID = "env_dialog.hint"
+	MsgEnvDialogInvalidName                MessageID = "env_dialog.invalid_name"
+	MsgEnvDialogSaveFailed                 MessageID = "env_dialog.save_failed"
+	MsgEnvDialogLoadFailed                 MessageID = "env_dialog.load_failed"
+	MsgEnvDialogLoadFailedHint             MessageID = "env_dialog.load_failed_hint"
+	MsgEnvDialogLoadFailedAction           MessageID = "env_dialog.load_failed_action"
+	MsgEnvDialogBackupFailed               MessageID = "env_dialog.backup_failed"
+	MsgEnvDialogRebuilt                    MessageID = "env_dialog.rebuilt"
 	MsgConversationCleared                 MessageID = "conversation.cleared"
 	MsgSkillsUnavailable                   MessageID = "skills.unavailable"
 	MsgSkillsEmpty                         MessageID = "skills.empty"
@@ -617,68 +583,33 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandPermissionsAgent:             "  Permissions: READ/WRITE/EDIT auto | BASH requires approval",
 		MsgCommandPermissionsYolo:              "  Permissions: ALL tools auto-execute",
 		MsgCommandPermissionsOS:                "  Permissions: BASH only, auto-execute (no sandbox; blacklisted commands still require approval)",
-		MsgCommandPermissionsRouter:            "  Permissions: READ/PLAN and configured worker delegation only (no local write or shell tools). Beta (preview) mode: the tool surface and profile schema may change in any release.",
 		MsgCommandInvalidMode:                  "Invalid mode",
-		MsgCommandRouterDescription:            "Manage ACP worker profiles and activate Router mode (beta / preview mode)",
-		MsgCommandRouterUsage:                  "Usage: /router <acp-profile-id>[,<acp-profile-id>...] (configure acpAgents in settings.json first)",
-		MsgCommandRouterActivated:              "✅ Router activated with ACP worker: %s",
-		MsgCommandRouterFailed:                 "Router activation failed: %v",
-		MsgCommandRouterInProgress:             "Router activation is already in progress.",
-		MsgRouterPanelTitle:                    "Router ACP Workers (Beta)",
-		MsgRouterPanelActivating:               "Activating Router worker %s...",
-		MsgRouterPanelKeys:                     "a:add  enter/e:edit  t:activate  d:delete  r:reload  esc:close",
-		MsgRouterPanelEmpty:                    "(no ACP worker profiles; press a to add one)",
-		MsgRouterPanelLoadFailed:               "Load settings: %v",
-		MsgRouterPanelSaveFailed:               "Save ACP profiles: %v",
-		MsgRouterPanelInvalidProfile:           "Invalid ACP profile: %v",
-		MsgRouterPanelSaved:                    "Saved. Activate with t, or /router <id>.",
-		MsgRouterPanelDeleted:                  "Profile deleted.",
-		MsgRouterPanelConfirmDelete:            "Delete %q? y/n",
-		MsgRouterPanelConfigure:                "Configure ACP worker:",
-		MsgRouterPanelFormHint:                 "Up/Down: choose  Enter: set/toggle  Esc: cancel",
-		MsgRouterPanelInputHint:                "Enter: confirm  Esc: back",
-		MsgRouterPanelSetField:                 "Set %s",
-		MsgRouterPanelChoosePermission:         "Choose a permission policy",
-		MsgRouterPanelChooseHint:               "Up/Down: choose  Enter: confirm  Esc: cancel",
-		MsgRouterPanelStateEligible:            "eligible",
-		MsgRouterPanelStateIneligible:          "disabled",
-		MsgRouterPanelStateInvalid:             "invalid",
-		MsgRouterPanelStateActive:              "(active)",
-		MsgRouterPanelStateInteractive:         "interactive only",
-		MsgRouterPanelChoosePreset:             "Pick a known agent, or start from scratch",
-		MsgRouterPanelPresetCustom:             "(custom agent)",
-		MsgRouterPanelPresetHint:               "Up/Down: choose  Enter: use  Esc: cancel",
-		MsgRouterPanelFieldID:                  "ID",
-		MsgRouterPanelFieldTitle:               "Title",
-		MsgRouterPanelFieldModel:               "Model (worker default when empty)",
-		MsgRouterPanelFieldTransport:           "Transport",
-		MsgRouterPanelFieldURL:                 "Endpoint URL",
-		MsgRouterPanelFieldCommand:             "Command",
-		MsgRouterPanelFieldEnvironment:         "Environment",
-		MsgRouterPanelFieldPermission:          "Permission",
-		MsgRouterPanelFieldTerminal:            "Terminal bridge",
-		MsgRouterPanelFieldParallelWrites:      "Parallel workspace writes",
-		MsgRouterPanelFieldDriver:              "ACP driver",
-		MsgRouterPanelFieldMCPBridge:           "Worker MCP bridge",
-		MsgRouterPanelFieldCapabilityOverrides: "Disable capabilities",
-		MsgRouterPanelFieldEnabled:             "Enabled",
-		MsgRouterPanelFieldSave:                "Save profile",
-		MsgRouterPanelFieldSaveHint:            "Validate and write acpAgents to settings.json",
-		MsgRouterPanelFieldCancel:              "Cancel",
-		MsgRouterPanelFieldCancelHint:          "Discard changes",
-		MsgRouterPanelValueOn:                  "on",
-		MsgRouterPanelValueOff:                 "off",
-		MsgRouterPanelValueUnset:               "unset",
-		MsgRouterPanelValueRequired:            "required",
-		MsgRouterPanelWorkerMessages:           "Recent worker messages",
-		MsgRouterPanelWorkerMessagesEmpty:      "(no worker messages yet)",
-		MsgRouterPanelPendingQuestions:         "Pending worker questions",
-		MsgRouterPanelWorkerReadOnly:           "read-only: only the lead can answer via delegate_worker_mgr",
 		MsgCommandModelNotFound:                "Model %q not found — available: %s",
 		MsgCommandModelSwitched:                "✅ Model switched to: %s (%s)",
 		MsgCommandRunningCannotOpen:            "Cannot open %s while the agent is running.",
 		MsgCommandNothingToCompact:             "Nothing to compact: no active conversation.",
-		MsgConversationCleared:                 "✅ Conversation cleared",
+		MsgModelDialogTitle:                    "Switch Model",
+		MsgModelDialogFilterPlaceholder:        "filter models...",
+		MsgModelDialogEmpty:                    "No models match.",
+		MsgModelDialogShowing:                  "Showing %d-%d of %d",
+		MsgModelDialogHint:                     "Enter to switch, ↑↓ to navigate, Esc to close",
+		MsgEnvDialogTitle:                      "Environment Variables",
+		MsgEnvDialogNamePlaceholder:            "environment variable name",
+		MsgEnvDialogValuePlaceholder:           "value",
+		MsgEnvDialogNamePrompt:                 "Variable name:",
+		MsgEnvDialogValuePrompt:                "Value for %s:",
+		MsgEnvDialogInputHint:                  "Enter to confirm, Esc to cancel",
+		MsgEnvDialogAdd:                        "+ Add Variable",
+		MsgEnvDialogDone:                       "✓ Done",
+		MsgEnvDialogHint:                       "Enter edit/select · Backspace delete · Esc cancel",
+		MsgEnvDialogInvalidName:                "Invalid environment variable name",
+		MsgEnvDialogSaveFailed:                 "Save env: %v",
+		MsgEnvDialogLoadFailed:                 "Load env: %v",
+		MsgEnvDialogLoadFailedHint:             "r back up & rebuild · Esc cancel (saving disabled)",
+		MsgEnvDialogLoadFailedAction:           "Env file failed to load; press r to back up and rebuild, or Esc to cancel",
+		MsgEnvDialogBackupFailed:               "Backup env: %v",
+		MsgEnvDialogRebuilt:                    "Backed up to %s; add variables and press Done to save",
+		MsgConversationCleared:                 "✅ TUI view cleared",
 		MsgSkillsUnavailable:                   "No skills manager available.",
 		MsgSkillsEmpty:                         "No skills found.",
 		MsgSkillNotFound:                       "Skill not found: %s",
@@ -767,6 +698,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgBTWNoAnswer:                         "(no answer)",
 		MsgBTWStatus:                           "[%s] lines %d-%d/%d  Up/Down:scroll  Esc:close (not saved to main task)",
 		MsgBackgroundRunStatus:                 "Background run %s %s%s",
+		MsgBackgroundReplayUnavailable:         "Background run %s finished; its output cannot be replayed",
 		MsgSettingsDone:                        "Done",
 		MsgSettingsReturn:                      "Return to Settings",
 		MsgEnterSelect:                         "Enter to select, ↑↓ to navigate, Esc to go back",
@@ -1113,68 +1045,33 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandPermissionsAgent:             "  权限：READ/WRITE/EDIT 自动执行 | BASH 需要审批",
 		MsgCommandPermissionsYolo:              "  权限：所有工具自动执行",
 		MsgCommandPermissionsOS:                "  权限：仅 BASH，自动执行（无沙箱；黑名单命令仍需审批）",
-		MsgCommandPermissionsRouter:            "  权限：仅 READ/PLAN 与已配置的 worker 委派（无本地写入或 shell 工具）。Beta（预览）模式：工具面与 profile 结构可能在任何版本中变更。",
 		MsgCommandInvalidMode:                  "无效模式",
-		MsgCommandRouterDescription:            "管理 ACP worker profile 并激活 Router 模式（Beta 预览模式）",
-		MsgCommandRouterUsage:                  "用法：/router <acp-profile-id>[,<acp-profile-id>...]（请先在 settings.json 配置 acpAgents）",
-		MsgCommandRouterActivated:              "✅ Router 已激活，ACP worker：%s",
-		MsgCommandRouterFailed:                 "Router 激活失败：%v",
-		MsgCommandRouterInProgress:             "Router 激活正在进行中。",
-		MsgRouterPanelTitle:                    "Router ACP Worker（Beta）",
-		MsgRouterPanelActivating:               "正在激活 Router worker %s…",
-		MsgRouterPanelKeys:                     "a:新增  enter/e:编辑  t:激活  d:删除  r:刷新  esc:关闭",
-		MsgRouterPanelEmpty:                    "（尚未配置 ACP worker profile；按 a 新增）",
-		MsgRouterPanelLoadFailed:               "读取设置失败：%v",
-		MsgRouterPanelSaveFailed:               "保存 ACP profile 失败：%v",
-		MsgRouterPanelInvalidProfile:           "ACP profile 无效：%v",
-		MsgRouterPanelSaved:                    "已保存。按 t 激活，或使用 /router <id>。",
-		MsgRouterPanelDeleted:                  "Profile 已删除。",
-		MsgRouterPanelConfirmDelete:            "删除 %q？y/n",
-		MsgRouterPanelConfigure:                "配置 ACP worker：",
-		MsgRouterPanelFormHint:                 "上下键：选择  Enter：设置/切换  Esc：取消",
-		MsgRouterPanelInputHint:                "Enter：确认  Esc：返回",
-		MsgRouterPanelSetField:                 "设置 %s",
-		MsgRouterPanelChoosePermission:         "选择权限策略",
-		MsgRouterPanelChooseHint:               "上下键：选择  Enter：确认  Esc：取消",
-		MsgRouterPanelStateEligible:            "可用",
-		MsgRouterPanelStateIneligible:          "已禁用",
-		MsgRouterPanelStateInvalid:             "无效",
-		MsgRouterPanelStateActive:              "（当前）",
-		MsgRouterPanelStateInteractive:         "仅交互审批",
-		MsgRouterPanelChoosePreset:             "选择已知 Agent，或从头开始",
-		MsgRouterPanelPresetCustom:             "（自定义 Agent）",
-		MsgRouterPanelPresetHint:               "上下键：选择  Enter：使用  Esc：取消",
-		MsgRouterPanelFieldID:                  "ID",
-		MsgRouterPanelFieldTitle:               "标题",
-		MsgRouterPanelFieldModel:               "模型（留空使用 worker 默认）",
-		MsgRouterPanelFieldTransport:           "传输",
-		MsgRouterPanelFieldURL:                 "端点 URL",
-		MsgRouterPanelFieldCommand:             "命令",
-		MsgRouterPanelFieldEnvironment:         "环境变量",
-		MsgRouterPanelFieldPermission:          "权限策略",
-		MsgRouterPanelFieldTerminal:            "终端桥",
-		MsgRouterPanelFieldParallelWrites:      "并行写入工作区",
-		MsgRouterPanelFieldDriver:              "ACP driver",
-		MsgRouterPanelFieldMCPBridge:           "Worker MCP bridge",
-		MsgRouterPanelFieldCapabilityOverrides: "收紧能力",
-		MsgRouterPanelFieldEnabled:             "启用",
-		MsgRouterPanelFieldSave:                "保存 profile",
-		MsgRouterPanelFieldSaveHint:            "校验并写入 settings.json 的 acpAgents",
-		MsgRouterPanelFieldCancel:              "取消",
-		MsgRouterPanelFieldCancelHint:          "放弃修改",
-		MsgRouterPanelValueOn:                  "开",
-		MsgRouterPanelValueOff:                 "关",
-		MsgRouterPanelValueUnset:               "未设置",
-		MsgRouterPanelValueRequired:            "必填",
-		MsgRouterPanelWorkerMessages:           "最近的 worker 消息",
-		MsgRouterPanelWorkerMessagesEmpty:      "（暂无 worker 消息）",
-		MsgRouterPanelPendingQuestions:         "待回答的 worker 问题",
-		MsgRouterPanelWorkerReadOnly:           "只读：仅 Lead 可通过 delegate_worker_mgr 回答",
 		MsgCommandModelNotFound:                "未找到模型 %q——可用模型：%s",
 		MsgCommandModelSwitched:                "✅ 模型已切换到：%s（%s）",
 		MsgCommandRunningCannotOpen:            "Agent 运行时不能打开 %s。",
 		MsgCommandNothingToCompact:             "没有可压缩内容：当前没有活动会话。",
-		MsgConversationCleared:                 "✅ 会话已清空",
+		MsgModelDialogTitle:                    "切换模型",
+		MsgModelDialogFilterPlaceholder:        "筛选模型...",
+		MsgModelDialogEmpty:                    "没有匹配的模型。",
+		MsgModelDialogShowing:                  "显示第 %d-%d 项，共 %d 项",
+		MsgModelDialogHint:                     "Enter 切换，↑↓ 导航，Esc 关闭",
+		MsgEnvDialogTitle:                      "环境变量",
+		MsgEnvDialogNamePlaceholder:            "环境变量名",
+		MsgEnvDialogValuePlaceholder:           "值",
+		MsgEnvDialogNamePrompt:                 "变量名：",
+		MsgEnvDialogValuePrompt:                "%s 的值：",
+		MsgEnvDialogInputHint:                  "Enter 确认，Esc 取消",
+		MsgEnvDialogAdd:                        "+ 添加变量",
+		MsgEnvDialogDone:                       "✓ 完成",
+		MsgEnvDialogHint:                       "Enter 编辑/选择 · Backspace 删除 · Esc 取消",
+		MsgEnvDialogInvalidName:                "无效的环境变量名",
+		MsgEnvDialogSaveFailed:                 "保存环境变量失败：%v",
+		MsgEnvDialogLoadFailed:                 "加载环境变量失败：%v",
+		MsgEnvDialogLoadFailedHint:             "r 备份并重建 · Esc 取消（保存已禁用）",
+		MsgEnvDialogLoadFailedAction:           "环境变量文件加载失败；按 r 备份并重建，或按 Esc 取消",
+		MsgEnvDialogBackupFailed:               "备份环境变量失败：%v",
+		MsgEnvDialogRebuilt:                    "已备份到 %s；添加变量后按 Done 保存",
+		MsgConversationCleared:                 "✅ TUI 视图已清理",
 		MsgSkillsUnavailable:                   "没有可用的 Skill 管理器。",
 		MsgSkillsEmpty:                         "未找到 Skill。",
 		MsgSkillNotFound:                       "未找到 Skill：%s",
@@ -1263,6 +1160,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgBTWNoAnswer:                         "（暂无回答）",
 		MsgBTWStatus:                           "[%s] 第 %d-%d/%d 行  ↑/↓：滚动  Esc：关闭（不会保存到主任务）",
 		MsgBackgroundRunStatus:                 "后台任务 %s 状态：%s%s",
+		MsgBackgroundReplayUnavailable:         "后台任务 %s 已结束；无法回放其输出",
 		MsgSettingsDone:                        "完成",
 		MsgSettingsReturn:                      "返回设置",
 		MsgEnterSelect:                         "Enter 选择，↑↓ 移动，Esc 返回",

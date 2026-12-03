@@ -3,12 +3,15 @@ package tui
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/session"
 )
 
 type fakeClipboardImageSaver struct {
@@ -104,5 +107,55 @@ func TestPreviewLastPastedImageReportsOpenError(t *testing.T) {
 	plain := stripANSI(a.messages[len(a.messages)-1])
 	if !strings.Contains(plain, "Could not open pasted image: no display") || !strings.Contains(plain, "/tmp/paste-1.png") {
 		t.Fatalf("status = %q, want open error and path", plain)
+	}
+}
+
+// A clipboard result that arrives after a session switch must be dropped, not
+// attached to the newly bound session.
+func TestClipboardImageReadyDropsResultFromOtherSession(t *testing.T) {
+	dirA, dirB := t.TempDir(), t.TempDir()
+	sessA := session.New(dirA, filepath.Join(dirA, "sessions"))
+	if err := sessA.Init(); err != nil {
+		t.Fatal(err)
+	}
+	sessB := session.New(dirB, filepath.Join(dirB, "sessions"))
+	if err := sessB.Init(); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+
+	a.applyClipboardImageReady(clipboardImageReadyMsg{
+		sessionID: sessA.GetHeader().ID,
+		prepared:  agentruntime.PreparedInput{ResourceID: "r1", RelativePath: ".mothx/tmp/p.png"},
+		ok:        true,
+	})
+
+	if len(a.pendingInputResources) != 0 {
+		t.Fatalf("prepared resources = %#v, want none for a different session", a.pendingInputResources)
+	}
+}
+
+func TestClipboardImageReadyAttachesToCurrentSession(t *testing.T) {
+	dir := t.TempDir()
+	sess := session.New(dir, filepath.Join(dir, "sessions"))
+	if err := sess.Init(); err != nil {
+		t.Fatal(err)
+	}
+	settings := config.DefaultSettings()
+	settings.TUILang = "en"
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a.cwd = dir
+
+	a.applyClipboardImageReady(clipboardImageReadyMsg{
+		sessionID: sess.GetHeader().ID,
+		prepared:  agentruntime.PreparedInput{ResourceID: "r1", RelativePath: ".mothx/tmp/p.png"},
+		ok:        true,
+	})
+
+	if len(a.pendingInputResources) != 1 || a.pendingInputResources[0].ResourceID != "r1" {
+		t.Fatalf("prepared resources = %#v, want the clipboard image", a.pendingInputResources)
+	}
+	if !strings.Contains(a.input.Value(), "p.png") {
+		t.Fatalf("input = %q, want pasted image path", a.input.Value())
 	}
 }

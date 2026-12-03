@@ -14,8 +14,8 @@ const backgroundRunPollInterval = time.Second
 type backgroundRunPollMsg time.Time
 
 // trackExistingBackgroundRuns discovers runs submitted by this TUI or by a
-// shared serve runtime. The current transcript length is the replay boundary,
-// so history loaded at startup is not printed a second time.
+// shared serve runtime. Replay is attributed by RunID, so history loaded at
+// startup is never printed a second time.
 func (a *App) trackExistingBackgroundRuns() {
 	if a == nil || a.session == nil || a.settings == nil {
 		return
@@ -29,17 +29,48 @@ func (a *App) trackExistingBackgroundRuns() {
 		return
 	}
 	if a.backgroundRuns == nil {
-		a.backgroundRuns = make(map[string]int)
+		a.backgroundRuns = make(map[string]struct{})
 	}
-	messageCount := len(a.session.GetMessages())
 	for _, run := range runs {
 		if !isTUIBackgroundRun(run) || isTerminalBackgroundRun(run.Status) {
 			continue
 		}
-		if _, tracked := a.backgroundRuns[run.ID]; !tracked {
-			a.backgroundRuns[run.ID] = messageCount
+		a.backgroundRuns[run.ID] = struct{}{}
+	}
+}
+
+// replayBackgroundRun replays a completed background run's own assistant answer
+// from the canonical EventStore. When no RunID-attributed record exists, the TUI
+// says so instead of mis-attributing another run's message.
+func (a *App) replayBackgroundRun(runID string) {
+	messages, err := session.GetRunMessages(a.settings.GetSessionDir(), a.currentSessionID(), runID)
+	if err != nil {
+		a.addMessage(warningStyle.Render(a.translator.Text(i18n.MsgBackgroundReplayUnavailable, runID)))
+		return
+	}
+	answer := ""
+	for _, msg := range messages {
+		if msg.Role != "assistant" {
+			continue
+		}
+		text := msg.Content
+		if text == "" {
+			for _, block := range msg.Contents {
+				if block.Type == "text" {
+					text += block.Text
+				}
+			}
+		}
+		if strings.TrimSpace(text) != "" {
+			// Keep the run's final non-empty assistant answer.
+			answer = text
 		}
 	}
+	if answer == "" {
+		a.addMessage(statusStyle.Render(a.translator.Text(i18n.MsgBackgroundReplayUnavailable, runID)))
+		return
+	}
+	a.addMessage(assistantStyle.Render(answer))
 }
 
 func isTUIBackgroundRun(run session.SessionRun) bool {
@@ -66,11 +97,6 @@ func (a *App) pollBackgroundRuns() {
 	if a == nil || a.session == nil || a.settings == nil || len(a.backgroundRuns) == 0 {
 		return
 	}
-	// Router activation holds the session Manager lock while it reloads; reading
-	// session metadata here would freeze the update loop for the whole reload.
-	if a.routerActivating {
-		return
-	}
 	header := a.session.GetHeader()
 	if header == nil || header.ID == "" {
 		return
@@ -83,30 +109,13 @@ func (a *App) pollBackgroundRuns() {
 	for _, run := range runs {
 		byID[run.ID] = run
 	}
-	messages := a.session.GetMessages()
-	for runID, boundary := range a.backgroundRuns {
+	for runID := range a.backgroundRuns {
 		run, ok := byID[runID]
 		if !ok || !isTerminalBackgroundRun(run.Status) {
 			continue
 		}
 		if run.Status == "completed" || run.Status == "incomplete" {
-			for i := boundary; i < len(messages); i++ {
-				if messages[i].Role != "assistant" {
-					continue
-				}
-				text := messages[i].Content
-				if text == "" {
-					for _, block := range messages[i].Contents {
-						if block.Type == "text" {
-							text += block.Text
-						}
-					}
-				}
-				if strings.TrimSpace(text) != "" {
-					a.addMessage(assistantStyle.Render(text))
-				}
-				break
-			}
+			a.replayBackgroundRun(runID)
 		} else {
 			runErr := strings.TrimSpace(run.Error)
 			if runErr != "" {

@@ -289,8 +289,6 @@ func (a *App) renderBuiltinFooter() string {
 		modeStr = "🚀 YOLO"
 	case "os":
 		modeStr = "🖥 OS"
-	case "router":
-		modeStr = "🧭 ROUTER (BETA)"
 	default:
 		modeStr = strings.ToUpper(a.mode)
 	}

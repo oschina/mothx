@@ -167,7 +167,7 @@ type toolResult struct {
 type App struct {
 	provider            provider.Provider
 	backgroundSubmitter serviceruntime.BackgroundSubmitter
-	backgroundRuns      map[string]int // run ID -> transcript message boundary
+	backgroundRuns      map[string]struct{} // run IDs awaiting terminal-state replay (RunID-attributed)
 	providerName        string
 	model               *provider.Model
 	settings            *config.Settings
@@ -212,16 +212,17 @@ type App struct {
 	timer      stopwatch.Model
 
 	// State
-	messages           []string
-	hiddenEventIdx     map[int]bool // full-only event rows hidden by compact mode
-	auth               authDialogState
-	envDialog          envDialogState
-	modelDialog        modelDialogState
-	defaultModelDialog defaultModelDialogState
-	sessionsDialog     sessionsDialogState
-	toolResults        []toolResult // Store tool results for expansion
-	toolGroupSeq       int          // monotonic id source for parallel tool-call groups
-	isThinking         bool
+	messages            []string
+	hiddenEventIdx      map[int]bool // full-only event rows hidden by compact mode
+	auth                authDialogState
+	authFetchGeneration int // invalidates in-flight online-model discovery results
+	envDialog           envDialogState
+	modelDialog         modelDialogState
+	defaultModelDialog  defaultModelDialogState
+	sessionsDialog      sessionsDialogState
+	toolResults         []toolResult // Store tool results for expansion
+	toolGroupSeq        int          // monotonic id source for parallel tool-call groups
+	isThinking          bool
 	// preparingSession marks the first submission of a session whose creation is
 	// running off the Bubble Tea update loop. The live view stays in the waiting
 	// state and later submissions queue locally until the Runtime can admit them.
@@ -287,6 +288,11 @@ type App struct {
 	printQueue  []string
 	printOnce   sync.Once
 	printStop   bool
+	printDone   chan struct{}
+	// shutdownTimedOut marks an abnormal shutdown: a finalization write may
+	// still be in flight, so the main process must not close databases or spawn
+	// a reload child on top of it.
+	shutdownTimedOut bool
 
 	// Initial message to display
 	initialMessage string
@@ -346,22 +352,6 @@ type App struct {
 	mcpMgr mcpMgrState
 
 	// /router panel is the sole TUI surface for editing the global `acpAgents`
-	// list. Configuration validation and persistence stay in internal/config,
-	// eligibility stays in the shared Runtime projection, and activation stays
-	// on SessionRuntime.ActivateRouter. This panel only renders and collects
-	// input.
-	routerPanel routerPanelState
-	// Router activation runs as a Bubble Tea command because Runtime reloads
-	// the persisted session before writing the binding. These fields serialize
-	// adapter submissions and discard stale command results.
-	routerActivating    bool
-	routerActivationSeq uint64
-	// routerActivationCtx bounds the in-flight activation so quit can stop it,
-	// and the WaitGroup makes process teardown wait for a Runtime write that
-	// would otherwise race Runtime.Close and database shutdown.
-	routerActivationCtx    context.Context
-	routerActivationCancel context.CancelFunc
-	routerActivationWG     sync.WaitGroup
 
 	// /btw side-question floating layer
 	btwOpen       bool
@@ -465,10 +455,11 @@ type App struct {
 	approvalQueue      []pendingApproval
 
 	// Question state
-	waitingForQuestion bool
-	pendingQuestionID  string
-	currentQuestion    pendingQuestion
-	questionQueue      []pendingQuestion
+	waitingForQuestion  bool
+	questionCustomInput bool // awaiting free-text answer for the custom-input option
+	pendingQuestionID   string
+	currentQuestion     pendingQuestion
+	questionQueue       []pendingQuestion
 
 	// Multi-agent / delegate state
 	multiAgent          bool
@@ -708,7 +699,10 @@ func (a *App) SetProgram(p *tea.Program) {
 		a.printCond = sync.NewCond(&a.printMu)
 	}
 	a.printOnce.Do(func() {
+		a.printDone = make(chan struct{})
+		done := a.printDone
 		go func() {
+			defer close(done)
 			for {
 				a.printMu.Lock()
 				for len(a.printQueue) == 0 && !a.printStop {
@@ -734,20 +728,29 @@ func (a *App) SetProgram(p *tea.Program) {
 	})
 }
 
-// stopPrintLoop asks the deferred print goroutine to drain and exit. Any
-// already-queued transcript lines are still flushed before the goroutine
-// returns; callers should use it when the Bubble Tea program is about to quit
-// so the background loop does not outlive the process teardown. Note that
-// printMessageOnce calls made after the pump exits are queued but never
-// printed (and their index is still marked done), so only quit/reload paths
-// may stop the loop.
+// stopPrintLoop asks the deferred print goroutine to drain and exit, then
+// waits for it (bounded) so quit/reload cannot outlive in-flight transcript
+// writes. Any already-queued transcript lines are still flushed before the
+// goroutine returns. Note that printMessageOnce calls made after the pump exits
+// are queued but never printed (and their index is still marked done), so only
+// quit/reload paths may stop the loop. A stuck print operation must never hang
+// shutdown: after the timeout the caller proceeds, and must not start a new
+// process sharing the terminal.
 func (a *App) stopPrintLoop() {
 	a.printMu.Lock()
 	a.printStop = true
+	done := a.printDone
 	if a.printCond != nil {
 		a.printCond.Broadcast()
 	}
 	a.printMu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
 }
 
 // LoadHistoryMessages loads messages from session history into TUI display.
@@ -878,12 +881,6 @@ func currentWorkingDir(sess *session.Manager) string {
 }
 
 func (a *App) currentCwd() string {
-	// Runtime activation reloads the session while holding its Manager lock.
-	// Rendering must not wait on that lock: the adapter already caches the
-	// authoritative cwd for the bound session.
-	if a.routerActivating && a.cwd != "" {
-		return a.cwd
-	}
 	if a.session != nil && a.session.GetHeader() != nil && a.session.GetHeader().Cwd != "" {
 		return a.session.GetHeader().Cwd
 	}
@@ -1043,14 +1040,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.addMessage(userStyle.Render(a.translator.Text(i18n.MsgYouPrefix)) + msg.Input)
 		}
 		if a.backgroundRuns == nil {
-			a.backgroundRuns = make(map[string]int)
+			a.backgroundRuns = make(map[string]struct{})
 		}
 		if msg.RunID != "" {
-			boundary := 0
-			if a.session != nil {
-				boundary = len(a.session.GetMessages())
-			}
-			a.backgroundRuns[msg.RunID] = boundary
+			a.backgroundRuns[msg.RunID] = struct{}{}
 		}
 		a.addMessage(statusStyle.Render(a.translator.Text(i18n.MsgBackgroundSubmitted, msg.RunID)))
 		a.scheduleRender()
@@ -1063,24 +1056,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
-	case routerActivatedMsg:
-		a.finishRouterActivation(msg)
-		return a, nil
-
 	case mcpConnectReadyMsg:
 		return a, a.handleMCPConnectReady(msg)
 
 	case statusLineRenderedMsg:
-		if a.routerActivating {
-			// Router activation holds the session Manager write lock. Comparing a
-			// status-line result against session metadata would block this update
-			// loop for the whole reload, so drop the stale result and clear the
-			// in-flight state. finishRouterActivation requests a fresh render.
-			a.statusLineInFlight = false
-			a.statusLineCancel = nil
-			a.statusLinePending = nil
-			return a, nil
-		}
 		return a, a.handleStatusLineRendered(msg)
 
 	case statusLineTickMsg:
@@ -1114,9 +1093,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if handled, cmd := a.handleMCPMgrKey(msg); handled {
 			return a, cmd
 		}
-		if handled, cmd := a.handleRouterPanelKey(msg); handled {
-			return a, cmd
-		}
 		if handled, cmd := a.handleAuthKey(msg); handled {
 			return a, cmd
 		}
@@ -1129,7 +1105,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.esmPanelOpen {
 			switch {
 			case msg.Type == tea.KeyCtrlC:
-				a.finalizeForQuit()
+				a.finalizeForShutdown()
 				a.stopPrintLoop()
 				return a, tea.Quit
 			case msg.Type == tea.KeyEsc || msg.Type == tea.KeyCtrlE || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
@@ -1237,7 +1213,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Special keys are processed immediately; regular text input is batched.
 		switch msg.Type {
 		case tea.KeyCtrlC:
-			a.finalizeForQuit()
+			a.finalizeForShutdown()
 			a.stopPrintLoop()
 			return a, tea.Quit
 		case tea.KeyEsc:
@@ -1282,6 +1258,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if a.handleCommandSuggestionKey(msg) {
 				return a, flushCmd
 			}
+			// Move within wrapped visual lines first; only the first visual line
+			// falls back to input history.
+			if !a.inputHistoryBrowsing && a.input.MoveVisualUp(a.input.VisualWidth()) {
+				a.scheduleRender()
+				return a, flushCmd
+			}
 			if a.inputHistoryBrowsing || a.input.AtFirstLine() {
 				if a.navigateInputHistory(-1) {
 					return a, flushCmd
@@ -1301,6 +1283,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if a.navigateInputHistory(1) {
 					return a, flushCmd
 				}
+			}
+			if a.input.MoveVisualDown(a.input.VisualWidth()) {
+				a.scheduleRender()
+				return a, flushCmd
 			}
 			if !a.input.AtLastLine() {
 				a.input, _ = a.input.Update(msg)
@@ -1538,6 +1524,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case onlineModelsLoadedMsg:
 		a.handleOnlineModelsLoaded(msg)
+		a.scheduleRender()
+		return a, nil
+
+	case clipboardImageReadyMsg:
+		a.applyClipboardImageReady(msg)
 		a.scheduleRender()
 		return a, nil
 
@@ -1860,9 +1851,6 @@ func (a *App) View() string {
 	if !a.waitingForApproval && a.mcpMgr.Open {
 		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderMCPMgr(), footer))
 	}
-	if !a.waitingForApproval && a.routerPanel.Open {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderRouterPanel(), footer))
-	}
 	if !a.waitingForApproval && a.esmPanelOpen {
 		panelFooter := footer
 		if a.height > 0 && a.height < 8 {
@@ -1961,11 +1949,14 @@ func (a *App) retireEventStream() {
 	}()
 }
 
-// finalizeForQuit terminalizes an in-flight run before the process exits. The
-// Runtime shutdown that follows only requests cancellation; the loop owner (this
-// adapter) must still write the terminal state, otherwise the run is later
+// finalizeForShutdown terminalizes in-flight work before the process exits. The
+// Runtime shutdown that follows only requests cancellation; the loop owner
+// (this adapter) must still write the terminal state, otherwise the run is later
 // recovered as failed instead of the cancellation the user asked for.
-func (a *App) finalizeForQuit() {
+//
+// All waits are bounded. The adapter only records the outcome; the main process
+// owns CloseDatabases/exit/reexec decisions (see ShutdownTimedOut).
+func (a *App) finalizeForShutdown() {
 	a.abortActiveESMAgent()
 	if a.manualCompactionActive && a.agent != nil {
 		// Manual compaction runs on a background context; the agent abort
@@ -1976,15 +1967,13 @@ func (a *App) finalizeForQuit() {
 	}
 	// Abort/reset paths finalize off the update loop; wait for them before the
 	// process exits so an in-flight cancellation still reaches the durable row.
-	a.waitForRunFinalization()
+	if !a.waitForRunFinalization(5 * time.Second) {
+		a.shutdownTimedOut = true
+	}
 	// A Router activation is a Runtime write (session reload + binding + mode).
 	// Cancel it and wait briefly so it cannot race Runtime.Close/database
 	// shutdown after the UI returns. The reload itself is not context-aware, so
 	// the wait is bounded rather than dependent on cancellation alone.
-	if a.routerActivating {
-		a.cancelRouterActivation()
-		a.waitForRouterActivation(5 * time.Second)
-	}
 	if a.run != nil {
 		a.finalizeAbortedRun()
 		run := a.run
@@ -1995,6 +1984,14 @@ func (a *App) finalizeForQuit() {
 	a.isThinking = false
 	a.manualCompactionActive = false
 	a.finishRequestTimer()
+}
+
+// ShutdownTimedOut reports whether shutdown exceeded its bounded waits. On a
+// timeout the main process must skip CloseDatabases and never spawn a reload
+// child: exiting releases the database handles and the next start recovers
+// orphaned runs.
+func (a *App) ShutdownTimedOut() bool {
+	return a.shutdownTimedOut
 }
 
 func (a *App) abortPendingRequest(reason string) tea.Cmd {
@@ -2073,9 +2070,6 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if a.mcpMgr.Open {
-		return nil
-	}
-	if a.routerPanel.Open {
 		return nil
 	}
 	if a.toolModalOpen {

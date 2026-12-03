@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // EnvConfig contains environment variables injected into bash and skill tools.
@@ -17,15 +18,47 @@ type EnvConfig struct {
 func GlobalEnvPath() string { return filepath.Join(ConfigDir(), "env.json") }
 
 func LoadEnv() *EnvConfig {
+	c, err := LoadEnvWithError()
+	if err != nil {
+		return &EnvConfig{Vars: map[string]string{}}
+	}
+	return c
+}
+
+// LoadEnvWithError loads the global env.json and reports read/parse failures
+// instead of silently returning an empty config. Callers that can overwrite the
+// file (for example the /env dialog) must use this form so a corrupt or
+// unreadable file is never replaced by an empty configuration.
+func LoadEnvWithError() (*EnvConfig, error) {
 	c := &EnvConfig{Vars: map[string]string{}}
 	data, err := os.ReadFile(GlobalEnvPath())
-	if err == nil {
-		_ = json.Unmarshal(data, c)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return c, nil
+		}
+		return nil, fmt.Errorf("read env: %w", err)
+	}
+	if err := json.Unmarshal(data, c); err != nil {
+		return nil, fmt.Errorf("parse env: %w", err)
 	}
 	if c.Vars == nil {
 		c.Vars = map[string]string{}
 	}
-	return c
+	return c, nil
+}
+
+// BackupEnvForRebuild moves a corrupt/unreadable env.json aside so the user can
+// explicitly rebuild it. It never deletes the original content.
+func BackupEnvForRebuild() (string, error) {
+	path := GlobalEnvPath()
+	if _, err := os.Stat(path); err != nil {
+		return "", err
+	}
+	backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().UnixNano())
+	if err := os.Rename(path, backup); err != nil {
+		return "", fmt.Errorf("backup env: %w", err)
+	}
+	return backup, nil
 }
 
 func (c *EnvConfig) List() map[string]string {

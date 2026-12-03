@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	serviceruntime "github.com/oschina/mothx/internal/serve/runtime"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
+	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
 type backgroundRuntimeProvider struct{ *recordingRuntimeProvider }
@@ -67,18 +69,57 @@ func TestPollBackgroundRunsReplaysCompletedAssistantMessage(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save background run: %v", err)
 	}
-	if _, err := sess.AppendMessage(provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recovered answer"}})); err != nil {
-		t.Fatalf("append assistant message: %v", err)
-	}
+	// The answer is attributed to the run through the canonical EventStore.
+	seedRunAssistantMessage(t, sess, runID, "recovered answer", now)
 	if err := session.UpdateSessionRunStatus(settings.GetSessionDir(), runID, "completed", "", &now); err != nil {
 		t.Fatalf("complete background run: %v", err)
 	}
-	app.backgroundRuns = map[string]int{runID: 0}
+	app.backgroundRuns = map[string]struct{}{runID: {}}
 	app.pollBackgroundRuns()
 	if len(app.messages) != 1 || !strings.Contains(stripANSI(app.messages[0]), "recovered answer") {
 		t.Fatalf("replayed TUI messages = %#v", app.messages)
 	}
 	if len(app.backgroundRuns) != 0 {
 		t.Fatalf("background runs still tracked: %#v", app.backgroundRuns)
+	}
+}
+
+// A session with no RunID-attributed records must say the replay is unavailable
+// instead of guessing message ownership.
+func TestPollBackgroundRunWithoutRunRecordsReportsUnavailable(t *testing.T) {
+	workDir := t.TempDir()
+	settings := config.DefaultSettings()
+	settings.SessionDir = workDir
+	sess := session.New(workDir, workDir)
+	if err := sess.Init(); err != nil {
+		t.Fatalf("init session: %v", err)
+	}
+	app := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	runID := "run-legacy"
+	now := time.Now()
+	if err := session.SaveSessionRun(workDir, session.SessionRun{
+		ID: runID, SessionID: sess.GetHeader().ID, WorkDir: workDir, Source: "channel:tui",
+		Model: "model-1", Mode: "agent", Status: "completed", StartedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("save run: %v", err)
+	}
+	app.backgroundRuns = map[string]struct{}{runID: {}}
+
+	app.pollBackgroundRuns()
+
+	joined := stripANSI(strings.Join(app.messages, "\n"))
+	if !strings.Contains(joined, app.translator.Text(i18n.MsgBackgroundReplayUnavailable, runID)) {
+		t.Fatalf("messages = %q, want replay-unavailable notice", joined)
+	}
+}
+
+func seedRunAssistantMessage(t *testing.T, mgr *session.Manager, runID, text string, ts time.Time) {
+	t.Helper()
+	entry := session.MessageEntry{
+		EntryBase: session.EntryBase{Type: session.EntryMessage, ID: session.GenerateID(), Timestamp: ts},
+		Message:   provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: text}}),
+	}
+	if _, err := mgr.AppendEventStoreEntries(context.Background(), runID, "", []interface{}{entry}); err != nil {
+		t.Fatalf("append run event entries: %v", err)
 	}
 }

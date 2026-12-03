@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,15 +46,14 @@ func (r *tuiRun) registerDecision(id string, kind agentruntime.DecisionKind) err
 	if r == nil || r.decisions == nil {
 		return nil
 	}
-	if err := r.decisions.Register(agentruntime.DecisionRequest{
+	// Register and persist atomically: a pending-event failure must roll back
+	// the in-memory reservation, otherwise the agent waits on a decision the UI
+	// never shows and the ledger never recorded.
+	return r.decisions.RegisterWithPersist(agentruntime.DecisionRequest{
 		ID: id, RunID: r.id, SessionID: r.sessionID, Kind: kind,
-	}); err != nil {
-		return err
-	}
-	if err := r.persistDecision(id, kind, "pending", "", nil); err != nil {
-		return err
-	}
-	return nil
+	}, func(request agentruntime.DecisionRequest) error {
+		return r.persistDecision(id, kind, "pending", "", nil)
+	})
 }
 
 func (r *tuiRun) persistDecision(id string, kind agentruntime.DecisionKind, status, value string, payload any) error {
@@ -254,6 +253,35 @@ func (r *tuiRun) resume() error {
 	return r.execution.Resume(r.id)
 }
 
+// resumeRunAfterDecision resumes the run after its last approval/question is
+// answered. Benign races with an already terminal or non-waiting run are
+// ignored; real persistence failures are surfaced so the caller can retry.
+func (a *App) resumeRunAfterDecision() {
+	if a.run == nil {
+		return
+	}
+	err := a.run.resume()
+	if err == nil || errors.Is(err, agentruntime.ErrExecutionNotActive) || errors.Is(err, agentruntime.ErrExecutionNotWaiting) {
+		return
+	}
+	a.addCommandError(fmt.Sprintf("Failed to resume run: %v", err))
+}
+
+// hasPendingQuestionDecisions reports whether the Runtime decision ledger still
+// holds unanswered questions. The UI question queue is only a projection; the
+// decision records are the authority for keeping the run in waiting_for_question.
+func (a *App) hasPendingQuestionDecisions() bool {
+	if a.run == nil || a.run.decisions == nil {
+		return false
+	}
+	for _, request := range a.run.decisions.Pending() {
+		if request.Kind == agentruntime.DecisionQuestion {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *tuiRun) cancel() bool {
 	return r != nil && r.execution != nil && r.execution.Cancel()
 }
@@ -312,7 +340,12 @@ func (r *tuiRun) finish(state agentruntime.RunState) {
 	if r.submissionDone != nil {
 		var finishErr error
 		if r.sessionID != "" {
-			finishErr = r.execution.FinishDurableWithRetry(context.Background(), r.id, state, "", agentruntime.RunEvent{SessionID: r.sessionID, RunID: r.id, EventType: "finished", Source: "tui", Status: string(state), Model: r.model, Mode: r.mode, Timestamp: time.Now()})
+			// Bound the terminal write: shutdown must never hang on a stalled
+			// database. A timed-out write is recovered as an orphaned run on the
+			// next start.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			finishErr = r.execution.FinishDurableWithRetry(ctx, r.id, state, "", agentruntime.RunEvent{SessionID: r.sessionID, RunID: r.id, EventType: "finished", Source: "tui", Status: string(state), Model: r.model, Mode: r.mode, Timestamp: time.Now()})
 		} else {
 			finishErr = r.execution.FinishWithState(r.id, state)
 		}
@@ -353,54 +386,6 @@ func (r *tuiRun) completionCommand() tea.Cmd {
 		}
 		return submissionCompletedMsg{completion: result}
 	}
-}
-
-func recoverTUIOrphanedDecisions(sessionDir, sessionID string) error {
-	if sessionDir == "" || sessionID == "" {
-		return nil
-	}
-	run, err := agentruntime.GetActiveDurableRun(context.Background(), sessionDir, sessionID)
-	if err != nil || run == nil {
-		return err
-	}
-	if !strings.EqualFold(strings.TrimSpace(run.Source), "tui") {
-		return nil
-	}
-	records, err := agentruntime.LoadRunDecisionRecords(sessionDir, sessionID, run.ID)
-	if err != nil {
-		return err
-	}
-	now := time.Now()
-	for _, record := range agentruntime.ExpiredDecisions(records, now) {
-		if err := persistRecoveredTUIDecision(sessionDir, run, record, "timed_out"); err != nil {
-			return err
-		}
-	}
-	for _, record := range agentruntime.ReplayDecisionsAt(records, now) {
-		if err := persistRecoveredTUIDecision(sessionDir, run, record, "cancelled"); err != nil {
-			return err
-		}
-	}
-	_, err = agentruntime.RecoverOrphanedRuns(sessionDir, func(candidate session.SessionRun) agentruntime.RecoveryAction {
-		if candidate.ID == run.ID {
-			return agentruntime.RecoveryFailLocal
-		}
-		return agentruntime.RecoveryKeepRemote
-	}, nil)
-	return err
-}
-
-func persistRecoveredTUIDecision(sessionDir string, run *session.SessionRun, pending agentruntime.DecisionRecord, status string) error {
-	event, err := agentruntime.BuildDecisionEvent(agentruntime.DecisionTransition{
-		Request: agentruntime.DecisionRequest{ID: pending.ID, SessionID: run.SessionID, RunID: run.ID, Kind: pending.Kind},
-		Status:  status, Payload: map[string]any{"reason": "TUI execution stack was not recoverable"},
-		Source: "tui", Model: run.Model, Mode: run.Mode,
-	})
-	if err != nil {
-		return err
-	}
-	_, err = (agentruntime.SessionRunEventSink{SessionDir: sessionDir}).Record(event)
-	return err
 }
 
 func newTUIRun(sessionIDs ...string) *tuiRun {

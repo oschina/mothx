@@ -90,8 +90,23 @@ func (a *App) restartMailboxWake() {
 	a.enableMailboxWake()
 }
 
+// mailboxWakeSessionMatches reports whether a wake projection belongs to the
+// session currently bound to this TUI. Late messages from a previous session
+// must not install or mutate the live view. Before a session is bound there is
+// nothing to mismatch against, so startup projections are not dropped.
+func (a *App) mailboxWakeSessionMatches(sessionID string) bool {
+	current := a.currentSessionID()
+	if current == "" || sessionID == "" {
+		return true
+	}
+	return current == sessionID
+}
+
 func (a *App) startMailboxWakeRun(msg mailboxWakeStartedMsg) (tea.Model, tea.Cmd) {
 	if a == nil || a.runtime == nil || a.runtime.Execution == nil {
+		return a, nil
+	}
+	if !a.mailboxWakeSessionMatches(msg.run.SessionID) {
 		return a, nil
 	}
 	if a.run != nil && a.run.id != msg.run.RunID {
@@ -135,6 +150,9 @@ func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (tea.Model, tea.C
 	if a == nil || a.run == nil || a.run.id != msg.run.RunID {
 		return a, nil
 	}
+	if !a.mailboxWakeSessionMatches(msg.run.SessionID) {
+		return a, nil
+	}
 	a.run = nil
 	a.isThinking = false
 	a.finalizeInterruptedTools()
@@ -150,6 +168,9 @@ func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (tea.Model, tea.C
 
 func (a *App) attachMailboxWakeAgent(msg mailboxWakeAgentMsg) (tea.Model, tea.Cmd) {
 	if a == nil || a.run == nil || a.run.id != msg.run.RunID {
+		return a, nil
+	}
+	if !a.mailboxWakeSessionMatches(msg.run.SessionID) {
 		return a, nil
 	}
 	a.run.agent = msg.agent

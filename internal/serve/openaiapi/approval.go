@@ -188,7 +188,13 @@ func (s *Server) registerSessionQuestion(sess *APISession, a *agent.Agent, runID
 		}
 	}
 	if err := sess.Decisions.Register(agentruntime.DecisionRequest{ID: request.QuestionID, RunID: runID, SessionID: sess.ID, Kind: agentruntime.DecisionQuestion}); err != nil {
+		// The decision is not registered: unblock the agent instead of exposing
+		// a question it could never answer through the decision service.
 		provider.DebugLogf("register question decision %q: %v", request.QuestionID, err)
+		delete(sess.pendingQuestions, request.QuestionID)
+		sess.approvalMu.Unlock()
+		a.HandleQuestionResponse(ev.QuestionID, "")
+		return nil
 	}
 	_ = sess.Decisions.Bind(request.QuestionID, func(answer string) error {
 		if a != nil {
@@ -201,7 +207,17 @@ func (s *Server) registerSessionQuestion(sess *APISession, a *agent.Agent, runID
 		_ = execution.WaitForQuestion(runID)
 	}
 	s.publishSessionStreamEvent(sess.ID, "question_request", request)
-	_ = s.recordSessionQuestionRequest(sess, request)
+	if err := s.recordSessionQuestionRequest(sess, request); err != nil {
+		// The pending record is not durable; deny and discard so the agent is
+		// never parked on a question the ledger cannot replay.
+		provider.DebugLogf("record question request %q: %v", request.QuestionID, err)
+		a.HandleQuestionResponse(ev.QuestionID, "")
+		sess.Decisions.Discard(request.QuestionID)
+		sess.approvalMu.Lock()
+		delete(sess.pendingQuestions, request.QuestionID)
+		sess.approvalMu.Unlock()
+		return nil
+	}
 	s.getEventBroker().PublishRawJSON(sess.ID, runID, "question_request", request)
 	// Same rationale as approval: publish the runtime projection so a dropped
 	// event stream cannot hide a run waiting on a question.
@@ -383,7 +399,13 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		}
 	}
 	if err := sess.Decisions.Register(agentruntime.DecisionRequest{ID: request.ApprovalID, RunID: runID, SessionID: sess.ID, Kind: agentruntime.DecisionApproval}); err != nil {
+		// Not registered: deny and drop the projection rather than leaving the
+		// agent waiting on an approval the decision service does not own.
 		provider.DebugLogf("register approval decision %q: %v", request.ApprovalID, err)
+		delete(sess.pendingApprovals, request.ApprovalID)
+		sess.approvalMu.Unlock()
+		a.HandleApprovalResponse(request.ApprovalID, false)
+		return nil
 	}
 	_ = sess.Decisions.Bind(request.ApprovalID, func(action string) error {
 		if a != nil {

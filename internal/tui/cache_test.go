@@ -1633,9 +1633,15 @@ func TestESMCommandPreservesObjectiveTextAndRegistersTools(t *testing.T) {
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
 	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
 
-	cmd := a.handleCommand("/esm build   the thing: 你好")
-	if cmd == nil {
-		t.Fatal("/esm create did not return an immediate continuation command")
+	a.program = tea.NewProgram(a)
+	streams := make(chan tea.Msg, 16)
+	a.sendHook = func(msg tea.Msg) { streams <- msg }
+
+	a.handleCommand("/esm build   the thing: 你好")
+	// The continuation is admitted through the shared coordinator, not returned
+	// as an immediate command.
+	start := waitForAgentStreamStartMsg(t, streams)
+	for range start.eventCh {
 	}
 
 	store := esm.NewStore(sessionDir)
@@ -1654,7 +1660,7 @@ func TestESMCommandPreservesObjectiveTextAndRegistersTools(t *testing.T) {
 	}
 }
 
-func TestESMResumeReturnsImmediateContinuationCommand(t *testing.T) {
+func TestESMResumeAdmitsContinuationThroughCoordinator(t *testing.T) {
 	tmp := t.TempDir()
 	sessionDir := filepath.Join(tmp, "sessions")
 	settings := config.DefaultSettings()
@@ -1666,15 +1672,15 @@ func TestESMResumeReturnsImmediateContinuationCommand(t *testing.T) {
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
 	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
 
-	if cmd := a.handleCommand("/esm keep going"); cmd == nil {
-		t.Fatal("/esm create did not return an immediate continuation command")
-	}
-	if cmd := a.handleCommand("/esm pause"); cmd != nil {
-		t.Fatal("/esm pause returned a continuation command")
-	}
-	if cmd := a.handleCommand("/esm resume"); cmd == nil {
-		t.Fatal("/esm resume did not return an immediate continuation command")
-	}
+	a.program = tea.NewProgram(a)
+	streams := make(chan tea.Msg, 16)
+	a.sendHook = func(msg tea.Msg) { streams <- msg }
+
+	a.handleCommand("/esm keep going")
+	waitForAgentStreamStartMsg(t, streams)
+	a.handleCommand("/esm pause")
+	a.handleCommand("/esm resume")
+	waitForAgentStreamStartMsg(t, streams)
 }
 
 func TestESMUsageAccountingStaysActiveWithoutBudget(t *testing.T) {
@@ -1785,15 +1791,12 @@ func TestESMSubAgentWorkerCandidateRequiresAuditPass(t *testing.T) {
 	mgr := agent.NewAgentManager(factory)
 	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, mgr, nil, nil)
 
-	cmd := a.handleCommand("/esm ship the real thing")
-	if cmd == nil {
-		t.Fatal("/esm create returned nil command")
-	}
-	msg := cmd()
-	start, ok := msg.(agentStreamStartMsg)
-	if !ok {
-		t.Fatalf("command message = %#v, want agentStreamStartMsg", msg)
-	}
+	a.program = tea.NewProgram(a)
+	streams := make(chan tea.Msg, 16)
+	a.sendHook = func(msg tea.Msg) { streams <- msg }
+
+	a.handleCommand("/esm ship the real thing")
+	start := waitForAgentStreamStartMsg(t, streams)
 	for range start.eventCh {
 	}
 
@@ -1857,15 +1860,12 @@ func TestESMSubAgentPassWithoutInspectionIsRejected(t *testing.T) {
 	mgr := agent.NewAgentManager(factory)
 	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, mgr, nil, nil)
 
-	cmd := a.handleCommand("/esm ship the real thing")
-	if cmd == nil {
-		t.Fatal("/esm create returned nil command")
-	}
-	msg := cmd()
-	start, ok := msg.(agentStreamStartMsg)
-	if !ok {
-		t.Fatalf("command message = %#v, want agentStreamStartMsg", msg)
-	}
+	a.program = tea.NewProgram(a)
+	streams := make(chan tea.Msg, 16)
+	a.sendHook = func(msg tea.Msg) { streams <- msg }
+
+	a.handleCommand("/esm ship the real thing")
+	start := waitForAgentStreamStartMsg(t, streams)
 	for range start.eventCh {
 	}
 
@@ -1986,7 +1986,13 @@ func TestStaleAgentEventsDoNotMutateNextRun(t *testing.T) {
 	}
 }
 
-func TestCompactCommandStartsImmediateCompaction(t *testing.T) {
+func TestCompactCommandRunsThroughSubmissionCoordinator(t *testing.T) {
+	workDir := t.TempDir()
+	sessionDir := filepath.Join(workDir, "sessions")
+	sess := session.New(workDir, sessionDir)
+	if err := sess.Init(); err != nil {
+		t.Fatalf("init session: %v", err)
+	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{
 		{ID: "m1", Name: "Model 1", ContextWindow: 100000},
 	}, []provider.StreamEvent{
@@ -1995,8 +2001,13 @@ func TestCompactCommandStartsImmediateCompaction(t *testing.T) {
 	})
 	model := mockProvider.Models()[0]
 	settings := config.DefaultSettings()
+	settings.SessionDir = sessionDir
 	registry := tools.NewRegistry(t.TempDir(), nil)
-	app := NewApp(mockProvider, model, settings, nil, registry, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(mockProvider, model, settings, sess, registry, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app.cwd = workDir
+	app.program = tea.NewProgram(app)
+	streams := make(chan tea.Msg, 16)
+	app.sendHook = func(msg tea.Msg) { streams <- msg }
 	app.agent = agent.New(agent.Config{
 		Provider: mockProvider,
 		Model:    model,
@@ -2015,19 +2026,16 @@ func TestCompactCommandStartsImmediateCompaction(t *testing.T) {
 		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recent assistant message"}}),
 	})
 
-	cmd := app.handleCommand("/compact")
-	if cmd == nil {
-		t.Fatal("/compact returned nil command, want immediate compaction command")
+	// Compaction is admitted through the shared SubmissionCoordinator instead of
+	// returning an immediate command.
+	if cmd := app.handleCommand("/compact"); cmd != nil {
+		t.Fatal("/compact returned an immediate command, want coordinator admission")
 	}
-	startMsg := cmd()
-	streamMsg, ok := startMsg.(agentStreamStartMsg)
-	if !ok {
-		t.Fatalf("/compact command message = %#v, want agentStreamStartMsg", startMsg)
-	}
+	streamMsg := waitForAgentStreamStartMsg(t, streams)
 	if !streamMsg.compacting {
-		t.Fatalf("/compact command message compacting = false, want true")
+		t.Fatalf("compaction stream compacting = false, want true")
 	}
-	app.eventCh = streamMsg.eventCh
+	app.Update(streamMsg)
 
 	msg := app.listenAgentEvents()()
 	if ev, ok := msg.(agentEventMsg); !ok || ev.event.Type != agent.EventCompactionStart {
@@ -2681,8 +2689,9 @@ func TestClearCommandResetsTranscriptState(t *testing.T) {
 	if a.currentAssistantIdx != -1 || a.currentThinkIdx != -1 || a.toolModalOpen || a.currentPlan != nil {
 		t.Fatalf("active state not reset: assistant=%d think=%d modal=%v plan=%v", a.currentAssistantIdx, a.currentThinkIdx, a.toolModalOpen, a.currentPlan)
 	}
-	if a.extraContext != "base" || len(a.activeSkills) != 0 {
-		t.Fatalf("skill context not reset: extra=%q active=%d", a.extraContext, len(a.activeSkills))
+	// /clear is view-only: skill context and other Runtime state survive.
+	if a.extraContext != "base skill" || !a.activeSkills["x"] {
+		t.Fatalf("skill context must be preserved by /clear: extra=%q active=%d", a.extraContext, len(a.activeSkills))
 	}
 	joined := stripANSI(strings.Join(a.messages, "\n"))
 	if !strings.Contains(joined, a.translator.Text(i18n.MsgConversationCleared)) || strings.Contains(joined, "old") {
@@ -4386,5 +4395,25 @@ func TestESMObjectiveCanBeCreatedAndEditedDuringActiveRun(t *testing.T) {
 	}
 	if obj.Status != esm.StatusActive {
 		t.Fatalf("active-run pause should be rejected, objective = %#v", obj)
+	}
+}
+
+// waitForAgentStreamStartMsg waits for an admitted execution's stream-start
+// projection. System executions (compaction, ESM continuations) are admitted
+// through the shared SubmissionCoordinator instead of returning an immediate
+// command, so tests drive the hand-off through the App send hook.
+func waitForAgentStreamStartMsg(t *testing.T, msgs <-chan tea.Msg) agentStreamStartMsg {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case msg := <-msgs:
+			if start, ok := msg.(agentStreamStartMsg); ok {
+				return start
+			}
+		case <-deadline:
+			t.Fatal("execution was not admitted through the coordinator")
+			return agentStreamStartMsg{}
+		}
 	}
 }

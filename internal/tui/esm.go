@@ -15,6 +15,7 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/esm"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/session"
 )
 
 const (
@@ -442,14 +443,15 @@ func (a *App) startESMContinuationIfIdle() tea.Cmd {
 	a.ensureAgent()
 	a.registerManagedAgent()
 	msg := esm.ContinuationMessage(obj)
-	ctx := context.Background()
-	return func() tea.Msg {
-		return agentStreamStartMsg{
-			input:      "",
-			eventCh:    a.agent.RunWithUserMessage(ctx, msg),
-			compacting: false,
-		}
+	runtimeAgent := a.agent
+	// Automatic continuations enter the same admission queue as user prompts.
+	if err := a.submitAgentOperation("tui_esm_"+session.GenerateID(), false, func(ctx context.Context, eventCh chan<- internalagent.Event) error {
+		defer close(eventCh)
+		return forwardAgentEvents(ctx, runtimeAgent.RunWithUserMessage(ctx, msg), eventCh)
+	}); err != nil {
+		a.addCommandError(fmt.Sprintf("Failed to start ESM continuation: %v", err))
 	}
+	return nil
 }
 
 func (a *App) startESMSubAgentContinuation(obj *esm.Objective) tea.Cmd {
@@ -468,22 +470,25 @@ func (a *App) startESMSubAgentContinuation(obj *esm.Objective) tea.Cmd {
 	store := a.ensureESMStore()
 	manager := a.agentMgr
 	mode := a.esmRoleMode()
-	eventCh := make(chan internalagent.Event, 100)
-	ctx, cancel := context.WithCancel(context.Background())
-	a.esmMu.Lock()
-	if a.esmRunCancel != nil {
-		a.esmRunCancel()
-	}
-	a.esmRunCancel = cancel
-	a.esmMu.Unlock()
-	return func() tea.Msg {
-		go a.runESMSubAgentSupervisor(ctx, eventCh, manager, store, sessionID, runID, workDir, mode)
-		return agentStreamStartMsg{
-			input:      "",
-			eventCh:    eventCh,
-			compacting: false,
+	// The supervisor runs inside the shared coordinator's cancellable context,
+	// admitted behind any queued foreground submissions.
+	if err := a.submitAgentOperation("tui_esm_supervisor_"+session.GenerateID(), false, func(ctx context.Context, eventCh chan<- internalagent.Event) error {
+		ctx, cancel := context.WithCancel(ctx)
+		a.esmMu.Lock()
+		if a.esmRunCancel != nil {
+			a.esmRunCancel()
 		}
+		a.esmRunCancel = cancel
+		a.esmMu.Unlock()
+		a.runESMSubAgentSupervisor(ctx, eventCh, manager, store, sessionID, runID, workDir, mode)
+		return nil
+	}); err != nil {
+		a.addCommandError(fmt.Sprintf("Failed to start ESM continuation: %v", err))
+		return nil
 	}
+	// A non-nil no-op command marks the continuation as admitted so the caller
+	// does not also start the main-run fallback.
+	return func() tea.Msg { return nil }
 }
 
 func (a *App) esmRoleMode() string {

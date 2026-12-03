@@ -474,6 +474,8 @@ make npm-publish-all
 make npm-publish-pre
 ```
 
+The publish scripts automatically retry registry check timeouts and transient `npm publish` network errors. Tune them with `NPM_PUBLISH_RETRIES` / `NPM_PUBLISH_RETRY_DELAY_MS` (publish retries) and `NPM_REGISTRY_RETRIES` / `NPM_REGISTRY_TIMEOUT_MS` (registry checks).
+
 Users can install via npm:
 
 ```bash

@@ -41,14 +41,22 @@ func (a *App) commandSuggestionsVisible() bool {
 	return a.suggest.Visible()
 }
 
+// isCommandInput reports whether an input line should enter command parsing.
+// Multi-line content is always treated as prompt text, even when it starts
+// with "/". Trailing newlines are trimmed first so a single-line paste like
+// "/clear\n" still runs the command.
+func isCommandInput(input string) bool {
+	trimmed := strings.TrimSpace(input)
+	return strings.HasPrefix(trimmed, "/") && !strings.ContainsAny(trimmed, "\r\n")
+}
+
 func (a *App) commandInputActive() bool {
-	value := a.input.Value()
-	return strings.HasPrefix(value, "/") && !strings.Contains(value, "\n")
+	return isCommandInput(a.input.Value())
 }
 
 func (a *App) commandNameInputActive() bool {
 	value := a.input.Value()
-	return strings.HasPrefix(value, "/") && !strings.ContainsAny(value, " \t\n")
+	return isCommandInput(value) && !strings.ContainsAny(value, " \t")
 }
 
 func (a *App) applySelectedCommandSuggestion() bool {
@@ -90,18 +98,19 @@ func commandSuggestionItemsForInput(value string) ([]suggest.Item, string, bool)
 }
 
 func commandSuggestionItemsForInputWithTranslator(value string, tr i18n.Translator) ([]suggest.Item, string, bool) {
-	if !strings.HasPrefix(value, "/") || strings.Contains(value, "\n") {
+	if !isCommandInput(value) {
 		return nil, "", false
 	}
-	if !strings.ContainsAny(value, " \t") {
-		return commandSuggestionItems(tr), value, true
+	query := strings.TrimRight(value, "\r\n")
+	if !strings.ContainsAny(query, " \t") {
+		return commandSuggestionItems(tr), query, true
 	}
 
-	items := commandArgumentSuggestionItems(value)
+	items := commandArgumentSuggestionItems(query)
 	if len(items) == 0 {
 		return nil, "", false
 	}
-	return items, value, true
+	return items, query, true
 }
 
 func commandArgumentSuggestionItems(value string) []suggest.Item {

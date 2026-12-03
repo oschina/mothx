@@ -108,12 +108,14 @@ var authDialogStyle = lipgloss.NewStyle().
 
 func (a *App) openAuthDialog() {
 	a.auth = authDialogState{Open: true, View: authViewMain, SetDefault: true}
+	a.bumpAuthFetchGeneration()
 	a.authInput = a.newAuthInput("")
 	a.input = a.input.Blur()
 	a.scheduleRender()
 }
 
 func (a *App) closeAuthDialog() {
+	a.bumpAuthFetchGeneration()
 	a.auth = authDialogState{}
 	a.input = a.input.Focus()
 	a.scheduleRender()

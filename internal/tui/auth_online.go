@@ -17,8 +17,17 @@ import (
 // discovery triggered from the auth dialog.
 type onlineModelsLoadedMsg struct {
 	providerID string
+	generation int
 	models     []provider.DiscoveredModel
 	err        error
+}
+
+// bumpAuthFetchGeneration invalidates any in-flight online-model discovery.
+// Called when the dialog opens/closes or the draft provider changes, so a late
+// result can never overwrite a newer view of the same provider.
+func (a *App) bumpAuthFetchGeneration() {
+	a.authFetchGeneration++
+	a.auth.OnlineLoading = false
 }
 
 // startFetchOnlineModels kicks off model discovery against the draft provider
@@ -36,6 +45,8 @@ func (a *App) startFetchOnlineModels() tea.Cmd {
 	}
 	a.auth.OnlineLoading = true
 	a.auth.Error = ""
+	a.authFetchGeneration++
+	generation := a.authFetchGeneration
 	a.scheduleRender()
 	opts := provider.DiscoverModelsOptions{
 		API:         pe.API,
@@ -50,13 +61,17 @@ func (a *App) startFetchOnlineModels() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		models, err := provider.DiscoverModels(ctx, opts)
-		return onlineModelsLoadedMsg{providerID: providerID, models: models, err: err}
+		return onlineModelsLoadedMsg{providerID: providerID, generation: generation, models: models, err: err}
 	}
 }
 
 // handleOnlineModelsLoaded applies a discovery result to the open auth dialog.
 // Stale results (dialog closed or provider switched) are dropped.
 func (a *App) handleOnlineModelsLoaded(msg onlineModelsLoadedMsg) {
+	if msg.generation != a.authFetchGeneration {
+		// A newer fetch (or a close/provider switch) supersedes this result.
+		return
+	}
 	a.auth.OnlineLoading = false
 	if !a.auth.Open || a.auth.ProviderID != msg.providerID {
 		return

@@ -31,9 +31,6 @@ const (
 	ModeAgent = "agent"
 	ModeYolo  = "yolo"
 	ModeOS    = "os"
-	// ModeRouter is a lead-only orchestration mode. Its exact tool surface is
-	// resolved by the Runtime and excludes local mutation/process tools.
-	ModeRouter = "router"
 )
 
 // ExecutionPolicy describes the mode semantics shared by all adapters for one run.
@@ -153,13 +150,9 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 	if !IsValidMode(defaultMode) {
 		return "", fmt.Errorf("invalid default mode %q", defaultMode)
 	}
-	// Router is a legal session mode but never a legal *default*: the default
-	// applies to a session that has no activated ACP worker yet, so it cannot
-	// resolve to Router. Treating it as Router fails Agent construction for every
-	// new session with no product surface to repair it. Do not widen to yolo
-	// either — Router is read-only, so the fail-safe projection of that intent is
-	// the read-only plan mode.
-	if defaultMode == ModeRouter {
+	// Legacy "router" values from older settings map to the read-only plan
+	// surface. Router mode has been removed.
+	if defaultMode == "router" {
 		return ModePlan, nil
 	}
 	return defaultMode, nil
@@ -168,7 +161,7 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 // IsValidMode reports whether mode is one of the public execution modes.
 func IsValidMode(mode string) bool {
 	switch strings.TrimSpace(mode) {
-	case ModePlan, ModeAgent, ModeYolo, ModeOS, ModeRouter:
+	case ModePlan, ModeAgent, ModeYolo, ModeOS:
 		return true
 	default:
 		return false
@@ -185,8 +178,6 @@ func ResolveUnattendedMode(sessionMode string) string {
 	switch strings.TrimSpace(sessionMode) {
 	case ModeOS:
 		return ModeOS
-	case ModeRouter:
-		return ModeRouter
 	}
 	return ModeYolo
 }

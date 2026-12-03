@@ -37,6 +37,7 @@ func (a *App) openSettingsDialog(args []string) {
 // initAuthForProvider initializes the auth dialog state from a known provider's
 // built-in defaults merged with any existing runtime config.
 func (a *App) initAuthForProvider(providerID string) {
+	a.bumpAuthFetchGeneration()
 	resolved := config.ResolveProviderConfig(providerID, a.settings)
 	a.auth.ProviderID = providerID
 	a.auth.Provider = providerEditStateFrom(resolved)
@@ -55,6 +56,7 @@ func (a *App) initAuthForProvider(providerID string) {
 
 // initAuthForCustom initializes the auth dialog for a custom provider.
 func (a *App) initAuthForCustom(providerID string) {
+	a.bumpAuthFetchGeneration()
 	a.auth.ProviderID = providerID
 	a.auth.Provider = providerEditStateFrom(&config.ProviderConfig{
 		API: "openai-chat",

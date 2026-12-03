@@ -68,37 +68,8 @@ type AgentManager struct {
 	// childBackend is an optional Runtime-installed child constructor. Agent
 	// Core never imports the external protocol; it only knows whether the
 	// backend handled this validated request.
-	childBackend           ChildBackend
 	childRunRecorder       ChildRunRecorder
-	changeSetIntegrator    ChangeSetIntegrator
-	workerQuestionResolver WorkerQuestionResolver
 	sessionID              string
-}
-
-// ChildBackend constructs a child after AgentManager has validated the parent,
-// mode, and sub-agent policy. It is installed by the Runtime during assembly.
-//
-// handled=false asks the manager to keep the existing local AgentFactory path.
-// A backend must return a fully functional agentpkg.Agent and must not bypass
-// the manager's status, cancellation, event-forwarding, or terminal contracts.
-type ChildBackend interface {
-	CreateChild(opts AgentOptions) (agentpkg.Agent, bool, error)
-}
-
-// ChildWorktreePlanner lets a Runtime-installed backend request an isolated
-// worktree before construction. Agent Core resolves it through the Runtime-owned
-// WorktreeProvider; the backend never runs git itself.
-type ChildWorktreePlanner interface {
-	ChildWorktree(opts AgentOptions) *WorktreeSpec
-}
-
-// ChildBackendRuntimeConfig is an optional extension for an external child
-// backend whose child constructor captures a configuration snapshot at
-// assembly time. AgentManager refreshes that snapshot when the adapter updates
-// runtime config, so the next child observes edited settings (for example an
-// ACP worker profile's default model) without discarding live child bookkeeping.
-type ChildBackendRuntimeConfig interface {
-	UpdateChildBackendRuntimeConfig(settings *config.Settings)
 }
 
 // ChildRunObservation is the lifecycle fact a child backend reports for
@@ -162,49 +133,6 @@ type ChangeSetIntegrationResult struct {
 	AppliedFiles  []string                    `json:"appliedFiles,omitempty"`
 	Error         string                      `json:"error,omitempty"`
 	EvidenceError string                      `json:"evidenceError,omitempty"`
-}
-
-// WorkerQuestionResolver resolves a Router worker's blocking question through
-// the Runtime-owned decision service. Agent Core only forwards the opaque
-// question ID and the lead's answer; it never owns the durable decision record.
-// It is installed by Runtime during assembly, at the same layer as
-// ChangeSetIntegrator, so internal/agent never imports agentruntime.
-type WorkerQuestionResolver interface {
-	ResolveWorkerQuestion(ctx context.Context, questionID, answer string) error
-}
-
-// SetWorkerQuestionResolver installs the Runtime-owned worker-question
-// resolution service. It must be set during assembly, before Router tools are
-// exposed.
-func (m *AgentManager) SetWorkerQuestionResolver(resolver WorkerQuestionResolver) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.workerQuestionResolver = resolver
-	m.mu.Unlock()
-}
-
-// ResolveWorkerQuestion delegates to the Runtime-owned decision service. A nil
-// resolver fails closed: reporting success would let the lead believe a blocked
-// worker was unblocked when it was not.
-func (m *AgentManager) ResolveWorkerQuestion(ctx context.Context, questionID, answer string) error {
-	if m == nil {
-		return fmt.Errorf("agent manager is not initialized")
-	}
-	m.mu.RLock()
-	resolver := m.workerQuestionResolver
-	m.mu.RUnlock()
-	if resolver == nil {
-		return fmt.Errorf("worker question resolution is not available for this session")
-	}
-	return resolver.ResolveWorkerQuestion(ctx, questionID, answer)
-}
-
-// ChangeSetIntegrator applies selected immutable snapshots through the one
-// Runtime-owned integration lane. Agent Core only validates the tool shape.
-type ChangeSetIntegrator interface {
-	IntegrateChangeSets(ctx context.Context, selections []ChangeSetSelection) (ChangeSetIntegrationResult, error)
 }
 
 // ChildMetadataProvider is an optional interface on an external child. Its
@@ -271,55 +199,6 @@ func (m *AgentManager) SetMemberContext(members *MemberDefRegistry, mailbox *Mem
 	if m.factory != nil {
 		m.factory.memberMailbox = mailbox
 	}
-}
-
-// SetChildBackend installs the Runtime-owned external child constructor. It
-// must be set during assembly, before any sub-agent is created.
-func (m *AgentManager) SetChildBackend(backend ChildBackend) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.childBackend = backend
-	m.mu.Unlock()
-}
-
-// SetChildRunRecorder installs durable child-history persistence and the
-// canonical session identity. It must be called during Runtime assembly,
-// before child agents start.
-func (m *AgentManager) SetChildRunRecorder(recorder ChildRunRecorder, sessionID string) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.childRunRecorder = recorder
-	m.sessionID = sessionID
-	m.mu.Unlock()
-}
-
-// SetChangeSetIntegrator installs the Runtime-owned change-set application
-// service. It must be set during assembly, before Router tools are exposed.
-func (m *AgentManager) SetChangeSetIntegrator(integrator ChangeSetIntegrator) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	m.changeSetIntegrator = integrator
-	m.mu.Unlock()
-}
-
-// IntegrateChangeSets delegates to the Runtime-owned integration service.
-func (m *AgentManager) IntegrateChangeSets(ctx context.Context, selections []ChangeSetSelection) (ChangeSetIntegrationResult, error) {
-	if m == nil {
-		return ChangeSetIntegrationResult{}, fmt.Errorf("agent manager is not initialized")
-	}
-	m.mu.RLock()
-	integrator := m.changeSetIntegrator
-	m.mu.RUnlock()
-	if integrator == nil {
-		return ChangeSetIntegrationResult{}, fmt.Errorf("change-set integration is not available for this session")
-	}
-	return integrator.IntegrateChangeSets(ctx, selections)
 }
 
 type childWorkDirProvider interface {
@@ -489,13 +368,7 @@ func (m *AgentManager) UpdateRuntimeConfig(p provider.Provider, providerName str
 	if m.factory != nil {
 		m.factory = m.factory.withRuntimeConfig(p, providerName, model, settings, allow)
 	}
-	backend := m.childBackend
 	m.mu.Unlock()
-	if updater, ok := backend.(ChildBackendRuntimeConfig); ok {
-		// Call outside the manager lock: the backend owns its own synchronization
-		// and must not create a lock-order dependency with Runtime state.
-		updater.UpdateChildBackendRuntimeConfig(settings)
-	}
 }
 
 // Register adds an already-created top-level agent to the manager.
@@ -525,14 +398,6 @@ func (m *AgentManager) Register(a agentpkg.Agent) {
 // Create creates a new agent and registers it.
 // If opts.ParentID is set, validates the parent exists and is a top-level agent.
 func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
-	if opts.ParentID != "" && opts.Worktree == nil && opts.ExternalAgent != "" {
-		m.mu.RLock()
-		backend := m.childBackend
-		m.mu.RUnlock()
-		if planner, ok := backend.(ChildWorktreePlanner); ok {
-			opts.Worktree = planner.ChildWorktree(opts)
-		}
-	}
 	// Resolve an on-demand worktree before taking the manager lock: it may
 	// block on git and must not stall other manager operations.
 	if opts.Worktree != nil || opts.ParentID != "" {
@@ -602,12 +467,6 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 	if opts.Mode == "" {
 		opts.Mode = "yolo"
 	}
-	// An external child is driven by the Runtime backend's own role/profile
-	// policy. Agent Core only needs a neutral bookkeeping mode so parent
-	// inheritance (including Router) cannot reject a request the backend owns.
-	if opts.ExternalAgent != "" {
-		opts.Mode = "agent"
-	}
 	resolvedMode, err := factory.resolveAgentMode(opts.Session, opts.Mode)
 	if err != nil {
 		return nil, err
@@ -622,21 +481,6 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 
 	var a agentpkg.Agent
 	handled := false
-	if opts.ExternalAgent != "" && m.childBackend == nil {
-		return nil, fmt.Errorf("external child %q requires a Runtime-installed child backend", opts.ExternalAgent)
-	}
-	if m.childBackend != nil {
-		created, backendHandled, err := m.childBackend.CreateChild(opts)
-		if err != nil {
-			return nil, err
-		}
-		if backendHandled {
-			if created == nil {
-				return nil, fmt.Errorf("external child backend returned no agent")
-			}
-			a, handled = created, true
-		}
-	}
 	if !handled {
 		a = factory.Create(opts)
 	}

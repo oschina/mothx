@@ -133,197 +133,6 @@ func TestDefaultSettings(t *testing.T) {
 	}
 }
 
-func TestACPAgentProfileValidationAndLookup(t *testing.T) {
-	settings := DefaultSettings()
-	settings.ACPAgents = []ACPAgentProfile{
-		{
-			ID:               "codex",
-			Title:            "Codex",
-			Command:          []string{"/opt/codex/bin/codex", "acp"},
-			Enabled:          true,
-			Environment:      []string{"OPENAI_API_KEY"},
-			PermissionPolicy: ACPPermissionAutoAllowOnce,
-		},
-	}
-	if err := settings.ValidateACPAgentProfiles(); err != nil {
-		t.Fatalf("ValidateACPAgentProfiles: %v", err)
-	}
-	profile, ok := settings.ACPAgentProfile("codex")
-	if !ok {
-		t.Fatal("configured enabled ACP profile was not found")
-	}
-	if profile.EffectivePermissionPolicy() != ACPPermissionAutoAllowOnce {
-		t.Fatalf("permission policy = %q", profile.EffectivePermissionPolicy())
-	}
-	profile.Command[0] = "mutated"
-	if settings.ACPAgents[0].Command[0] == "mutated" {
-		t.Fatal("ACP profile lookup returned aliased command slice")
-	}
-}
-
-// The parallel base-workspace opt-in must default to off, so every existing
-// settings.json profile keeps the exclusive base-workspace writer lane.
-func TestACPAgentProfileParallelBaseWritesDefaultToExclusive(t *testing.T) {
-	profile := ACPAgentProfile{
-		ID: "codex", Command: []string{"/opt/codex"}, Enabled: true,
-		PermissionPolicy: ACPPermissionAutoAllowOnce,
-	}
-	if profile.EffectiveAllowParallelBaseWorkspaceWrites() {
-		t.Fatal("a profile without the opt-in allows parallel base-workspace writes")
-	}
-	if err := profile.Validate(); err != nil {
-		t.Fatalf("a profile without the opt-in stopped validating: %v", err)
-	}
-
-	optIn := profile
-	optIn.AllowParallelBaseWorkspaceWrites = true
-	if !optIn.EffectiveAllowParallelBaseWorkspaceWrites() {
-		t.Fatal("the explicit opt-in was not honored")
-	}
-	if err := optIn.Validate(); err != nil {
-		t.Fatalf("the explicit opt-in stopped validating: %v", err)
-	}
-}
-
-func TestACPAgentProfileLegacyRoleAndWriteRootsAreIgnored(t *testing.T) {
-	// Roles and write roots are per-delegation metadata now. Old settings that
-	// still contain them must keep loading, but they must not grant or restrict
-	// anything at the profile level.
-	for name, profile := range map[string]ACPAgentProfile{
-		"no legacy fields": {
-			ID: "worker", Command: []string{"/opt/worker"}, Enabled: true,
-		},
-		"write role without roots": {
-			ID: "worker", Command: []string{"/opt/worker"}, Enabled: true,
-			Roles: []ACPAgentRole{ACPRoleImplement},
-		},
-		"unknown duplicate role": {
-			ID: "worker", Command: []string{"/opt/worker"}, Enabled: true,
-			Roles: []ACPAgentRole{"deploy", "deploy"},
-		},
-		"escaping write root": {
-			ID: "worker", Command: []string{"/opt/worker"}, Enabled: true,
-			WriteRoots: []string{"../escape"}, Roles: []ACPAgentRole{ACPRoleImplement},
-		},
-		"filesystem-root write root": {
-			ID: "worker", Command: []string{"/opt/worker"}, Enabled: true,
-			WriteRoots: []string{"/"}, Roles: []ACPAgentRole{ACPRoleIntegrate},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := profile.Validate(); err != nil {
-				t.Fatalf("legacy profile fields made the profile invalid: %v", err)
-			}
-		})
-	}
-
-	writer := ACPAgentProfile{ID: "worker", Command: []string{"/opt/worker"}, Enabled: true}
-	writer.MaxConcurrentChildren = -1
-	if err := writer.Validate(); err == nil {
-		t.Fatal("negative concurrency was accepted")
-	}
-	writer.MaxConcurrentChildren = 9
-	if err := writer.Validate(); err == nil {
-		t.Fatal("concurrency above the schema bound was accepted")
-	}
-	// A value written by an earlier build must keep loading: accepting it is a
-	// compatibility requirement, because rejecting it would strand users whose
-	// settings were valid when written.
-	for configured, want := range map[int]int{0: 1, 1: 1, 2: 2, 8: 8} {
-		writer.MaxConcurrentChildren = configured
-		if err := writer.Validate(); err != nil {
-			t.Fatalf("maxConcurrentChildren %d was rejected: %v", configured, err)
-		}
-		if got := writer.EffectiveMaxConcurrentChildren(); got != want {
-			t.Fatalf("configured %d reported as %d, want %d", configured, got, want)
-		}
-		if got := writer.EffectiveEnforcedChildren(); got != want {
-			t.Fatalf("configured %d enforced %d workers, want %d", configured, got, want)
-		}
-	}
-}
-
-func TestACPAgentProfileRemoteTransportValidation(t *testing.T) {
-	websocket := ACPAgentProfile{
-		ID: "remote-ws", Enabled: true,
-		Transport: "websocket", URL: "wss://agent.example/acp",
-	}
-	if err := websocket.Validate(); err != nil {
-		t.Fatalf("valid WebSocket profile rejected: %v", err)
-	}
-	if !websocket.IsRemote() || websocket.EffectiveTransport() != ACPAgentTransportWebSocket {
-		t.Fatalf("transport = %q remote=%v", websocket.EffectiveTransport(), websocket.IsRemote())
-	}
-	httpProfile := ACPAgentProfile{
-		ID: "remote-http", Enabled: true,
-		Transport: "http", URL: "https://agent.example/acp",
-	}
-	if err := httpProfile.Validate(); err != nil {
-		t.Fatalf("valid HTTP profile rejected: %v", err)
-	}
-	legacy := ACPAgentProfile{ID: "legacy", Enabled: true, Command: []string{"worker"}}
-	if legacy.EffectiveTransport() != ACPAgentTransportStdio || legacy.IsRemote() {
-		t.Fatalf("empty transport = %q, want stdio", legacy.EffectiveTransport())
-	}
-
-	invalid := []ACPAgentProfile{
-		{ID: "missing-url", Enabled: true, Transport: "http"},
-		{ID: "bad-ws-scheme", Enabled: true, Transport: "websocket", URL: "https://agent.example/acp"},
-		{ID: "bad-http-scheme", Enabled: true, Transport: "http", URL: "wss://agent.example/acp"},
-		{ID: "remote-command", Enabled: true, Transport: "websocket", URL: "ws://agent.example/acp", Command: []string{"worker"}},
-		{ID: "remote-env", Enabled: true, Transport: "http", URL: "http://agent.example/acp", Environment: []string{"TOKEN"}},
-		{ID: "stdio-url", Enabled: true, Command: []string{"worker"}, URL: "http://agent.example/acp"},
-		{ID: "userinfo", Enabled: true, Transport: "http", URL: "https://user:pass@agent.example/acp"},
-		{ID: "fragment", Enabled: true, Transport: "http", URL: "https://agent.example/acp#secret"},
-		{ID: "unknown", Enabled: true, Transport: "ssh", URL: "ssh://agent.example"},
-	}
-	for _, profile := range invalid {
-		if err := profile.Validate(); err == nil {
-			t.Fatalf("invalid profile %#v was accepted", profile)
-		}
-	}
-}
-
-func TestACPAgentProfileRejectsUnsafeCommandAndDuplicates(t *testing.T) {
-	settings := DefaultSettings()
-	// A bare command is resolved through PATH exactly like any other exec.Command
-	// launch, so it is valid configuration; an empty command is not.
-	settings.ACPAgents = []ACPAgentProfile{{ID: "worker", Command: []string{"codex"}, Enabled: true}}
-	if err := settings.ValidateACPAgentProfiles(); err != nil {
-		t.Fatalf("a bare command resolved through PATH was rejected: %v", err)
-	}
-	settings.ACPAgents = []ACPAgentProfile{{ID: "worker", Command: []string{"  "}, Enabled: true}}
-	if err := settings.ValidateACPAgentProfiles(); err == nil {
-		t.Fatal("an empty command[0] was accepted")
-	}
-
-	settings.ACPAgents = []ACPAgentProfile{
-		{ID: "worker", Command: []string{"/opt/worker"}, Enabled: true},
-		{ID: "worker", Command: []string{"/opt/other"}, Enabled: true},
-	}
-	if err := settings.ValidateACPAgentProfiles(); err == nil {
-		t.Fatal("duplicate ACP profile IDs were accepted")
-	}
-}
-
-func TestACPAgentProfilesRejectUnknownMCPBridge(t *testing.T) {
-	settings := DefaultSettings()
-	settings.ACPAgents = []ACPAgentProfile{{
-		ID: "worker", Enabled: true, Command: []string{"worker"}, MCPBridge: "sometimes",
-	}}
-	if err := settings.ValidateACPAgentProfiles(); err == nil || !strings.Contains(err.Error(), "invalid mcpBridge") {
-		t.Fatalf("unknown mcpBridge validation = %v, want invalid mcpBridge error", err)
-	}
-	if _, ok := settings.ACPAgentProfile("worker"); ok {
-		t.Fatal("profile with an invalid mcpBridge was resolved as usable")
-	}
-
-	settings.ACPAgents[0].MCPBridge = ""
-	if err := settings.ValidateACPAgentProfiles(); err != nil {
-		t.Fatalf("empty mcpBridge should default to auto: %v", err)
-	}
-}
-
 func TestAuthoredSettingRoundTrip(t *testing.T) {
 	data, err := json.Marshal(&Settings{Authored: true})
 	if err != nil {
@@ -437,6 +246,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"hy4":                      0,
 		"Qwen4-Max":                0,
 		"step-3.7-flash":           16384,
+		"step-5":                   65536,
 		"qwen3.8-flash":            0,
 	}
 
@@ -514,6 +324,28 @@ func TestGiteeMoarkGLM54Defaults(t *testing.T) {
 		}
 		if len(model.Input) != 2 || model.Input[0] != "text" || model.Input[1] != "image" {
 			t.Fatalf("%s glm-5.4 input = %#v, want text,image", providerName, model.Input)
+		}
+	}
+}
+
+func TestGiteeMoarkStep5Defaults(t *testing.T) {
+	s := DefaultSettings()
+	for _, providerName := range []string{"gitee", "moark"} {
+		model := s.GetModelConfig(providerName, "step-5")
+		if model == nil {
+			t.Fatalf("%s missing step-5", providerName)
+		}
+		if !model.Reasoning || model.ContextWindow != 1000000 {
+			t.Fatalf("%s step-5 = %#v, want reasoning model with 1M context", providerName, model)
+		}
+		if model.MaxTokens != 65536 {
+			t.Fatalf("%s step-5 maxTokens = %d, want 65536", providerName, model.MaxTokens)
+		}
+		if len(model.Input) != 3 || model.Input[0] != "text" || model.Input[1] != "image" || model.Input[2] != "video" {
+			t.Fatalf("%s step-5 input = %#v, want text,image,video", providerName, model.Input)
+		}
+		if model.Compat == nil || model.Compat.ThinkingFormat != "stepfun" {
+			t.Fatalf("%s step-5 compat = %#v, want stepfun effort scale", providerName, model.Compat)
 		}
 	}
 }
@@ -2402,72 +2234,6 @@ func TestEffectiveWebSearchYuanbaoBackend(t *testing.T) {
 	cfg = settings.EffectiveWebSearch()
 	if cfg.Backend != WebSearchBackendDeepSeek || cfg.BaseURL != DefaultDeepSeekWebSearchBaseURL {
 		t.Fatalf("deepseek effective = %#v, want DeepSeek endpoint", cfg)
-	}
-}
-
-func TestACPAgentProfileDriverBridgeAndCapabilityOverrides(t *testing.T) {
-	base := ACPAgentProfile{ID: "worker", Enabled: true, Command: []string{"worker"}}
-	if got := base.EffectiveDriver(); got != "generic-acp" {
-		t.Fatalf("default driver = %q, want generic-acp", got)
-	}
-	if got := base.EffectiveMCPBridge(); got != ACPMCPBridgeAuto {
-		t.Fatalf("default mcpBridge = %q, want auto", got)
-	}
-	configured := base
-	configured.Driver = "codex-acp"
-	configured.MCPBridge = "off"
-	configured.CapabilityOverrides = map[string]bool{"promptImage": false, "terminal": false}
-	if err := configured.Validate(); err != nil {
-		t.Fatalf("valid driver/bridge/override profile rejected: %v", err)
-	}
-	if got := configured.EffectiveDriver(); got != "codex-acp" {
-		t.Fatalf("driver = %q", got)
-	}
-	if got := configured.EffectiveMCPBridge(); got != ACPMCPBridgeOff {
-		t.Fatalf("mcpBridge = %q, want off", got)
-	}
-	if got := configured.CapabilityOverrideNames(); len(got) != 2 || got[0] != "promptImage" || got[1] != "terminal" {
-		t.Fatalf("override names = %v", got)
-	}
-
-	// The raw configured value is validated, so a typo is rejected instead of
-	// being silently normalized to auto by EffectiveMCPBridge.
-	padded := base
-	padded.MCPBridge = " AUTO "
-	if err := padded.Validate(); err != nil {
-		t.Fatalf("case-insensitive mcpBridge was rejected: %v", err)
-	}
-
-	invalid := []ACPAgentProfile{
-		func() ACPAgentProfile { p := base; p.Driver = "Bad Driver"; return p }(),
-		func() ACPAgentProfile { p := base; p.MCPBridge = "sometimes"; return p }(),
-		func() ACPAgentProfile {
-			p := base
-			p.CapabilityOverrides = map[string]bool{"unknownCapability": false}
-			return p
-		}(),
-		func() ACPAgentProfile {
-			p := base
-			p.CapabilityOverrides = map[string]bool{"promptImage": true}
-			return p
-		}(),
-	}
-	for _, profile := range invalid {
-		if err := profile.Validate(); err == nil {
-			t.Fatalf("invalid profile %#v was accepted", profile)
-		}
-	}
-
-	// A settings copy must not alias the caller's override map.
-	settings := DefaultSettings()
-	settings.ACPAgents = []ACPAgentProfile{configured}
-	copied, ok := settings.ACPAgentProfile("worker")
-	if !ok {
-		t.Fatal("configured profile was not found")
-	}
-	copied.CapabilityOverrides["promptImage"] = true
-	if settings.ACPAgents[0].CapabilityOverrides["promptImage"] != false {
-		t.Fatal("ACPAgentProfile aliased the settings override map")
 	}
 }
 

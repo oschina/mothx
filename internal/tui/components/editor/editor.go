@@ -158,6 +158,64 @@ func (m Model) AtLastLine() bool {
 	return line >= m.buf.LineCount()-1
 }
 
+// VisualWidth returns the content width used for wrapping, matching View.
+func (m Model) VisualWidth() int {
+	promptW := displayWidth(m.prompt)
+	frameW := m.style.GetHorizontalFrameSize()
+	contentW := m.width - frameW
+	if contentW < 1 {
+		contentW = 1
+	}
+	availW := contentW - promptW
+	if availW < 1 {
+		availW = 1
+	}
+	return availW
+}
+
+// CursorDisplayPosition returns the cursor's wrapped display row and the rune
+// column within that display line, accounting for automatic line wrapping.
+func (m Model) CursorDisplayPosition(width int) (int, int) {
+	lines := m.buildDisplayLines(width)
+	bufLine, bufCol := m.buf.CursorPos()
+	for i, line := range lines {
+		if line.bufLine != bufLine {
+			continue
+		}
+		if bufCol >= line.startCol && bufCol <= line.endCol {
+			return i, bufCol - line.startCol
+		}
+	}
+	return 0, 0
+}
+
+// MoveVisualUp moves the cursor to the previous wrapped display line. It
+// returns false when the cursor is already on the first display line, so the
+// caller can fall back to input-history navigation only there.
+func (m Model) MoveVisualUp(width int) bool {
+	lines := m.buildDisplayLines(width)
+	row, col := m.CursorDisplayPosition(width)
+	if row <= 0 {
+		return false
+	}
+	target := lines[row-1]
+	m.buf.setCursor(target.bufLine, target.startCol+min(col, len([]rune(target.text))))
+	return true
+}
+
+// MoveVisualDown moves the cursor to the next wrapped display line. It returns
+// false when the cursor is already on the last display line.
+func (m Model) MoveVisualDown(width int) bool {
+	lines := m.buildDisplayLines(width)
+	row, col := m.CursorDisplayPosition(width)
+	if row >= len(lines)-1 {
+		return false
+	}
+	target := lines[row+1]
+	m.buf.setCursor(target.bufLine, target.startCol+min(col, len([]rune(target.text))))
+	return true
+}
+
 // Init starts the cursor blink timer.
 func (m Model) Init() tea.Cmd {
 	return nil
