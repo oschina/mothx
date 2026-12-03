@@ -140,6 +140,34 @@ func TestSurfaceTransitionFollowsClickedRow(t *testing.T) {
 	}
 }
 
+// Clicking a row that opens the surface already shown still records that row:
+// Experts and Settings share one surface, and a later change must be measured
+// from the row the person actually clicked last.
+func TestSurfaceTransitionRemembersTheLastRowOnTheSameSurface(t *testing.T) {
+	a := testApp()
+	tt := ui.NewTester(a.view, 1180, 760)
+
+	a.noteNavPress(nativeSurfaceOrder["experts"])
+	a.settingsOpen = true
+	tt.Frame()
+	tt.Advance(time.Second)
+
+	a.noteNavPress(nativeSurfaceOrder["settings"])
+	tt.Frame()
+	tt.Advance(time.Second)
+	if a.surfaceRow != nativeSurfaceOrder["settings"] {
+		t.Fatalf("surface row = %d, want the clicked settings row %d", a.surfaceRow, nativeSurfaceOrder["settings"])
+	}
+
+	a.settingsOpen = false
+	a.page = "library"
+	a.noteNavPress(nativeSurfaceOrder["library"])
+	tt.Frame()
+	if a.surfaceDir != -1 {
+		t.Fatalf("settings row to library: dir %d, want -1", a.surfaceDir)
+	}
+}
+
 func TestSurfaceTransitionFollowsNavigationOrder(t *testing.T) {
 	a := testApp()
 	tt := ui.NewTester(a.view, 1180, 760)

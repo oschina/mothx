@@ -239,8 +239,12 @@ test-pypi:
 # Fuzz tests must run one package at a time because Go fuzzing does not accept
 # multiple packages in a single invocation.
 fuzz:
+	go test ./internal/agent -run='^$$' -fuzz=FuzzSystemPromptProjectContext -fuzztime=$(FUZZTIME)
+	go test ./internal/agent -run='^$$' -fuzz=FuzzSystemPromptGuidelines -fuzztime=$(FUZZTIME)
 	go test ./internal/esm -run='^$$' -fuzz=. -fuzztime=$(FUZZTIME)
 	go test ./internal/mcp -run='^$$' -fuzz=. -fuzztime=$(FUZZTIME)
+	go test ./internal/tools -run='^$$' -fuzz=FuzzOptionalIntInRange -fuzztime=$(FUZZTIME)
+	go test ./internal/tools -run='^$$' -fuzz=FuzzGrepToolExecute -fuzztime=$(FUZZTIME)
 	go test ./internal/util -run='^$$' -fuzz=. -fuzztime=$(FUZZTIME)
 
 # Controlled knowledge-base quality benchmark (proposal Phase C4). Writes the

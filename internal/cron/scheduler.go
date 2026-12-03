@@ -35,6 +35,8 @@ type Scheduler struct {
 	mu                 sync.Mutex
 	loopWG             sync.WaitGroup
 	jobWG              sync.WaitGroup
+	maxConcurrentJobs  int
+	jobSlots           chan struct{}
 	stopCtx            context.Context
 	stopCancel         context.CancelFunc
 }
@@ -52,7 +54,15 @@ type JobHandler func(context.Context, CronJob) (handled bool, response string, r
 // A persisted running claim may outlive the process that created it. Keep the
 // lease deliberately long so a slow legitimate run is not reclaimed during
 // normal operation, while still allowing recovery after a dead process.
-const runningLeaseTimeout = 24 * time.Hour
+const (
+	runningLeaseTimeout      = 24 * time.Hour
+	defaultMaxConcurrentJobs = 4
+)
+
+// ErrSchedulerBusy is returned when a manual run cannot start because every
+// scheduler execution slot is occupied. Scheduled due jobs simply remain due
+// and are retried on a later tick.
+var ErrSchedulerBusy = fmt.Errorf("cron scheduler is busy")
 
 // SetCompletionObserver installs a callback for completed local cron runs.
 // The callback is invoked after the job has produced its final response.
@@ -133,14 +143,36 @@ func NewSchedulerWithSessionDirAndHandler(store CronStore, manager *agent.AgentM
 		interval = 30 * time.Second
 	}
 	return &Scheduler{
-		store:      store,
-		manager:    manager,
-		jobHandler: handler,
-		interval:   interval,
-		sessionDir: sessionDir,
-		quit:       make(chan struct{}),
-		claims:     make(map[string]struct{}),
+		store:             store,
+		manager:           manager,
+		jobHandler:        handler,
+		interval:          interval,
+		sessionDir:        sessionDir,
+		quit:              make(chan struct{}),
+		claims:            make(map[string]struct{}),
+		maxConcurrentJobs: defaultMaxConcurrentJobs,
+		jobSlots:          make(chan struct{}, defaultMaxConcurrentJobs),
 	}
+}
+
+// SetMaxConcurrentJobs limits concurrent scheduled and manual job executions.
+// It must be called before Start; non-positive values restore the default.
+func (s *Scheduler) SetMaxConcurrentJobs(max int) {
+	if s == nil {
+		return
+	}
+	if max <= 0 {
+		max = defaultMaxConcurrentJobs
+	}
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return
+	}
+	s.maxConcurrentJobs = max
+	s.jobSlots = make(chan struct{}, max)
 }
 
 // Start begins the scheduler loop.
@@ -151,6 +183,12 @@ func (s *Scheduler) Start() {
 	if s.running {
 		s.mu.Unlock()
 		return
+	}
+	if s.jobSlots == nil {
+		if s.maxConcurrentJobs <= 0 {
+			s.maxConcurrentJobs = defaultMaxConcurrentJobs
+		}
+		s.jobSlots = make(chan struct{}, s.maxConcurrentJobs)
 	}
 	s.running = true
 	quit := make(chan struct{})
@@ -239,8 +277,16 @@ func (s *Scheduler) checkAndRun() {
 			continue // Don't start a job that's already running
 		}
 		if s.isStaleRunning(job, now) || s.isDue(job, now) {
+			slots := s.jobSlots
+			select {
+			case slots <- struct{}{}:
+			default:
+				// Leave the job unclaimed so a later tick can start it.
+				continue
+			}
 			claimed, release, err := s.claimJob(job.ID, now)
 			if err != nil {
+				<-slots
 				log.Printf("[cron] claim job %s: %v", job.ID, err)
 				continue
 			}
@@ -249,9 +295,12 @@ func (s *Scheduler) checkAndRun() {
 				go func() {
 					defer s.jobWG.Done()
 					defer release()
+					defer func() { <-slots }()
 					s.executeJobContext(jobCtx, job)
 				}()
+				continue
 			}
+			<-slots
 		}
 	}
 }
@@ -536,12 +585,28 @@ func (s *Scheduler) RunNow(id string) error {
 	if id == "" {
 		return fmt.Errorf("cron job id is required")
 	}
+	s.mu.Lock()
+	if s.jobSlots == nil {
+		if s.maxConcurrentJobs <= 0 {
+			s.maxConcurrentJobs = defaultMaxConcurrentJobs
+		}
+		s.jobSlots = make(chan struct{}, s.maxConcurrentJobs)
+	}
+	slots := s.jobSlots
+	s.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+	default:
+		return ErrSchedulerBusy
+	}
 	job, err := s.store.Get(id)
 	if err != nil {
+		<-slots
 		return err
 	}
 	now := time.Now()
 	if job.LastStatus == "running" && !s.isStaleRunning(*job, now) {
+		<-slots
 		return fmt.Errorf("%w: %s", ErrJobAlreadyRunning, id)
 	}
 	// Manual run is an explicit override (same semantics as the cron tool run
@@ -553,14 +618,17 @@ func (s *Scheduler) RunNow(id string) error {
 	job.LastStatus = ""
 	job.LastError = ""
 	if err := s.store.Update(*job); err != nil {
+		<-slots
 		return err
 	}
 	claimed, release, err := s.claimJob(job.ID, now)
 	if err != nil {
+		<-slots
 		return err
 	}
 	if !claimed {
 		release()
+		<-slots
 		return fmt.Errorf("cron job %s could not be claimed for a manual run", id)
 	}
 	s.mu.Lock()
@@ -573,6 +641,7 @@ func (s *Scheduler) RunNow(id string) error {
 	go func() {
 		defer s.jobWG.Done()
 		defer release()
+		defer func() { <-slots }()
 		s.executeJobContext(runCtx, *job)
 	}()
 	return nil

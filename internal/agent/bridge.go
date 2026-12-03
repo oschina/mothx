@@ -455,14 +455,6 @@ func ChatParamsFromPublic(p agentpkg.ChatParams) provider.ChatParams {
 			Model:        t.Model,
 		}
 	}
-	var abort chan struct{}
-	if p.Abort != nil {
-		abort = make(chan struct{})
-		go func() {
-			<-p.Abort
-			close(abort)
-		}()
-	}
 	return provider.ChatParams{
 		Messages:      msgs,
 		Tools:         toolsList,
@@ -470,7 +462,7 @@ func ChatParamsFromPublic(p agentpkg.ChatParams) provider.ChatParams {
 		ThinkingLevel: provider.ThinkingLevel(p.ThinkingLevel),
 		MaxTokens:     p.MaxTokens,
 		ModelID:       p.ModelID,
-		Abort:         abort,
+		Abort:         p.Abort,
 		TitleEnabled:  p.TitleEnabled,
 	}
 }
@@ -758,16 +750,6 @@ func ChatParamsToPublic(p provider.ChatParams) agentpkg.ChatParams {
 			Model:        t.Model,
 		}
 	}
-	var abort chan struct{}
-	if p.Abort != nil {
-		// The internal type is <-chan struct{}, but the public type is chan struct{}.
-		// We create a bridging channel.
-		abort = make(chan struct{})
-		go func() {
-			<-p.Abort
-			close(abort)
-		}()
-	}
 	return agentpkg.ChatParams{
 		Messages:      msgs,
 		Tools:         tools,
@@ -775,7 +757,7 @@ func ChatParamsToPublic(p provider.ChatParams) agentpkg.ChatParams {
 		ThinkingLevel: agentpkg.ThinkingLevel(p.ThinkingLevel),
 		MaxTokens:     p.MaxTokens,
 		ModelID:       p.ModelID,
-		Abort:         abort,
+		Abort:         p.Abort,
 		TitleEnabled:  p.TitleEnabled,
 	}
 }

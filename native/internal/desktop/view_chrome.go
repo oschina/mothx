@@ -29,7 +29,7 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 	case nativeIsLinux:
 		top, right = nativeResizeInset, nativeResizeInset
 	}
-	ui.Row(c).Height(controlHeight+top+nativeTitleBarBorder).Padding(top, right, 0, left).AlignItems(ui.Center).Gap(8).
+	ui.Row(c).Height(nativeTitleBarChromeHeight(bar)).Padding(top, right, 0, left).AlignItems(ui.Center).Gap(8).
 		Background(p.Sidebar).BorderWidth(0, 0, nativeTitleBarBorder, 0).BorderColor(p.T.Border).
 		DragWindow().Children(func() {
 		mothxLogoView(c, 20)
@@ -55,6 +55,25 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 			a.windowControlButton(c, p, "titlebar-close", iconX, "关闭窗口", controlHeight, true, a.closeWindow)
 		})
 	})
+}
+
+// nativeTitleBarChromeHeight is the height the app-drawn title bar reserves in
+// window coordinates: the control row plus the Linux resize inset and the rule
+// under the bar. Overlays anchored below the chrome, such as the plan panel,
+// read the same value instead of re-deriving it from a platform constant.
+func nativeTitleBarChromeHeight(bar ui.TitleBar) float32 {
+	controlHeight := float32(nativeTitleBarHeightOther)
+	var inset float32
+	switch {
+	case nativeIsMac:
+		controlHeight = nativeTitleBarHeightMac
+		if bar.Height > controlHeight {
+			controlHeight = bar.Height
+		}
+	case nativeIsLinux:
+		inset = nativeResizeInset
+	}
+	return controlHeight + inset + nativeTitleBarBorder
 }
 
 func (a *nativeApp) windowControlButton(c *ui.Context, p palette, key string, icon *ui.SVG, label string, height float32, danger bool, action func()) {

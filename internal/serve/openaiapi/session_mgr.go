@@ -605,7 +605,9 @@ func (p *SessionPool) GoCtx(fn func(ctx context.Context)) bool {
 	p.mu.Unlock()
 	go func() {
 		defer p.backgroundWG.Done()
-		fn(poolTaskContext(stopCh))
+		ctx, cancel := poolTaskContext(stopCh)
+		defer cancel()
+		fn(ctx)
 	}()
 	return true
 }
@@ -687,7 +689,7 @@ func (p *SessionPool) LaunchBackground(release func(), fn func()) bool {
 // poolTaskContext derives a cancellable context from the pool's shutdown
 // signal. The stop channel is closed before Shutdown waits for tracked tasks,
 // so a task honouring this context can never hold up the drain that owns it.
-func poolTaskContext(stopCh <-chan struct{}) context.Context {
+func poolTaskContext(stopCh <-chan struct{}) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		select {
@@ -696,7 +698,7 @@ func poolTaskContext(stopCh <-chan struct{}) context.Context {
 		case <-ctx.Done():
 		}
 	}()
-	return ctx
+	return ctx, cancel
 }
 
 // Draining reports whether Shutdown has begun. A tracked task that is handed

@@ -63,6 +63,8 @@ const (
 // providers/save, skillhub install/activate/uninstall, ...) must stay off this
 // set to preserve FIFO ordering and the single-writer invariant that
 // refreshProviderCatalog relies on.
+const manageAsyncConcurrency = 4
+
 var manageAsyncMethods = map[string]bool{
 	"mothx/manage/providers/discover":  true,
 	"mothx/manage/providers/test":      true,

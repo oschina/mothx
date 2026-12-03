@@ -132,7 +132,11 @@ func (a *nativeApp) syncSurfaceTransition() {
 	name := a.surfaceName()
 	if name == a.surfaceKey {
 		// A click on the surface already shown must not steer a later,
-		// unrelated transition.
+		// unrelated transition, but the row it activated is still the last
+		// navigation row: Experts and Settings share one surface.
+		if a.navPress != 0 {
+			a.surfaceRow = a.navPress
+		}
 		a.navPress = 0
 		return
 	}

@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -117,6 +118,47 @@ func TestSchedulerRunNowExecutesAndNotifiesJobObserver(t *testing.T) {
 	}
 	if stored.RunCount != 2 {
 		t.Fatalf("stored job after second run = %#v", stored)
+	}
+}
+
+func TestSchedulerRunNowHonorsConcurrencyLimit(t *testing.T) {
+	store := NewSQLiteCronStore(t.TempDir())
+	first, err := store.Create(CronJob{Name: "first", Prompt: "one", Mode: "yolo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Create(CronJob{Name: "second", Prompt: "two", Mode: "yolo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	scheduler := NewSchedulerWithSessionDirAndHandler(store, nil, time.Hour, "", func(context.Context, CronJob) (bool, string, error) {
+		started <- struct{}{}
+		<-release
+		return true, "ok", nil
+	})
+	scheduler.SetMaxConcurrentJobs(1)
+	completed := make(chan struct{}, 1)
+	scheduler.SetJobCompletionObserver(func(CronJob, string, error) { completed <- struct{}{} })
+
+	if err := scheduler.RunNow(first.ID); err != nil {
+		t.Fatalf("first RunNow: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("first job did not start")
+	}
+	if err := scheduler.RunNow(second.ID); !errors.Is(err, ErrSchedulerBusy) {
+		t.Fatalf("second RunNow error = %v, want ErrSchedulerBusy", err)
+	}
+	close(release)
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("first job did not complete after releasing the handler")
 	}
 }
 

@@ -46,7 +46,7 @@ func (a *nativeApp) transcript(c *ui.Context, p palette) {
 	})
 	// Reaching the top of the loaded transcript is the request for older
 	// messages; the list keeps its keyed place as the page is prepended.
-	a.autoloadOlderTranscript()
+	a.autoloadOlderTranscript(c)
 }
 
 // transcriptPlainText renders every message the shell has loaded, including

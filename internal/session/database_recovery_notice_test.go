@@ -114,6 +114,48 @@ func TestPeerDatabaseRebuildRetiresCachedConnection(t *testing.T) {
 	}
 }
 
+func TestPeerDatabaseRebuildQueueCoalescesPerPath(t *testing.T) {
+	TakeDatabaseRecoveries()
+	sessionDir := t.TempDir()
+	if _, err := OpenRootDB(sessionDir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := CloseDatabases(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	calls := make(chan struct{}, 2)
+	queue := newPeerDatabaseRebuildQueue(func(DatabaseRecovery) {
+		calls <- struct{}{}
+		entered <- struct{}{}
+		<-release
+	})
+	queue.enqueue(RootDatabasePath(sessionDir))
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first rebuild task did not start")
+	}
+	<-calls
+	// The first task closed the cached handle before invoking onNotice. Reopen
+	// it so the second enqueue reaches the in-flight guard rather than being
+	// rejected as uncached.
+	if _, err := OpenRootDB(sessionDir); err != nil {
+		t.Fatal(err)
+	}
+	queue.enqueue(RootDatabasePath(sessionDir))
+	select {
+	case <-calls:
+		t.Fatal("a duplicate rebuild path started a second task")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+}
+
 // TestPeerDatabaseRebuildIgnoresEmptyPath keeps a malformed datagram harmless.
 func TestPeerDatabaseRebuildIgnoresEmptyPath(t *testing.T) {
 	TakeDatabaseRecoveries()

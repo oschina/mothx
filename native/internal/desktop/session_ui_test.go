@@ -293,6 +293,50 @@ func TestHomeNavStartsNewDraftWithoutChangingDirectory(t *testing.T) {
 	}
 }
 
+// Clicking Home again while the home draft is already showing is a no-op: it
+// must not discard text and attachments the person is still editing. The
+// initial empty shell is that same draft before it gains an explicit page.
+func TestHomeNavKeepsDraftWhileHomeIsAlreadyShowing(t *testing.T) {
+	assertKept := func(t *testing.T, a *nativeApp, draft string, attachments int, context string) {
+		t.Helper()
+		if a.page != "home" {
+			t.Fatalf("%s: page = %q, want home", context, a.page)
+		}
+		if a.draft != draft {
+			t.Fatalf("%s: draft = %q, want %q", context, a.draft, draft)
+		}
+		if len(a.attachments) != attachments {
+			t.Fatalf("%s: attachments = %d, want %d", context, len(a.attachments), attachments)
+		}
+	}
+
+	a := testApp()
+	a.page = "home"
+	a.workspace = "/work/home"
+	a.draftCwd = "/work/home"
+	a.draft = "keep me"
+	a.attachments = []attachment{{Name: "notes.txt", Path: "/work/home/notes.txt"}}
+	a.openHome()
+	assertKept(t, a, "keep me", 1, "clicking home twice")
+
+	// Home staying behind Settings must not reset the draft when the click
+	// closes Settings and reveals it again.
+	a.settingsOpen = true
+	a.openHome()
+	if a.settingsOpen {
+		t.Fatal("home nav did not close settings")
+	}
+	assertKept(t, a, "keep me", 1, "returning home from settings")
+
+	// The initial empty shell projects the same home draft.
+	initial := testApp()
+	initial.page = ""
+	initial.draft = "typed before home"
+	initial.attachments = []attachment{{Name: "draft.txt", Path: "/work/draft.txt"}}
+	initial.openHome()
+	assertKept(t, initial, "typed before home", 1, "initial empty draft")
+}
+
 func TestBackgroundSessionEventsStayInTheirCache(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"

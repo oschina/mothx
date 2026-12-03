@@ -175,6 +175,11 @@ type server struct {
 	// runs jobs inline, keeping direct handler invocations synchronous.
 	ops *sessionOpLanes
 
+	// manageAsyncSlots bounds read-only network management probes dispatched
+	// off the NDJSON read loop. A full pool returns a structured busy error
+	// instead of allowing one client to spawn unbounded goroutines.
+	manageAsyncSlots chan struct{}
+
 	toolTitles          map[string]string
 	mcpNotify           map[string]bool
 	initialized         bool
@@ -1187,6 +1192,7 @@ func Run(opts RunOptions) (runErr error) {
 		pending:           make(map[string]chan json.RawMessage),
 		inflight:          make(map[string]*promptInflight),
 		ops:               newSessionOpLanes(),
+		manageAsyncSlots:  make(chan struct{}, manageAsyncConcurrency),
 		toolTitles:        make(map[string]string),
 		mcpNotify:         make(map[string]bool),
 		r:                 bufio.NewReader(os.Stdin),
@@ -1525,7 +1531,21 @@ func (s *server) dispatchRequest(req rpcRequest) {
 				// wmu. Mutating manage methods stay synchronous on this
 				// loop to preserve FIFO order and the single-writer
 				// invariant refreshProviderCatalog relies on.
-				go s.handleManageRequest(req)
+				s.mu.Lock()
+				if s.manageAsyncSlots == nil {
+					s.manageAsyncSlots = make(chan struct{}, manageAsyncConcurrency)
+				}
+				slots := s.manageAsyncSlots
+				s.mu.Unlock()
+				select {
+				case slots <- struct{}{}:
+					go func() {
+						defer func() { <-slots }()
+						s.handleManageRequest(req)
+					}()
+				default:
+					s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "manage request busy"})
+				}
 			} else {
 				s.handleManageRequest(req)
 			}

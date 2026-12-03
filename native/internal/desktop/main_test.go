@@ -286,6 +286,27 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	}
 }
 
+func TestTitleBarChromeHeightIncludesInsetAndBorder(t *testing.T) {
+	oldMac, oldLinux := nativeIsMac, nativeIsLinux
+	t.Cleanup(func() { nativeIsMac, nativeIsLinux = oldMac, oldLinux })
+
+	nativeIsMac, nativeIsLinux = false, false
+	if got, want := nativeTitleBarChromeHeight(ui.TitleBar{}), float32(nativeTitleBarHeightOther+nativeTitleBarBorder); got != want {
+		t.Fatalf("non-Linux chrome height = %v, want %v", got, want)
+	}
+
+	nativeIsLinux = true
+	if got, want := nativeTitleBarChromeHeight(ui.TitleBar{}), float32(nativeTitleBarHeightOther+nativeResizeInset+nativeTitleBarBorder); got != want {
+		t.Fatalf("Linux chrome height = %v, want %v", got, want)
+	}
+
+	nativeIsLinux = false
+	nativeIsMac = true
+	if got, want := nativeTitleBarChromeHeight(ui.TitleBar{Height: 50}), float32(50+nativeTitleBarBorder); got != want {
+		t.Fatalf("macOS chrome height = %v, want %v", got, want)
+	}
+}
+
 func TestMaximizeControlDependsOnWindowState(t *testing.T) {
 	icon, label := maximizeControl(false)
 	if icon != iconMaximize || label != "最大化" {

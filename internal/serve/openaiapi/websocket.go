@@ -61,11 +61,13 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 	type subscription struct {
 		sessionID string
 		cancel    func()
+		stop      func()
 	}
 	subs := make(map[string]subscription)
 	defer func() {
 		for _, sub := range subs {
 			sub.cancel()
+			sub.stop()
 		}
 	}()
 
@@ -94,21 +96,20 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 				}
 				if old, ok := subs[item.SessionID]; ok {
 					old.cancel()
+					old.stop()
 				}
 				// Subscribe first, then capture the boundary immediately so events
 				// published during replay are retained by the forwarder.
 				events, resync, cancel := s.getEventBroker().SubscribeWithResync(item.SessionID)
-				subs[item.SessionID] = subscription{sessionID: item.SessionID, cancel: cancel}
+				done := make(chan struct{})
+				var stopOnce sync.Once
+				stop := func() { stopOnce.Do(func() { close(done) }) }
+				subs[item.SessionID] = subscription{sessionID: item.SessionID, cancel: cancel, stop: stop}
 				// A broker overflow means this connection missed live state. Close the
 				// socket so the client reconnects and replays durable SQLite cursors.
-				// Normal unsubscribe never closes resync.
-				go func(resync <-chan struct{}) {
-					select {
-					case <-resync:
-						_ = ws.Close()
-					case <-socketDone:
-					}
-				}(resync)
+				// Ordinary unsubscribe closes the subscription's own done channel; it
+				// must not close resync, which is reserved for overflow detection.
+				go watchRunWebSocketResync(resync, done, socketDone, func() { _ = ws.Close() })
 				// Capture the broker boundary before replay. Events published after
 				// this point must remain in the live stream even if they arrive while
 				// the SQLite replay is still being written to the socket.
@@ -117,6 +118,7 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 				if found {
 					if err := s.writeRunWebSocketReplay(write, item.SessionID, &cursor); err != nil {
 						cancel()
+						stop()
 						delete(subs, item.SessionID)
 						_ = write(runWebSocketEvent{Type: "error", SessionID: item.SessionID, Data: websocketReplayError(err)})
 						continue
@@ -135,6 +137,7 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 			for _, id := range msg.SessionIDs {
 				if sub, ok := subs[id]; ok {
 					sub.cancel()
+					sub.stop()
 					delete(subs, id)
 				}
 			}
@@ -150,6 +153,19 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 		default:
 			_ = write(map[string]any{"type": "error", "error": "unknown websocket message type"})
 		}
+	}
+}
+
+// watchRunWebSocketResync ties one broker subscription to its own lifecycle.
+// resync remains reserved for broker overflow; subscriptionDone retires only
+// this watcher so repeated subscribe/unsubscribe cycles cannot accumulate
+// goroutines for the lifetime of the socket.
+func watchRunWebSocketResync(resync, subscriptionDone, socketDone <-chan struct{}, closeSocket func()) {
+	select {
+	case <-resync:
+		closeSocket()
+	case <-subscriptionDone:
+	case <-socketDone:
 	}
 }
 

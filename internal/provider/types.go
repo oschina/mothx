@@ -746,10 +746,10 @@ type ChatParams struct {
 	SystemPrompt  string
 	ThinkingLevel ThinkingLevel
 	MaxTokens     int
-	Temperature   *float64        // nil = use API default
-	TopP          *float64        // nil = use API default
-	ModelID       string          // which model to use
-	Abort         <-chan struct{} // closed to abort the request
+	Temperature   *float64      // nil = use API default
+	TopP          *float64      // nil = use API default
+	ModelID       string        // which model to use
+	Abort         chan struct{} // closed to abort the request
 	// TitleEnabled requests an in-band conversation title from endpoints that
 	// support native title generation. Providers without the extension ignore
 	// it, so callers may set it unconditionally.
