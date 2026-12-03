@@ -14,22 +14,18 @@ import (
 // agentruntime imports config. These tests pin the literals to the real
 // constants so a rename cannot silently disable the compatibility fallback.
 func TestConfigModeLiteralsMatchRuntimeVocabulary(t *testing.T) {
-	if agentruntime.ModeRouter != "router" {
-		t.Fatalf("settings.go normalizes the literal %q for router, but agentruntime.ModeRouter = %q", "router", agentruntime.ModeRouter)
-	}
 	if agentruntime.ModePlan != "plan" {
 		t.Fatalf("settings.go falls back to the literal %q, but agentruntime.ModePlan = %q", "plan", agentruntime.ModePlan)
 	}
 }
 
-// A settings.json carrying defaultMode=router must not make every session
-// unbuildable. Router needs a per-session worker binding that cannot exist at
-// default-resolution time, so loading has to fall back to the product default.
+// Legacy defaultMode=router (Router mode was removed) must fall back to the
+// read-only plan surface instead of failing Agent construction.
 func TestLoadSettingsFallsBackFromRouterDefaultMode(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MOTHX_DIR", dir)
 
-	raw, err := json.Marshal(map[string]any{"defaultMode": agentruntime.ModeRouter})
+	raw, err := json.Marshal(map[string]any{"defaultMode": "router"})
 	if err != nil {
 		t.Fatal(err)
 	}

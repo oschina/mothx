@@ -129,10 +129,10 @@ func TestFinalizeForQuitTerminalizesRun(t *testing.T) {
 	app, _, sessionID, sessionDir := newAbortTestApp(t)
 	run := beginDurableTestRun(t, app, sessionID, sessionDir)
 
-	app.finalizeForQuit()
+	app.finalizeForShutdown()
 
 	if app.run != nil {
-		t.Fatal("finalizeForQuit left the run attached")
+		t.Fatal("finalizeForShutdown left the run attached")
 	}
 	if status := durableRunStatus(t, sessionDir, sessionID, run.id); status != "cancelled" {
 		t.Fatalf("durable run status = %q, want cancelled", status)
@@ -140,7 +140,7 @@ func TestFinalizeForQuitTerminalizesRun(t *testing.T) {
 }
 
 // TestFinalizeForQuitAbortsActiveCompaction guards the quit-during-compaction
-// path: CompactForced only observes the agent abort channel, so finalizeForQuit
+// path: CompactForced only observes the agent abort channel, so finalizeForShutdown
 // must raise it or the compaction goroutine keeps streaming and writing session
 // data during process teardown.
 func TestFinalizeForQuitAbortsActiveCompaction(t *testing.T) {
@@ -149,13 +149,13 @@ func TestFinalizeForQuitAbortsActiveCompaction(t *testing.T) {
 	app.agent = compactAgent
 	app.manualCompactionActive = true
 
-	app.finalizeForQuit()
+	app.finalizeForShutdown()
 
 	if !compactAgent.Aborted() {
-		t.Fatal("finalizeForQuit did not abort the active compaction agent")
+		t.Fatal("finalizeForShutdown did not abort the active compaction agent")
 	}
 	if app.manualCompactionActive {
-		t.Fatal("finalizeForQuit left the compaction flag active")
+		t.Fatal("finalizeForShutdown left the compaction flag active")
 	}
 }
 
@@ -189,7 +189,7 @@ func TestFinalizeForQuitWaitsForAsyncRunFinalization(t *testing.T) {
 	if app.run != nil {
 		t.Fatal("resetAgent left the run attached")
 	}
-	app.finalizeForQuit()
+	app.finalizeForShutdown()
 
 	if status := durableRunStatus(t, sessionDir, sessionID, run.id); status != "cancelled" {
 		t.Fatalf("durable run status after quit = %q, want cancelled", status)

@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/oschina/mothx/internal/tui/components/editor"
+	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
 type modelDialogState struct {
@@ -33,7 +34,7 @@ func (a *App) openModelDialog() {
 		Filtered: ids,
 		Current:  cur,
 	}
-	a.modelInput = editor.New(max(20, a.width-8)).SetPlaceholder("filter models...").SetMaxLines(1)
+	a.modelInput = editor.New(max(20, a.width-8)).SetPlaceholder(a.translator.Text(i18n.MsgModelDialogFilterPlaceholder)).SetMaxLines(1)
 	a.input = a.input.Blur()
 	a.modelInput = a.modelInput.Focus()
 	a.scheduleRender()
@@ -98,7 +99,7 @@ func (a *App) confirmModelDialog() {
 	a.model = newModel
 	a.syncAgentManagerRuntime()
 	a.resetAgent(fmt.Errorf("model changed"))
-	a.addCommandStatus(fmt.Sprintf("✅ Model switched to: %s (%s)", newModel.Name, newModel.ID))
+	a.addCommandStatus(a.translator.Text(i18n.MsgCommandModelSwitched, newModel.Name, newModel.ID))
 	a.closeModelDialog()
 }
 
@@ -145,13 +146,13 @@ func (a *App) renderModelDialog() string {
 	}
 
 	var lines []string
-	lines = append(lines, "Switch Model")
+	lines = append(lines, a.translator.Text(i18n.MsgModelDialogTitle))
 	lines = append(lines, "")
 	lines = append(lines, a.modelInput.View())
 	lines = append(lines, "")
 
 	if len(a.modelDialog.Filtered) == 0 {
-		lines = append(lines, "No models match.")
+		lines = append(lines, a.translator.Text(i18n.MsgModelDialogEmpty))
 	} else {
 		limit := 10
 		start, end := authVisibleRange(a.modelDialog.Cursor, len(a.modelDialog.Filtered), limit)
@@ -170,12 +171,12 @@ func (a *App) renderModelDialog() string {
 			lines = append(lines, style.Render(cursor+marker+id))
 		}
 		if len(a.modelDialog.Filtered) > limit {
-			lines = append(lines, "", statusStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(a.modelDialog.Filtered))))
+			lines = append(lines, "", statusStyle.Render(a.translator.Text(i18n.MsgModelDialogShowing, start+1, end, len(a.modelDialog.Filtered))))
 		}
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, "Enter to switch, ↑↓ to navigate, Esc to close")
+	lines = append(lines, a.translator.Text(i18n.MsgModelDialogHint))
 
 	return modelDialogStyle.Width(width).Render(strings.Join(lines, "\n"))
 }

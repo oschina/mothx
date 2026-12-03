@@ -25,9 +25,9 @@ func (d *Dispatcher) persistChannelDecisionRequest(sess *ChannelSession, id stri
 	d.persistChannelDecisionRequestWithDeadline(sess, id, kind, payload, time.Time{})
 }
 
-func (d *Dispatcher) persistChannelDecisionRequestWithDeadline(sess *ChannelSession, id string, kind agentruntime.DecisionKind, payload map[string]any, expiresAt time.Time) {
+func (d *Dispatcher) persistChannelDecisionRequestWithDeadline(sess *ChannelSession, id string, kind agentruntime.DecisionKind, payload map[string]any, expiresAt time.Time) error {
 	if d == nil || sess == nil || id == "" || sess.ID == "" || sess.runID == "" {
-		return
+		return nil
 	}
 	if _, err := agentruntime.RecordDecisionEvent(
 		agentruntime.SessionRunEventSink{SessionDir: d.sessionDir},
@@ -37,5 +37,7 @@ func (d *Dispatcher) persistChannelDecisionRequestWithDeadline(sess *ChannelSess
 			Source: channelRunSource(sess), Mode: sess.Mode,
 		}); err != nil {
 		log.Printf("[channels] save decision request %s: %v", id, err)
+		return err
 	}
+	return nil
 }

@@ -148,8 +148,6 @@ type server struct {
 	ruleContent   string
 	contextFiles  string
 
-	workerBridgeMu sync.Mutex
-	workerBridge   *agentruntime.WorkerBridgeServer
 
 	multiAgent        bool
 	delegate          bool
@@ -753,7 +751,6 @@ func sessionModes(runtime *agentruntime.SessionRuntime) *sessionModeState {
 			{ID: agentruntime.ModePlan, Name: "Plan"},
 			{ID: agentruntime.ModeYolo, Name: "Yolo"},
 			{ID: agentruntime.ModeOS, Name: "OS"},
-			{ID: agentruntime.ModeRouter, Name: "Router"},
 		},
 	}
 }
@@ -1504,8 +1501,6 @@ func (s *server) dispatchRequest(req rpcRequest) {
 		s.runSessionOp(req, sessionOpKey(req.Params), func() { s.handleSubagentList(req) })
 	case "mothx/subagent/messages":
 		s.runSessionOp(req, sessionOpKey(req.Params), func() { s.handleSubagentMessages(req) })
-	case "mothx/worker/messages":
-		s.handleWorkerMessages(req)
 	case "session/list":
 		s.handleListSessions(req)
 	case "mothx/session/listAll":
@@ -1803,7 +1798,7 @@ func (s *server) registerTeamExpertTools(runtime *agentruntime.SessionRuntime, r
 	// Team experts and Router sessions receive a session-scoped manager. A
 	// non-team session keeps the process-wide ACP manager so the Runtime handle
 	// never owns a shared resource that another session can mutate.
-	rebuild := runtime.TeamExpertActive() || runtime.RouterActive()
+	rebuild := runtime.TeamExpertActive()
 	var sessionManager *agent.AgentManager
 	opts := agentruntime.ManagerBackedToolsOptions{
 		Registry: registry,
@@ -2148,14 +2143,6 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"usageCacheProjection",
 				"attachmentList",
 				"manageSettings",
-				"manageACPProfiles",
-				// manageRouter advertises the additive Router selection
-				// projection (mothx/manage/router/*). Desktop gates its Router
-				// composer control on this key.
-				"manageRouter",
-				// workerMessages advertises the read-only Router worker message
-				// and pending-question projection (mothx/worker/messages).
-				"workerMessages",
 				"manageApplicationSettings",
 				"manageServeConfig",
 				"manageChannels",
@@ -2627,7 +2614,6 @@ func (s *server) handleNewSession(req rpcRequest) {
 		Providers:  s.currentProviderCatalog(),
 		SandboxMgr: s.sbMgr, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
 		Settings: s.currentSettings(), Workflows: s.workflows, Browser: s.browser, ArtifactEnabled: s.artifactEnabled(),
-		WorkerBridge: s.sharedWorkerBridge(),
 	})
 	if err == nil {
 		err = s.configureSessionBindings(runtime, mgr, true)
@@ -3152,7 +3138,6 @@ func (s *server) openSessionRuntimeWithHistory(sessionID, cwd string, servers []
 		Providers:  s.currentProviderCatalog(),
 		SandboxMgr: s.sbMgr, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
 		Settings: s.currentSettings(), Workflows: s.workflows, Browser: s.browser, ArtifactEnabled: s.artifactEnabled(),
-		WorkerBridge: s.sharedWorkerBridge(),
 	})
 	if err == nil {
 		err = s.configureSessionBindings(runtime, mgr, false)
@@ -5560,44 +5545,14 @@ func (s *server) rehydrateSessionDecisions(rt *sessionRuntime) error {
 	if s == nil || rt == nil || rt.decisions == nil || s.currentSettings() == nil {
 		return nil
 	}
-	records, err := s.loadPersistedDecisionRecords(rt.id)
-	if err != nil {
-		return fmt.Errorf("load persisted decisions for session %s: %w", rt.id, err)
-	}
-	now := time.Now()
-	expired := agentruntime.ExpiredDecisions(records, now)
-	pending := agentruntime.ReplayDecisionsAt(records, now)
-	activeRunID, active := rt.execution.Active()
-	if len(expired) > 0 || (!active && len(pending) > 0) {
-		if err := s.withSessionMutationLease(rt.id, func() error {
-			for _, record := range expired {
-				if err := s.persistDecisionRecord(rt.id, record.RunID, record.ID, record.Kind, "timed_out", "", map[string]any{"reason": "decision expired while session was offline"}); err != nil {
-					return fmt.Errorf("terminalize expired decision %s: %w", record.ID, err)
-				}
-			}
-			if !active {
-				for _, record := range pending {
-					if err := s.persistDecisionRecord(rt.id, record.RunID, record.ID, record.Kind, "cancelled", "", map[string]any{"reason": "decision execution was not recoverable after session restore"}); err != nil {
-						return fmt.Errorf("terminalize unrecoverable decision %s: %w", record.ID, err)
-					}
-				}
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	if !active {
-		return nil
-	}
-	activeRecords := make([]agentruntime.DecisionRecord, 0, len(pending))
-	for _, record := range pending {
-		if record.RunID == activeRunID {
-			activeRecords = append(activeRecords, record)
-		}
-	}
-	_, err = rt.decisions.Rehydrate(activeRecords)
-	return err
+	return agentruntime.RehydrateSessionDecisions(context.Background(), rt.decisions, agentruntime.DecisionRehydrateOptions{
+		SessionDir: s.currentSettings().GetSessionDir(),
+		SessionID:  rt.id,
+		Source:     "acp",
+		WithWriteLease: func(fn func() error) error {
+			return s.withSessionMutationLease(rt.id, fn)
+		},
+	})
 }
 
 func (s *server) registerDecision(sessionID, id string, kind agentruntime.DecisionKind) {
@@ -6646,13 +6601,3 @@ func (s *server) writeMessage(v any) error {
 	return nil
 }
 
-// sharedWorkerBridge lazily creates the one process-wide Router worker MCP
-// bridge used by every ACP session in this process.
-func (s *server) sharedWorkerBridge() *agentruntime.WorkerBridgeServer {
-	s.workerBridgeMu.Lock()
-	defer s.workerBridgeMu.Unlock()
-	if s.workerBridge == nil {
-		s.workerBridge = agentruntime.NewWorkerBridgeServer()
-	}
-	return s.workerBridge
-}

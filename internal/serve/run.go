@@ -1008,7 +1008,6 @@ func (rt *channelRuntime) routes(configPath string) func(*openaiapi.Server, *htt
 		mux.HandleFunc("/api/session-id", rt.handleSessionID(sessions))
 		mux.HandleFunc("/api/sessions", rt.handleSessions(sessions))
 		mux.HandleFunc("/api/sessions/", rt.handleSessionByID(sessions))
-		mux.HandleFunc("/api/acp/profiles", rt.handleACPWorkerProfiles(acpProfileCatalogOf(sessions)))
 		mux.HandleFunc("/api/experts", rt.handleExperts(sessions))
 		mux.HandleFunc("/api/experts/", rt.handleExperts(sessions))
 		mux.HandleFunc("/api/knowledge-bases", rt.handleKnowledgeBases)
@@ -1539,142 +1538,6 @@ func writeExpertHTTPError(w http.ResponseWriter, err error) {
 	writeJSON(w, status, map[string]string{"error": code, "code": code})
 }
 
-// acpWorkerProfileCatalog is the narrow Router projection the HTTP adapter
-// needs. The WebUI adapter stays a projection: it never reads acpAgents
-// itself, because eligibility and the validation verdict stay
-// behind the shared Runtime catalog.
-type acpWorkerProfileCatalog interface {
-	ListACPWorkerProfiles() []openaiapi.ACPWorkerProfileSummary
-}
-
-// acpWorkerProfilePatcher is the additive write surface for the narrow
-// driver/mcpBridge/capabilityOverrides profile patch. A catalog that does not
-// implement it keeps its read-only behavior.
-type acpWorkerProfilePatcher interface {
-	PatchACPWorkerProfile(id string, patch config.ACPAgentProfilePatch) ([]openaiapi.ACPWorkerProfileSummary, error)
-}
-
-// acpRouterSessionService is the session-scoped Router projection. Activation
-// delegates to the shared Runtime path, so the WebUI cannot reach a Router state
-// the TUI or CLI could not.
-type acpRouterSessionService interface {
-	GetSessionRouter(sessionID string) (*openaiapi.RouterBindingSummary, error)
-	ActivateSessionRouter(sessionID string, profileIDs []string) (*openaiapi.RouterBindingSummary, error)
-	DeactivateSessionRouter(sessionID string) (*openaiapi.RouterBindingSummary, error)
-}
-
-// acpProfileCatalogOf resolves the narrow Router catalog projection from the
-// active session manager. A manager that is not the openaiapi server has no
-// Router catalog to project.
-func acpProfileCatalogOf(sessions activeSessionManager) acpWorkerProfileCatalog {
-	catalog, ok := sessions.(acpWorkerProfileCatalog)
-	if !ok {
-		return nil
-	}
-	return catalog
-}
-
-// handleACPWorkerProfiles projects the Runtime-owned external ACP worker
-// catalog for the WebUI.
-func (rt *channelRuntime) handleACPWorkerProfiles(catalog acpWorkerProfileCatalog) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			if catalog == nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server not ready"})
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"profiles":        catalog.ListACPWorkerProfiles(),
-				"capabilityNames": agentruntime.ACPCapabilityOverrideNames(),
-			})
-		case http.MethodPatch:
-			patcher, ok := catalog.(acpWorkerProfilePatcher)
-			if !ok {
-				writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "acp profile patch is not available"})
-				return
-			}
-			var body struct {
-				ID                  string           `json:"id"`
-				Driver              *string          `json:"driver"`
-				Model               *string          `json:"model"`
-				MCPBridge           *string          `json:"mcpBridge"`
-				CapabilityOverrides *map[string]bool `json:"capabilityOverrides"`
-			}
-			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required", "code": "invalid_profile_patch"})
-				return
-			}
-			profiles, err := patcher.PatchACPWorkerProfile(body.ID, config.ACPAgentProfilePatch{
-				Driver: body.Driver, Model: body.Model, MCPBridge: body.MCPBridge, CapabilityOverrides: body.CapabilityOverrides,
-			})
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "acp_profile_patch_failed"})
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
-		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		}
-	}
-}
-
-// handleSessionRouter is the session-scoped Router selection projection.
-// Activation delegates to the shared Runtime path, so the WebUI cannot reach a
-// Router state the TUI or CLI could not.
-func (rt *channelRuntime) handleSessionRouter(srv acpRouterSessionService, id string, parts []string, w http.ResponseWriter, r *http.Request) {
-	if srv == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server not ready"})
-		return
-	}
-	switch r.Method {
-	case http.MethodGet:
-		state, err := srv.GetSessionRouter(id)
-		if err != nil {
-			writeRouterHTTPError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, state)
-	case http.MethodPost:
-		var body struct {
-			ProfileIDs []string `json:"profileIds"`
-			Deactivate bool     `json:"deactivate"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-			return
-		}
-		var (
-			state *openaiapi.RouterBindingSummary
-			err   error
-		)
-		if body.Deactivate {
-			state, err = srv.DeactivateSessionRouter(id)
-		} else {
-			state, err = srv.ActivateSessionRouter(id, body.ProfileIDs)
-		}
-		if err != nil {
-			writeRouterHTTPError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, state)
-	default:
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func writeRouterHTTPError(w http.ResponseWriter, err error) {
-	status := http.StatusBadRequest
-	code := "router_invalid"
-	switch {
-	case errors.Is(err, openaiapi.ErrSessionNotFound):
-		status, code = http.StatusNotFound, "session_not_found"
-	case openaiapi.IsSessionRouterMutationBusy(err):
-		status, code = http.StatusConflict, "session_active"
-	}
-	writeJSON(w, status, map[string]string{"error": code, "code": code, "detail": err.Error()})
-}
-
 // handleSessionExpert is the session-scoped identity projection. Mutations
 // delegate to Server.SetSessionExpert; clients must use the normal fork route
 // with expertId for an identity replacement.
@@ -1952,15 +1815,6 @@ func (rt *channelRuntime) handleSessionByID(sessions activeSessionManager) http.
 		}
 		if id == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "session ID required"})
-			return
-		}
-		if len(parts) >= 2 && parts[1] == "router" {
-			srv, ok := sessions.(acpRouterSessionService)
-			if !ok {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server not ready"})
-				return
-			}
-			rt.handleSessionRouter(srv, id, parts, w, r)
 			return
 		}
 		if len(parts) >= 2 && parts[1] == "expert" {

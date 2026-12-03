@@ -68,7 +68,7 @@ func DeleteSession(sessionDir, id string) error {
 	if err := session.DeleteSessionWithMutation(mgr.GetFile(), sessionDir, guard); err != nil {
 		return err
 	}
-	return RemoveWorkerMessages(sessionDir, id)
+	return nil
 }
 
 // DeleteSessionWithMutation removes a session while the caller already holds
@@ -83,7 +83,7 @@ func DeleteSessionWithMutation(sessionDir, id string, guard *session.RuntimeLeas
 	if err := session.DeleteSessionWithMutation(mgr.GetFile(), sessionDir, guard); err != nil {
 		return err
 	}
-	return RemoveWorkerMessages(sessionDir, id)
+	return nil
 }
 
 // OpenSessionForWorkDir opens a persisted session scoped to its working directory.

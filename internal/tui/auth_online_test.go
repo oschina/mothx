@@ -373,3 +373,28 @@ func TestDeleteSelectedOnlineModelRespectsSearchFilter(t *testing.T) {
 		t.Fatal("claude-sonnet-4 should remain in draft")
 	}
 }
+
+// A discovery result from an older generation must never overwrite a newer
+// view of the same provider (e.g. two in-flight fetches for one provider).
+func TestOnlineModelsStaleGenerationIgnored(t *testing.T) {
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a.auth.Open = true
+	a.auth.ProviderID = "xai"
+	a.authFetchGeneration = 2
+
+	a.handleOnlineModelsLoaded(onlineModelsLoadedMsg{
+		providerID: "xai", generation: 1,
+		models: []provider.DiscoveredModel{{ID: "stale-model"}},
+	})
+	if len(a.auth.OnlineModels) != 0 {
+		t.Fatal("stale generation result was applied")
+	}
+
+	a.handleOnlineModelsLoaded(onlineModelsLoadedMsg{
+		providerID: "xai", generation: 2,
+		models: []provider.DiscoveredModel{{ID: "fresh-model"}},
+	})
+	if len(a.auth.OnlineModels) != 1 || a.auth.OnlineModels[0].ID != "fresh-model" {
+		t.Fatalf("current generation result not applied: %#v", a.auth.OnlineModels)
+	}
+}

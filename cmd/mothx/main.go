@@ -88,8 +88,6 @@ type cliFlags struct {
 	verbose           bool
 	debug             bool
 	expert            string
-	router            bool
-	acpAgent          string
 	multiAgent        bool
 	delegate          bool
 	workflows         bool
@@ -190,8 +188,6 @@ func registerRootFlags(fs *pflag.FlagSet, flags *cliFlags) {
 	fs.StringVarP(&flags.resume, "resume", "r", "", "Resume session by ID or path")
 	fs.StringVar(&flags.session, "session", "", "Use specific session file or ID")
 	fs.StringVar(&flags.expert, "expert", "", "Bind an expert bundle to this session (switching an existing expert requires a fork)")
-	fs.BoolVar(&flags.router, "router", false, "Activate Router mode (requires --acp-agent)")
-	fs.StringVar(&flags.acpAgent, "acp-agent", "", "Activate Router mode with one or more configured ACP worker profile IDs (comma-separated; first is the default; acpAgents in settings.json)")
 	fs.BoolVarP(&flags.print, "print", "P", false, "Print response and exit (non-interactive)")
 	fs.BoolVar(&flags.json, "json", false, "Stream print-mode output as one JSON object per line (NDJSON) to stdout (requires -P)")
 	registerSharedExecutionFlags(fs, flags, "Enable configured local web search tools for this run")
@@ -229,7 +225,7 @@ func resolveACPTimeout(flagValue, envKey string) time.Duration {
 func registerSharedProviderFlags(fs *pflag.FlagSet, flags *cliFlags) {
 	fs.StringVarP(&flags.provider, "provider", "p", "", "Provider (openai, anthropic, or custom provider name)")
 	fs.StringVarP(&flags.model, "model", "m", "", "Model ID")
-	fs.StringVarP(&flags.mode, "mode", "M", "", "Mode (plan, agent, yolo, os, router)")
+	fs.StringVarP(&flags.mode, "mode", "M", "", "Mode (plan, agent, yolo, os)")
 	fs.StringVarP(&flags.thinking, "thinking", "t", "", "Thinking level (off, minimal, low, medium, high, xhigh, max)")
 }
 
@@ -260,8 +256,6 @@ func (f *cliFlags) runOptions() runOptions {
 		verbose:         f.verbose,
 		debug:           f.debug,
 		expert:          f.expert,
-		router:          f.router,
-		acpAgent:        f.acpAgent,
 		multiAgent:      f.multiAgent,
 		delegate:        f.delegate,
 		workflows:       f.workflows,
@@ -332,8 +326,6 @@ type runOptions struct {
 	verbose         bool
 	debug           bool
 	expert          string
-	router          bool
-	acpAgent        string
 	multiAgent      bool
 	delegate        bool
 	workflows       bool
@@ -370,47 +362,6 @@ type runtimeSetup struct {
 	cronScheduler *cron.Scheduler
 	allow         *config.AllowConfig
 	cleanup       func()
-}
-
-// routerActivationProfile validates the Router activation flags. It returns an
-// empty profile when Router was not requested, so the caller can distinguish
-// "no activation" from an invalid request.
-func routerActivationProfile(opts runOptions) (string, error) {
-	profile := strings.TrimSpace(opts.acpAgent)
-	routerIntent := opts.router || strings.TrimSpace(opts.mode) == agentruntime.ModeRouter
-	if !routerIntent && profile == "" {
-		return "", nil
-	}
-	if profile == "" {
-		return "", fmt.Errorf("Router mode requires --acp-agent <profile-id>")
-	}
-	if !routerIntent {
-		return "", fmt.Errorf("--acp-agent requires --router (or --mode router)")
-	}
-	if opts.mode != "" && opts.mode != agentruntime.ModeRouter {
-		return "", fmt.Errorf("--acp-agent cannot be combined with --mode %s", opts.mode)
-	}
-	if len(parseRouterProfileIDs(profile)) == 0 {
-		return "", fmt.Errorf("--acp-agent requires at least one profile ID")
-	}
-	return profile, nil
-}
-
-// parseRouterProfileIDs normalizes the comma-separated --acp-agent allowlist.
-// The first ID is the default target; duplicates are ignored so a repeated
-// profile cannot widen or reorder the persisted selection.
-func parseRouterProfileIDs(raw string) []string {
-	seen := make(map[string]bool)
-	var ids []string
-	for _, part := range strings.Split(raw, ",") {
-		id := strings.TrimSpace(part)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	return ids
 }
 
 func run(args []string, opts runOptions) error {
@@ -466,47 +417,6 @@ func run(args []string, opts runOptions) error {
 		if _, _, _, replayedMode, _ := sharedRuntime.ConfigSnapshot(); replayedMode != "" {
 			selection.mode = replayedMode
 		}
-	}
-
-	// Router activation is the same Runtime call the TUI command uses. The
-	// adapter only names the profile; Runtime validates eligibility, enforces an
-	// idle session, and persists mode + binding.
-	routerProfile, err := routerActivationProfile(opts)
-	if err != nil {
-		return err
-	}
-	if routerProfile != "" {
-		routerProfiles := parseRouterProfileIDs(routerProfile)
-		sessionDir := ""
-		if sessionSetup.manager != nil {
-			sessionDir = sessionSetup.manager.GetSessionDir()
-		}
-		binding := agentruntime.RouterBinding{ACPProfileID: routerProfiles[0]}
-		for _, profileID := range routerProfiles {
-			binding.Profiles = append(binding.Profiles, agentruntime.RouterProfileBinding{ProfileID: profileID})
-		}
-		if err := sharedRuntime.ActivateRouter(context.Background(), sessionDir, settings,
-			binding); err != nil {
-			return fmt.Errorf("activate Router: %w", err)
-		}
-		selection.mode = agentruntime.ModeRouter
-		opts.mode = agentruntime.ModeRouter
-		// Activation can happen after the initial registry hooks ran. Reconcile
-		// the Runtime-owned manager and tool groups through the shared entry
-		// point so Router exposes its delegate immediately.
-		manager, err := sharedRuntime.ReconcileManagerBackedTools(agentruntime.ManagerBackedToolsOptions{
-			Registry:       registry,
-			Policy:         agentruntime.ToolGroupPolicy{MultiAgent: opts.multiAgent, Delegate: opts.delegate, Workflows: opts.workflows},
-			Manager:        runtime.agentManager,
-			RequireManager: true,
-			Build: func() (*agent.AgentManager, error) {
-				return newCLIAgentManager(sharedRuntime, p, selection.name, model, settings, opts, runtime.allow)
-			},
-		})
-		if err != nil {
-			return fmt.Errorf("reconcile Router tools: %w", err)
-		}
-		runtime.agentManager = manager
 	}
 
 	if opts.print {
@@ -695,7 +605,7 @@ func setupSession(cwd string, settings *config.Settings, opts runOptions) (sessi
 		}
 		return sessionSetup{manager: sess, info: fmt.Sprintf("📂 Resumed session: %s", sess.GetHeader().ID)}, nil
 	default:
-		if !opts.print && !opts.cron && strings.TrimSpace(opts.expert) == "" && !opts.router && strings.TrimSpace(opts.acpAgent) == "" {
+		if !opts.print && !opts.cron && strings.TrimSpace(opts.expert) == "" {
 			return sessionSetup{}, nil
 		}
 		sess, err := agentruntime.CreateSession(agentruntime.CreateSessionOptions{WorkDir: cwd, SessionDir: sessionDir})
@@ -841,12 +751,10 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 	if !opts.print {
 		mcpPolicy = agentruntime.MCPConnectPolicy{Deferred: true, Optional: true, OverallTimeout: interactiveMCPConnectTimeout}
 	}
-	workerBridge := agentruntime.NewWorkerBridgeServer()
 	sharedRuntime, err := (agentruntime.Builder{Settings: settings, SandboxLevel: level}).Build(ctx, agentruntime.BuildOptions{
 		ID: sessionID, Source: agentruntime.SourceTUI, WorkDir: workDir, Manager: sessionMgr,
 		Workflows: opts.workflows, Browser: opts.browser,
 		ArtifactEnabled: opts.artifact || settings.IsArtifactEnabled(), RegistryHooks: hooks,
-		WorkerBridge: workerBridge,
 		MCP:          mcpPolicy,
 	})
 	if err != nil {
@@ -888,7 +796,6 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 			if err := sharedRuntime.Shutdown(shutdownCtx); err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: agent runtime shutdown: %v\n", err)
 			}
-			_ = workerBridge.Close()
 		},
 	}
 	registry := sharedRuntime.Registry
@@ -1029,11 +936,24 @@ func runInteractive(cfg runInteractiveConfig) error {
 		return fmt.Errorf("run TUI: %w", err)
 	}
 	if app.ReloadRequested() {
+		if app.ShutdownTimedOut() {
+			// A finalization write may still be in flight. Do not close the
+			// databases or spawn the reload child on top of it; exiting releases
+			// the handles and the next start recovers orphaned runs.
+			fmt.Fprintln(os.Stderr, "reload aborted: shutdown timed out; please restart manually")
+			os.Exit(1)
+		}
 		cfg.runtime.cleanup()
 		if err := session.CloseDatabases(); err != nil {
 			return fmt.Errorf("close session databases before reload: %w", err)
 		}
 		return reexecFresh()
+	}
+	if app.ShutdownTimedOut() {
+		// Skip the deferred database close: a timed-out finalization may still
+		// be writing. Exiting releases the handles; orphaned runs are recovered
+		// on the next start.
+		os.Exit(0)
 	}
 	return nil
 }

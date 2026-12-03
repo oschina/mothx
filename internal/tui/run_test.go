@@ -250,7 +250,7 @@ func TestEscAbortFinalizesDurableRunBeforeNextInput(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	// Esc finalizes off the update loop; the coordinator still gates the next
 	// submission on that completion.
-	app.waitForRunFinalization()
+	app.waitForRunFinalization(10 * time.Second)
 
 	if _, active := run.execution.Active(); active {
 		t.Fatal("execution remains active after Esc")

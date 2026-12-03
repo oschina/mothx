@@ -86,7 +86,7 @@ func (a *App) handleSkillMgrKey(msg tea.KeyMsg) tea.Cmd {
 	}
 	switch {
 	case msg.Type == tea.KeyCtrlC:
-		a.finalizeForQuit()
+		a.finalizeForShutdown()
 		a.stopPrintLoop()
 		return tea.Quit
 	case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"fmt"
 	"os"
 
@@ -212,24 +211,6 @@ type AgentOptions struct {
 	DelegateMode  *bool // optional prompt override
 	Workflows     *bool // optional prompt override
 
-	// External child request. Agent Core keeps these values opaque; the
-	// Runtime-installed child backend validates them into its own contract.
-	// They are ignored by the local factory path.
-	ExternalAgent          string
-	ExternalTask           string
-	ExternalRole           string
-	ExternalReadScope      []string
-	ExternalWriteScope     []string
-	ExternalDeliverable    []string
-	ExternalVerification   string
-	ExternalStopConditions []string
-	// ExternalAttachmentIDs are Runtime-owned input resource IDs. Agent Core
-	// passes the opaque IDs through; the Runtime backend resolves and verifies
-	// the bytes.
-	ExternalAttachmentIDs []string
-	// RuntimeContext carries the caller's request context into a Runtime child
-	// backend that must read session-owned resources during construction.
-	RuntimeContext context.Context
 }
 
 // Create creates a new Agent with per-agent Registry.

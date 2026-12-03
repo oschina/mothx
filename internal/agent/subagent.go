@@ -26,7 +26,6 @@ type ExternalChildTerminator interface {
 
 // SubAgentSpawnTool creates and starts a sub-agent.
 type SubAgentSpawnTool struct {
-	routerTargetState
 	manager *AgentManager
 }
 
@@ -57,68 +56,8 @@ func NewSubAgentSpawnTool(m *AgentManager) *SubAgentSpawnTool {
 	return &SubAgentSpawnTool{manager: m}
 }
 
-// RouterTarget describes the external ACP workers this session may use. The
-// Runtime publishes the bound allowlist so the model is not left to guess a
-// plausible name like "codex"; ID remains the default target.
-type RouterTarget struct {
-	// ID is the default profile ID used when the model names no explicit worker.
-	ID string
-	// Accepted is the ordered allowlist of bound profile IDs. Empty means ID is
-	// the only accepted worker.
-	Accepted []string
-	// Available lists other configured profile IDs, for the error message a model
-	// sees when it names the wrong one.
-	Available []string
-	// Summary maps a profile ID to a short capability sentence published by the
-	// Runtime. It is model-facing context only and must stay bounded; the full
-	// resolved capability JSON belongs in child metadata.
-	Summary map[string]string
-}
-
-// routerTargetState is the Runtime-published external worker projection shared
-// by tools that can target a configured ACP worker. Embedding it gives every
-// such tool the same atomic, defensive setter without duplicating state.
-type routerTargetState struct {
-	router atomic.Pointer[RouterTarget]
-}
-
-// SetRouterTarget publishes the activated external worker to the model-facing tool
-// description and schema. A nil or empty target restores the generic wording, so
-// leaving Router mode cannot leave a stale profile ID in the prompt.
-func (s *routerTargetState) SetRouterTarget(target *RouterTarget) {
-	if target == nil || strings.TrimSpace(target.ID) == "" {
-		s.router.Store(nil)
-		return
-	}
-	copied := RouterTarget{ID: strings.TrimSpace(target.ID)}
-	if len(target.Accepted) > 0 {
-		copied.Accepted = append([]string(nil), target.Accepted...)
-	}
-	if len(target.Available) > 0 {
-		copied.Available = append([]string(nil), target.Available...)
-	}
-	if len(target.Summary) > 0 {
-		copied.Summary = make(map[string]string, len(target.Summary))
-		for id, summary := range target.Summary {
-			copied.Summary[id] = summary
-		}
-	}
-	copied.Accepted = normalizedRouterAccepted(copied)
-	s.router.Store(&copied)
-}
-
-// RouterTarget returns the currently published target, if any.
-func (s *routerTargetState) RouterTarget() (RouterTarget, bool) {
-	target := s.router.Load()
-	if target == nil || target.ID == "" {
-		return RouterTarget{}, false
-	}
-	return *target, true
-}
-
 // DelegateSubAgentTool runs exactly one delegated sub-agent task synchronously.
 type DelegateSubAgentTool struct {
-	routerTargetState
 	manager *AgentManager
 	busy    atomic.Bool
 }
@@ -162,100 +101,6 @@ func (t *DelegateSubAgentTool) Parameters() json.RawMessage {
 	}`)
 }
 
-// agentParameterSchema renders the `agent` property. In Router mode it pins the
-// value to the activated worker so a wrong name is a schema violation rather than
-// a runtime surprise; otherwise it stays a free-form string with no misleading
-// hint.
-func (s *routerTargetState) agentParameterSchema() string {
-	target, ok := s.RouterTarget()
-	if !ok {
-		return `{"type": "string", "description": "Router only: the activated external ACP worker profile ID. Not used outside Router mode."}`
-	}
-	accepted := acceptedRouterTargets(target)
-	// Encode values with the JSON encoder rather than %q: Go quoting escapes
-	// quotes Go-style, which is not valid inside a JSON string literal.
-	field := map[string]any{
-		"type":        "string",
-		"description": fmt.Sprintf("Required. This Router session may delegate to the bound ACP worker %q; pass exactly that value.", target.ID),
-		"const":       target.ID,
-	}
-	if len(accepted) > 1 {
-		field = map[string]any{
-			"type":        "string",
-			"description": fmt.Sprintf("Required. Choose one bound ACP worker: %s. The default is %q.", strings.Join(accepted, ", "), target.ID),
-			"enum":        accepted,
-		}
-	}
-	if others := otherRouterTargets(target); len(others) > 0 {
-		if len(accepted) > 1 {
-			field["description"] = fmt.Sprintf("Required. Choose one bound ACP worker: %s. The default is %q. Configured but unbound profiles are not accepted: %s.",
-				strings.Join(accepted, ", "), target.ID, strings.Join(others, ", "))
-		} else {
-			field["description"] = fmt.Sprintf("Required. This Router session delegates to the activated ACP worker %q; pass exactly that value. Other configured profiles are not accepted for this session: %s.",
-				target.ID, strings.Join(others, ", "))
-		}
-	}
-	encoded, err := json.Marshal(field)
-	if err != nil {
-		// A hand-built fallback keeps the schema valid even if encoding fails; the
-		// Execute-time error still names the correct worker.
-		return `{"type": "string", "description": "Required. Pass the activated external ACP worker profile ID."}`
-	}
-	return string(encoded)
-}
-
-func otherRouterTargets(target RouterTarget) []string {
-	accepted := acceptedRouterTargets(target)
-	isAccepted := make(map[string]bool, len(accepted))
-	for _, id := range accepted {
-		isAccepted[id] = true
-	}
-	others := make([]string, 0, len(target.Available))
-	for _, id := range target.Available {
-		if !isAccepted[id] {
-			others = append(others, id)
-		}
-	}
-	return others
-}
-
-// acceptedRouterTargets normalizes the target's accepted values. A Router
-// binding always includes its default ID, even if an older caller only set ID.
-func acceptedRouterTargets(target RouterTarget) []string {
-	accepted := make([]string, 0, len(target.Accepted)+1)
-	seen := make(map[string]bool, len(target.Accepted)+1)
-	add := func(value string) {
-		value = strings.TrimSpace(value)
-		if value == "" || seen[value] {
-			return
-		}
-		seen[value] = true
-		accepted = append(accepted, value)
-	}
-	add(target.ID)
-	for _, value := range target.Accepted {
-		add(value)
-	}
-	return accepted
-}
-
-func normalizedRouterAccepted(target RouterTarget) []string {
-	accepted := acceptedRouterTargets(target)
-	if len(accepted) <= 1 {
-		return nil
-	}
-	return accepted
-}
-
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
-}
-
 func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
 	if t.manager == nil {
 		return tools.ToolResult{}, fmt.Errorf("agent manager is not initialized")
@@ -266,14 +111,6 @@ func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]an
 	defer t.busy.Store(false)
 
 	parentMode, _ := ParentModeFromContext(ctx)
-	externalAgent, err := resolveRouterExternalAgent(ctx, &t.routerTargetState, params)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	attachmentIDs := nonEmptyStringParams(params["attachments"])
-	if externalAgent == "" && len(attachmentIDs) > 0 {
-		return tools.ToolResult{}, fmt.Errorf("attachments are only available for an external Router worker")
-	}
 
 	started := time.Now()
 	task, _ := params["task"].(string)
@@ -319,14 +156,7 @@ func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]an
 		parentRunCtx = ctx
 	}
 	policy := DefaultSubAgentPolicy()
-	runCtx := parentRunCtx
-	cancel := func() {}
-	if externalAgent == "" {
-		// Local delegated children keep their bounded per-agent budget. An
-		// external Router worker is long-running by design: cancellation and the
-		// shared safety boundaries decide its lifetime, never an elapsed clock.
-		runCtx, cancel = context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
-	}
+	runCtx, cancel := context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
 	defer cancel()
 
 	options := AgentOptions{
@@ -341,20 +171,6 @@ func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]an
 		ExcludeTools:      []string{"question"},
 		SystemPromptExtra: extra,
 		MaxIterations:     maxIter,
-	}
-	if externalAgent != "" {
-		role, _ := params["role"].(string)
-		verification, _ := params["verification"].(string)
-		options.ExternalAgent = externalAgent
-		options.ExternalTask = task
-		options.ExternalRole = strings.TrimSpace(role)
-		options.ExternalVerification = verification
-		options.ExternalReadScope = stringSliceParam(params["read_scope"])
-		options.ExternalWriteScope = stringSliceParam(params["write_scope"])
-		options.ExternalDeliverable = stringSliceParam(params["expected_deliverables"])
-		options.ExternalStopConditions = stringSliceParam(params["stop_conditions"])
-		options.ExternalAttachmentIDs = attachmentIDs
-		options.RuntimeContext = ctx
 	}
 	a, err := t.manager.Create(options)
 	if err != nil {
@@ -463,9 +279,7 @@ func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]an
 			result["partial_result"] = response
 		}
 	}
-	if externalAgent == "" {
-		recordLocalChildTerminal(t.manager, a, parentRunID)
-	}
+	recordLocalChildTerminal(t.manager, a, parentRunID)
 	data, _ := json.Marshal(result)
 	return tools.NewTextToolResult(string(data)), nil
 }
@@ -492,53 +306,6 @@ func recordLocalChildTerminal(manager *AgentManager, child agentpkg.Agent, paren
 	}
 }
 
-// resolveRouterExternalAgent applies the shared Router target contract to every
-// tool that can start an external ACP worker. Local-subagent parameters are
-// rejected rather than silently ignored because the profile is the only
-// authority for the worker's mode, tools, worktree, and lifetime.
-func resolveRouterExternalAgent(ctx context.Context, state *routerTargetState, params map[string]any) (string, error) {
-	parentMode, _ := ParentModeFromContext(ctx)
-	externalAgent, _ := params["agent"].(string)
-	externalAgent = strings.TrimSpace(externalAgent)
-	if parentMode != "router" {
-		if externalAgent != "" {
-			return "", fmt.Errorf("agent is only available in Router mode")
-		}
-		return "", nil
-	}
-	target, hasTarget := state.RouterTarget()
-	if externalAgent == "" {
-		if hasTarget {
-			return "", fmt.Errorf("Router delegation requires agent=%q (the activated ACP worker); next time pass agent=%q. Local child fallback is not available", target.ID, target.ID)
-		}
-		return "", fmt.Errorf("Router delegation requires agent=<activated ACP worker profile>; local child fallback is not available")
-	}
-	// A wrong name is the most common failure: the model guesses a well-known
-	// product name. Name the one accepted value instead of restating the rule.
-	if hasTarget && externalAgent != target.ID {
-		accepted := acceptedRouterTargets(target)
-		if !containsString(accepted, externalAgent) {
-			available := ""
-			if len(target.Available) > 1 {
-				available = fmt.Sprintf(" Configured profiles: %s.", strings.Join(target.Available, ", "))
-			}
-			if len(accepted) > 1 {
-				return "", fmt.Errorf("agent=%q is not bound to this Router session; choose one of %s (default %q).%s",
-					externalAgent, strings.Join(accepted, ", "), target.ID, available)
-			}
-			return "", fmt.Errorf("agent=%q is not this session's Router worker; use agent=%q.%s", externalAgent, target.ID, available)
-		}
-	}
-	if err := rejectRouterLocalOnlyParams(params); err != nil {
-		return "", err
-	}
-	return externalAgent, nil
-}
-
-// rejectRouterLocalOnlyParams reports local-subagent parameters that an external
-// Router worker cannot honor. Silently ignoring them would let the lead believe
-// a tool, worktree, or mode restriction was applied when the worker's own policy
-// is the only authority.
 func rejectRouterLocalOnlyParams(params map[string]any) error {
 	if member, _ := params["member"].(string); strings.TrimSpace(member) != "" {
 		return fmt.Errorf("member is not available for an external Router worker; use agent and the bounded task contract")
@@ -627,15 +394,6 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	if t.manager == nil {
 		return tools.ToolResult{}, fmt.Errorf("agent manager is not initialized")
 	}
-	externalAgent, err := resolveRouterExternalAgent(ctx, &t.routerTargetState, params)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	attachmentIDs := nonEmptyStringParams(params["attachments"])
-	if externalAgent == "" && len(attachmentIDs) > 0 {
-		return tools.ToolResult{}, fmt.Errorf("attachments are only available for an external Router worker")
-	}
-
 	task, _ := params["task"].(string)
 	task = strings.TrimSpace(task)
 	if task == "" {
@@ -648,7 +406,7 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	memberID, _ := params["member"].(string)
 	memberID = strings.TrimSpace(memberID)
 	var memberDef *MemberDef
-	if externalAgent == "" && memberID != "" {
+	if memberID != "" {
 		if t.manager == nil || t.manager.Members == nil {
 			return tools.ToolResult{}, fmt.Errorf("no expert team is bound to this session")
 		}
@@ -760,19 +518,7 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	if !ok || parentRunCtx == nil {
 		parentRunCtx = context.Background()
 	}
-	runCtx := parentRunCtx
-	cancel := func() {}
-	if externalAgent == "" {
-		runCtx, cancel = context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
-	} else {
-		// An asynchronous external worker outlives the lead turn that spawned
-		// it. The lead's run context is cancelled when that run reaches its
-		// terminal state, so deriving the worker from it would cancel every
-		// spawned worker the moment the lead finished its own turn. The worker
-		// is still cancellable: the manager holds this cancel function, so
-		// subagent_destroy and the shared Runtime shutdown reach it.
-		runCtx, cancel = context.WithCancel(context.WithoutCancel(parentRunCtx))
-	}
+	runCtx, cancel := context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
 
 	options := AgentOptions{
 		ParentID:          parentID,
@@ -787,20 +533,6 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 		Tools:             toolFilter,
 		SystemPromptExtra: extra,
 		MaxIterations:     maxIter,
-	}
-	if externalAgent != "" {
-		role, _ := params["role"].(string)
-		verification, _ := params["verification"].(string)
-		options.ExternalAgent = externalAgent
-		options.ExternalTask = task
-		options.ExternalRole = strings.TrimSpace(role)
-		options.ExternalVerification = verification
-		options.ExternalReadScope = stringSliceParam(params["read_scope"])
-		options.ExternalWriteScope = stringSliceParam(params["write_scope"])
-		options.ExternalDeliverable = stringSliceParam(params["expected_deliverables"])
-		options.ExternalStopConditions = stringSliceParam(params["stop_conditions"])
-		options.ExternalAttachmentIDs = attachmentIDs
-		options.RuntimeContext = ctx
 	}
 	a, err := t.manager.Create(options)
 	if err != nil {
@@ -822,21 +554,11 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 		// delegate path returns results synchronously and never enqueues.
 		notifierMemberID := memberID
 		notifierDisplayName := memberDisplayName
-		if externalAgent != "" {
-			// An external worker has no expert-team member identity. Use the
-			// canonical child handle so the mailbox item names the worker the lead
-			// must follow up with; an empty member ID made the completion
-			// unactionable.
-			notifierMemberID = string(a.ID())
-			if notifierDisplayName == "" {
-				notifierDisplayName = "ACP worker " + externalAgent
-			}
-		}
 		notifier := &memberNotifier{
 			mailbox:     t.manager.Mailbox,
 			memberID:    notifierMemberID,
 			displayName: notifierDisplayName,
-			external:    externalAgent != "",
+			external:    false,
 		}
 		eventMeta := ChildEventMeta{
 			MemberID:          memberID,
@@ -905,21 +627,14 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 				notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
 			}
 		}
-		if externalAgent == "" {
-			recordLocalChildTerminal(t.manager, a, parentRunID)
-		}
+		recordLocalChildTerminal(t.manager, a, parentRunID)
 	}()
 
 	result := map[string]any{
 		"handle": string(a.ID()),
 		"status": "running",
 	}
-	if externalAgent != "" {
-		result["agent"] = externalAgent
-		result["backend"] = "acp"
-	} else {
-		result["timeout"] = policy.TimeoutPerAgent.String()
-	}
+	result["timeout"] = policy.TimeoutPerAgent.String()
 	data, _ := json.Marshal(result)
 	return tools.NewTextToolResult(string(data)), nil
 }

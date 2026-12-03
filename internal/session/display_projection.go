@@ -103,12 +103,8 @@ func applyDisplayEntry(state *eventStoreDisplayState, entry interface{}) {
 		if e != nil {
 			state.Bindings.ModeChange, state.Bindings.HasModeChange = *e, true
 		}
-	case RouterBindingEntry:
-		state.Bindings.RouterBinding, state.Bindings.HasRouterBinding = e, true
-	case *RouterBindingEntry:
-		if e != nil {
-			state.Bindings.RouterBinding, state.Bindings.HasRouterBinding = *e, true
-		}
+	case RouterBindingEntry, *RouterBindingEntry:
+		// Legacy Router bindings are ignored: Router mode has been removed.
 	case ThinkingLevelChangeEntry:
 		state.Bindings.ThinkingLevelChange, state.Bindings.HasThinkingLevelChange = e, true
 	case *ThinkingLevelChangeEntry:

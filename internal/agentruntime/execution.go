@@ -2,12 +2,21 @@ package agentruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/session"
+)
+
+// ErrExecutionNotActive and ErrExecutionNotWaiting mark benign decision-time
+// resume races: the run already terminated or is no longer waiting. Adapters
+// must ignore these instead of surfacing a spurious error after an answer.
+var (
+	ErrExecutionNotActive  = errors.New("execution is not active")
+	ErrExecutionNotWaiting = errors.New("execution is not waiting")
 )
 
 // RunState is the adapter-neutral lifecycle state of an active execution.
@@ -277,12 +286,12 @@ func (r *ExecutionRuntime) Resume(runID string) error {
 	r.mu.Lock()
 	if !r.activeLocked(runID) {
 		r.mu.Unlock()
-		return fmt.Errorf("execution is not active: %s", runID)
+		return fmt.Errorf("%w: %s", ErrExecutionNotActive, runID)
 	}
 	if r.state != RunStateWaitingApproval && r.state != RunStateWaitingQuestion {
 		current := r.state
 		r.mu.Unlock()
-		return fmt.Errorf("execution %s is not waiting: %s", runID, current)
+		return fmt.Errorf("%w: %s is %s", ErrExecutionNotWaiting, runID, current)
 	}
 	previous := r.state
 	r.state = RunStateRunning

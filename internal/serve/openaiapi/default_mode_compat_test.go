@@ -11,13 +11,13 @@ import (
 // make session construction fail, and it must not be widened to full access.
 func TestServeRouterDefaultModeResolvesReadOnly(t *testing.T) {
 	cfg := serve.DefaultConfig()
-	cfg.API.DefaultMode = agentruntime.ModeRouter
+	cfg.API.DefaultMode = "router"
 
 	mode, err := agentruntime.PolicyForSource(agentruntime.SourceWebUI, cfg.API.DefaultMode).ResolveMode("", "")
 	if err != nil {
 		t.Fatalf("resolving a router serve default failed: %v", err)
 	}
-	if mode == agentruntime.ModeRouter {
+	if mode == "router" {
 		t.Fatal("serve resolved router as an effective default without a worker binding")
 	}
 	if mode != agentruntime.ModePlan {
@@ -25,15 +25,10 @@ func TestServeRouterDefaultModeResolvesReadOnly(t *testing.T) {
 	}
 }
 
-// An explicitly requested router (a real activation path) must still be honored:
-// the fallback applies to defaults only, never to an explicit selection that the
-// Runtime binding fence has already validated.
-func TestServeExplicitRouterRequestIsNotDowngraded(t *testing.T) {
-	mode, err := agentruntime.PolicyForSource(agentruntime.SourceWebUI, "yolo").ResolveMode("", agentruntime.ModeRouter)
-	if err != nil {
-		t.Fatalf("resolving an explicit router request failed: %v", err)
-	}
-	if mode != agentruntime.ModeRouter {
-		t.Fatalf("explicit router request resolved to %q, want router", mode)
+// An explicit router request is no longer a valid mode: Router mode has been
+// removed, so the resolver rejects it instead of silently downgrading it.
+func TestServeExplicitRouterRequestIsRejected(t *testing.T) {
+	if _, err := agentruntime.PolicyForSource(agentruntime.SourceWebUI, "yolo").ResolveMode("", "router"); err == nil {
+		t.Fatal("an explicit router request was accepted after Router mode removal")
 	}
 }

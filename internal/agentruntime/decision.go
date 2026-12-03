@@ -91,6 +91,19 @@ func (s *DecisionService) Rehydrate(records []DecisionRecord) ([]DecisionRequest
 	return result, nil
 }
 func (s *DecisionService) Register(request DecisionRequest) error {
+	return s.RegisterWithPersist(request, nil)
+}
+
+// RegisterWithPersist registers a pending decision and commits its durable
+// pending record as one operation: the in-memory reservation is rolled back
+// when persistence fails, so an agent can never be left waiting on a decision
+// that has neither a UI request nor a durable record.
+//
+// Migration bridge: the old Register entry (no persist hook) remains for
+// callers that persist pending events separately. Owner: agentruntime
+// DecisionService. Removal condition: every TUI/Serve/Channel/ESM-worker call
+// site is migrated and the architecture guard rejects new Register-only calls.
+func (s *DecisionService) RegisterWithPersist(request DecisionRequest, persist func(DecisionRequest) error) error {
 	if s == nil {
 		return fmt.Errorf("decision service is nil")
 	}
@@ -101,7 +114,6 @@ func (s *DecisionService) Register(request DecisionRequest) error {
 		return fmt.Errorf("unsupported decision kind: %s", request.Kind)
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.pending == nil {
 		s.pending = make(map[string]DecisionRequest)
 	}
@@ -118,12 +130,29 @@ func (s *DecisionService) Register(request DecisionRequest) error {
 		s.resolvedRequests = make(map[string]DecisionRequest)
 	}
 	if _, ok := s.pending[request.ID]; ok {
+		s.mu.Unlock()
 		return fmt.Errorf("decision already pending: %s", request.ID)
 	}
 	if prior, ok := s.resolved[request.ID]; ok {
+		s.mu.Unlock()
 		return fmt.Errorf("decision was already resolved: %s (%s)", request.ID, prior.Status)
 	}
+	// Reserve the identity before persisting so a concurrent duplicate cannot
+	// slip in; roll the reservation back if the durable write fails.
 	s.pending[request.ID] = request
+	s.mu.Unlock()
+
+	if persist == nil {
+		return nil
+	}
+	if err := persist(request); err != nil {
+		s.mu.Lock()
+		if current, ok := s.pending[request.ID]; ok && current.RunID == request.RunID && current.Kind == request.Kind {
+			delete(s.pending, request.ID)
+		}
+		s.mu.Unlock()
+		return err
+	}
 	return nil
 }
 

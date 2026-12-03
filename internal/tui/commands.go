@@ -479,7 +479,10 @@ func (a *App) handleCronCommand(parts []string) {
 			return
 		}
 		job.Enabled = true
-		a.cronStore.Update(*job)
+		if err := a.cronStore.Update(*job); err != nil {
+			a.addCommandError(fmt.Sprintf("update cron %s: %v", job.ID, err))
+			return
+		}
 		a.addCommandStatus(a.translator.Text(i18n.MsgCronChanged, job.ID, a.translator.Text(i18n.MsgCronChangedEnabled)))
 	case "disable":
 		if len(parts) < 3 {
@@ -492,7 +495,10 @@ func (a *App) handleCronCommand(parts []string) {
 			return
 		}
 		job.Enabled = false
-		a.cronStore.Update(*job)
+		if err := a.cronStore.Update(*job); err != nil {
+			a.addCommandError(fmt.Sprintf("update cron %s: %v", job.ID, err))
+			return
+		}
 		a.addCommandStatus(a.translator.Text(i18n.MsgCronChanged, job.ID, a.translator.Text(i18n.MsgCronChangedDisabled)))
 	case "remove":
 		if len(parts) < 3 {
@@ -520,7 +526,10 @@ func (a *App) handleCronCommand(parts []string) {
 		}
 		// Trigger immediate run by resetting LastRun
 		job.LastRun = time.Time{}
-		a.cronStore.Update(*job)
+		if err := a.cronStore.Update(*job); err != nil {
+			a.addCommandError(fmt.Sprintf("update cron %s: %v", job.ID, err))
+			return
+		}
 		a.addCommandStatus(a.translator.Text(i18n.MsgCronTriggered, job.ID))
 	default:
 		a.addCommandError(a.translator.Text(i18n.MsgCronUnknownCommand, parts[1]))
@@ -605,7 +614,7 @@ func (a *App) handleSystemInitCommand(cmd string) tea.Cmd {
 		return nil
 	}
 	extra := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), "/systeminit"))
-	if a.mode == "plan" || a.mode == "router" {
+	if a.mode == "plan" {
 		if err := a.applyModeSelection("agent"); err != nil {
 			a.addCommandError(err.Error())
 			return nil
@@ -673,11 +682,9 @@ func parseRuleForce(parts []string) (bool, bool) {
 // the next run behaves exactly like a freshly started program (config, context
 // files, skills, and MCP are all reloaded).
 func (a *App) handleReloadCommand() tea.Cmd {
-	if a.isThinking && a.agent != nil {
-		a.abortAndResetAgent("reload")
-		a.isThinking = false
-		a.finishRequestTimer()
-	}
+	// Reload shares the quit shutdown path: abort ESM, cancel and terminalize
+	// the active run, wait for finalization and the print queue before re-exec.
+	a.finalizeForShutdown()
 	a.reloadRequested = true
 	a.addCommandStatus(a.translator.Text(i18n.MsgReloading))
 	a.stopPrintLoop()
@@ -706,9 +713,7 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 	case "/mode":
 		if len(parts) > 1 {
 			switch parts[1] {
-			case "plan", "agent", "yolo", "os", "router":
-				// Runtime owns mode resolution, the Router binding fence, and the
-				// replay entry. The adapter only forwards the user's choice.
+			case "plan", "agent", "yolo", "os":
 				if err := a.applyModeSelection(parts[1]); err != nil {
 					a.addCommandError(err.Error())
 					return nil
@@ -740,36 +745,8 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 				a.addCommandStatus(a.translator.Text(i18n.MsgCommandPermissionsYolo))
 			case "os":
 				a.addCommandStatus(a.translator.Text(i18n.MsgCommandPermissionsOS))
-			case "router":
-				a.addCommandStatus(a.translator.Text(i18n.MsgCommandPermissionsRouter))
 			}
 		}
-	case "/router":
-		// `/router` opens the ACP worker manager; `/router <id>[,<id>...]`
-		// activates that ordered worker allowlist directly. Both end at the one
-		// shared activation path, and the panel never owns eligibility or
-		// approval policy.
-		if len(parts) == 1 {
-			a.openRouterPanel()
-			return nil
-		}
-		if len(parts) != 2 {
-			a.addCommandError(a.translator.Text(i18n.MsgCommandRouterUsage))
-			return nil
-		}
-		if a.isThinking {
-			a.addCommandError(a.translator.Text(i18n.MsgCommandRunningCannotOpen, "/router"))
-			return nil
-		}
-		// Runtime names the worker; it fills the non-blocking approval strategy
-		// from the profile's validated policy and enforces the idle/idleness and
-		// source checks. The TUI never reads profile argv or credentials.
-		profileIDs := splitRouterProfileIDs(parts[1])
-		if len(profileIDs) == 0 {
-			a.addCommandError(a.translator.Text(i18n.MsgCommandRouterUsage))
-			return nil
-		}
-		return a.startRouterActivation(profileIDs, false)
 	case "/model":
 		if len(parts) > 1 {
 			// Switch model directly
@@ -845,7 +822,7 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 			a.openSkillMgr()
 		}
 	case "/paste-image":
-		a.handlePasteImageCommand()
+		return a.handlePasteImageCommand()
 	case "/compact":
 		if a.isThinking {
 			a.addCommandError(a.translator.Text(i18n.MsgCompactRunning))
@@ -855,31 +832,15 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 			return a.startManualCompaction()
 		}
 	case "/clear":
-		a.discardPendingInput()
+		// /clear is a view-only operation: reset the TUI transcript rendering
+		// state without cancelling runs, discarding the agent, resetting usage,
+		// or touching pending input resources and active skills.
 		a.resetTranscriptState()
-		a.resetAgent(fmt.Errorf("conversation cleared"))
-		a.contextUsage = nil
-		a.totalInputTokens = 0
-		a.totalCacheRead = 0
-		a.totalCacheWrite = 0
-		a.pastes = make(map[int]string)
-		a.pasteCounter = 0
-		if a.runtime != nil {
-			if err := a.runtime.SetActiveSkills(nil); err != nil {
-				a.addCommandError(err.Error())
-			} else {
-				a.adoptRuntimeResources()
-			}
-		} else {
-			a.activeSkills = make(map[string]bool)
-			a.composePreSessionExtraContext()
-		}
 		a.updateViewportContent()
-		a.printedMessageIdx = make(map[int]bool)
 		a.addCommandStatus(a.translator.Text(i18n.MsgConversationCleared))
 
 	case "/quit":
-		a.finalizeForQuit()
+		a.finalizeForShutdown()
 		a.stopPrintLoop()
 		return tea.Quit
 	case "/sessions":

@@ -1606,7 +1606,6 @@ func (s *Server) buildSessionResources(workDir string) (*sessionResources, error
 		Workflows:       s.cfg.EnableWorkflows,
 		Browser:         s.cfg.EnableBrowser,
 		ArtifactEnabled: s.cfg.EnableArtifact,
-		WorkerBridge:    s.sharedWorkerBridge(),
 		RegistryHooks: []agentruntime.RegistryHook{func(runtime *agentruntime.SessionRuntime) error {
 			return s.registerA2AMasterTool(runtime.Registry)
 		}},
