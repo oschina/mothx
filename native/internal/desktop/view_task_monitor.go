@@ -320,7 +320,11 @@ func (a *nativeApp) taskMonitorCatalogSection(c *ui.Context, p palette) {
 		for i, s := range cats.Skills {
 			label, bg, fg := T("已停用"), p.Chip, p.T.TextMuted
 			if skillEnabled(s) {
-				label, bg, fg = T("已启用"), p.OkBg, p.T.Success
+				if skillActivated(s) {
+					label, bg, fg = T("已启用"), p.OkBg, p.T.Success
+				} else {
+					label, fg = T("已加载"), p.T.Text
+				}
 			}
 			trail := func() { taskMonitorChip(c, p, label, bg, fg) }
 			a.taskMonitorRow(c, p, fmt.Sprintf("tm-skill:%s:%d", s.Name, i), iconZap, p.T.TextMuted, s.Name, "", trail, s.Name, nil)

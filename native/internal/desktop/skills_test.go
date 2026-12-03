@@ -35,7 +35,7 @@ func TestSkillsListViewDecodeAndRequestCwd(t *testing.T) {
 	raw := json.RawMessage(`{
 		"cwd": "/home/user/project",
 		"skills": [
-			{"name":"deploy","description":"deploy the app","source":"project","enabled":true},
+			{"name":"deploy","description":"deploy the app","source":"project","enabled":true,"active":true},
 			{"name":"legacy","description":"legacy skill","source":"global"}
 		]
 	}`)
@@ -51,6 +51,9 @@ func TestSkillsListViewDecodeAndRequestCwd(t *testing.T) {
 	}
 	if !skillEnabled(view.Skills[1]) {
 		t.Fatal("omitted enabled must keep the legacy enabled meaning")
+	}
+	if !skillActivated(view.Skills[0]) || skillActivated(view.Skills[1]) {
+		t.Fatalf("active projection = %v/%v, want true/false", view.Skills[0].Active, view.Skills[1].Active)
 	}
 	if got := skillDescription(view.Skills[0]); got != "deploy the app · project" {
 		t.Fatalf("description = %q", got)
@@ -78,6 +81,13 @@ func TestSkillsListViewDecodeAndRequestCwd(t *testing.T) {
 	listRequest := buildSkillsListRequest(workspace)
 	if listRequest["cwd"] != workspace {
 		t.Fatalf("list request = %#v", listRequest)
+	}
+	if _, ok := listRequest["sessionId"]; ok {
+		t.Fatalf("config-only list request must not carry a session: %#v", listRequest)
+	}
+	sessionRequest := buildSessionSkillsListRequest(workspace, " s1 ")
+	if sessionRequest["cwd"] != workspace || sessionRequest["sessionId"] != "s1" {
+		t.Fatalf("session list request = %#v", sessionRequest)
 	}
 	setRequest := buildSkillSetRequest(workspace, " deploy ", false)
 	if setRequest["cwd"] != workspace || setRequest["name"] != "deploy" || setRequest["enabled"] != false {

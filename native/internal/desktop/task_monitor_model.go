@@ -108,7 +108,7 @@ func (a *nativeApp) refreshTaskMonitorCatalogs() {
 			}
 		} else {
 			if wantSkills {
-				fetchTaskMonitorSkills(client, cwd, &cats)
+				fetchTaskMonitorSkills(client, cwd, sessionID, &cats)
 			}
 			if wantMCP {
 				// A session sees the global list plus its own project list; project
@@ -129,8 +129,8 @@ func (a *nativeApp) refreshTaskMonitorCatalogs() {
 	}()
 }
 
-func fetchTaskMonitorSkills(client *acpClient, cwd string, cats *taskMonitorCatalogs) {
-	raw, err := client.Call("mothx/manage/skills/list", skills.BuildListRequest(cwd))
+func fetchTaskMonitorSkills(client *acpClient, cwd, sessionID string, cats *taskMonitorCatalogs) {
+	raw, err := client.Call("mothx/manage/skills/list", skills.BuildSessionListRequest(cwd, sessionID))
 	if err != nil {
 		cats.SkillsErr = "读取技能列表失败：" + err.Error()
 		return

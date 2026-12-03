@@ -41,6 +41,7 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 		Skills: []taskMonitorSkill{
 			{Name: "java-architect-standards"},
 			{Name: "rust-review", Enabled: &falsity},
+			{Name: "deploy", Active: true},
 		},
 		GlobalServers:  []taskMonitorServer{{Name: "knowledge", Enabled: &truth}},
 		ProjectServers: []taskMonitorServer{{Name: "context", Enabled: &falsity}},
@@ -57,7 +58,7 @@ func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, want := range []string{
 		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
-		"技能与 MCP", "java-architect-standards", "knowledge", "context", "已启用", "已停用", "制品", "report.md",
+		"技能与 MCP", "java-architect-standards", "deploy", "knowledge", "context", "已加载", "已启用", "已停用", "制品", "report.md",
 	} {
 		if !textPresent(tt, want) {
 			t.Fatalf("task monitor missing %q: %q", want, tt.Texts())

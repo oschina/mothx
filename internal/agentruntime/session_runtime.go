@@ -1516,6 +1516,44 @@ func (r *SessionRuntime) ActiveSkillsSnapshot() []string {
 	return sortedActiveSkills(r.ActiveSkills)
 }
 
+// ActivatedSkillsSnapshot returns the skill names whose full content is
+// currently composed into this session's context. It is the explicit active
+// set plus the capability-injected skills (browser and workflow), so adapters
+// can distinguish a merely loaded skill from an activated one without owning a
+// second activation model.
+func (r *SessionRuntime) ActivatedSkillsSnapshot() []string {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	names := sortedActiveSkills(r.ActiveSkills)
+	browserEnabled := r.BrowserEnabled
+	workflows := r.resourceWorkflows
+	manager := r.SkillsMgr
+	r.mu.RUnlock()
+
+	injected := make([]string, 0, 2)
+	// Capability-injected skills only count while the shared manager can still
+	// resolve them; a globally disabled skill has no content in the context.
+	if browserEnabled && manager != nil && manager.Get(browser.SkillName) != nil {
+		injected = append(injected, browser.SkillName)
+	}
+	if workflows && manager != nil && manager.Get(workflow.SkillName) != nil {
+		injected = append(injected, workflow.SkillName)
+	}
+	if len(injected) == 0 {
+		return names
+	}
+	set := make(map[string]bool, len(names)+len(injected))
+	for _, name := range names {
+		set[name] = true
+	}
+	for _, name := range injected {
+		set[name] = true
+	}
+	return sortedActiveSkills(set)
+}
+
 // BaseExtraContext returns ExtraContext without active-skill content. Bare
 // runtimes that never went through resource assembly fall back to ExtraContext.
 func (r *SessionRuntime) BaseExtraContext() string {

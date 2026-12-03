@@ -1229,9 +1229,10 @@ func (s *server) handleManageProvidersTest(req rpcRequest) {
 // --- §6.1 skills ----------------------------------------------------------------
 
 type manageSkillsRequest struct {
-	Cwd     string `json:"cwd,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Enabled *bool  `json:"enabled,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Enabled   *bool  `json:"enabled,omitempty"`
 }
 
 // manageSkillsManager builds the skills discovery manager for one cwd through
@@ -1266,6 +1267,17 @@ func (s *server) handleManageSkillsList(req rpcRequest) {
 		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32602, "skills_unavailable", err.Error(), nil))
 		return
 	}
+	// active is per-session Runtime state: the explicitly activated set plus
+	// capability-injected skills. A config list without an open session has no
+	// activation facts and reports every skill as merely loaded.
+	activated := map[string]bool{}
+	if sessionID := strings.TrimSpace(in.SessionID); sessionID != "" {
+		if rt := s.sessionRuntime(sessionID); rt != nil && rt.runtime != nil {
+			for _, name := range rt.runtime.ActivatedSkillsSnapshot() {
+				activated[name] = true
+			}
+		}
+	}
 	items := make([]map[string]any, 0)
 	for _, skill := range manager.ListAll() {
 		items = append(items, map[string]any{
@@ -1273,6 +1285,7 @@ func (s *server) handleManageSkillsList(req rpcRequest) {
 			"description": skill.Description,
 			"source":      skill.Source,
 			"enabled":     !manager.IsSkillDisabled(skill.Name),
+			"active":      activated[skill.Name],
 		})
 	}
 	s.writeResponse(req.ID, map[string]any{"cwd": cwd, "skills": items}, nil)

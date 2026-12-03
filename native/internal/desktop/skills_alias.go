@@ -10,11 +10,15 @@ type skillView = skills.SkillView
 type skillListView = skills.ListView
 
 func skillEnabled(skill skills.SkillView) bool       { return skills.Enabled(skill) }
+func skillActivated(skill skills.SkillView) bool     { return skills.Active(skill) }
 func skillDescription(skill skills.SkillView) string { return skills.Description(skill) }
 func skillsRequestCwd(workspace, draftCwd, processCwd string) string {
 	return skills.RequestCwd(workspace, draftCwd, processCwd)
 }
 func buildSkillsListRequest(cwd string) map[string]any { return skills.BuildListRequest(cwd) }
+func buildSessionSkillsListRequest(cwd, sessionID string) map[string]any {
+	return skills.BuildSessionListRequest(cwd, sessionID)
+}
 func buildSkillSetRequest(cwd, name string, enabled bool) map[string]any {
 	return skills.BuildSetRequest(cwd, name, enabled)
 }

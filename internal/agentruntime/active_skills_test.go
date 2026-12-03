@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oschina/mothx/internal/browser"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/skills"
 )
 
 func writeRuntimeTestSkill(t *testing.T, workDir, name, body string) {
@@ -91,6 +93,54 @@ func TestSetActiveSkillsOwnsAndPreservesContext(t *testing.T) {
 	}
 	if got := runtime.ActiveSkillsSnapshot(); len(got) != 0 {
 		t.Fatalf("failed activation changed state: %#v", got)
+	}
+}
+
+// TestActivatedSkillsSnapshotSeparatesLoadedFromActivated pins the per-session
+// projection the task monitor uses: built-ins are merely loaded until they are
+// explicitly activated or injected by a session capability.
+func TestActivatedSkillsSnapshotSeparatesLoadedFromActivated(t *testing.T) {
+	workDir := t.TempDir()
+	writeRuntimeTestSkill(t, workDir, "alpha", "ALPHA-BODY")
+	settings := config.DefaultSettings()
+	settings.ContextFiles.Enabled = false
+	runtime, err := (Builder{Settings: settings, SandboxLevel: sandbox.LevelNone}).Build(context.Background(), BuildOptions{
+		WorkDir: workDir,
+		Browser: true,
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	got := runtime.ActivatedSkillsSnapshot()
+	if len(got) != 1 || got[0] != browser.SkillName {
+		t.Fatalf("activated snapshot = %#v, want only the capability-injected browser skill", got)
+	}
+	for _, name := range got {
+		if name == skills.ExpertCreaterSkillName {
+			t.Fatal("a loaded built-in must not be projected as activated")
+		}
+	}
+	if runtime.SkillsMgr.Get(skills.ExpertCreaterSkillName) == nil {
+		t.Fatal("built-in expert-creater should still be loaded")
+	}
+
+	if err := runtime.SetActiveSkills([]string{"alpha"}); err != nil {
+		t.Fatalf("SetActiveSkills: %v", err)
+	}
+	got = runtime.ActivatedSkillsSnapshot()
+	if len(got) != 2 || got[0] != "alpha" || got[1] != browser.SkillName {
+		t.Fatalf("activated snapshot after activation = %#v", got)
+	}
+
+	// Dropping the browser capability must drop only its injected skill.
+	if err := runtime.RefreshResources(settings, RefreshOptions{ActiveSkills: map[string]bool{"alpha": true}}); err != nil {
+		t.Fatalf("refresh without browser: %v", err)
+	}
+	got = runtime.ActivatedSkillsSnapshot()
+	if len(got) != 1 || got[0] != "alpha" {
+		t.Fatalf("activated snapshot without browser = %#v", got)
 	}
 }
 

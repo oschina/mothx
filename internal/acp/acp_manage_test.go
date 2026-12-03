@@ -1022,6 +1022,47 @@ func TestManageSkillsListSetRoundTrip(t *testing.T) {
 	}
 }
 
+func TestManageSkillsListProjectsSessionActivation(t *testing.T) {
+	configDir := t.TempDir()
+	workDir := t.TempDir()
+	writeManageSettings(t, configDir, nil)
+	writeManageSkill(t, filepath.Join(configDir, "skills"), "global-gen", "global generator skill")
+	output := &syncedBuffer{}
+	srv := newManageFixtureServer(output, workDir)
+	srv.sessions["s1"] = &sessionRuntime{id: "s1", runtime: &agentruntime.SessionRuntime{
+		ActiveSkills: map[string]bool{"global-gen": true},
+	}}
+
+	result := manageFixtureResult(t, callManageFixture(t, srv, output, 1, "mothx/manage/skills/list",
+		map[string]any{"cwd": workDir, "sessionId": "s1"}))
+	entries, _ := result["skills"].([]any)
+	byName := map[string]map[string]any{}
+	for _, entry := range entries {
+		item, _ := entry.(map[string]any)
+		byName[item["name"].(string)] = item
+	}
+	if byName["global-gen"]["active"] != true {
+		t.Fatalf("activated skill not projected: %#v", byName["global-gen"])
+	}
+	for _, loadedOnly := range []string{skills.ExpertCreaterSkillName, "vibe-browser"} {
+		if byName[loadedOnly]["active"] != false {
+			t.Fatalf("loaded-only skill %q projected as activated: %#v", loadedOnly, byName[loadedOnly])
+		}
+	}
+
+	// Without a session identity there are no activation facts, so every row
+	// stays merely loaded and the management panel keeps its config meaning.
+	result = manageFixtureResult(t, callManageFixture(t, srv, output, 2, "mothx/manage/skills/list",
+		map[string]any{"cwd": workDir}))
+	entries, _ = result["skills"].([]any)
+	for _, entry := range entries {
+		item, _ := entry.(map[string]any)
+		if item["active"] != false {
+			t.Fatalf("config-only list activated %q: %#v", item["name"], item)
+		}
+	}
+}
+
 func TestACPAvailableCommandsIncludeBuiltInExpertCreater(t *testing.T) {
 	srv := newManageFixtureServer(&syncedBuffer{}, t.TempDir())
 	srv.skillsMgr = skills.NewManager("", "")

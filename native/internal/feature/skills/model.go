@@ -18,12 +18,16 @@ import (
 // this panel only projects the result and toggles the persisted disabled list.
 
 // SkillView is one skill from mothx/manage/skills/list. Enabled is a pointer
-// so an omitted field keeps the Runtime's meaning of "enabled".
+// so an omitted field keeps the Runtime's meaning of "enabled". Active is the
+// per-session Runtime projection: true only while the skill's full content is
+// composed into the session context, which is distinct from merely being
+// loaded and not globally disabled.
 type SkillView struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Source      string `json:"source,omitempty"`
 	Enabled     *bool  `json:"enabled,omitempty"`
+	Active      bool   `json:"active"`
 }
 
 // ListView is the list response envelope. Cwd echoes the workspace used
@@ -73,6 +77,12 @@ func Enabled(skill SkillView) bool {
 	return skill.Enabled == nil || *skill.Enabled
 }
 
+// Active reports whether the Runtime currently composes this skill's full
+// content into the session context.
+func Active(skill SkillView) bool {
+	return skill.Active
+}
+
 func Name(skill SkillView) string {
 	return strings.TrimSpace(skill.Name)
 }
@@ -107,6 +117,17 @@ func RequestCwd(workspace, draftCwd, processCwd string) string {
 
 func BuildListRequest(cwd string) map[string]any {
 	return map[string]any{"cwd": cwd}
+}
+
+// BuildSessionListRequest adds the Runtime session identity so the response
+// carries the per-session activation projection. Without it every skill is
+// reported as loaded (active=false).
+func BuildSessionListRequest(cwd, sessionID string) map[string]any {
+	request := BuildListRequest(cwd)
+	if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
+		request["sessionId"] = sessionID
+	}
+	return request
 }
 
 func BuildSetRequest(cwd, name string, enabled bool) map[string]any {

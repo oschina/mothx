@@ -841,6 +841,7 @@ var nativeEnglish = map[string]string{
 	"已保存并用系统应用打开":        "Saved and opened with the system app",
 	"已停止":                "Stopped",
 	"已停用":                "Disabled",
+	"已加载":                "Loaded",
 	"已分叉为新任务":            "Forked as a new task",
 	"已切换至 Windows 11 窗体风格（右侧原生控制按键）": "Switched to the Windows 11 window style (native controls on the right)",
 	"已切换至 macOS 窗体风格（左侧红黄绿胶囊）":       "Switched to the macOS window style (traffic lights on the left)",
