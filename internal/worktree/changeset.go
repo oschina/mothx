@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/oschina/mothx/internal/platform"
 )
 
 // DefaultChangeSetPatchBytes bounds the patch retained in one immutable
@@ -378,7 +380,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 func runGitLimited(ctx context.Context, cwd string, limit int, args ...string) (string, bool, int, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, platform.GitCommand(), args...)
 	cmd.Dir = cwd
 	var stdout limitedBuffer
 	stdout.limit = limit

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/oschina/mothx/internal/platform"
 )
 
 const (
@@ -95,7 +97,7 @@ func (rt *channelRuntime) handleGitDiff(sessions activeSessionManager) http.Hand
 			args = append(args, "--", file)
 		}
 		var stdout, stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := exec.CommandContext(ctx, platform.GitCommand(), args...)
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		err := cmd.Run()
@@ -262,7 +264,7 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", errors.New("working directory is required")
 	}
 	full := append([]string{"-C", dir}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd := exec.CommandContext(ctx, platform.GitCommand(), full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

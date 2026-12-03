@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/oschina/mothx/internal/platform"
 )
 
 // Error is a typed mechanism error carrying a stable machine code so adapters
@@ -485,7 +487,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 func execGit(ctx context.Context, cwd string, args ...string) (string, string, int, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, platform.GitCommand(), args...)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}

@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/oschina/mothx/internal/platform"
 )
 
 // ApplyResult reports the paths a Runtime-owned integration actually changed.
@@ -300,7 +302,7 @@ func runGitApplyMode(ctx context.Context, root, patch string, check, reverse boo
 		args = append(args, "--check")
 	}
 	args = append(args, "-")
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, platform.GitCommand(), args...)
 	cmd.Dir = root
 	cmd.Stdin = strings.NewReader(patch)
 	var stderr bytes.Buffer
