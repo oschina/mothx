@@ -8,19 +8,71 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
+// chatAvatar 是高级质感对话头像：单个圆角方牌 + conic 渐变环边框 + 渐变内饰
+// 与投影。用户为深蓝渐变"我"标，AI 为玻璃质感的品牌蛾标牌。
+func chatAvatar(c *ui.Context, p palette, role string) {
+	shadow := ui.RGBA(24, 34, 46, 0.26)
+	if p.Dark {
+		shadow = ui.RGBA(0, 0, 0, 0.55)
+	}
+	avatar := ui.Box(c).Width(30).Height(30).Radius(10).Border(1.5, ui.Color{}).
+		Justify(ui.Center).AlignItems(ui.Center).Padding(3)
+	avatar.Shadow(0, 4, 12, 0, shadow)
+	if role == "user" {
+		avatar.LinearGradient(ui.LinearGradient{From: p.T.AccentHover, To: p.T.Accent.Alpha(0.92), Angle: 150})
+		avatar.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
+			{Color: p.T.AccentText.Alpha(0.85), At: 0},
+			{Color: p.T.AccentHover, At: 0.45},
+			{Color: p.T.Accent, At: 0.8},
+			{Color: p.T.AccentText.Alpha(0.85), At: 0.99},
+		}})
+		avatar.Children(func() {
+			ui.Text(c, T("我")).FontSize(11).FontWeight(800).TextColor(p.T.AccentText)
+		})
+		return
+	}
+	plateBg := p.Composer
+	if p.Dark {
+		plateBg = p.T.Surface
+	}
+	avatar.LinearGradient(ui.LinearGradient{From: plateBg, To: p.T.Success.Alpha(0.22), Angle: 150})
+	avatar.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
+		{Color: p.T.Success, At: 0},
+		{Color: p.T.AccentHover.Alpha(0.9), At: 0.5},
+		{Color: p.T.Success.Alpha(0.8), At: 0.99},
+	}})
+	avatar.Children(func() {
+		mothxLogoView(c, 14)
+	})
+}
+
 func (a *nativeApp) messageRow(c *ui.Context, p palette, m *chatMessage) {
 	switch m.Kind {
 	case messageUser:
-		ui.Row(c).Key(m.ID).Children(func() {
-			ui.Spacer(c)
-			ui.Column(c).MaxWidthPercent(78).MaxWidth(560).Padding(9, 13).Radius(15).
-				Background(p.Bubble).Children(func() {
-				ui.Text(c, m.Text).FontSize(12.8).LineHeight(1.5).Selectable()
-				a.renderChatImages(c, p, m.Images, a.userImageMaxWidth(c))
+		// 双方消息收进居中的对话走廊（左右留边界），并按侧分隔：我的消息靠
+		// 右（气泡在右、头像在最右），AI 消息在左侧（头像在左）。
+		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(760).Margin(0, ui.Auto).Children(func() {
+			ui.Row(c).Justify(ui.End).AlignItems(ui.Start).Gap(8).Children(func() {
+				ui.Column(c).MaxWidthPercent(78).MaxWidth(560).Padding(9, 13).Radius(13).
+					Background(p.Bubble).Children(func() {
+					ui.Text(c, m.Text).FontSize(12.8).LineHeight(1.5).Selectable()
+					a.renderChatImages(c, p, m.Images, a.userImageMaxWidth(c))
+				})
+				chatAvatar(c, p, "user")
 			})
 		})
 	case messageAssistant:
-		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(780).Margin(0, ui.Auto).Gap(4).Children(func() {
+		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(760).Margin(0, ui.Auto).Gap(4).Children(func() {
+			// 助手消息同样居中：头像 + AI 芯片 + 当前模型名，与用户头像位对齐。
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				chatAvatar(c, p, "assistant")
+				ui.Box(c).Padding(1, 6).Radius(5).Background(p.OkBg).Children(func() {
+					ui.Text(c, "AI").FontSize(8.5).FontWeight(700).TextColor(p.T.Success)
+				})
+				if a.modelLabel != "" {
+					ui.Text(c, a.modelLabel).FontSize(9).TextColor(p.T.TextMuted).SingleLine()
+				}
+			})
 			if m.Text != "" {
 				if m.Done {
 					markdown.View(c, m.Text, &a.md)

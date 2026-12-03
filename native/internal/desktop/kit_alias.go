@@ -26,11 +26,26 @@ var (
 )
 
 func (a *nativeApp) settingsCard(c *ui.Context, p palette, title, desc string, body func()) {
-	kit.SettingsCard(c, p, title, desc, body)
+	kit.GroupCard(c, p, title, desc, body)
 }
+
+var (
+	settingRow = kit.SettingRow
+	groupRows  = kit.GroupRows
+	pillButton = kit.PillButton
+	darkButton = kit.DarkButton
+)
 
 func (a *nativeApp) settingsTextInput(c *ui.Context, p palette, key, label string, value *string) {
 	kit.SettingsTextInput(c, p, key, label, value)
+}
+
+func (a *nativeApp) settingsTextInputWidth(c *ui.Context, p palette, key, label string, value *string, width float32) {
+	kit.SettingsTextInputWidth(c, p, key, label, value, width)
+}
+
+func (a *nativeApp) settingsTokenInputWidth(c *ui.Context, p palette, key, label string, value *string, configured bool, configuredText, unsetText string, width float32) {
+	kit.SettingsTokenInputWidth(c, p, key, label, value, configured, configuredText, unsetText, width)
 }
 
 func (a *nativeApp) settingsTextArea(c *ui.Context, p palette, key, label string, value *string, lines int) {

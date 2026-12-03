@@ -76,7 +76,7 @@ func (p *Panel) errCard(h host.Base, c *ui.Context, pal kit.Palette, message str
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capabilities(h).Catalog {
-			if ui.Button(c.Key("provider-retry"), i18n.T("重试")).Label(i18n.T("重试加载供应商")).Clicked() {
+			if kit.PillButtonE(c, pal, "provider-retry", i18n.T("重试")).Label(i18n.T("重试加载供应商")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}
@@ -135,7 +135,7 @@ func (p *Panel) defaultsCard(h host.Base, c *ui.Context, pal kit.Palette) {
 			p.labeledSelect(c, pal, "provider-default-thinking", "思考级别", providerThinkingLevels, &p.DefaultsThinking)
 
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				btn := ui.PrimaryButton(c.Key("provider-default-save"), i18n.T("保存默认值"))
+				btn := kit.DarkButtonE(c, pal, "provider-default-save", i18n.T("保存默认值"))
 				btn.Disabled(p.DefaultsSaving || p.DefaultsModel == "" || len(providers) == 0)
 				btn.Label(i18n.T("保存默认供应商、模型与思考级别")).Tooltip(i18n.T("写入全局 settings.json"))
 				if btn.Clicked() && !p.DefaultsSaving {
@@ -168,11 +168,11 @@ func (p *Panel) labeledChoice(c *ui.Context, pal kit.Palette, key, label string,
 		}
 		if searchable {
 			ui.Combobox(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(label)
 			return
 		}
 		ui.Select(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(label)
 	})
 }
 
@@ -184,11 +184,17 @@ func (p *Panel) fallbackPane(h host.Base, c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.T("尚未配置供应商。")).FontSize(11).TextColor(pal.T.TextMuted)
 			return
 		}
-		ui.Column(c).Gap(6).Children(func() {
-			for _, provider := range summaries {
+		ui.Column(c).Children(func() {
+			for index, provider := range summaries {
 				provider := provider
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 10).Radius(9).
-					Background(pal.T.Background).Border(1, pal.T.Border).Children(func() {
+				if index > 0 {
+					kit.DashedRule(c, pal)
+				}
+				row := ui.Row(c).Key("provider-fallback:" + provider.Name).AlignItems(ui.Center).Gap(8).Padding(8, 14)
+				if row.Hovered() {
+					row.Background(pal.Hover.Alpha(0.55))
+				}
+				row.Children(func() {
 					ui.Icon(c, icons.IconCpu).FontSize(15).TextColor(pal.T.Accent)
 					ui.Column(c).Gap(2).Grow(1).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -204,21 +210,21 @@ func (p *Panel) fallbackPane(h host.Base, c *ui.Context, pal kit.Palette) {
 						ui.Text(c, desc).FontSize(10).TextColor(pal.T.TextMuted).SingleLine()
 					})
 					if caps.Catalog {
-						test := ui.Button(c.Key("provider-fallback-test:"+provider.Name), i18n.T("测试连接"))
+						test := kit.PillButtonE(c, pal, "provider-fallback-test:"+provider.Name, i18n.T("测试连接"))
 						test.Label(i18n.T("测试供应商 ") + provider.Name + i18n.T(" 的连接")).Disabled(p.Testing)
 						if test.Clicked() {
 							p.TestByName(h, provider.Name)
 						}
 					}
 					if caps.Settings {
-						setKey := ui.Button(c.Key("provider-fallback-key:"+provider.Name), i18n.T("设置密钥"))
+						setKey := kit.PillButtonE(c, pal, "provider-fallback-key:"+provider.Name, i18n.T("设置密钥"))
 						setKey.Label(i18n.Tf("设置供应商密钥：%s", provider.Name))
 						if setKey.Clicked() {
 							p.OpenFallbackKey(provider.Name)
 						}
 					}
 					if caps.Settings && !provider.IsDefault {
-						setDefault := ui.Button(c.Key("provider-fallback-default:"+provider.Name), i18n.T("设为默认"))
+						setDefault := kit.PillButtonE(c, pal, "provider-fallback-default:"+provider.Name, i18n.T("设为默认"))
 						setDefault.Label(i18n.T("将 ") + provider.Name + i18n.T(" 设为默认供应商"))
 						if setDefault.Clicked() {
 							p.SetDefault(h, provider.Name)
@@ -252,7 +258,7 @@ func (p *Panel) catalogColumn(c *ui.Context, pal kit.Palette) {
 		ui.TextInput(c.Key("provider-catalog-search"), &p.Search).
 			Placeholder(i18n.T("搜索供应商…")).
 			FontSize(11.5).Height(30).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 			Label(i18n.T("搜索供应商"))
 		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 			p.scopeButton(c, pal, "provider-scope-configured", "已配置", ScopeConfigured)
@@ -274,7 +280,7 @@ func (p *Panel) catalogColumn(c *ui.Context, pal kit.Palette) {
 				})
 			})
 		}
-		add := ui.Button(c.Key("provider-add"), i18n.T("新建供应商"))
+		add := kit.PillButtonE(c, pal, "provider-add", i18n.T("新建供应商"))
 		add.Label(i18n.T("新建供应商")).Tooltip(i18n.T("在编辑器中创建新的供应商配置"))
 		add.Disabled(p.Saving || p.Deleting)
 		if add.Clicked() {
@@ -313,7 +319,7 @@ func (p *Panel) catalogRow(c *ui.Context, pal kit.Palette, config ConfigView) {
 	} else if b.Hovered() {
 		b.Background(pal.Hover)
 	} else {
-		b.Background(pal.T.Background)
+		b.Background(kit.FieldTint(pal))
 	}
 	b.Children(func() {
 		color := pal.T.TextMuted
@@ -400,13 +406,13 @@ func (p *Panel) editorHeader(h host.Base, c *ui.Context, pal kit.Palette) {
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-			test := ui.Button(c.Key("provider-test"), i18n.T("测试连接"))
+			test := kit.PillButtonE(c, pal, "provider-test", i18n.T("测试连接"))
 			test.Label(i18n.T("测试供应商 ") + draft.ID + i18n.T(" 的连接")).Tooltip(i18n.T("发送一次最小请求，不会显示密钥"))
 			test.Disabled(isNew || p.Testing || p.Saving || p.Deleting)
 			if test.Clicked() {
 				p.TestDraft(h)
 			}
-			save := ui.PrimaryButton(c.Key("provider-save"), i18n.T("保存供应商"))
+			save := kit.DarkButtonE(c, pal, "provider-save", i18n.T("保存供应商"))
 			save.Label(i18n.T("保存供应商 ") + draft.ID)
 			save.Disabled(p.Saving || p.Testing || p.Deleting)
 			if save.Clicked() {
@@ -424,7 +430,7 @@ func (p *Panel) connectionTab(c *ui.Context, pal kit.Palette) {
 		ui.Column(c).Gap(3).Children(func() {
 			ui.Text(c, i18n.T("供应商 ID")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 			id := ui.TextInput(c.Key("provider-id"), &draft.ID).FontSize(12).Height(32).Padding(0, 8).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T("供应商 ID"))
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("供应商 ID"))
 			id.Disabled(!canRename)
 			if !canRename {
 				ui.Text(c, i18n.T("内置预置 ID 不可重命名；保存后会创建全局覆盖配置。")).FontSize(9.5).TextColor(pal.T.TextMuted)
@@ -438,7 +444,7 @@ func (p *Panel) connectionTab(c *ui.Context, pal kit.Palette) {
 				options = []string{"openai-chat"}
 			}
 			ui.Select(c.Key("provider-api"), &draft.API, options).FontSize(12).Height(32).Padding(0, 8).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T("API 类型"))
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("API 类型"))
 		})
 		p.labeledInput(c, pal, "provider-base-url", "Base URL", &draft.BaseURL)
 		ui.Column(c).Gap(3).Children(func() {
@@ -459,7 +465,7 @@ func (p *Panel) connectionTab(c *ui.Context, pal kit.Palette) {
 			}
 			key := ui.TextInput(c.Key("provider-api-key"), &p.Secret.APIKey).Password().
 				FontSize(12).Height(32).Padding(0, 8).Placeholder(placeholder).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T("API 密钥（只写）"))
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("API 密钥（只写）"))
 			key.OnChange(func() {
 				if strings.TrimSpace(p.Secret.APIKey) != "" {
 					p.Secret.ClearKey = false
@@ -476,7 +482,7 @@ func (p *Panel) labeledInput(c *ui.Context, pal kit.Palette, key, label string, 
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(label)
 	})
 }
 
@@ -484,12 +490,12 @@ func (p *Panel) modelsTab(h host.Base, c *ui.Context, pal kit.Palette) {
 	draft := p.Draft
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, i18n.T("模型目录")).FontSize(12).FontWeight(650).TextColor(pal.T.Text).Grow(1)
-		add := ui.Button(c.Key("provider-add-model"), i18n.T("添加模型"))
+		add := kit.PillButtonE(c, pal, "provider-add-model", i18n.T("添加模型"))
 		add.Label(i18n.T("添加模型"))
 		if add.Clicked() {
 			draft.Models = append(draft.Models, ModelDefaultsFor(p.Catalog))
 		}
-		discover := ui.Button(c.Key("provider-discover"), i18n.T("发现模型"))
+		discover := kit.PillButtonE(c, pal, "provider-discover", i18n.T("发现模型"))
 		discover.Label(i18n.T("从供应商发现模型")).Tooltip(i18n.T("调用 providers/discover，结果需确认后才会加入"))
 		discover.Disabled(p.Discovering || p.Saving)
 		if discover.Clicked() {
@@ -513,11 +519,11 @@ func (p *Panel) modelRow(c *ui.Context, pal kit.Palette, index int) {
 		return
 	}
 	model := &draft.Models[index]
-	ui.Column(c).Padding(9).Radius(9).Background(pal.T.Background).
+	ui.Column(c).Padding(9).Radius(9).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, i18n.Tf("模型 %d", index+1)).FontSize(10.5).FontWeight(650).TextColor(pal.T.TextMuted).Grow(1)
-			remove := ui.Button(c.Key(fmt.Sprintf("provider-remove-model:%d", index)), i18n.T("移除模型"))
+			remove := kit.PillButtonE(c, pal, fmt.Sprintf("provider-remove-model:%d", index), i18n.T("移除模型"))
 			remove.Label(i18n.T("移除模型 ") + model.ID)
 			if remove.Clicked() {
 				draft.Models = append(draft.Models[:index], draft.Models[index+1:]...)
@@ -541,7 +547,7 @@ func (p *Panel) advancedTab(c *ui.Context, pal kit.Palette) {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Icon(c, icons.IconAlert).FontSize(14).TextColor(pal.T.Danger)
 					ui.Text(c, i18n.T("危险区域")).FontSize(11.5).FontWeight(650).TextColor(pal.T.Danger).Grow(1)
-					remove := ui.Button(c.Key("provider-remove-override"), i18n.T("重置 / 移除"))
+					remove := kit.PillButtonE(c, pal, "provider-remove-override", i18n.T("重置 / 移除"))
 					remove.Label(i18n.T("重置或移除供应商 ") + draft.ID)
 					remove.Disabled(draft.IsDefault || p.Deleting)
 					if remove.Clicked() {
@@ -592,7 +598,7 @@ func (p *Panel) Dialogs(h host.Base, c *ui.Context, pal kit.Palette) {
 func (p *Panel) fallbackKeyDialog(h host.Base, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "provider-fallback-key", &p.FallbackKeyOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(430).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -605,20 +611,20 @@ func (p *Panel) fallbackKeyDialog(h host.Base, c *ui.Context, pal kit.Palette) {
 			key := ui.TextInput(c.Key("provider-fallback-key-input"), &p.FallbackKeyValue).
 				Password().FontSize(12).Height(32).Padding(0, 8).
 				Placeholder(i18n.T("输入新密钥；留空保持不变")).
-				Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+				Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 				Label(i18n.T("API 密钥（只写）"))
 			key.Disabled(p.FallbackKeySaving)
 			if p.FallbackKeyErr != "" {
 				ui.Text(c, i18n.T(p.FallbackKeyErr)).FontSize(10.5).TextColor(pal.T.Danger).Selectable()
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("provider-fallback-key-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "provider-fallback-key-cancel", i18n.T("取消"))
 				cancel.Disabled(p.FallbackKeySaving)
 				if cancel.Clicked() && !p.FallbackKeySaving {
 					p.CloseFallbackKey()
 				}
 				ui.Spacer(c)
-				save := ui.PrimaryButton(c.Key("provider-fallback-key-save"), i18n.T("保存"))
+				save := kit.DarkButtonE(c, pal, "provider-fallback-key-save", i18n.T("保存"))
 				save.Disabled(p.FallbackKeySaving)
 				if save.Clicked() && !p.FallbackKeySaving {
 					p.SaveFallbackKey(h)
@@ -635,7 +641,7 @@ func (p *Panel) deleteDialog(h host.Base, c *ui.Context, pal kit.Palette) {
 	draft := p.Draft
 	dialog := kit.Dialog(c, "provider-delete", &p.PendingDelete, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(430).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -650,12 +656,12 @@ func (p *Panel) deleteDialog(h host.Base, c *ui.Context, pal kit.Palette) {
 				FontSize(11.5).TextColor(pal.T.TextMuted).Selectable()
 			ui.Text(c, i18n.T("此操作不会发送或显示任何 API 密钥。")).FontSize(10).TextColor(pal.T.TextMuted)
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("provider-delete-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "provider-delete-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消重置或移除供应商"))
 				if cancel.Clicked() {
 					p.CancelDelete()
 				}
-				confirm := ui.Button(c.Key("provider-delete-confirm"), i18n.T("确认移除"))
+				confirm := kit.PillButtonE(c, pal, "provider-delete-confirm", i18n.T("确认移除"))
 				confirm.Label(i18n.T("确认重置或移除供应商"))
 				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 				confirm.Disabled(draft == nil || draft.IsDefault)
@@ -673,7 +679,7 @@ func (p *Panel) deleteDialog(h host.Base, c *ui.Context, pal kit.Palette) {
 func (p *Panel) discoverDialog(c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "provider-discover", &p.DiscoverOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(560).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(560).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -722,12 +728,12 @@ func (p *Panel) discoverDialog(c *ui.Context, pal kit.Palette) {
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
 				ui.Text(c, i18n.Tf("已选择 %d 个", selectedCount)).FontSize(10.5).TextColor(pal.T.TextMuted).Grow(1)
-				cancel := ui.Button(c.Key("provider-discover-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "provider-discover-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消添加发现的模型"))
 				if cancel.Clicked() {
 					p.CloseDiscover()
 				}
-				add := ui.PrimaryButton(c.Key("provider-discover-add"), i18n.T("添加选中模型"))
+				add := kit.DarkButtonE(c, pal, "provider-discover-add", i18n.T("添加选中模型"))
 				add.Label(i18n.T("添加选中的发现模型"))
 				add.Disabled(selectedCount == 0)
 				if add.Clicked() && selectedCount > 0 {

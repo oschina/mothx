@@ -70,15 +70,18 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 					ui.Text(c, i18n.T("新增 stdio、http 或 sse 服务器后保存即可生效。")).FontSize(10.5).TextColor(pal.T.TextMuted)
 				})
 			} else {
-				ui.Column(c).Gap(6).Children(func() {
+				ui.Column(c).Children(func() {
 					for index := range p.Servers {
 						index := index
+						if index > 0 {
+							kit.DashedRule(c, pal)
+						}
 						p.ServerRow(c, pal, index)
 					}
 				})
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				add := ui.PrimaryButton(c.Key("mcp-add"), i18n.T("新增服务器"))
+				add := kit.DarkButtonE(c, pal, "mcp-add", i18n.T("新增服务器"))
 				add.Label(i18n.T("新增 MCP 服务器")).Tooltip(i18n.T("打开原生 MCP 服务器编辑对话框"))
 				add.Disabled(p.Saving || p.Deleting)
 				if add.Clicked() && !p.Saving && !p.Deleting {
@@ -98,7 +101,7 @@ func (p *Panel) ErrCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("mcp-retry"), i18n.T("重试")).Label(i18n.T("重试加载 MCP 服务器")).Clicked() {
+			if kit.PillButtonE(c, pal, "mcp-retry", i18n.T("重试")).Label(i18n.T("重试加载 MCP 服务器")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}
@@ -130,34 +133,42 @@ func (p *Panel) ServerRow(c *ui.Context, pal kit.Palette, index int) {
 	}
 	server := p.Servers[index]
 	enabled := ServerEnabled(server)
-	ui.Column(c).Padding(9).Radius(9).Background(pal.T.Background).
-		Border(1, pal.T.Border).Gap(7).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			color := pal.T.TextMuted
-			if enabled {
-				color = pal.T.Accent
-			}
-			ui.Icon(c, icons.IconGlobe).FontSize(15).TextColor(color)
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-					ui.Text(c, server.Name).FontSize(12).FontWeight(650).TextColor(pal.T.Text).SingleLine()
-					kit.Badge(c, pal, ServerType(server))
-					if enabled {
-						kit.Badge(c, pal, "已启用")
-					} else {
-						kit.Badge(c, pal, "已停用")
-					}
-				})
-				ui.Text(c, ServerDescription(server)).FontSize(9.5).
-					TextColor(pal.T.TextMuted).SingleLine()
+	// 行列表形态：图标芯片 + 信息列 + 行尾 26 高小胶囊操作，替代旧的嵌套小卡片。
+	row := ui.Row(c).Key("mcp-server:" + server.Name).Padding(10, 14).Gap(10).AlignItems(ui.Center)
+	if row.Hovered() {
+		row.Background(pal.Hover.Alpha(0.55))
+	}
+	row.Children(func() {
+		chip := pal.Chip
+		color := pal.T.TextMuted
+		if enabled {
+			color = pal.T.Accent
+		}
+		ui.Box(c).Width(30).Height(30).Radius(8).Background(chip).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icons.IconGlobe).FontSize(14).TextColor(color)
+		})
+		ui.Column(c).Gap(2).Grow(1).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+				ui.Text(c, server.Name).FontSize(12.5).FontWeight(650).TextColor(pal.T.Text).SingleLine()
+				kit.Badge(c, pal, ServerType(server))
+				if enabled {
+					kit.Badge(c, pal, "已启用")
+				} else {
+					kit.Badge(c, pal, "已停用")
+				}
 			})
-			edit := ui.Button(c.Key(fmt.Sprintf("mcp-edit:%d", index)), i18n.T("编辑"))
+			ui.Text(c, ServerDescription(server)).FontSize(10.5).
+				TextColor(pal.T.TextMuted).SingleLine()
+		})
+		ui.Row(c).Gap(6).Children(func() {
+			edit := kit.SmallPillButtonE(c, pal, fmt.Sprintf("mcp-edit:%d", index), "编辑", false)
 			edit.Label(i18n.T("编辑 MCP 服务器 ") + server.Name)
 			edit.Disabled(p.Saving || p.Deleting)
 			if edit.Clicked() && !p.Saving && !p.Deleting {
 				p.OpenEditDraft(index)
 			}
-			remove := ui.Button(c.Key(fmt.Sprintf("mcp-delete:%d", index)), i18n.T("删除"))
+			remove := kit.SmallPillButtonE(c, pal, fmt.Sprintf("mcp-delete:%d", index), "删除", true)
 			remove.Label(i18n.T("删除 MCP 服务器 ") + server.Name)
 			remove.Disabled(p.Saving || p.Deleting)
 			if remove.Clicked() && !p.Saving && !p.Deleting {
@@ -208,7 +219,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "mcp-delete", &p.PendingDelete, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(430).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -222,12 +233,12 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.Tf("将从全局配置中删除 %q。保存会完整替换服务器列表，其余服务器保持不变。", name)).
 				FontSize(11.5).TextColor(pal.T.TextMuted).Selectable()
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("mcp-delete-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "mcp-delete-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消删除 MCP 服务器"))
 				if cancel.Clicked() {
 					p.CancelDelete()
 				}
-				confirm := ui.Button(c.Key("mcp-delete-confirm"), i18n.T("确认删除"))
+				confirm := kit.PillButtonE(c, pal, "mcp-delete-confirm", i18n.T("确认删除"))
 				confirm.Label(i18n.T("确认删除 MCP 服务器"))
 				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 				confirm.Disabled(p.Deleting || name == "")
@@ -245,7 +256,7 @@ func (p *Panel) DeleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 func (p *Panel) EditorDialog(h Host, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "mcp-editor", &p.EditorOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(620).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(620).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -265,7 +276,7 @@ func (p *Panel) EditorDialog(h Host, c *ui.Context, pal kit.Palette) {
 						ui.Text(c, i18n.T("类型")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 						ui.Select(c.Key("mcp-type"), &p.Draft.Type, mcpServerTypes).
 							FontSize(12).Height(32).Padding(0, 8).
-							Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+							Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 							Label(i18n.T("MCP 传输类型"))
 					})
 					ui.Checkbox(c, &p.Draft.Enabled, i18n.T("启用该服务器")).FontSize(11.5)
@@ -286,12 +297,12 @@ func (p *Panel) EditorDialog(h Host, c *ui.Context, pal kit.Palette) {
 				ui.Text(c, i18n.T(p.DialogErr)).FontSize(10.5).TextColor(pal.T.Danger).Selectable()
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("mcp-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "mcp-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消编辑 MCP 服务器"))
 				if cancel.Clicked() {
 					p.CloseEditor()
 				}
-				save := ui.PrimaryButton(c.Key("mcp-save"), i18n.T("保存"))
+				save := kit.DarkButtonE(c, pal, "mcp-save", i18n.T("保存"))
 				save.Label(i18n.T("保存 MCP 服务器"))
 				save.Disabled(p.Saving)
 				if save.Clicked() && !p.Saving {
@@ -309,7 +320,7 @@ func (p *Panel) LabeledInput(c *ui.Context, pal kit.Palette, key, label string, 
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
 	})
 }
 
@@ -317,7 +328,7 @@ func (p *Panel) PairEditor(c *ui.Context, pal kit.Palette, kind, label, addLabel
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted).Grow(1)
-			add := ui.Button(c.Key("mcp-add-"+kind), i18n.T(addLabel))
+			add := kit.PillButtonE(c, pal, "mcp-add-"+kind, i18n.T(addLabel))
 			add.Label(i18n.T(addLabel))
 			if add.Clicked() {
 				p.AddPair(kind)
@@ -333,13 +344,13 @@ func (p *Panel) PairEditor(c *ui.Context, pal kit.Palette, kind, label, addLabel
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.TextInput(c.Key(fmt.Sprintf("mcp-%s-name:%d", kind, index)), &entry.Name).
 					Placeholder(i18n.T("名称")).FontSize(11.5).Height(30).Padding(0, 8).
-					Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Grow(1).
+					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Grow(1).
 					Label(i18n.T(label) + " " + i18n.T("名称"))
 				ui.TextInput(c.Key(fmt.Sprintf("mcp-%s-value:%d", kind, index)), &entry.Value).
 					Placeholder(i18n.T("值")).FontSize(11.5).Height(30).Padding(0, 8).
-					Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Grow(1).
+					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Grow(1).
 					Label(i18n.T(label) + " " + i18n.T("值"))
-				remove := ui.Button(c.Key(fmt.Sprintf("mcp-%s-remove:%d", kind, index)), i18n.T("移除"))
+				remove := kit.PillButtonE(c, pal, fmt.Sprintf("mcp-%s-remove:%d", kind, index), i18n.T("移除"))
 				remove.Label(i18n.T("移除") + " " + i18n.T(label))
 				if remove.Clicked() {
 					p.RemovePair(kind, index)

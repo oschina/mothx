@@ -1,0 +1,287 @@
+package desktop
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func taskMonitorTestApp(t *testing.T) *nativeApp {
+	t.Helper()
+	a := testApp()
+	a.themeSet = true
+	a.taskMonitor = true
+	a.currentSession = "s1"
+	a.cwd = "/work/alpha"
+	a.mode = "yolo"
+	a.modelLabel = "gpt-5"
+	a.setFeatures(map[string]bool{
+		"subagentPanel":  true,
+		"manageSkills":   true,
+		"manageMcp":      true,
+		"attachmentList": true,
+	})
+	a.messages = []*chatMessage{
+		{ID: "t1", Kind: messageTool, ToolID: "t1", ToolKind: "execute", ToolTitle: "bash: mvn test", ToolStatus: "completed"},
+		{ID: "t2", Kind: messageTool, ToolID: "t2", ToolKind: "execute", ToolTitle: "bash: git status", ToolStatus: "failed"},
+		{ID: "t3", Kind: messageTool, ToolID: "t3", ToolKind: "other", ToolTitle: "web_fetch: url=https://example.com", ToolStatus: "completed", ToolInput: map[string]any{"url": "https://example.com"}},
+		{ID: "t4", Kind: messageTool, ToolID: "t4", ToolKind: "read", ToolTitle: "read: path=/work/alpha/a.go", ToolStatus: "completed"},
+		{ID: "t5", Kind: messageTool, ToolID: "t5", ToolKind: "edit", ToolTitle: "edit: path=/work/alpha/notes.md", ToolStatus: "completed", ToolLocations: []string{"/work/alpha/notes.md"}},
+		{ID: "a1", Kind: messageArtifact, ArtifactID: "a1", Filename: "report.md", MediaType: "text/markdown", ArtifactSize: 2048},
+	}
+	a.subagentRosters = map[string][]subagentInfoView{
+		"s1": {{AgentID: "ag1", MemberDisplayName: "Explorer", MemberRole: "search", Status: "completed"}},
+	}
+	a.taskMonitorCatalogs = taskMonitorCatalogs{
+		SessionID: "s1",
+		Skills:    []taskMonitorSkill{{Name: "java-architect-standards"}},
+		Servers:   []taskMonitorServer{{Name: "knowledge"}},
+		Sources:   []taskMonitorSource{{AttachmentID: "at1", Filename: "image.png", MediaType: "image/png", Size: 1024}},
+		Effects:   []taskMonitorEffect{{Path: "out/shell-generated.docx", Change: "added", Size: 4, RunID: "run-1"}},
+	}
+	return a
+}
+
+func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	for _, want := range []string{
+		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
+		"技能与 MCP", "java-architect-standards", "knowledge", "产出", "report.md",
+		"网页查阅", "https://example.com", "来源", "image.png",
+	} {
+		if !textPresent(tt, want) {
+			t.Fatalf("task monitor missing %q: %q", want, tt.Texts())
+		}
+	}
+}
+
+func TestTaskMonitorProjectionsFilterCanonicalKinds(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	if procs := a.taskMonitorProcesses(); len(procs) != 2 {
+		t.Fatalf("execute tool calls projected as processes: got %d, want 2", len(procs))
+	}
+	webs := a.taskMonitorWebPages()
+	if len(webs) != 1 || taskMonitorWebTarget(webs[0]) != "https://example.com" {
+		t.Fatalf("web projection: got %d entries, target %q", len(webs), taskMonitorWebTarget(webs[0]))
+	}
+	if arts := a.taskMonitorArtifacts(); len(arts) != 1 || arts[0].Filename != "report.md" {
+		t.Fatalf("artifact projection: got %d entries", len(arts))
+	}
+	if agents := a.taskMonitorSubagents(); len(agents) != 1 || agents[0].AgentID != "ag1" {
+		t.Fatalf("subagent roster projection: got %d entries", len(agents))
+	}
+	changes := a.taskMonitorFileChanges()
+	if len(changes) != 1 || changes[0].Path != "/work/alpha/notes.md" {
+		t.Fatalf("file-change projection: got %+v", changes)
+	}
+}
+
+func TestTaskMonitorOutputsSplitArtifactsAndFileChanges(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	for _, want := range []string{"制品", "文件变更", "notes.md", "shell-generated.docx", "新增文件"} {
+		if !textPresent(tt, want) {
+			t.Fatalf("outputs section missing %q: %q", want, tt.Texts())
+		}
+	}
+	files := a.taskMonitorOutputFiles()
+	if len(files) != 2 {
+		t.Fatalf("ledger + live tool merge: got %d files, want 2: %+v", len(files), files)
+	}
+}
+
+func TestTaskMonitorSubagentRowFromCanonicalEvent(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.subagentRosters = nil
+	a.handleSessionEvent(sessionEvent{
+		Event:             "subagent",
+		SessionID:         "s1",
+		AgentID:           "ag9",
+		MemberDisplayName: "Reviewer",
+		MemberRole:        "critic",
+		Status:            "started",
+	})
+	if agents := a.taskMonitorSubagents(); len(agents) != 1 || agents[0].AgentID != "ag9" {
+		t.Fatalf("canonical subagent event did not reach the monitor roster: %+v", agents)
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "Reviewer · critic") {
+		t.Fatalf("monitor missing subagent row: %q", tt.Texts())
+	}
+	if err := tt.Click("Reviewer · critic"); err != nil {
+		t.Fatalf("open subagent panel from monitor row: %v", err)
+	}
+	if !a.subagent.Open || a.subagent.Selected != "ag9" {
+		t.Fatalf("monitor row did not open the canonical subagent panel: %+v", a.subagent)
+	}
+}
+
+func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.prefsPath = filepath.Join(t.TempDir(), "native-preferences.json")
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "环境信息") {
+		t.Fatalf("dock sections missing while open: %q", tt.Texts())
+	}
+	if err := tt.Click("隐藏任务监控"); err != nil {
+		t.Fatalf("hide dock: %v", err)
+	}
+	tt.Frame()
+	if a.taskMonitor {
+		t.Fatal("toggle did not close the dock")
+	}
+	if tt.HasText("环境信息") {
+		t.Fatalf("dock sections still rendered after hide: %q", tt.Texts())
+	}
+	prefs, ok := loadNativePreferences(a.prefsPath)
+	if !ok || prefs.TaskMonitorVisible == nil || *prefs.TaskMonitorVisible {
+		t.Fatalf("hidden dock not persisted: %+v", prefs)
+	}
+	restored := testApp()
+	restored.applyNativePreferences(prefs)
+	if restored.taskMonitor {
+		t.Fatal("preference did not restore the hidden dock")
+	}
+	if err := tt.Click("任务监控"); err != nil {
+		t.Fatalf("reopen dock from title bar: %v", err)
+	}
+	tt.Frame()
+	if !a.taskMonitor || !textPresent(tt, "环境信息") {
+		t.Fatalf("title bar toggle did not reopen the dock: %q", tt.Texts())
+	}
+}
+
+func TestSettingsAppearanceLivePreviewRepaintsOnThemeChoice(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.settingsOpen = true
+	a.settingsCategory = "appearance"
+	a.settingsTab = "appearance"
+	tt := ui.NewTester(a.view, 1180, 760)
+	for _, want := range []string{"实时预览", "随选择即时更新", "主题", "浅色"} {
+		if !textPresent(tt, want) {
+			t.Fatalf("appearance bento missing %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("深色"); err != nil {
+		t.Fatalf("choose dark theme: %v", err)
+	}
+	tt.Frame()
+	if !a.dark {
+		t.Fatal("theme choice did not repaint the shell")
+	}
+	if !textPresent(tt, "实时预览") {
+		t.Fatalf("live preview disappeared after theme switch: %q", tt.Texts())
+	}
+}
+
+func TestSettingsAppearanceEnglishHasNoChinese(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.settingsOpen = true
+	a.settingsCategory = "appearance"
+	a.settingsTab = "appearance"
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := a.applyTheme(c)
+		a.settingsPage(c, p)
+	}, 1180, 760)
+	assertNoChineseUI(t, "settings appearance", tt.Texts())
+}
+
+func TestTaskMonitorEnglishHasNoChinese(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := a.applyTheme(c)
+		a.taskMonitorView(c, p)
+	}, 320, 760)
+	assertNoChineseUI(t, "task monitor", tt.Texts())
+	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Outputs", "Web pages", "Sources"} {
+		if !textPresent(tt, want) {
+			t.Fatalf("English task monitor missing %q: %q", want, tt.Texts())
+		}
+	}
+}
+
+func TestTaskMonitorConversationDigestHoverCard(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.messages = []*chatMessage{
+		{ID: "u1", Kind: messageUser, Text: "帮我看一下回调 JSON", Done: true},
+		{ID: "a1", Kind: messageAssistant, Text: "回调JSON证实UMS不回传原值，方案A排除。", Done: true},
+		{ID: "u2", Kind: messageUser, Text: "再跑一次测试", Done: true},
+		{ID: "a2", Kind: messageAssistant, Text: "测试通过，生成报告在 notes.md", Done: true},
+	}
+	turns := a.conversationDigest(3)
+	if len(turns) != 2 || turns[1].User == "" || turns[1].Assistant == "" {
+		t.Fatalf("digest pairing wrong: %+v", turns)
+	}
+	// 每轮携带该轮用户消息锚点；点击摘要轮应定位到该轮开始而非会话顶部。
+	if turns[1].UserID != "u2" {
+		t.Fatalf("digest anchor wrong: %+v", turns[1])
+	}
+	if !a.jumpToDigestTurn("u1") || !a.jumpToDigestTurn("u2") {
+		t.Fatal("digest jump anchor not found in transcript")
+	}
+	if a.jumpToDigestTurn("missing") {
+		t.Fatal("unknown anchor must not jump")
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !textPresent(tt, "对话摘要") || !textPresent(tt, "悬停展开") {
+		t.Fatalf("digest card missing: %q", tt.Texts())
+	}
+	if !textPresent(tt, "测试通过，生成报告在 notes.md") {
+		t.Fatalf("collapsed digest missing latest AI line: %q", tt.Texts())
+	}
+}
+
+func TestConversationUserPipsOrderingAndCap(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.messages = nil
+	for i := 0; i < 16; i++ {
+		a.messages = append(a.messages,
+			&chatMessage{ID: fmt.Sprintf("u%d", i), Kind: messageUser, Text: fmt.Sprintf("问题 %d", i), Done: true},
+			&chatMessage{ID: fmt.Sprintf("a%d", i), Kind: messageAssistant, Text: fmt.Sprintf("回答 %d", i), Done: true},
+		)
+	}
+	pips := a.conversationUserPips(12)
+	if len(pips) != 12 || pips[0].UserID != "u4" || pips[11].UserID != "u15" {
+		t.Fatalf("pip cap/order wrong: len=%d first=%s last=%s", len(pips), pips[0].UserID, pips[len(pips)-1].UserID)
+	}
+	if pips[0].User == "" || pips[0].Assistant != "" {
+		t.Fatalf("pips must carry only my prompt content: %+v", pips[0])
+	}
+	if got := a.conversationUserPips(3); len(got) != 3 || got[2].UserID != "u15" {
+		t.Fatalf("pip limit wrong: %+v", got)
+	}
+}
+
+func TestSettingsStatsNewUIRendersKPIsShareRingAndBreakdown(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.settingsOpen = true
+	a.settingsCategory = "system"
+	a.settingsTab = "stats"
+	a.setFeatures(map[string]bool{"manageStats": true})
+	a.stats.Loaded = true
+	a.stats.Days = 7
+	a.stats.Group = "day"
+	a.stats.Summary = statsSummaryView{Sessions: 12, Runs: 48, Tokens: statsTokensView{Input: 900000, Output: 300000}, Cost: 0.12}
+	points := make([]statsPointView, 0, 7)
+	for i := 0; i < 7; i++ {
+		runs := 4 + i
+		points = append(points, statsPointView{Date: fmt.Sprintf("12-0%d", i+1), Runs: runs, Tokens: int64(runs) * 24000})
+	}
+	a.stats.Points = points
+	tt := ui.NewTester(a.view, 1180, 900)
+	for _, want := range []string{"Tokens 构成", "较前半段", "明细", "运行趋势", "统计窗口"} {
+		if !textPresent(tt, want) {
+			t.Fatalf("stats new UI missing %q: %q", want, tt.Texts())
+		}
+	}
+}

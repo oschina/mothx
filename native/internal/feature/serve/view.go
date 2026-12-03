@@ -139,7 +139,7 @@ func (p *Panel) textInput(c *ui.Context, pal kit.Palette, key, label, placeholde
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
 		if placeholder != "" {
 			input.Placeholder(i18n.T(placeholder))
 		}
@@ -151,7 +151,7 @@ func (p *Panel) selectField(c *ui.Context, pal kit.Palette, key, label string, o
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		selectEl := ui.Select(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
 		selectEl.Disabled(disabled)
 	})
 }
@@ -167,14 +167,14 @@ func (p *Panel) saveRow(h host.Base, c *ui.Context, pal kit.Palette, busy bool) 
 			kit.StatusPill(c, pal, "running")
 			ui.Text(c, i18n.T("保存中…")).FontSize(10.5).TextColor(pal.T.TextMuted)
 		}
-		reload := ui.Button(c.Key("serve-reload"), i18n.T("重新加载"))
+		reload := kit.PillButtonE(c, pal, "serve-reload", i18n.T("重新加载"))
 		reload.Label(i18n.T("重新加载 Serve 配置"))
 		reload.Disabled(busy)
 		if reload.Clicked() && !busy {
 			p.Loaded = false
 			p.StartLoad(h)
 		}
-		save := ui.PrimaryButton(c.Key("serve-save"), i18n.T("保存 Serve 配置"))
+		save := kit.DarkButtonE(c, pal, "serve-save", i18n.T("保存 Serve 配置"))
 		save.Label(i18n.T("保存 Serve 配置")).Tooltip(i18n.T("通过 mothx/manage/serve/patch 写入全局 serve.json"))
 		save.Disabled(busy || !p.Loaded)
 		if save.Clicked() && !busy && p.Loaded {
@@ -192,7 +192,7 @@ func (p *Panel) errCard(h host.Base, c *ui.Context, pal kit.Palette, message str
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("serve-retry"), i18n.T("重试")).Label(i18n.T("重试加载 Serve 配置")).Clicked() {
+			if kit.PillButtonE(c, pal, "serve-retry", i18n.T("重试")).Label(i18n.T("重试加载 Serve 配置")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}

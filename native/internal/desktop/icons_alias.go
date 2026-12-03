@@ -27,6 +27,7 @@ var (
 	iconMoon         = icons.IconMoon
 	iconMore         = icons.IconMore
 	iconPanelLeft    = icons.IconPanelLeft
+	iconPanelRight   = icons.IconPanelRight
 	iconPaperclip    = icons.IconPaperclip
 	iconPin          = icons.IconPin
 	iconPlus         = icons.IconPlus

@@ -17,6 +17,10 @@ func testApp() *nativeApp {
 	a := newNativeApp()
 	a.conn = connReady
 	a.win = nil
+	// Geometry fixtures assume the classic sidebar+surface shell; the task
+	// monitor dock ships open in the product but stays closed here so width
+	// assertions keep their original meaning.
+	a.taskMonitor = false
 	return a
 }
 
@@ -656,13 +660,13 @@ func TestSettingsLocalPagesAreReal(t *testing.T) {
 
 	a.setSettingsTab("runtime")
 	tt.Frame()
-	if !tt.HasText("当前解析的运行时") || !tt.HasText("解析来源") {
+	if !tt.HasText("解析的运行时") || !tt.HasText("解析来源") {
 		t.Fatalf("runtime page missing launch-time state: %q", tt.Texts())
 	}
 
 	a.setSettingsTab("about")
 	tt.Frame()
-	if !tt.HasText("关于 MothX Native") || !tt.HasText(a.version()) {
+	if !tt.HasText("关于与致谢") || !tt.HasText(a.version()) {
 		t.Fatalf("about page missing version or connection info: %q", tt.Texts())
 	}
 }

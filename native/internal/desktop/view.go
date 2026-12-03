@@ -59,7 +59,7 @@ func (a *nativeApp) applyTheme(c *ui.Context) palette {
 		t.Success = ui.Hex("#14875a")
 	}
 	c.SetTheme(t)
-	p := palette{T: t}
+	p := palette{T: t, Dark: a.dark}
 	if a.dark {
 		p.Sidebar = ui.Hex("#121318")
 		p.Bubble = ui.Hex("#2a2c34")
@@ -71,6 +71,8 @@ func (a *nativeApp) applyTheme(c *ui.Context) palette {
 		p.ErrorBg = ui.RGBA(255, 107, 107, 0.10)
 		p.WarnBg = ui.RGBA(244, 184, 96, 0.10)
 		p.OkBg = ui.RGBA(90, 209, 154, 0.10)
+		// 设置画布比卡片暗一档，深色下接近近黑，卡片用 Surface 抬高。
+		p.Canvas = ui.Hex("#15161b")
 	} else {
 		p.Sidebar = ui.Hex("#f7f7f9")
 		p.Bubble = ui.Hex("#f1f2f4")
@@ -82,6 +84,8 @@ func (a *nativeApp) applyTheme(c *ui.Context) palette {
 		p.ErrorBg = ui.RGBA(217, 45, 32, 0.07)
 		p.WarnBg = ui.RGBA(199, 119, 0, 0.08)
 		p.OkBg = ui.RGBA(20, 135, 90, 0.08)
+		// 设置画布：带一点蓝调的低一档灰，纯白卡片在其上浮起。
+		p.Canvas = ui.Hex("#eef1f6")
 	}
 	return p
 }
@@ -118,6 +122,7 @@ func (a *nativeApp) view(c *ui.Context) {
 			// sidebar builds, so the surface key is resolved after it.
 			a.syncSurfaceTransition()
 			a.surfaceHost(c, p)
+			a.taskMonitorHost(c, p)
 		})
 	})
 	if a.previewOpen {

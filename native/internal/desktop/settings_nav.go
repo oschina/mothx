@@ -1,10 +1,7 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"sync/atomic"
 
@@ -524,7 +521,7 @@ func (a *nativeApp) settingsCategoryRail(c *ui.Context, p palette) {
 func (a *nativeApp) settingsSectionRail(c *ui.Context, p palette) {
 	currentCat, _ := a.settingsCategoryByID(a.settingsCategory)
 	active := a.activeSettingsSection()
-	ui.Column(c).Width(150).FillHeight().Background(p.T.Background).
+	ui.Column(c).Width(150).FillHeight().Background(p.Canvas).
 		BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border).Padding(8, 6).Children(func() {
 		a.settingsRailHeader(c, p, "条目")
 		ui.Column(c).Gap(3).Children(func() {
@@ -544,21 +541,37 @@ func (a *nativeApp) settingsRailHeader(c *ui.Context, p palette, title string) {
 }
 
 func (a *nativeApp) settingsNavButton(c *ui.Context, p palette, key, label string, icon *ui.SVG, active bool, action func()) {
+	// 导航行按参考语言做成白色小卡片：非激活白底细边，激活为 Accent 淡染+描边。
+	navBg := p.Composer
+	if p.Dark {
+		navBg = p.T.Surface
+	}
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(5, 7).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Start)
+		AlignItems(ui.Center).Justify(ui.Start).Background(navBg).Border(1, p.T.Border)
 	if active {
 		b.Background(p.Active)
+		b.Border(1, p.T.Accent.Alpha(0.55))
 	} else if b.Hovered() {
 		b.Background(p.Hover)
+		b.Border(1, p.T.Accent.Alpha(0.35))
 	}
 	b.Children(func() {
 		color := p.T.TextMuted
 		textColor := p.T.Text
+		chip := p.Chip
+		barFrom, barTo := p.T.Border.Alpha(0), p.T.Border.Alpha(0)
 		if active {
 			color = p.T.Accent
 			textColor = p.T.Accent
+			chip = p.Active
+			barFrom, barTo = p.T.Accent, p.T.AccentHover
 		}
-		ui.Icon(c, icon).FontSize(15).TextColor(color)
+		ui.Box(c).Width(3).Height(16).Radius(2).
+			LinearGradient(ui.LinearGradient{From: barFrom, To: barTo, Angle: 180})
+		ui.Box(c).Width(22).Height(22).Radius(7).Background(chip).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon).FontSize(12).TextColor(color)
+		})
 		ui.Text(c, T(label)).FontSize(11.5).TextColor(textColor).SingleLine().Grow(1)
 	})
 	b.Label(T(label)).Tooltip(T(label))
@@ -569,16 +582,13 @@ func (a *nativeApp) settingsNavButton(c *ui.Context, p palette, key, label strin
 
 func (a *nativeApp) settingsDetailPane(c *ui.Context, p palette) {
 	sec := a.activeSettingsSection()
-	ui.Column(c).Grow(1).FillHeight().Background(p.T.Background).Children(func() {
-		ui.Column(c).Padding(16, 20, 14, 20).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, T(sec.Label)).FontSize(17).FontWeight(650).TextColor(p.T.Text)
-				ui.Text(c, T(sec.Description)).FontSize(11.5).TextColor(p.T.TextMuted).LineHeight(1.4)
-			})
+	ui.Column(c).Grow(1).FillHeight().Background(p.Canvas).Children(func() {
+		ui.Column(c).Padding(16, 20, 14, 20).Gap(2).MaxWidth(860).WidthPercent(96).Margin(0, ui.Auto).Children(func() {
+			ui.Text(c, T(sec.Label)).FontSize(18).FontWeight(700).TextColor(p.T.Text)
+			ui.Text(c, T(sec.Description)).FontSize(11.5).TextColor(p.T.TextMuted).LineHeight(1.45)
 		})
-		ui.Box(c).Height(1).Background(p.T.Border)
 		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(16, 20, 24, 20).Gap(14).Children(func() {
+			ui.Column(c).Padding(16, 20, 24, 20).Gap(18).MaxWidth(860).WidthPercent(96).Margin(0, ui.Auto).Children(func() {
 				switch sec.ID {
 				case "application":
 					a.settingsApplicationPane(c, p)
@@ -638,140 +648,156 @@ func (a *nativeApp) settingsManagedPane(c *ui.Context, p palette, sec settingsSe
 
 func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 	a.settingsCard(c, p, "语言", "切换 Native 界面语言；选择由 shell 保存，重启后保持。", func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			a.appearanceLanguageButton(c, p, "appearance-lang-zh", "中文", "zh")
-			a.appearanceLanguageButton(c, p, "appearance-lang-en", "English", "en")
+		groupRows(c, p, func() {
+			settingRow(c, p, iconGlobe, "界面语言", "", func() {
+				ui.Row(c).Gap(6).Children(func() {
+					a.appearanceLanguageButton(c, p, "appearance-lang-zh", "中文", "zh")
+					a.appearanceLanguageButton(c, p, "appearance-lang-en", "English", "en")
+				})
+			})
 		})
 	})
 	a.settingsCard(c, p, "主题", "跟随系统或固定深色/浅色；选择会写入本机 Native 外观偏好，重启后保持。", func() {
-		ui.Column(c).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				switch a.themeMode {
-				case "light":
-					ui.Icon(c, iconSun).FontSize(16).TextColor(p.T.Accent)
-				case "dark":
-					ui.Icon(c, iconMoon).FontSize(16).TextColor(p.T.Accent)
-				default:
-					ui.Icon(c, iconSettings).FontSize(16).TextColor(p.T.Accent)
-				}
-				label := "跟随系统"
-				switch a.themeMode {
-				case "light":
-					label = "浅色"
-				case "dark":
-					label = "深色"
-				}
-				ui.Text(c, T(label)).FontSize(12).TextColor(p.T.Text).Grow(1)
+		groupRows(c, p, func() {
+			settingRow(c, p, iconSun, "主题模式", "", func() {
+				ui.Row(c).Gap(6).Children(func() {
+					a.appearanceThemeModeButton(c, p, "appearance-system", "跟随系统", "system")
+					a.appearanceThemeModeButton(c, p, "appearance-dark", "深色", "dark")
+					a.appearanceThemeModeButton(c, p, "appearance-light", "浅色", "light")
+				})
 			})
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				a.appearanceThemeModeButton(c, p, "appearance-system", "跟随系统", "system")
-				a.appearanceThemeModeButton(c, p, "appearance-dark", "深色", "dark")
-				a.appearanceThemeModeButton(c, p, "appearance-light", "浅色", "light")
+		})
+	})
+	a.settingsCard(c, p, "实时预览", "随选择即时更新", func() {
+		ui.Row(c).Padding(14).Gap(14).AlignItems(ui.Center).Children(func() {
+			a.settingsLivePreview(c, p)
+			ui.Column(c).Gap(3).Grow(1).Children(func() {
+				ui.Text(c, T("实时预览")).FontSize(12).FontWeight(600).TextColor(p.T.Text)
+				ui.Text(c, T("随选择即时更新")).FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.5)
 			})
 		})
 	})
 	a.settingsCard(c, p, "首页 Logo", "使用自定义图片替换首页默认 MothX 标志。", func() {
-		ui.Column(c).Gap(9).Children(func() {
-			ui.Checkbox(c, &a.home.logoVisible, T("显示首页 Logo")).FontSize(11.5)
-			if a.home.logoPath != "" {
-				a.settingsRuntimeRow(c, p, "Logo 文件", a.home.logoPath)
-			} else {
-				ui.Text(c, T("当前使用默认 MothX 标志。")).FontSize(10.5).TextColor(p.T.TextMuted)
-			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c.Key("appearance-logo-choose"), T("选择图片…")).Clicked() {
-					a.chooseHomeLogo()
-				}
-				if a.home.logoPath != "" {
-					if ui.Button(c.Key("appearance-logo-clear"), T("恢复默认")).Clicked() {
-						a.clearHomeLogo()
-					}
-				}
-			})
-		})
+		logoDesc := T("当前使用默认 MothX 标志。")
+		if a.home.logoPath != "" {
+			logoDesc = a.home.logoPath
+		}
+		groupRows(c, p,
+			func() {
+				settingRow(c, p, iconSpark, "显示首页 Logo", "", func() {
+					ui.Switch(c.Key("appearance-logo-visible"), &a.home.logoVisible)
+				})
+			},
+			func() {
+				settingRow(c, p, iconImage, "Logo 文件", logoDesc, func() {
+					ui.Row(c).Gap(6).Children(func() {
+						pillButton(c, p, "appearance-logo-choose", "选择图片…", func() { a.chooseHomeLogo() })
+						if a.home.logoPath != "" {
+							pillButton(c, p, "appearance-logo-clear", "恢复默认", func() { a.clearHomeLogo() })
+						}
+					})
+				})
+			},
+		)
 	})
 	a.settingsCard(c, p, "首页背景", "背景图可作用于整个应用或仅新会话首页；作用范围与图片一起保存。", func() {
-		ui.Column(c).Gap(9).Children(func() {
-			if a.home.backgroundPath != "" {
-				a.settingsRuntimeRow(c, p, "背景文件", a.home.backgroundPath)
-			} else {
-				ui.Text(c, T("当前没有首页背景图。")).FontSize(10.5).TextColor(p.T.TextMuted)
-			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c.Key("appearance-bg-choose"), T("选择背景…")).Clicked() {
-					a.chooseHomeBackground()
-				}
-				if a.home.backgroundPath != "" {
-					if ui.Button(c.Key("appearance-bg-clear"), T("移除背景")).Clicked() {
-						a.clearHomeBackground()
+		if a.home.backgroundImage != nil {
+			ui.Column(c).Padding(14, 14, 0, 14).Children(func() {
+				ui.Image(c, a.home.backgroundImage).Height(96).Radius(10).Fit(ui.Cover).
+					Border(1, p.T.Border)
+			})
+		}
+		bgDesc := T("当前没有首页背景图。")
+		if a.home.backgroundPath != "" {
+			bgDesc = a.home.backgroundPath
+		}
+		groupRows(c, p,
+			func() {
+				settingRow(c, p, iconImage, "背景文件", bgDesc, func() {
+					ui.Row(c).Gap(6).Children(func() {
+						pillButton(c, p, "appearance-bg-choose", "选择背景…", func() { a.chooseHomeBackground() })
+						if a.home.backgroundPath != "" {
+							pillButton(c, p, "appearance-bg-clear", "移除背景", func() { a.clearHomeBackground() })
+						}
+					})
+				})
+			},
+			func() {
+				settingRow(c, p, iconSliders, "作用范围", "", func() {
+					ui.Row(c).Gap(6).Wrap().Children(func() {
+						for _, option := range []struct{ label, value string }{
+							{"整个应用", "app"}, {"仅首页", "home"},
+						} {
+							option := option
+							a.appearanceChoiceButton(c, p, "bg-scope:"+option.value, option.label, a.home.backgroundScope == option.value, func() {
+								a.home.backgroundScope = option.value
+								a.saveNativePreferences()
+							})
+						}
+					})
+				})
+			},
+			func() {
+				settingRow(c, p, iconSliders, Tf("%s %d%%", T("不透明度"), int(a.home.backgroundOpacity*100)), "", func() {
+					slider := ui.Slider(c, &a.home.backgroundOpacity, 0, 1).Width(180)
+					if slider.Changed() {
+						a.saveNativePreferences()
 					}
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-				ui.Text(c, T("作用范围")).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				for _, option := range []struct{ label, value string }{
-					{"整个应用", "app"}, {"仅首页", "home"},
-				} {
-					option := option
-					a.appearanceChoiceButton(c, p, "bg-scope:"+option.value, option.label, a.home.backgroundScope == option.value, func() {
-						a.home.backgroundScope = option.value
+				})
+			},
+			func() {
+				settingRow(c, p, iconSun, Tf("%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)), "", func() {
+					slider := ui.Slider(c, &a.home.backgroundBrightness, 0, 2).Width(180)
+					if slider.Changed() {
 						a.saveNativePreferences()
-					})
-				}
-			})
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Textf(c, "%s %d%%", T("不透明度"), int(a.home.backgroundOpacity*100)).
-					FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				slider := ui.Slider(c, &a.home.backgroundOpacity, 0, 1).Width(260)
-				if slider.Changed() {
-					a.saveNativePreferences()
-				}
-			})
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Textf(c, "%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)).
-					FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				slider := ui.Slider(c, &a.home.backgroundBrightness, 0, 2).Width(260)
-				if slider.Changed() {
-					a.saveNativePreferences()
-				}
-			})
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Textf(c, "%s %.1f", T("模糊"), a.home.backgroundBlur).
-					FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				slider := ui.Slider(c, &a.home.backgroundBlur, 0, 20).Width(260)
-				if slider.Changed() {
-					a.saveNativePreferences()
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-				ui.Text(c, T("缩放")).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				for _, option := range []struct{ label, value string }{
-					{"覆盖", "cover"}, {"完整显示", "contain"}, {"拉伸", "fill"}, {"原始尺寸", "scaledown"},
-				} {
-					option := option
-					a.appearanceChoiceButton(c, p, "bg-fit:"+option.value, option.label, a.home.backgroundFit == option.value, func() {
-						a.home.backgroundFit = option.value
+					}
+				})
+			},
+			func() {
+				settingRow(c, p, iconCpu, Tf("%s %.1f", T("模糊"), a.home.backgroundBlur), "", func() {
+					slider := ui.Slider(c, &a.home.backgroundBlur, 0, 20).Width(180)
+					if slider.Changed() {
 						a.saveNativePreferences()
+					}
+				})
+			},
+			func() {
+				settingRow(c, p, iconImage, "缩放", "", func() {
+					ui.Row(c).Gap(6).Wrap().Children(func() {
+						for _, option := range []struct{ label, value string }{
+							{"覆盖", "cover"}, {"完整显示", "contain"}, {"拉伸", "fill"}, {"原始尺寸", "scaledown"},
+						} {
+							option := option
+							a.appearanceChoiceButton(c, p, "bg-fit:"+option.value, option.label, a.home.backgroundFit == option.value, func() {
+								a.home.backgroundFit = option.value
+								a.saveNativePreferences()
+							})
+						}
 					})
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-				ui.Text(c, T("位置")).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-				for _, option := range []struct{ label, value string }{
-					{"居中", "center"}, {"顶部", "top"}, {"底部", "bottom"}, {"左侧", "left"}, {"右侧", "right"},
-					{"左上", "topleft"}, {"右上", "topright"}, {"左下", "bottomleft"}, {"右下", "bottomright"},
-				} {
-					option := option
-					a.appearanceChoiceButton(c, p, "bg-pos:"+option.value, option.label, a.home.backgroundPosition == option.value, func() {
-						a.home.backgroundPosition = option.value
-						a.saveNativePreferences()
+				})
+			},
+			func() {
+				settingRow(c, p, iconPin, "位置", "", func() {
+					ui.Row(c).Gap(6).Wrap().Children(func() {
+						for _, option := range []struct{ label, value string }{
+							{"居中", "center"}, {"顶部", "top"}, {"底部", "bottom"}, {"左侧", "left"}, {"右侧", "right"},
+							{"左上", "topleft"}, {"右上", "topright"}, {"左下", "bottomleft"}, {"右下", "bottomright"},
+						} {
+							option := option
+							a.appearanceChoiceButton(c, p, "bg-pos:"+option.value, option.label, a.home.backgroundPosition == option.value, func() {
+								a.home.backgroundPosition = option.value
+								a.saveNativePreferences()
+							})
+						}
 					})
-				}
-			})
-			if ui.PrimaryButton(c.Key("appearance-save"), T("保存首页外观")).Clicked() {
+				})
+			},
+		)
+		ui.Row(c).Padding(12, 14).Justify(ui.End).Children(func() {
+			darkButton(c, p, "appearance-save", "保存首页外观", func() {
 				a.saveNativePreferences()
 				a.showToast("外观偏好已保存")
-			}
+			})
 		})
 	})
 }
@@ -779,10 +805,10 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 // appearanceChoiceButton is a compact single-select control whose click action
 // writes the underlying presentation field immediately.
 func (a *nativeApp) appearanceChoiceButton(c *ui.Context, p palette, key, label string, active bool, action func()) {
-	b := ui.ButtonBase(c.Key(key)).Height(28).Padding(0, 10).Radius(7).
-		AlignItems(ui.Center).Justify(ui.Center).Border(1, p.T.Border)
+	b := ui.ButtonBase(c.Key(key)).Height(28).Padding(0, 10).Radius(8).
+		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
 	if active {
-		b.Background(p.Active).Border(1, p.T.Accent)
+		b.Background(p.Active)
 	} else if b.Hovered() {
 		b.Background(p.Hover)
 	}
@@ -800,8 +826,8 @@ func (a *nativeApp) appearanceChoiceButton(c *ui.Context, p palette, key, label 
 }
 
 func (a *nativeApp) appearanceLanguageButton(c *ui.Context, p palette, key, label, locale string) {
-	b := ui.ButtonBase(c.Key(key)).Height(32).Padding(0, 14).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Border(1, p.T.Border)
+	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).Gap(6).
+		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
 	if CurrentLocale() == locale {
 		b.Background(p.Active)
 	} else if b.Hovered() {
@@ -822,8 +848,8 @@ func (a *nativeApp) appearanceLanguageButton(c *ui.Context, p palette, key, labe
 }
 
 func (a *nativeApp) appearanceThemeModeButton(c *ui.Context, p palette, key, label, mode string) {
-	b := ui.ButtonBase(c.Key(key)).Height(32).Padding(0, 14).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Border(1, p.T.Border)
+	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).Gap(6).
+		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
 	if a.themeMode == mode {
 		b.Background(p.Active)
 	} else if b.Hovered() {
@@ -849,125 +875,6 @@ func (a *nativeApp) appearanceThemeModeButton(c *ui.Context, p palette, key, lab
 	}
 }
 
-func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
-	bin, origin := resolveMothxBinarySource()
-	a.settingsCard(c, p, "当前解析的运行时", "Native 可以持久化选择一个本地 mothx 二进制；--mothx-bin 启动参数和 MOTHX_BIN 仍可覆盖它。ACP 与 settings.json 都不拥有这个选择。", func() {
-		ui.Column(c).Gap(10).Children(func() {
-			a.settingsRuntimeRow(c, p, "解析来源", runtimeSourceLabel(origin))
-			a.settingsRuntimeRow(c, p, "可执行文件", bin)
-			if preference := getRuntimeBinaryPreference(); preference != "" {
-				a.settingsRuntimeRow(c, p, "持久化选择", preference)
-			}
-			if pathBin, err := exec.LookPath("mothx"); err == nil {
-				a.settingsRuntimeRow(c, p, "PATH 中的 mothx", pathBin)
-			}
-			if envBin := os.Getenv("MOTHX_BIN"); envBin != "" {
-				a.settingsRuntimeRow(c, p, "MOTHX_BIN", envBin)
-			}
-			if launchBinaryOverride != "" {
-				a.settingsRuntimeRow(c, p, "启动参数 --mothx-bin", launchBinaryOverride)
-			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c.Key("runtime-binary-choose"), T("选择 mothx 二进制…")).Clicked() {
-					a.chooseRuntimeBinary()
-				}
-				if getRuntimeBinaryPreference() != "" {
-					if ui.Button(c.Key("runtime-binary-clear"), T("清除选择")).Clicked() {
-						a.binaryRollbackPending = false
-						a.binaryRollbackPrevious = ""
-						setRuntimeBinaryPreference("", true)
-						addDiagnostic("info", "runtime binary preference cleared")
-						a.reconnectACP()
-					}
-				}
-			})
-			ui.Text(c, T("优先级：--mothx-bin 启动参数 > Native 持久化选择 > MOTHX_BIN > PATH > 仓库 bin/。更改后会重新连接 ACP。")).
-				FontSize(10.5).TextColor(p.T.TextMuted).LineHeight(1.4)
-		})
-	})
-	a.settingsCard(c, p, "连接", "ACP 子进程状态。重启会关闭当前会话运行时；会话历史仍由 Runtime 持有。", func() {
-		ui.Column(c).Gap(8).Children(func() {
-			a.settingsRuntimeRow(c, p, "状态", a.connectionLabel())
-			if a.connErr != "" {
-				ui.Text(c, T(a.connErr)).FontSize(10.5).TextColor(p.T.Danger).Selectable()
-			}
-			label := "重启连接"
-			if a.conn == connFailed || a.conn == connIdle {
-				label = "重试连接"
-			}
-			b := ui.Button(c.Key("runtime-reconnect"), T(label)).Label(T(label))
-			b.Disabled(a.conn == connStarting)
-			if b.Clicked() && a.conn != connStarting {
-				a.reconnectACP()
-			}
-		})
-	})
-	a.settingsCard(c, p, "诊断", "通过共享 Runtime 的 mothx/doctor 检查配置、Provider、沙箱与会话数据库。", func() {
-		ui.Column(c).Gap(8).Children(func() {
-			run := ui.Button(c.Key("runtime-doctor"), T("运行诊断")).Label(T("运行 mothx/doctor 诊断"))
-			run.Disabled(!a.doctorCapable() || a.runtime.DoctorLoading)
-			if run.Clicked() && a.doctorCapable() && !a.runtime.DoctorLoading {
-				a.runDoctor()
-			}
-			if !a.doctorCapable() {
-				ui.Text(c, T("当前运行时未公开 doctor 能力。")).FontSize(10.5).TextColor(p.T.TextMuted)
-			}
-			if a.runtime.DoctorStatus != "" {
-				ui.Text(c, T(a.runtime.DoctorStatus)).FontSize(10.5).TextColor(p.T.TextMuted)
-			}
-			if a.runtime.DoctorErr != "" {
-				ui.Text(c, T(a.runtime.DoctorErr)).FontSize(10.5).TextColor(p.T.Danger).Selectable()
-			}
-			if a.runtime.Doctor != nil {
-				for _, check := range a.runtime.Doctor.Checks {
-					check := check
-					ui.Row(c).AlignItems(ui.Start).Gap(8).Padding(7, 9).Radius(8).
-						Background(p.T.Background).Border(1, p.T.Border).Children(func() {
-						color := p.T.TextMuted
-						switch strings.ToLower(strings.TrimSpace(check.Status)) {
-						case "ok", "pass", "passed":
-							color = p.T.Success
-						case "warn", "warning":
-							color = p.T.Warning
-						case "error", "fail", "failed":
-							color = p.T.Danger
-						}
-						ui.Box(c).Size(6, 6).Radius(3).Background(color).Margin(4, 0, 0, 0)
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							title := check.Title
-							if title == "" {
-								title = check.ID
-							}
-							if title == "" {
-								title = T("检查")
-							}
-							ui.Textf(c, "%s · %s", title, T(doctorStatusLabel(check.Status))).
-								FontSize(11).FontWeight(600).TextColor(p.T.Text)
-							if check.Detail != "" {
-								ui.Text(c, check.Detail).FontSize(10.5).TextColor(p.T.TextMuted).LineHeight(1.35)
-							}
-							if check.Fix != "" {
-								ui.Text(c, T("修复：")+check.Fix).FontSize(10.5).TextColor(p.T.Accent).LineHeight(1.35)
-							}
-						})
-					})
-				}
-			}
-		})
-	})
-	a.settingsCard(c, p, "ACP 日志", "最近捕获的 ACP stderr；仅保存在当前窗口内存中。", func() {
-		if len(a.stderr) == 0 {
-			ui.Text(c, T("没有捕获到 stderr。")).FontSize(10.5).TextColor(p.T.TextMuted)
-			return
-		}
-		ui.Text(c, strings.Join(a.stderr, "\n")).Font("monospace").FontSize(9.5).
-			TextColor(p.T.TextMuted).LineHeight(1.35).Selectable()
-	})
-	a.settingsCard(c, p, "主进程诊断日志", "Native shell 的连接、请求与错误生命周期；可过滤和清空。", func() {
-		a.diagnosticLogView(c, p)
-	})
-}
-
 func (a *nativeApp) settingsRuntimeRow(c *ui.Context, p palette, label, value string) {
 	ui.Column(c).Gap(2).Children(func() {
 		ui.Text(c, T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
@@ -976,26 +883,6 @@ func (a *nativeApp) settingsRuntimeRow(c *ui.Context, p palette, label, value st
 		} else {
 			ui.Text(c, T("未解析")).FontSize(11.5).TextColor(p.T.TextMuted)
 		}
-	})
-}
-
-func (a *nativeApp) settingsAboutPane(c *ui.Context, p palette) {
-	featureCount := 0
-	for _, enabled := range a.featureSnapshot() {
-		if enabled {
-			featureCount++
-		}
-	}
-	a.settingsCard(c, p, "关于 MothX Native", fmt.Sprintf("版本 %s", a.version()), func() {
-		ui.Column(c).Gap(10).Children(func() {
-			a.settingsRuntimeRow(c, p, "MothX 版本", a.version())
-			a.settingsRuntimeRow(c, p, "ACP 状态", a.connectionLabel())
-			a.settingsRuntimeRow(c, p, "可用能力数", fmt.Sprintf("%d", featureCount))
-			a.settingsRuntimeRow(c, p, "平台", runtime.GOOS+"/"+runtime.GOARCH)
-			bin, origin := resolveMothxBinarySource()
-			a.settingsRuntimeRow(c, p, "运行时二进制", bin)
-			a.settingsRuntimeRow(c, p, "运行时来源", runtimeSourceLabel(origin))
-		})
 	})
 }
 

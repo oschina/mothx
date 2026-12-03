@@ -105,7 +105,7 @@ func (p *Panel) labeledInput(c *ui.Context, pal kit.Palette, key, label, placeho
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Placeholder(i18n.T(placeholder)).Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+			Placeholder(i18n.T(placeholder)).Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 			Label(i18n.T(label))
 		if password {
 			input.Password()
@@ -134,7 +134,7 @@ func (p *Panel) saveRow(h Host, c *ui.Context, pal kit.Palette, section, label s
 			kit.StatusPill(c, pal, "running")
 			ui.Text(c, i18n.T("保存中…")).FontSize(10.5).TextColor(pal.T.TextMuted)
 		}
-		save := ui.PrimaryButton(c.Key("channels-save:"+section), i18n.T(label))
+		save := kit.DarkButtonE(c, pal, "channels-save:"+section, i18n.T(label))
 		save.Label(i18n.T(label))
 		save.Disabled(disabled)
 		if save.Clicked() && !disabled {
@@ -152,7 +152,7 @@ func (p *Panel) errCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("channels-retry"), i18n.T("重试")).Label(i18n.T("重试加载消息通道")).Clicked() {
+			if kit.PillButtonE(c, pal, "channels-retry", i18n.T("重试")).Label(i18n.T("重试加载消息通道")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}

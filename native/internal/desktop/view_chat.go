@@ -21,6 +21,7 @@ func (a *nativeApp) mainView(c *ui.Context, p palette) {
 		a.composer(c, p)
 	})
 	a.planFloatingPanel(c, p)
+	a.digestFloatingPanel(c, p)
 }
 
 func (a *nativeApp) header(c *ui.Context, p palette) {

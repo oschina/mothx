@@ -21,7 +21,7 @@ func (p *Panel) DeliveriesCard(h Host, c *ui.Context, pal kit.Palette) {
 		ui.Column(c).Gap(8).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, i18n.T(DeliverySummary(len(p.Deliveries)))).FontSize(10.5).TextColor(pal.T.TextMuted).Grow(1)
-				refresh := ui.Button(c.Key("deliveries-refresh"), i18n.T("刷新")).Label(i18n.T("刷新投递失败记录"))
+				refresh := kit.PillButtonE(c, pal, "deliveries-refresh", i18n.T("刷新")).Label(i18n.T("刷新投递失败记录"))
 				refresh.Disabled(p.DeliveriesLoading || p.RetryingDelivery != "")
 				if refresh.Clicked() && !p.DeliveriesLoading && p.RetryingDelivery == "" {
 					p.StartDeliveriesLoad(h)
@@ -47,7 +47,7 @@ func (p *Panel) DeliveriesCard(h Host, c *ui.Context, pal kit.Palette) {
 
 func (p *Panel) deliveryRow(h Host, c *ui.Context, pal kit.Palette, failure DeliveryFailureView) {
 	busy := p.RetryingDelivery != ""
-	ui.Column(c).Padding(9, 10).Radius(9).Background(pal.T.Background).
+	ui.Column(c).Padding(9, 10).Radius(9).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(6).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Icon(c, icons.IconAlert).FontSize(13).TextColor(pal.T.Danger)
@@ -72,7 +72,7 @@ func (p *Panel) deliveryRow(h Host, c *ui.Context, pal kit.Palette, failure Deli
 			if p.RetryingDelivery == failure.OperationID {
 				kit.StatusPill(c, pal, "running")
 			}
-			retry := ui.Button(c.Key("delivery-retry:"+failure.OperationID), i18n.T("重试")).
+			retry := kit.PillButtonE(c, pal, "delivery-retry:"+failure.OperationID, i18n.T("重试")).
 				Label(i18n.Tf("重试投递 %s", failure.OperationID))
 			retry.Disabled(busy || !CanRetryDelivery(failure))
 			if retry.Clicked() && !busy && CanRetryDelivery(failure) {

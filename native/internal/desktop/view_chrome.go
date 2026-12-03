@@ -38,6 +38,7 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 			ui.Text(c, "v"+a.version()).FontSize(10).TextColor(p.T.TextMuted)
 		})
 		ui.Spacer(c)
+		iconButton(c, p, iconPanelRight, "任务监控", 14, func() { a.toggleTaskMonitor() })
 		if nativeIsMac {
 			ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
 				Justify(ui.Center).AlignItems(ui.Center).

@@ -57,7 +57,10 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 				})
 				return
 			}
-			for _, name := range names {
+			for index, name := range names {
+				if index > 0 {
+					kit.DashedRule(c, pal)
+				}
 				p.variableRow(c, pal, name, p.Drafts[name], busy)
 			}
 		})
@@ -68,23 +71,23 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Column(c).Gap(3).Width(200).Children(func() {
 				ui.Text(c, i18n.T("变量名")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 				input := ui.TextInput(c.Key("env-new-name"), &p.NewName).FontSize(11.5).Height(32).
-					Padding(0, 8).Placeholder("MY_VARIABLE").Background(pal.T.Background).
+					Padding(0, 8).Placeholder("MY_VARIABLE").Background(kit.FieldTint(pal)).
 					Radius(8).Border(1, pal.T.Border).Label(i18n.T("新变量名"))
 				input.Disabled(busy)
 			})
 			ui.Column(c).Gap(3).Grow(1).Children(func() {
 				ui.Text(c, i18n.T("变量值")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 				input := ui.TextInput(c.Key("env-new-value"), &p.NewValue).FontSize(11.5).Height(32).
-					Padding(0, 8).Placeholder(i18n.T("变量值，仅提交不回显")).Background(pal.T.Background).
+					Padding(0, 8).Placeholder(i18n.T("变量值，仅提交不回显")).Background(kit.FieldTint(pal)).
 					Radius(8).Border(1, pal.T.Border).Label(i18n.T("新变量值"))
 				input.Password().Disabled(busy)
 			})
-			add := ui.Button(c.Key("env-add"), i18n.T("新增")).Label(i18n.T("暂存新环境变量"))
+			add := kit.PillButtonE(c, pal, "env-add", i18n.T("新增")).Label(i18n.T("暂存新环境变量"))
 			add.Disabled(busy)
 			if add.Clicked() && !busy {
 				p.Add()
 			}
-			save := ui.PrimaryButton(c.Key("env-save"), i18n.T("保存"))
+			save := kit.DarkButtonE(c, pal, "env-save", i18n.T("保存"))
 			save.Label(i18n.T("保存环境变量")).Tooltip(i18n.T("通过 mothx/manage/env/patch 提交 set/unset"))
 			save.Disabled(busy)
 			if save.Clicked() && !busy {
@@ -98,8 +101,12 @@ func (p *Panel) variableRow(c *ui.Context, pal kit.Palette, name string, draft *
 	if draft == nil {
 		return
 	}
-	ui.Row(c).AlignItems(ui.End).Gap(10).Padding(8, 10).Radius(9).
-		Background(pal.T.Background).Border(1, pal.T.Border).Children(func() {
+	// 平铺列表行：去掉逐条嵌套卡片底色，悬停浅高亮，分隔由外层虚线承担。
+	row := ui.Row(c).Key("env-row:" + name).AlignItems(ui.End).Gap(10).Padding(8, 14)
+	if row.Hovered() {
+		row.Background(pal.Hover.Alpha(0.55))
+	}
+	row.Children(func() {
 		ui.Column(c).Gap(2).Width(190).Children(func() {
 			ui.Text(c, name).FontSize(11.5).FontWeight(650).TextColor(pal.T.Text).SingleLine()
 			if draft.IsNew {
@@ -111,7 +118,7 @@ func (p *Panel) variableRow(c *ui.Context, pal kit.Palette, name string, draft *
 		ui.Column(c).Gap(3).Grow(1).Children(func() {
 			ui.Text(c, i18n.T("替换值（留空保持原值）")).FontSize(10).TextColor(pal.T.TextMuted)
 			input := ui.TextInput(c.Key("env-value:"+name), &draft.Value).FontSize(11.5).Height(32).
-				Padding(0, 8).Placeholder(i18n.T("已配置，不显示原值")).Background(pal.T.Background).
+				Padding(0, 8).Placeholder(i18n.T("已配置，不显示原值")).Background(kit.FieldTint(pal)).
 				Radius(8).Border(1, pal.T.Border).Label(i18n.T("环境变量 ") + name + i18n.T(" 的值"))
 			input.Password()
 			input.Disabled(busy)
@@ -119,7 +126,7 @@ func (p *Panel) variableRow(c *ui.Context, pal kit.Palette, name string, draft *
 				draft.Touched = true
 			}
 		})
-		remove := ui.Button(c.Key("env-remove:"+name), i18n.T("删除")).Label(i18n.T("删除环境变量 ") + name)
+		remove := kit.PillButtonE(c, pal, "env-remove:"+name, i18n.T("删除")).Label(i18n.T("删除环境变量 ") + name)
 		remove.Disabled(busy)
 		if remove.Clicked() && !busy {
 			p.Remove(name)
@@ -136,7 +143,7 @@ func (p *Panel) errCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("env-retry"), i18n.T("重试")).Label(i18n.T("重试加载环境变量")).Clicked() {
+			if kit.PillButtonE(c, pal, "env-retry", i18n.T("重试")).Label(i18n.T("重试加载环境变量")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}

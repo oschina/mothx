@@ -60,13 +60,13 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 				}
 				kit.Badge(c, pal, i18n.Tf("%d 个任务", len(p.Jobs)))
 				ui.Text(c, i18n.T("由 ACP 调度器执行")).FontSize(9.5).TextColor(pal.T.TextMuted).Grow(1)
-				refresh := ui.Button(c.Key("cron-refresh"), i18n.T("刷新"))
+				refresh := kit.PillButtonE(c, pal, "cron-refresh", i18n.T("刷新"))
 				refresh.Label(i18n.T("刷新定时任务列表"))
 				refresh.Disabled(p.Loading || p.Busy())
 				if refresh.Clicked() && !p.Loading && !p.Busy() {
 					p.StartRefresh(h)
 				}
-				add := ui.PrimaryButton(c.Key("cron-add"), i18n.T("新建任务"))
+				add := kit.DarkButtonE(c, pal, "cron-add", i18n.T("新建任务"))
 				add.Label(i18n.T("新建定时任务")).Tooltip(i18n.T("打开原生定时任务编辑对话框"))
 				add.Disabled(p.Loading || p.Busy())
 				if add.Clicked() && !p.Loading && !p.Busy() {
@@ -80,9 +80,12 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 						FontSize(10.5).TextColor(pal.T.TextMuted)
 				})
 			} else {
-				ui.Column(c).Gap(6).Children(func() {
+				ui.Column(c).Children(func() {
 					for index := range p.Jobs {
 						index := index
+						if index > 0 {
+							kit.DashedRule(c, pal)
+						}
 						p.JobRow(h, c, pal, index)
 					}
 				})
@@ -100,7 +103,7 @@ func (p *Panel) ErrCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("cron-retry"), i18n.T("重试")).Label(i18n.T("重试加载定时任务")).Clicked() {
+			if kit.PillButtonE(c, pal, "cron-retry", i18n.T("重试")).Label(i18n.T("重试加载定时任务")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}
@@ -132,8 +135,12 @@ func (p *Panel) JobRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 	}
 	job := p.Jobs[index]
 	busy := p.Loading || p.Busy()
-	ui.Column(c).Padding(10).Radius(9).Background(pal.T.Background).
-		Border(1, pal.T.Border).Gap(7).Children(func() {
+	// 平铺为列表行：不再逐条嵌套小卡片，分隔由外层虚线发丝承担。
+	container := ui.Column(c).Key("cron-job:" + job.ID).Padding(10, 14).Gap(7)
+	if container.Hovered() {
+		container.Background(pal.Hover.Alpha(0.55))
+	}
+	container.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			color := pal.T.TextMuted
 			if job.Enabled {
@@ -165,7 +172,7 @@ func (p *Panel) JobRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 			})
 		})
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(6).Children(func() {
-			run := ui.Button(c.Key(fmt.Sprintf("cron-run:%d", index)), i18n.T("立即运行"))
+			run := kit.PillButtonE(c, pal, fmt.Sprintf("cron-run:%d", index), i18n.T("立即运行"))
 			run.Label(i18n.T("立即运行定时任务 ") + JobDisplayName(job))
 			run.Disabled(busy)
 			if run.Clicked() && !busy {
@@ -175,7 +182,7 @@ func (p *Panel) JobRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 			if !job.Enabled {
 				toggleLabel = "恢复"
 			}
-			toggle := ui.Button(c.Key(fmt.Sprintf("cron-toggle:%d", index)), i18n.T(toggleLabel))
+			toggle := kit.PillButtonE(c, pal, fmt.Sprintf("cron-toggle:%d", index), i18n.T(toggleLabel))
 			if job.Enabled {
 				toggle.Label(i18n.T("暂停定时任务 ") + JobDisplayName(job))
 			} else {
@@ -185,13 +192,13 @@ func (p *Panel) JobRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 			if toggle.Clicked() && !busy {
 				p.Toggle(h, index)
 			}
-			edit := ui.Button(c.Key(fmt.Sprintf("cron-edit:%d", index)), i18n.T("编辑"))
+			edit := kit.PillButtonE(c, pal, fmt.Sprintf("cron-edit:%d", index), i18n.T("编辑"))
 			edit.Label(i18n.T("编辑定时任务 ") + JobDisplayName(job))
 			edit.Disabled(busy)
 			if edit.Clicked() && !busy {
 				p.OpenEditDraft(index)
 			}
-			remove := ui.Button(c.Key(fmt.Sprintf("cron-delete:%d", index)), i18n.T("删除"))
+			remove := kit.PillButtonE(c, pal, fmt.Sprintf("cron-delete:%d", index), i18n.T("删除"))
 			remove.Label(i18n.T("删除定时任务 ") + JobDisplayName(job))
 			remove.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 			remove.Disabled(busy)
@@ -219,7 +226,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 func (p *Panel) deleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "cron-delete", &p.PendingDelete, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(430).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -236,12 +243,12 @@ func (p *Panel) deleteDialog(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Text(c, i18n.Tf("将从共享 Cron 存储中删除 %q。该操作不会删除历史会话或运行记录。", name)).
 				FontSize(11.5).TextColor(pal.T.TextMuted).Selectable()
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("cron-delete-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "cron-delete-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消删除定时任务"))
 				if cancel.Clicked() {
 					p.CancelDelete()
 				}
-				confirm := ui.Button(c.Key("cron-delete-confirm"), i18n.T("确认删除"))
+				confirm := kit.PillButtonE(c, pal, "cron-delete-confirm", i18n.T("确认删除"))
 				confirm.Label(i18n.T("确认删除定时任务"))
 				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 				confirm.Disabled(p.Deleting || strings.TrimSpace(p.PendingDeleteID) == "")
@@ -263,7 +270,7 @@ func (p *Panel) editorDialog(h Host, c *ui.Context, pal kit.Palette) {
 	}
 	dialog := kit.Dialog(c, "cron-editor", &p.EditorOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(580).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(580).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -282,7 +289,7 @@ func (p *Panel) editorDialog(h Host, c *ui.Context, pal kit.Palette) {
 						ui.Text(c, i18n.T("模式")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 						ui.Select(c.Key("cron-mode"), &p.Draft.Mode, Modes).
 							FontSize(12).Height(32).Padding(0, 8).
-							Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+							Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 							Label(i18n.T("定时任务模式"))
 					})
 					ui.Checkbox(c, &p.Draft.Enabled, i18n.T("启用任务")).FontSize(11.5)
@@ -291,7 +298,7 @@ func (p *Panel) editorDialog(h Host, c *ui.Context, pal kit.Palette) {
 						ui.TextAreaBase(c.Key("cron-prompt"), &p.Draft.Prompt).
 							FontSize(12).LineHeight(1.45).Lines(4, 8).Padding(6, 8).
 							Placeholder(i18n.T("描述每次调度时 Agent 需要完成的任务…")).
-							Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+							Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 							Label(i18n.T("任务提示词"))
 					})
 				})
@@ -300,12 +307,12 @@ func (p *Panel) editorDialog(h Host, c *ui.Context, pal kit.Palette) {
 				ui.Text(c, i18n.T(p.DialogErr)).FontSize(10.5).TextColor(pal.T.Danger).Selectable()
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("cron-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "cron-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消编辑定时任务"))
 				if cancel.Clicked() {
 					p.CloseEditor()
 				}
-				save := ui.PrimaryButton(c.Key("cron-save"), i18n.T("保存"))
+				save := kit.DarkButtonE(c, pal, "cron-save", i18n.T("保存"))
 				save.Label(i18n.T("保存定时任务"))
 				save.Disabled(p.Saving)
 				if save.Clicked() && !p.Saving {
@@ -323,6 +330,6 @@ func (p *Panel) labeledInput(c *ui.Context, pal kit.Palette, key, label string, 
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
 	})
 }

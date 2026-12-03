@@ -560,3 +560,37 @@ func TestExpertsPanelHeadlessLoadingErrorAndProjectScope(t *testing.T) {
 		}
 	}
 }
+
+func TestExpertsNewUIOverviewAndScopeSwitch(t *testing.T) {
+	a := expertsTestApp(t, fullExpertFeatures(), expertScopeGlobal)
+	tt := ui.NewTester(a.view, 1180, 760)
+	for _, want := range []string{"生效团队", "本范围团队", "内置只读", "可编辑团队", "团队目录", "软件公司"} {
+		if !textPresent(tt, want) {
+			t.Fatalf("experts new UI missing %q: %q", want, tt.Texts())
+		}
+	}
+	a.experts.SetScope(a, expertScopeProject)
+	tt.Frame()
+	if a.experts.Scope != expertScopeProject {
+		t.Fatalf("scope did not switch to project: %s", a.experts.Scope)
+	}
+	if !textPresent(tt, "仅对当前工作区生效：") {
+		t.Fatalf("project scope hint missing: %q", tt.Texts())
+	}
+}
+
+func TestExpertsNewUIEnglishHasNoChinese(t *testing.T) {
+	a := expertsTestApp(t, fullExpertFeatures(), expertScopeGlobal)
+	for i := range a.experts.List.EffectiveExperts {
+		if a.experts.List.EffectiveExperts[i].Invalid {
+			a.experts.List.EffectiveExperts[i].InvalidReason = "manifest name mismatch"
+		}
+	}
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := a.applyTheme(c)
+		a.experts.View(a, c, p)
+	}, 1180, 900)
+	assertNoChineseUI(t, "experts new UI", tt.Texts())
+}

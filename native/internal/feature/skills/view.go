@@ -60,9 +60,12 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 						FontSize(10.5).TextColor(pal.T.TextMuted)
 				})
 			} else {
-				ui.Column(c).Gap(6).Children(func() {
+				ui.Column(c).Children(func() {
 					for index := range p.Skills {
 						index := index
+						if index > 0 {
+							kit.DashedRule(c, pal)
+						}
 						p.row(h, c, pal, index)
 					}
 				})
@@ -70,7 +73,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, i18n.Tf("共 %d 个技能", len(p.Skills))).
 					FontSize(10).TextColor(pal.T.TextMuted).Grow(1)
-				refresh := ui.Button(c.Key("skills-refresh"), i18n.T("刷新"))
+				refresh := kit.PillButtonE(c, pal, "skills-refresh", i18n.T("刷新"))
 				refresh.Label(i18n.T("刷新技能列表"))
 				refresh.Disabled(p.Loading || p.Toggling != "")
 				if refresh.Clicked() && !p.Loading && p.Toggling == "" {
@@ -91,7 +94,7 @@ func (p *Panel) errCard(h Host, c *ui.Context, pal kit.Palette, message string) 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.Capable(h) {
-			if ui.Button(c.Key("skills-retry"), i18n.T("重试")).Label(i18n.T("重试加载技能列表")).Clicked() {
+			if kit.PillButtonE(c, pal, "skills-retry", i18n.T("重试")).Label(i18n.T("重试加载技能列表")).Clicked() {
 				p.Loaded = false
 				p.StartLoad(h)
 			}
@@ -126,8 +129,12 @@ func (p *Panel) row(h Host, c *ui.Context, pal kit.Palette, index int) {
 	source := strings.TrimSpace(skill.Source)
 	toggling := p.Toggling == Name(skill)
 	busy := p.Toggling != "" || p.Loading
-	ui.Column(c).Padding(9).Radius(9).Background(pal.T.Background).
-		Border(1, pal.T.Border).Gap(7).Children(func() {
+	// 平铺列表行：悬停浅高亮，分隔由外层虚线发丝承担。
+	container := ui.Column(c).Key("skill-row:" + Name(skill)).Padding(9, 14).Gap(7)
+	if container.Hovered() {
+		container.Background(pal.Hover.Alpha(0.55))
+	}
+	container.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			color := pal.T.TextMuted
 			if enabled {
@@ -163,7 +170,7 @@ func (p *Panel) row(h Host, c *ui.Context, pal kit.Palette, index int) {
 				label = "启用"
 				hint = "点击停用技能 "
 			}
-			toggle := ui.Button(c.Key(fmt.Sprintf("skill-toggle:%d", index)), i18n.T(label))
+			toggle := kit.PillButtonE(c, pal, fmt.Sprintf("skill-toggle:%d", index), i18n.T(label))
 			toggle.Label(i18n.T(hint) + skill.Name)
 			toggle.Tooltip(i18n.T(hint) + skill.Name)
 			toggle.Disabled(busy)

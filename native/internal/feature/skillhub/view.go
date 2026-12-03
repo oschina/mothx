@@ -96,13 +96,13 @@ func (p *Panel) ConfigPane(h Host, c *ui.Context, pal kit.Palette) {
 				}
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
-				add := ui.Button(c.Key("skillhub-add-market"), i18n.T("添加市场"))
+				add := kit.PillButtonE(c, pal, "skillhub-add-market", i18n.T("添加市场"))
 				add.Label(i18n.T("添加 SkillHub 市场"))
 				add.Disabled(p.ConfigSaving || p.ConfigLoading)
 				if add.Clicked() && !p.ConfigSaving && !p.ConfigLoading {
 					p.OpenAddMarket(h)
 				}
-				save := ui.PrimaryButton(c.Key("skillhub-save-config"), i18n.T("保存配置"))
+				save := kit.DarkButtonE(c, pal, "skillhub-save-config", i18n.T("保存配置"))
 				save.Label(i18n.T("保存 SkillHub 配置"))
 				save.Disabled(p.ConfigSaving || p.ConfigLoading)
 				if save.Clicked() && !p.ConfigSaving && !p.ConfigLoading {
@@ -128,7 +128,7 @@ func (p *Panel) MarketEditor(c *ui.Context, pal kit.Palette, index int) {
 	}
 	market := &p.Markets[index]
 	busy := p.ConfigSaving || p.ConfigLoading
-	ui.Column(c).Padding(10).Radius(9).Background(pal.T.Background).
+	ui.Column(c).Padding(10).Radius(9).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, icons.IconShop).FontSize(15).TextColor(pal.T.Accent)
@@ -138,7 +138,7 @@ func (p *Panel) MarketEditor(c *ui.Context, pal kit.Palette, index int) {
 			} else {
 				kit.Badge(c, pal, "Token 未配置")
 			}
-			remove := ui.Button(c.Key(fmt.Sprintf("skillhub-remove-market:%d", index)), i18n.T("移除"))
+			remove := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-remove-market:%d", index), i18n.T("移除"))
 			remove.Label(i18n.T("移除市场 ") + market.ID)
 			remove.Disabled(busy)
 			if remove.Clicked() && !busy {
@@ -166,7 +166,7 @@ func (p *Panel) MarketEditor(c *ui.Context, pal kit.Palette, index int) {
 					ui.Text(c, "API Token").FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 					token := ui.TextInput(c.Key(fmt.Sprintf("skillhub-market-token:%d", index)), &market.Token).
 						Password().FontSize(12).Height(32).Padding(0, 8).
-						Placeholder(status).Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).
+						Placeholder(status).Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).
 						Label("API Token（只写）")
 					token.Disabled(busy || market.ClearToken)
 					token.OnChange(func() {
@@ -200,7 +200,7 @@ func (p *Panel) BrowsePane(h Host, c *ui.Context, pal kit.Palette) {
 	}
 	if strings.TrimSpace(h.CurrentSession()) == "" {
 		kit.SettingsCard(c, pal, "技能市场需要活动会话", "先在对话中打开或新建会话，再回来浏览与安装在线技能。", func() {
-			if ui.PrimaryButton(c.Key("skillhub-open-session"), i18n.T("新建会话")).Clicked() {
+			if kit.DarkButtonE(c, pal, "skillhub-open-session", i18n.T("新建会话")).Clicked() {
 				h.StartNewTask()
 			}
 		})
@@ -273,16 +273,16 @@ func (p *Panel) BrowsePane(h Host, c *ui.Context, pal kit.Palette) {
 					ui.Text(c, i18n.T("搜索在线技能")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 					search := ui.TextInput(c.Key("skillhub-query"), &p.Query).
 						Placeholder(i18n.T("输入关键词；留空浏览热门技能")).FontSize(12).Height(32).Padding(0, 8).
-						Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(i18n.T("搜索在线技能"))
+						Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("搜索在线技能"))
 					search.Disabled(busy)
 				})
-				btn := ui.PrimaryButton(c.Key("skillhub-search"), i18n.T("搜索"))
+				btn := kit.DarkButtonE(c, pal, "skillhub-search", i18n.T("搜索"))
 				btn.Label(i18n.T("搜索 SkillHub 市场"))
 				btn.Disabled(busy)
 				if btn.Clicked() && !busy {
 					p.Search(h)
 				}
-				refresh := ui.Button(c.Key("skillhub-refresh"), i18n.T("刷新目录"))
+				refresh := kit.PillButtonE(c, pal, "skillhub-refresh", i18n.T("刷新目录"))
 				refresh.Label(i18n.T("刷新 SkillHub 市场目录"))
 				refresh.Disabled(busy)
 				if refresh.Clicked() && !busy {
@@ -332,6 +332,9 @@ func (p *Panel) ResultsCard(h Host, c *ui.Context, pal kit.Palette) {
 			}
 			for index := range p.Results {
 				index := index
+				if index > 0 {
+					kit.DashedRule(c, pal)
+				}
 				p.ResultRow(h, c, pal, index)
 			}
 			if p.ResultsQuery != "" {
@@ -352,7 +355,7 @@ func (p *Panel) ResultRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 		active = Active(p.ActiveSkills, InstalledName(skill))
 	}
 	busy := p.BrowseBusy()
-	ui.Column(c).Padding(9).Radius(9).Background(pal.T.Background).
+	ui.Column(c).Padding(9).Radius(9).Background(kit.FieldTint(pal)).
 		Border(1, pal.T.Border).Gap(7).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			h.SkillIconElement(c, pal, skill, 18)
@@ -388,21 +391,21 @@ func (p *Panel) ResultRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 					ui.Text(c, meta).FontSize(9).TextColor(pal.T.TextMuted).SingleLine()
 				}
 			})
-			detail := ui.Button(c.Key(fmt.Sprintf("skillhub-detail:%s:%s", skill.Market, skill.ID)), i18n.T("详情"))
+			detail := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-detail:%s:%s", skill.Market, skill.ID), i18n.T("详情"))
 			detail.Label(i18n.T("查看技能详情 ") + Title(skill))
 			detail.Disabled(busy)
 			if detail.Clicked() && !busy {
 				p.OpenDetail(h, skill.Market, skill.ID)
 			}
 			if state == nil {
-				install := ui.PrimaryButton(c.Key(fmt.Sprintf("skillhub-install:%s:%s", skill.Market, skill.ID)), i18n.T("安装"))
+				install := kit.DarkButtonE(c, pal, fmt.Sprintf("skillhub-install:%s:%s", skill.Market, skill.ID), i18n.T("安装"))
 				install.Label(i18n.T("安装技能 ") + Title(skill))
 				install.Disabled(busy || p.TargetPath == "")
 				if install.Clicked() && !busy && p.TargetPath != "" {
 					p.Install(h, skill.Market, skill.ID, skill.Version)
 				}
 			} else if state.UpdateAvailable {
-				update := ui.PrimaryButton(c.Key(fmt.Sprintf("skillhub-update:%s:%s", skill.Market, skill.ID)), i18n.T("更新"))
+				update := kit.DarkButtonE(c, pal, fmt.Sprintf("skillhub-update:%s:%s", skill.Market, skill.ID), i18n.T("更新"))
 				update.Label(i18n.T("更新技能 ") + Title(skill))
 				update.Disabled(busy || p.TargetPath == "")
 				if update.Clicked() && !busy && p.TargetPath != "" {
@@ -410,13 +413,13 @@ func (p *Panel) ResultRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 				}
 			}
 			if state != nil {
-				activate := ui.Button(c.Key(fmt.Sprintf("skillhub-activate:%s:%s", skill.Market, skill.ID)), i18n.T("激活"))
+				activate := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-activate:%s:%s", skill.Market, skill.ID), i18n.T("激活"))
 				activate.Label(i18n.T("在当前会话激活技能 ") + Title(skill))
 				activate.Disabled(busy || active)
 				if activate.Clicked() && !busy && !active {
 					p.Activate(h, skill.Market, skill.ID, InstalledName(skill))
 				}
-				remove := ui.Button(c.Key(fmt.Sprintf("skillhub-uninstall:%s:%s", skill.Market, skill.ID)), i18n.T("卸载"))
+				remove := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-uninstall:%s:%s", skill.Market, skill.ID), i18n.T("卸载"))
 				remove.Label(i18n.T("卸载技能 ") + Title(skill))
 				remove.Disabled(busy)
 				if remove.Clicked() && !busy {
@@ -471,7 +474,7 @@ func (p *Panel) InstalledCard(h Host, c *ui.Context, pal kit.Palette) {
 				}
 				active := entry.Active || Active(p.ActiveSkills, name)
 				ui.Row(c).AlignItems(ui.Center).Gap(7).Padding(7, 9).Radius(8).
-					Background(pal.T.Background).Border(1, pal.T.Border).Children(func() {
+					Background(kit.FieldTint(pal)).Border(1, pal.T.Border).Children(func() {
 					ui.Icon(c, icons.IconSpark).FontSize(13).TextColor(pal.T.TextMuted)
 					ui.Column(c).Gap(1).Grow(1).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
@@ -494,13 +497,13 @@ func (p *Panel) InstalledCard(h Host, c *ui.Context, pal kit.Palette) {
 							ui.Text(c, meta).FontSize(9).TextColor(pal.T.TextMuted).SingleLine()
 						}
 					})
-					activate := ui.Button(c.Key(fmt.Sprintf("skillhub-installed-activate:%d", index)), i18n.T("激活"))
+					activate := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-installed-activate:%d", index), i18n.T("激活"))
 					activate.Label(i18n.T("在当前会话激活技能 ") + name)
 					activate.Disabled(busy || active || name == "")
 					if activate.Clicked() && !busy && !active && name != "" {
 						p.Activate(h, entry.Market, entry.ID, name)
 					}
-					remove := ui.Button(c.Key(fmt.Sprintf("skillhub-installed-uninstall:%d", index)), i18n.T("卸载"))
+					remove := kit.PillButtonE(c, pal, fmt.Sprintf("skillhub-installed-uninstall:%d", index), i18n.T("卸载"))
 					remove.Label(i18n.T("卸载技能 ") + name)
 					remove.Disabled(busy || entry.Local || entry.Market == "" || entry.ID == "")
 					if remove.Clicked() && !busy && !entry.Local {
@@ -562,7 +565,7 @@ func (p *Panel) ConfigErrorCard(h Host, c *ui.Context, pal kit.Palette, message 
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.ConfigCapable(h) {
-			if ui.Button(c.Key("skillhub-config-retry"), i18n.T("重试")).Label(i18n.T("重试加载 SkillHub 配置")).Clicked() {
+			if kit.PillButtonE(c, pal, "skillhub-config-retry", i18n.T("重试")).Label(i18n.T("重试加载 SkillHub 配置")).Clicked() {
 				p.ConfigLoaded = false
 				p.StartPanelLoad(h)
 			}
@@ -579,7 +582,7 @@ func (p *Panel) CatalogErrorCard(h Host, c *ui.Context, pal kit.Palette, message
 		})
 		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
 		if p.CatalogCapable(h) {
-			if ui.Button(c.Key("skillhub-catalog-retry"), i18n.T("重试")).Label(i18n.T("重试加载 SkillHub 市场")).Clicked() {
+			if kit.PillButtonE(c, pal, "skillhub-catalog-retry", i18n.T("重试")).Label(i18n.T("重试加载 SkillHub 市场")).Clicked() {
 				p.CatalogLoaded = false
 				p.CatalogErr = ""
 				p.StartPanelLoad(h)
@@ -592,7 +595,7 @@ func (p *Panel) LabeledInput(c *ui.Context, pal kit.Palette, key, label string, 
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(pal.T.Background).Radius(8).Border(1, pal.T.Border).Label(label)
+			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(label)
 		input.Disabled(disabled)
 	})
 }
@@ -601,7 +604,7 @@ func (p *Panel) LabeledTextArea(c *ui.Context, pal kit.Palette, key, label strin
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
 		area := ui.TextAreaBase(c.Key(key), value).FontSize(12).Lines(lines, lines*3).
-			Padding(6, 8).Background(pal.T.Background).Radius(8).Border(1, pal.T.Border)
+			Padding(6, 8).Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border)
 		area.Disabled(disabled)
 	})
 }
@@ -627,7 +630,7 @@ func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
 func (p *Panel) AddMarketDialog(c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "skillhub-add-market", &p.AddMarketOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(430).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(430).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -641,12 +644,12 @@ func (p *Panel) AddMarketDialog(c *ui.Context, pal kit.Palette) {
 				ui.Text(c, i18n.T(p.AddMarketErr)).FontSize(10.5).TextColor(pal.T.Danger).Selectable()
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("skillhub-add-market-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "skillhub-add-market-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消添加市场"))
 				if cancel.Clicked() {
 					p.CloseAddMarket()
 				}
-				add := ui.PrimaryButton(c.Key("skillhub-add-market-confirm"), i18n.T("添加"))
+				add := kit.DarkButtonE(c, pal, "skillhub-add-market-confirm", i18n.T("添加"))
 				add.Label(i18n.T("添加市场到草稿列表"))
 				if add.Clicked() {
 					p.ConfirmAddMarket()
@@ -662,7 +665,7 @@ func (p *Panel) AddMarketDialog(c *ui.Context, pal kit.Palette) {
 func (p *Panel) DetailDialog(h Host, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "skillhub-detail", &p.DetailOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(680).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(680).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			detail := p.Detail
@@ -691,7 +694,7 @@ func (p *Panel) DetailDialog(h Host, c *ui.Context, pal kit.Palette) {
 				p.DetailBody(c, pal, detail)
 			}
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				close := ui.Button(c.Key("skillhub-detail-close"), i18n.T("关闭"))
+				close := kit.PillButtonE(c, pal, "skillhub-detail-close", i18n.T("关闭"))
 				close.Label(i18n.T("关闭技能详情"))
 				if close.Clicked() {
 					p.CloseDetail()
@@ -810,7 +813,7 @@ func (p *Panel) DetailActions(h Host, c *ui.Context, pal kit.Palette, detail *De
 	case state != nil:
 		installLabel = "重新安装"
 	}
-	install := ui.PrimaryButton(c.Key("skillhub-detail-install"), i18n.T(installLabel))
+	install := kit.DarkButtonE(c, pal, "skillhub-detail-install", i18n.T(installLabel))
 	install.Label(i18n.T(installLabel + "技能"))
 	install.Disabled(busy || p.TargetPath == "")
 	if install.Clicked() && !busy && p.TargetPath != "" {
@@ -822,13 +825,13 @@ func (p *Panel) DetailActions(h Host, c *ui.Context, pal kit.Palette, detail *De
 	}
 	if state != nil {
 		active := state.Active || Active(p.ActiveSkills, name)
-		activate := ui.Button(c.Key("skillhub-detail-activate"), i18n.T("激活"))
+		activate := kit.PillButtonE(c, pal, "skillhub-detail-activate", i18n.T("激活"))
 		activate.Label(i18n.T("在当前会话激活技能 ") + name)
 		activate.Disabled(busy || active || name == "")
 		if activate.Clicked() && !busy && !active && name != "" {
 			p.Activate(h, skill.Market, skill.ID, name)
 		}
-		remove := ui.Button(c.Key("skillhub-detail-uninstall"), i18n.T("卸载"))
+		remove := kit.PillButtonE(c, pal, "skillhub-detail-uninstall", i18n.T("卸载"))
 		remove.Label(i18n.T("卸载技能 ") + name)
 		remove.Disabled(busy || state.Local)
 		if remove.Clicked() && !busy && !state.Local {
@@ -840,7 +843,7 @@ func (p *Panel) DetailActions(h Host, c *ui.Context, pal kit.Palette, detail *De
 func (p *Panel) UninstallDialog(h Host, c *ui.Context, pal kit.Palette) {
 	dialog := kit.Dialog(c, "skillhub-uninstall", &p.UninstallOpen, func(backdrop, dialog ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(460).Padding(18).Radius(14).Background(pal.T.Background).
+		dialog.Width(460).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
 			Border(1, pal.T.Border).Gap(10)
 		dialog.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -851,12 +854,12 @@ func (p *Panel) UninstallDialog(h Host, c *ui.Context, pal kit.Palette) {
 				p.UninstallScope, p.UninstallName, p.UninstallMarket, p.UninstallID)).
 				FontSize(11.5).TextColor(pal.T.TextMuted).LineHeight(1.4).Selectable()
 			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := ui.Button(c.Key("skillhub-uninstall-cancel"), i18n.T("取消"))
+				cancel := kit.PillButtonE(c, pal, "skillhub-uninstall-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消卸载技能"))
 				if cancel.Clicked() {
 					p.CancelUninstall()
 				}
-				confirm := ui.Button(c.Key("skillhub-uninstall-confirm"), i18n.T("确认卸载"))
+				confirm := kit.PillButtonE(c, pal, "skillhub-uninstall-confirm", i18n.T("确认卸载"))
 				confirm.Label(i18n.T("确认卸载技能"))
 				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
 				confirm.Disabled(p.ActionBusy != "")
