@@ -64,7 +64,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 					for index := range p.Skills {
 						index := index
 						if index > 0 {
-							kit.DashedRule(c, pal)
+							kit.Rule(c, pal)
 						}
 						p.row(h, c, pal, index)
 					}
@@ -130,7 +130,7 @@ func (p *Panel) row(h Host, c *ui.Context, pal kit.Palette, index int) {
 	toggling := p.Toggling == Name(skill)
 	busy := p.Toggling != "" || p.Loading
 	// 平铺列表行：悬停浅高亮，分隔由外层虚线发丝承担。
-	container := ui.Column(c).Key("skill-row:" + Name(skill)).Padding(9, 14).Gap(7)
+	container := ui.Column(c).Key("skill-row:"+Name(skill)).Padding(9, 14).Gap(7)
 	if container.Hovered() {
 		container.Background(pal.Hover.Alpha(0.55))
 	}

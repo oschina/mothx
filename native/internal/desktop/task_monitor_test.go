@@ -49,7 +49,7 @@ func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, want := range []string{
 		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
-		"技能与 MCP", "java-architect-standards", "knowledge", "产出", "report.md",
+		"技能与 MCP", "java-architect-standards", "knowledge", "制品", "report.md",
 		"网页查阅", "https://example.com", "来源", "image.png",
 	} {
 		if !textPresent(tt, want) {
@@ -82,7 +82,7 @@ func TestTaskMonitorProjectionsFilterCanonicalKinds(t *testing.T) {
 func TestTaskMonitorOutputsSplitArtifactsAndFileChanges(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	tt := ui.NewTester(a.view, 1180, 760)
-	for _, want := range []string{"制品", "文件变更", "notes.md", "shell-generated.docx", "新增文件"} {
+	for _, want := range []string{"制品", "变更", "notes.md", "shell-generated.docx", "新增文件"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("outputs section missing %q: %q", want, tt.Texts())
 		}
@@ -202,7 +202,7 @@ func TestTaskMonitorEnglishHasNoChinese(t *testing.T) {
 		a.taskMonitorView(c, p)
 	}, 320, 760)
 	assertNoChineseUI(t, "task monitor", tt.Texts())
-	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Outputs", "Web pages", "Sources"} {
+	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Artifact", "Web pages", "Sources"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("English task monitor missing %q: %q", want, tt.Texts())
 		}

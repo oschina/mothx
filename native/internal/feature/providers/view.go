@@ -188,9 +188,9 @@ func (p *Panel) fallbackPane(h host.Base, c *ui.Context, pal kit.Palette) {
 			for index, provider := range summaries {
 				provider := provider
 				if index > 0 {
-					kit.DashedRule(c, pal)
+					kit.Rule(c, pal)
 				}
-				row := ui.Row(c).Key("provider-fallback:" + provider.Name).AlignItems(ui.Center).Gap(8).Padding(8, 14)
+				row := ui.Row(c).Key("provider-fallback:"+provider.Name).AlignItems(ui.Center).Gap(8).Padding(8, 14)
 				if row.Hovered() {
 					row.Background(pal.Hover.Alpha(0.55))
 				}

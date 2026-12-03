@@ -194,7 +194,7 @@ type taskMonitorFileChange struct {
 	Status string
 }
 
-// taskMonitorOutputFile 是产出分区"文件"子组的合并行：台账（canonical、覆盖
+// taskMonitorOutputFile 是文件变更分区的合并行：台账（canonical、覆盖
 // 一切来源）优先，运行中尚未入台账的工具写出文件以 live 状态补充。
 type taskMonitorOutputFile struct {
 	Path   string

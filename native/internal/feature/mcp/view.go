@@ -74,7 +74,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 					for index := range p.Servers {
 						index := index
 						if index > 0 {
-							kit.DashedRule(c, pal)
+							kit.Rule(c, pal)
 						}
 						p.ServerRow(c, pal, index)
 					}
@@ -134,7 +134,7 @@ func (p *Panel) ServerRow(c *ui.Context, pal kit.Palette, index int) {
 	server := p.Servers[index]
 	enabled := ServerEnabled(server)
 	// 行列表形态：图标芯片 + 信息列 + 行尾 26 高小胶囊操作，替代旧的嵌套小卡片。
-	row := ui.Row(c).Key("mcp-server:" + server.Name).Padding(10, 14).Gap(10).AlignItems(ui.Center)
+	row := ui.Row(c).Key("mcp-server:"+server.Name).Padding(10, 14).Gap(10).AlignItems(ui.Center)
 	if row.Hovered() {
 		row.Background(pal.Hover.Alpha(0.55))
 	}

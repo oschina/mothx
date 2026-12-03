@@ -722,7 +722,11 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 			// 台账在终态事务之后异步写入；两个时间点各拉一次，覆盖快照/落库耗时差异。
 			for _, delay := range []time.Duration{800 * time.Millisecond, 2500 * time.Millisecond} {
 				time.AfterFunc(delay, func() {
-					a.dispatch(func() { a.refreshTaskMonitorCatalogs() })
+					a.dispatch(func() {
+						if a.currentSession == ev.SessionID {
+							a.refreshTaskMonitorCatalogs()
+						}
+					})
 				})
 			}
 		}

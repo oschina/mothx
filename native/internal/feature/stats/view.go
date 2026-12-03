@@ -75,10 +75,7 @@ func untilLabel(until string) string {
 }
 
 func fieldCard(pal kit.Palette) ui.Color {
-	if pal.Dark {
-		return pal.T.Surface
-	}
-	return pal.Composer
+	return pal.T.Surface
 }
 
 // deltaChip 计算窗口后半段相对前半段的变化；数据不足或前半段为 0 时不显示。
@@ -107,13 +104,6 @@ func (p *Panel) deltaChip(pal kit.Palette, series []float64) string {
 
 func (p *Panel) kpiCard(c *ui.Context, pal kit.Palette, label, value, sub string, series []float64, accent, bg ui.Color, grow float32) {
 	card := ui.Column(c).Grow(grow).Padding(12, 14).Radius(12).Background(bg).Border(1, pal.T.Border).Gap(3)
-	if card.Hovered() {
-		card.Shadow(0, 8, 24, 0, ui.RGBA(24, 34, 46, 0.12))
-	} else if pal.Dark {
-		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.35))
-	} else {
-		card.Shadow(0, 1, 3, 0, ui.RGBA(24, 34, 46, 0.05))
-	}
 	card.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10).FontWeight(650).TextColor(pal.T.TextMuted).SingleLine()
 		ui.Text(c, value).FontSize(21).FontWeight(800).TextColor(accent).SingleLine()
@@ -200,12 +190,7 @@ func (p *Panel) windowButton(h host.Base, c *ui.Context, pal kit.Palette, days i
 	b := ui.ButtonBase(c.Key(fmt.Sprintf("stats-window:%d", days))).Height(28).Padding(0, 12).
 		Radius(8).AlignItems(ui.Center).Justify(ui.Center)
 	if p.Days == days {
-		bg := pal.Composer
-		if pal.Dark {
-			bg = pal.T.Surface
-		}
-		b.Background(bg).Border(1, pal.T.Accent.Alpha(0.45))
-		b.Shadow(0, 2, 6, 0, ui.RGBA(24, 34, 46, 0.10))
+		b.Background(pal.Active).Border(1, pal.T.Accent)
 	} else if b.Hovered() {
 		b.Background(pal.Hover)
 	}
@@ -237,7 +222,7 @@ func (p *Panel) tokenShareCard(c *ui.Context, pal kit.Palette) {
 		if inputShare < 0 || inputShare > 1 {
 			inputShare = 0
 		}
-			// 渐变堆叠占比条：左列大号总量，右侧 100% 堆叠条 + 图例，稳定且直观。
+		// 渐变堆叠占比条：左列大号总量，右侧 100% 堆叠条 + 图例，稳定且直观。
 		ui.Row(c).Padding(16, 16).Gap(20).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Width(120).Children(func() {
 				ui.Text(c, FormatTokenCount(total)).FontSize(22).FontWeight(800).TextColor(pal.T.Text)
@@ -246,9 +231,9 @@ func (p *Panel) tokenShareCard(c *ui.Context, pal kit.Palette) {
 			ui.Column(c).Grow(1).Gap(8).Children(func() {
 				ui.Row(c).Height(14).Radius(7).ClipX().Children(func() {
 					inputBar := ui.Box(c).Height(14).Grow(inputShare)
-					inputBar.LinearGradient(ui.LinearGradient{From: pal.T.AccentHover, To: pal.T.Accent, Angle: 90})
+					inputBar.Background(pal.T.Accent)
 					outputBar := ui.Box(c).Height(14).Grow(1 - inputShare)
-					outputBar.LinearGradient(ui.LinearGradient{From: pal.T.Success.Alpha(0.9), To: pal.T.Success, Angle: 90})
+					outputBar.Background(pal.T.Success)
 				})
 				p.shareRow(c, pal, pal.T.Accent, i18n.T("输入"), tokens.Input, total)
 				p.shareRow(c, pal, pal.T.Success, i18n.T("输出"), tokens.Output, total)
@@ -270,7 +255,7 @@ func (p *Panel) shareRow(c *ui.Context, pal kit.Palette, color ui.Color, label s
 	})
 }
 
-// trendCard 用渐变柱替代纯色柱，并给出首末日期与图例。
+// trendCard 用纯色柱（旧版扁平元素）给出首末日期与图例。
 func (p *Panel) trendCard(c *ui.Context, pal kit.Palette) {
 	kit.GroupCard(c, pal, "运行趋势", i18n.Tf("%s · 按 %s 分桶", WindowLabel(p.Days), i18n.T(GroupLabel(p.Group))), func() {
 		if len(p.Points) == 0 {
@@ -290,7 +275,7 @@ func (p *Panel) trendCard(c *ui.Context, pal kit.Palette) {
 							ui.Box(c).Width(16).Height(84).Radius(4).Background(pal.Chip.Alpha(0.35)).Children(func() {
 								if point.Runs > 0 {
 									bar := ui.Box(c).Absolute().Left(1).Right(1).Bottom(1).Height(height).Radius(3).
-										LinearGradient(ui.LinearGradient{From: pal.T.AccentHover, To: pal.T.Accent, Angle: 180})
+										Background(pal.T.Accent)
 									bar.Tooltip(i18n.Tf("%s · %d 次运行 · %s tokens", point.Date, point.Runs, FormatTokenCount(point.Tokens)))
 								}
 							})
@@ -327,7 +312,7 @@ func (p *Panel) detailCard(c *ui.Context, pal kit.Palette) {
 			for idx := start; idx < len(p.Points); idx++ {
 				idx := idx
 				if idx > start {
-					kit.DashedRule(c, pal)
+					kit.Rule(c, pal)
 				}
 				point := p.Points[idx]
 				row := ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(8, 14)

@@ -8,24 +8,13 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-// chatAvatar 是高级质感对话头像：单个圆角方牌 + conic 渐变环边框 + 渐变内饰
-// 与投影。用户为深蓝渐变"我"标，AI 为玻璃质感的品牌蛾标牌。
+// chatAvatar 是对话头像的扁平版本：纯色圆角方牌 + 细边框，无渐变、无投影。
+// 用户为强调色底"我"标，AI 为画布底品牌蛾标牌。
 func chatAvatar(c *ui.Context, p palette, role string) {
-	shadow := ui.RGBA(24, 34, 46, 0.26)
-	if p.Dark {
-		shadow = ui.RGBA(0, 0, 0, 0.55)
-	}
-	avatar := ui.Box(c).Width(30).Height(30).Radius(10).Border(1.5, ui.Color{}).
+	avatar := ui.Box(c).Width(30).Height(30).Radius(10).
 		Justify(ui.Center).AlignItems(ui.Center).Padding(3)
-	avatar.Shadow(0, 4, 12, 0, shadow)
 	if role == "user" {
-		avatar.LinearGradient(ui.LinearGradient{From: p.T.AccentHover, To: p.T.Accent.Alpha(0.92), Angle: 150})
-		avatar.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
-			{Color: p.T.AccentText.Alpha(0.85), At: 0},
-			{Color: p.T.AccentHover, At: 0.45},
-			{Color: p.T.Accent, At: 0.8},
-			{Color: p.T.AccentText.Alpha(0.85), At: 0.99},
-		}})
+		avatar.Background(p.T.Accent)
 		avatar.Children(func() {
 			ui.Text(c, T("我")).FontSize(11).FontWeight(800).TextColor(p.T.AccentText)
 		})
@@ -35,12 +24,8 @@ func chatAvatar(c *ui.Context, p palette, role string) {
 	if p.Dark {
 		plateBg = p.T.Surface
 	}
-	avatar.LinearGradient(ui.LinearGradient{From: plateBg, To: p.T.Success.Alpha(0.22), Angle: 150})
-	avatar.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
-		{Color: p.T.Success, At: 0},
-		{Color: p.T.AccentHover.Alpha(0.9), At: 0.5},
-		{Color: p.T.Success.Alpha(0.8), At: 0.99},
-	}})
+	avatar.Background(plateBg)
+	avatar.Border(1, p.T.Border)
 	avatar.Children(func() {
 		mothxLogoView(c, 14)
 	})

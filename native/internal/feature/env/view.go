@@ -59,7 +59,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 			}
 			for index, name := range names {
 				if index > 0 {
-					kit.DashedRule(c, pal)
+					kit.Rule(c, pal)
 				}
 				p.variableRow(c, pal, name, p.Drafts[name], busy)
 			}
@@ -102,7 +102,7 @@ func (p *Panel) variableRow(c *ui.Context, pal kit.Palette, name string, draft *
 		return
 	}
 	// 平铺列表行：去掉逐条嵌套卡片底色，悬停浅高亮，分隔由外层虚线承担。
-	row := ui.Row(c).Key("env-row:" + name).AlignItems(ui.End).Gap(10).Padding(8, 14)
+	row := ui.Row(c).Key("env-row:"+name).AlignItems(ui.End).Gap(10).Padding(8, 14)
 	if row.Hovered() {
 		row.Background(pal.Hover.Alpha(0.55))
 	}

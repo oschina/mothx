@@ -70,7 +70,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 	}
 	// 以作用范围为键交叉淡入：切换全局/项目时旧目录淡出、新目录淡入，
 	// 让"级别 tab"的点击有一个可感知的层级过渡。
-	ui.Column(c).Key("experts-catalog:"+p.Scope).Transition(expertScopeTransition).Children(func() {
+	ui.Column(c).Key("experts-catalog:" + p.Scope).Transition(expertScopeTransition).Children(func() {
 		p.catalogCard(h, c, pal)
 	})
 }
@@ -101,8 +101,6 @@ func expertsPrimaryButton(c *ui.Context, pal kit.Palette, key, label string) ui.
 		Background(pal.T.Text).AlignItems(ui.Center).Justify(ui.Center)
 	if b.Hovered() {
 		b.Background(pal.T.Text.Alpha(0.85))
-		b.Translate(0, -1)
-		b.Shadow(0, 8, 18, 0, ui.RGBA(0, 0, 0, 0.18))
 	}
 	b.Children(func() {
 		ui.Icon(c, icons.IconPlus).FontSize(13).TextColor(pal.T.Background)
@@ -114,27 +112,18 @@ func expertsPrimaryButton(c *ui.Context, pal kit.Palette, key, label string) ui.
 // expertsSmallButton 是行内小胶囊（26 高）：与头部主 CTA、分段控件形成
 // 三级尺寸节奏；危险操作染红。
 func expertsSmallButton(c *ui.Context, pal kit.Palette, key, label string, danger bool) ui.Element {
-	bg := pal.Composer
-	if pal.Dark {
-		bg = pal.T.Surface
-	}
 	border := pal.T.Border
 	text := pal.T.Text
 	if danger {
-		bg = pal.ErrorBg
 		border = pal.T.Danger
 		text = pal.T.Danger
 	}
 	b := ui.ButtonBase(c.Key(key)).Height(26).Padding(0, 10).Radius(7).
-		Background(bg).Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		if danger {
-			b.Background(pal.ErrorBg)
-		} else {
-			b.Background(pal.Hover)
-			b.Border(1, pal.T.Accent.Alpha(0.45))
-		}
-		b.Shadow(0, 2, 6, 0, ui.RGBA(24, 34, 46, 0.10))
+		Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
+	if danger {
+		b.Background(pal.ErrorBg)
+	} else if b.Hovered() {
+		b.Background(pal.Hover)
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).TextColor(text)
@@ -172,22 +161,11 @@ func (p *Panel) overviewCards(h Host, c *ui.Context, pal kit.Palette) {
 }
 
 func expertsCardBg(pal kit.Palette) ui.Color {
-	if pal.Dark {
-		return pal.T.Surface
-	}
-	return pal.Composer
+	return pal.T.Surface
 }
 
 func expertsOverviewCard(c *ui.Context, pal kit.Palette, label, value, hint string, bg, accent ui.Color, grow float32) {
 	card := ui.Column(c).Grow(grow).Padding(12, 14).Radius(12).Background(bg).Border(1, pal.T.Border).Gap(2)
-	if pal.Dark {
-		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.35))
-	} else {
-		card.Shadow(0, 1, 3, 0, ui.RGBA(24, 34, 46, 0.05))
-	}
-	if card.Hovered() {
-		card.Shadow(0, 8, 24, 0, ui.RGBA(24, 34, 46, 0.12))
-	}
 	card.Children(func() {
 		ui.Text(c, value).FontSize(20).FontWeight(750).TextColor(accent).SingleLine()
 		ui.Text(c, label).FontSize(10.5).FontWeight(650).TextColor(pal.T.Text).SingleLine()
@@ -245,8 +223,7 @@ func (p *Panel) scopeCard(h Host, c *ui.Context, pal kit.Palette) {
 					target = 50
 				}
 				indicator := ui.Box(c).Absolute().Top(3).Bottom(3).WidthPercent(50).Radius(8).
-					Background(expertsCardBg(pal)).Border(1, pal.T.Accent.Alpha(0.45)).
-					Shadow(0, 2, 8, 0, ui.RGBA(24, 34, 46, 0.10)).
+					Background(pal.Active).Border(1, pal.T.Accent).
 					ZIndex(-1)
 				indicator.LeftPercent(indicator.AnimateTo("left", target, expertScopeSlide))
 				for _, option := range []struct{ scope, label string }{
@@ -319,7 +296,7 @@ func (p *Panel) catalogCard(h Host, c *ui.Context, pal kit.Palette) {
 			for index := range items {
 				index := index
 				if index > 0 {
-					kit.DashedRule(c, pal)
+					kit.Rule(c, pal)
 				}
 				p.catalogRow(h, c, pal, index, items[index])
 			}
@@ -341,7 +318,7 @@ func (p *Panel) catalogRow(h Host, c *ui.Context, pal kit.Palette, index int, it
 	}
 	// 目录行采用参考语言的行列表（不再是逐条嵌套小卡片）：图标芯片、
 	// 名称+来源徽章、描述，行尾是 26 高的小胶囊操作。
-	row := ui.Row(c).Key("expert-row:" + item.Name).Padding(11, 14).Gap(10).AlignItems(ui.Center)
+	row := ui.Row(c).Key("expert-row:"+item.Name).Padding(11, 14).Gap(10).AlignItems(ui.Center)
 	if row.Hovered() {
 		row.Background(pal.Hover.Alpha(0.55))
 	}

@@ -541,37 +541,23 @@ func (a *nativeApp) settingsRailHeader(c *ui.Context, p palette, title string) {
 }
 
 func (a *nativeApp) settingsNavButton(c *ui.Context, p palette, key, label string, icon *ui.SVG, active bool, action func()) {
-	// 导航行按参考语言做成白色小卡片：非激活白底细边，激活为 Accent 淡染+描边。
-	navBg := p.Composer
-	if p.Dark {
-		navBg = p.T.Surface
-	}
+	// 扁平导航行（沿用旧版参考设计）：无边框、无卡片底、无渐变条与图标芯片；
+	// 激活态只是淡染底色 + 强调文字，悬停仅换底色，保持轻量列表质感。
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(5, 7).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Start).Background(navBg).Border(1, p.T.Border)
+		AlignItems(ui.Center).Justify(ui.Start)
 	if active {
 		b.Background(p.Active)
-		b.Border(1, p.T.Accent.Alpha(0.55))
 	} else if b.Hovered() {
 		b.Background(p.Hover)
-		b.Border(1, p.T.Accent.Alpha(0.35))
 	}
 	b.Children(func() {
 		color := p.T.TextMuted
 		textColor := p.T.Text
-		chip := p.Chip
-		barFrom, barTo := p.T.Border.Alpha(0), p.T.Border.Alpha(0)
 		if active {
 			color = p.T.Accent
 			textColor = p.T.Accent
-			chip = p.Active
-			barFrom, barTo = p.T.Accent, p.T.AccentHover
 		}
-		ui.Box(c).Width(3).Height(16).Radius(2).
-			LinearGradient(ui.LinearGradient{From: barFrom, To: barTo, Angle: 180})
-		ui.Box(c).Width(22).Height(22).Radius(7).Background(chip).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(12).TextColor(color)
-		})
+		ui.Icon(c, icon).FontSize(15).TextColor(color)
 		ui.Text(c, T(label)).FontSize(11.5).TextColor(textColor).SingleLine().Grow(1)
 	})
 	b.Label(T(label)).Tooltip(T(label))

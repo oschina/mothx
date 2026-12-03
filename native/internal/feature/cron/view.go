@@ -84,7 +84,7 @@ func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
 					for index := range p.Jobs {
 						index := index
 						if index > 0 {
-							kit.DashedRule(c, pal)
+							kit.Rule(c, pal)
 						}
 						p.JobRow(h, c, pal, index)
 					}
@@ -136,7 +136,7 @@ func (p *Panel) JobRow(h Host, c *ui.Context, pal kit.Palette, index int) {
 	job := p.Jobs[index]
 	busy := p.Loading || p.Busy()
 	// 平铺为列表行：不再逐条嵌套小卡片，分隔由外层虚线发丝承担。
-	container := ui.Column(c).Key("cron-job:" + job.ID).Padding(10, 14).Gap(7)
+	container := ui.Column(c).Key("cron-job:"+job.ID).Padding(10, 14).Gap(7)
 	if container.Hovered() {
 		container.Background(pal.Hover.Alpha(0.55))
 	}

@@ -16,19 +16,7 @@ import (
 
 // settingsStatCard 是系统页的状态读数卡：大号读数 + 小标签，悬停浮起。
 func settingsStatCard(c *ui.Context, p palette, label, value string, accent ui.Color) {
-	bg := p.Composer
-	if p.Dark {
-		bg = p.T.Surface
-	}
-	card := ui.Column(c).Grow(1).Padding(12, 14).Radius(12).Background(bg).Border(1, p.T.Border).Gap(2)
-	if p.Dark {
-		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.35))
-	} else {
-		card.Shadow(0, 1, 3, 0, ui.RGBA(24, 34, 46, 0.05))
-	}
-	if card.Hovered() {
-		card.Shadow(0, 8, 24, 0, ui.RGBA(24, 34, 46, 0.12))
-	}
+	card := ui.Column(c).Grow(1).Padding(12, 14).Radius(12).Background(p.T.Surface).Border(1, p.T.Border).Gap(2)
 	card.Children(func() {
 		ui.Text(c, value).FontSize(15).FontWeight(750).TextColor(accent).SingleLine()
 		ui.Text(c, T(label)).FontSize(10).FontWeight(600).TextColor(p.T.TextMuted).SingleLine()
@@ -56,9 +44,6 @@ func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
 	// 状态仪表行：连接状态主卡（按状态着色）+ 运行/构建/协议三张读数卡。
 	ui.Row(c).Gap(10).Children(func() {
 		status := ui.Column(c).Grow(1.35).Padding(12, 14).Radius(12).Background(connBg).Border(1, p.T.Border).Gap(3)
-		if status.Hovered() {
-			status.Shadow(0, 8, 24, 0, ui.RGBA(24, 34, 46, 0.12))
-		}
 		status.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Box(c).Size(8, 8).Radius(4).Background(connColor)
@@ -175,7 +160,7 @@ func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
 				for idx, check := range a.runtime.Doctor.Checks {
 					idx, check := idx, check
 					if idx > 0 {
-						kit.DashedRule(c, p)
+						kit.Rule(c, p)
 					}
 					color := p.T.TextMuted
 					switch strings.ToLower(strings.TrimSpace(check.Status)) {
@@ -237,29 +222,11 @@ func (a *nativeApp) settingsAboutPane(c *ui.Context, p palette) {
 			featureCount++
 		}
 	}
-	// 品牌 Hero：渐变底卡 + conic 渐变环包住品牌蛾标，形成立体光环。
-	hero := ui.Column(c).Padding(22, 16).Radius(14).Border(1, p.T.Border).AlignItems(ui.Center).Gap(6).
-		LinearGradient(ui.LinearGradient{From: p.Active, To: p.T.Surface, Angle: 120})
-	if hero.Hovered() {
-		hero.Shadow(0, 10, 30, 0, ui.RGBA(24, 34, 46, 0.14))
-	} else if p.Dark {
-		hero.Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.35))
-	} else {
-		hero.Shadow(0, 2, 10, 0, ui.RGBA(24, 34, 46, 0.06))
-	}
+	// 品牌 Hero：旧版扁平卡（Surface + 发丝边框），品牌蛾标直接居中，无渐变/光环。
+	hero := ui.Column(c).Padding(22, 16).Radius(14).Background(p.T.Surface).Border(1, p.T.Border).AlignItems(ui.Center).Gap(6)
 	hero.Children(func() {
-		orb := ui.Box(c).Size(66, 66).Radius(33).Border(1.5, ui.Color{}).
+		orb := ui.Box(c).Size(66, 66).Radius(33).Background(p.Chip).
 			Justify(ui.Center).AlignItems(ui.Center)
-		orb.BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
-			{Color: p.T.Accent, At: 0},
-			{Color: p.T.AccentHover, At: 0.5},
-			{Color: p.T.Accent, At: 0.99},
-		}})
-		if p.Dark {
-			orb.Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.45))
-		} else {
-			orb.Shadow(0, 6, 18, 0, ui.RGBA(24, 34, 46, 0.18))
-		}
 		orb.Children(func() {
 			mothxLogoView(c, 38)
 		})

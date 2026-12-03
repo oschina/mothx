@@ -333,7 +333,7 @@ func (p *Panel) ResultsCard(h Host, c *ui.Context, pal kit.Palette) {
 			for index := range p.Results {
 				index := index
 				if index > 0 {
-					kit.DashedRule(c, pal)
+					kit.Rule(c, pal)
 				}
 				p.ResultRow(h, c, pal, index)
 			}

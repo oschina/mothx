@@ -199,13 +199,10 @@ func SettingsTokenInputWidth(c *ui.Context, p Palette, key, label string, value 
 	})
 }
 
-// fieldSurface 是二级面板字段控件的统一底色：浅色用芯片灰、深色用近黑，
-// 让输入框在白色卡片上有可分辨的"可编辑"质感。
+// fieldSurface 是二级面板字段控件的统一底色：与旧版输入框一致，各主题
+// 都用 p.T.Background，保持"可编辑"质感的旧词汇。
 func fieldSurface(p Palette) ui.Color {
-	if p.Dark {
-		return p.T.Background
-	}
-	return p.Chip
+	return p.T.Background
 }
 
 // FieldTint 导出字段/内嵌块的统一底色，供各二级面板迁移旧样式时使用。
@@ -213,28 +210,20 @@ func FieldTint(p Palette) ui.Color { return fieldSurface(p) }
 
 // SmallPillButtonE 是行内小胶囊（26 高）：与头部主按钮、分段控件形成三级
 // 尺寸节奏；danger 染红。返回 Element 以保留 Disabled/Label/Tooltip 链式。
+// 样式沿用旧版扁平按钮：细边框、悬停染底，无投影与渐变。
 func SmallPillButtonE(c *ui.Context, p Palette, key, label string, danger bool) ui.Element {
-	bg := p.Composer
-	if p.Dark {
-		bg = p.T.Surface
-	}
 	border := p.T.Border
 	text := p.T.Text
 	if danger {
-		bg = p.ErrorBg
 		border = p.T.Danger
 		text = p.T.Danger
 	}
 	b := ui.ButtonBase(c.Key(key)).Height(26).Padding(0, 10).Radius(7).
-		Background(bg).Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		if danger {
-			b.Background(p.ErrorBg)
-		} else {
-			b.Background(p.Hover)
-			b.Border(1, p.T.Accent.Alpha(0.45))
-		}
-		b.Shadow(0, 2, 6, 0, ui.RGBA(24, 34, 46, 0.10))
+		Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
+	if danger {
+		b.Background(p.ErrorBg)
+	} else if b.Hovered() {
+		b.Background(p.Hover)
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(10.5).TextColor(text)
@@ -467,9 +456,9 @@ func TruncateOneLine(s string, n int) string {
 	return string(runes[:n]) + "…"
 }
 
-// GroupCard is the reference settings language: the group title and description
-// sit outside the card, and the white card holds a row list. SettingsCard stays
-// untouched for consumers outside the settings view.
+// GroupCard is the settings group shell: the group title and description sit
+// outside the card, and the card holds a row list. The card body follows the
+// old flat design vocabulary (p.T.Surface with a hairline border, no shadow).
 func GroupCard(c *ui.Context, p Palette, title, desc string, body func()) {
 	ui.Column(c).Gap(8).Children(func() {
 		ui.Column(c).Gap(2).Padding(0, 2).Children(func() {
@@ -478,21 +467,7 @@ func GroupCard(c *ui.Context, p Palette, title, desc string, body func()) {
 				ui.Text(c, i18n.T(desc)).FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.45)
 			}
 		})
-		// 卡片始终比画布亮一档：浅色主题为纯白浮起，深色主题用抬升灰；
-		// 悬停时加投影，给行列表一个可感知的"高级"层次与可点性暗示。
-		cardBg := p.Composer
-		if p.Dark {
-			cardBg = p.T.Surface
-		}
-		card := ui.Column(c).Radius(12).Background(cardBg).Border(1, p.T.Border)
-		if p.Dark {
-			card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.35))
-		} else {
-			card.Shadow(0, 1, 3, 0, ui.RGBA(24, 34, 46, 0.05))
-		}
-		if card.Hovered() {
-			card.Shadow(0, 8, 24, 0, ui.RGBA(24, 34, 46, 0.12))
-		}
+		card := ui.Column(c).Radius(12).Background(p.T.Surface).Border(1, p.T.Border)
 		card.Children(func() {
 			body()
 		})
@@ -504,7 +479,7 @@ func GroupCard(c *ui.Context, p Palette, title, desc string, body func()) {
 func SettingRow(c *ui.Context, p Palette, icon *ui.SVG, title, desc string, control func()) {
 	row := ui.Row(c).Padding(12, 14).Gap(12).AlignItems(ui.Center)
 	if row.Hovered() {
-		row.Background(p.Hover.Alpha(0.55))
+		row.Background(p.Hover)
 	}
 	row.Children(func() {
 		ui.Box(c).Width(34).Height(34).Radius(9).Background(p.Chip).
@@ -523,35 +498,29 @@ func SettingRow(c *ui.Context, p Palette, icon *ui.SVG, title, desc string, cont
 	})
 }
 
-// DashedRule is the hairline between two rows of a group card.
-func DashedRule(c *ui.Context, p Palette) {
-	ui.Box(c).Height(1).Margin(0, 14).BorderWidth(1, 0, 0, 0).
-		BorderColor(p.T.Border).BorderStyle(ui.BorderDashed)
+// Rule is the solid hairline between two rows of a group card, matching the
+// old flat design's separator.
+func Rule(c *ui.Context, p Palette) {
+	ui.Box(c).Height(1).Margin(0, 14).Background(p.T.Border)
 }
 
-// GroupRows stacks row builders with dashed hairlines between them.
+// GroupRows stacks row builders with hairlines between them.
 func GroupRows(c *ui.Context, p Palette, rows ...func()) {
 	for i, row := range rows {
 		if i > 0 {
-			DashedRule(c, p)
+			Rule(c, p)
 		}
 		row()
 	}
 }
 
-// PillButton is the reference secondary control: a raised white pill with a
-// quiet border that lifts and tints toward the accent on hover.
+// PillButton is the secondary control: the old flat bordered pill that fills
+// with the hover tone on hover.
 func PillButton(c *ui.Context, p Palette, key, label string, action func()) bool {
-	bg := p.Composer
-	if p.Dark {
-		bg = p.T.Surface
-	}
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 12).Radius(8).
-		Background(bg).Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
+		Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
 	if b.Hovered() {
 		b.Background(p.Hover)
-		b.Border(1, p.T.Accent.Alpha(0.45))
-		b.Shadow(0, 2, 6, 0, ui.RGBA(24, 34, 46, 0.10))
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(11.5).TextColor(p.T.Text)
@@ -567,16 +536,10 @@ func PillButton(c *ui.Context, p Palette, key, label string, action func()) bool
 // PillButtonE mirrors PillButton for call sites that keep Element semantics
 // (Clicked, Disabled, Label chaining) inside feature panes.
 func PillButtonE(c *ui.Context, p Palette, key, label string) ui.Element {
-	bg := p.Composer
-	if p.Dark {
-		bg = p.T.Surface
-	}
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 12).Radius(8).
-		Background(bg).Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
+		Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
 	if b.Hovered() {
 		b.Background(p.Hover)
-		b.Border(1, p.T.Accent.Alpha(0.45))
-		b.Shadow(0, 2, 6, 0, ui.RGBA(24, 34, 46, 0.10))
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(11.5).TextColor(p.T.Text)
@@ -590,8 +553,6 @@ func DarkButtonE(c *ui.Context, p Palette, key, label string) ui.Element {
 		Background(p.T.Text).AlignItems(ui.Center).Justify(ui.Center)
 	if b.Hovered() {
 		b.Background(p.T.Text.Alpha(0.85))
-		b.Translate(0, -1)
-		b.Shadow(0, 6, 14, 0, ui.RGBA(0, 0, 0, 0.18))
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(11.5).FontWeight(600).TextColor(p.T.Background)
@@ -599,15 +560,12 @@ func DarkButtonE(c *ui.Context, p Palette, key, label string) ui.Element {
 	return b.Label(i18n.T(label)).Tooltip(i18n.T(label))
 }
 
-// DarkButton is the reference primary control: an ink-colored pill with a
-// hover lift.
+// DarkButton is the primary control: a flat ink-colored pill.
 func DarkButton(c *ui.Context, p Palette, key, label string, action func()) bool {
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).
 		Background(p.T.Text).AlignItems(ui.Center).Justify(ui.Center)
 	if b.Hovered() {
 		b.Background(p.T.Text.Alpha(0.85))
-		b.Translate(0, -1)
-		b.Shadow(0, 6, 14, 0, ui.RGBA(0, 0, 0, 0.18))
 	}
 	b.Children(func() {
 		ui.Text(c, i18n.T(label)).FontSize(11.5).FontWeight(600).TextColor(p.T.Background)
