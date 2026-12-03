@@ -49,7 +49,8 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 		}
 		ui.Row(c).Height(controlHeight).Gap(0).AlignItems(ui.Center).Children(func() {
 			a.windowControlButton(c, p, "titlebar-minimize", iconMinimize, "最小化", controlHeight, false, a.minimizeWindow)
-			a.windowControlButton(c, p, "titlebar-maximize", iconMaximize, "最大化", controlHeight, false, a.toggleMaximizeWindow)
+			maxIcon, maxLabel := maximizeControl(a.windowMaximized())
+			a.windowControlButton(c, p, "titlebar-maximize", maxIcon, maxLabel, controlHeight, false, a.toggleMaximizeWindow)
 			a.windowControlButton(c, p, "titlebar-close", iconX, "关闭窗口", controlHeight, true, a.closeWindow)
 		})
 	})
@@ -91,6 +92,21 @@ func (a *nativeApp) toggleMaximizeWindow() {
 	if a.win != nil {
 		a.win.ToggleMaximize()
 	}
+}
+
+// windowMaximized reports the window's current maximize state. Headless tests
+// have no window and render the normal-state control.
+func (a *nativeApp) windowMaximized() bool {
+	return a.win != nil && a.win.IsMaximized()
+}
+
+// maximizeControl projects the maximize button for the window's state: a
+// maximized window offers restore, and a normal one offers maximize.
+func maximizeControl(maximized bool) (icon *ui.SVG, label string) {
+	if maximized {
+		return iconRestore, "向下还原"
+	}
+	return iconMaximize, "最大化"
 }
 
 func (a *nativeApp) closeWindow() {

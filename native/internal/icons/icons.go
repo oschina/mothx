@@ -40,6 +40,7 @@ var (
 	IconX            = svg(`<path d="M6 6l12 12M18 6 6 18"/>`)
 	IconMinimize     = svg(`<path d="M5 12h14"/>`)
 	IconMaximize     = svg(`<rect x="6" y="6" width="12" height="12" rx="1"/>`)
+	IconRestore      = svg(`<rect x="6" y="8" width="10" height="10" rx="1"/><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h7A1.5 1.5 0 0 1 19 6.5v7a1.5 1.5 0 0 1-1.5 1.5H16"/>`)
 	IconWrench       = svg(`<path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.9-.6-.6-2.9z"/>`)
 	IconTerminal     = svg(`<path d="m5 7 5 5-5 5M13 17h6"/>`)
 	IconFile         = svg(`<path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/>`)

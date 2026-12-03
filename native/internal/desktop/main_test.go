@@ -282,6 +282,22 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	}
 }
 
+func TestMaximizeControlDependsOnWindowState(t *testing.T) {
+	icon, label := maximizeControl(false)
+	if icon != iconMaximize || label != "最大化" {
+		t.Fatalf("normal window control = %v %q, want maximize", icon != nil, label)
+	}
+	icon, label = maximizeControl(true)
+	if icon != iconRestore || label != "向下还原" {
+		t.Fatalf("maximized window control = %v %q, want restore", icon != nil, label)
+	}
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
+	if got := T("向下还原"); got != "Restore Down" {
+		t.Fatalf("restore label translation = %q, want Restore Down", got)
+	}
+}
+
 // TestLinuxTitleBarClearsResizeStrip keeps the app-drawn title bar inside the
 // outer pixels of a frameless Linux window: MyGo resizes such a window from
 // its edges, so a control or drag handle under that strip would resize the

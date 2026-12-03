@@ -1011,6 +1011,7 @@ var nativeEnglish = map[string]string{
 	"更新将替换已安装的技能文件，是否继续？": "Updating replaces the installed skill files. Continue?",
 	"最大会话数":       "Maximum sessions",
 	"最大化":         "Maximize",
+	"向下还原":        "Restore Down",
 	"最大回合数":       "Max turns",
 	"最大并发请求数":     "Max concurrent requests",
 	"最大输出 Tokens": "Max output tokens",
