@@ -167,7 +167,6 @@ func (r *ExecutionRuntime) beginDurableWithStart(parent context.Context, run Dur
 	if err != nil {
 		return nil, err
 	}
-	r.startFileEffectBaseline(run)
 	if leaseStore, ok := store.(interface{ LeaseLost(string) <-chan struct{} }); ok {
 		r.mu.Lock()
 		done := r.done

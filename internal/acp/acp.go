@@ -1502,8 +1502,6 @@ func (s *server) dispatchRequest(req rpcRequest) {
 		s.handleAttachmentFetch(req)
 	case "mothx/attachment/list":
 		s.handleAttachmentList(req)
-	case "mothx/session/file-effects":
-		s.handleSessionFileEffects(req)
 	case "mothx/subagent/list":
 		s.runSessionOp(req, sessionOpKey(req.Params), func() { s.handleSubagentList(req) })
 	case "mothx/subagent/messages":
@@ -2159,7 +2157,6 @@ func (s *server) handleInitialize(req rpcRequest) {
 				// _meta["mothx.dev"] only while this key is advertised.
 				"usageCacheProjection",
 				"attachmentList",
-				"sessionFileEffects",
 				"manageSettings",
 				"manageApplicationSettings",
 				"manageServeConfig",

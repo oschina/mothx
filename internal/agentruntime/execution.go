@@ -78,11 +78,7 @@ type ExecutionRuntime struct {
 	terminalPrepared      bool
 	terminalEventRecorded bool
 	facts                 executionFacts
-	// fileEffectBaselines 保存每个 durable run 的 cwd 基线快照（有界、异步采集），
-	// 终态后差分写入会话文件效果台账；纯追溯投影，不参与终态语义。
-	fileEffectMu        sync.Mutex
-	fileEffectBaselines map[string]*fileEffectBaseline
-	leaseBinding        *session.RuntimeLeaseBinding
+	leaseBinding          *session.RuntimeLeaseBinding
 	// leaseRelease is the Runtime-owned reference acquired when the local
 	// execution registration succeeds. It keeps the lease alive across an
 	// adapter guard release while terminal persistence is being retried.
@@ -585,11 +581,6 @@ func (r *ExecutionRuntime) finishInMemory(runID string, state RunState, closeDon
 	}
 	r.mu.Unlock()
 	r.unregisterLocalExecution()
-	// Best-effort file-effect ledger completion, outside terminal semantics:
-	// every durable/in-memory terminal retirement funnels through here, so the
-	// run's baseline snapshot is diffed and recorded exactly once (idempotent,
-	// and a no-op when no baseline was started).
-	r.completeFileEffects(runID)
 	return done, nil
 }
 
