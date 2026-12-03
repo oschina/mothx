@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -136,9 +137,32 @@ func resolveMothxBinarySource() (bin, source string) {
 		if err != nil {
 			continue
 		}
-		if info, err := os.Stat(abs); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return abs, sourceRepo
+		if resolved := repoExecutableCandidate(abs); resolved != "" {
+			return resolved, sourceRepo
 		}
 	}
 	return "", ""
+}
+
+// repoExecutableCandidate accepts the repo fallback with the platform
+// executable suffix: a Windows checkout builds bin/mothx.exe, and Windows
+// stat does not carry Unix execute bits for it.
+func repoExecutableCandidate(abs string) string {
+	names := []string{abs}
+	if runtime.GOOS == "windows" {
+		names = append(names, abs+".exe")
+	}
+	for _, name := range names {
+		info, err := os.Stat(name)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(name), ".exe") {
+			return name
+		}
+		if info.Mode()&0o111 != 0 {
+			return name
+		}
+	}
+	return ""
 }
