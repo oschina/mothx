@@ -125,6 +125,10 @@ func (c *Client) Start(binary, dir string, env []string) error {
 	if env != nil {
 		cmd.Env = env
 	}
+	// On Windows the app is a GUI-subsystem binary with no console to inherit,
+	// so a plain console-subsystem child would get its own visible console
+	// window whose close event terminates the ACP process.
+	configureACPCommand(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
