@@ -2,7 +2,7 @@ package provider
 
 func init() {
 	RegisterVendorAdapter(simpleVendorAdapter{
-		name:    "gitee",
+		name:    "moark",
 		domains: []string{"ai.gitee.com", "api.moark.com"},
 	})
 }

@@ -245,6 +245,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"hy4-flash":                0,
 		"hy4":                      0,
 		"Qwen4-Max":                0,
+		"qwen4-35b-a3b":            65536,
 		"step-3.7-flash":           16384,
 		"step-5":                   65536,
 		"qwen3.8-flash":            0,
@@ -256,9 +257,6 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 	}
 	if moark.MaxImagesPerRequest != 5 {
 		t.Fatalf("moark MaxImagesPerRequest = %d, want 5", moark.MaxImagesPerRequest)
-	}
-	if s.Providers["gitee"].MaxImagesPerRequest != 5 {
-		t.Fatalf("gitee MaxImagesPerRequest = %d, want 5", s.Providers["gitee"].MaxImagesPerRequest)
 	}
 	if len(moark.Models) != len(want) {
 		t.Fatalf("moark models = %d, want %d", len(moark.Models), len(want))
@@ -274,14 +272,14 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkHy4FlashAndQwen4MaxDefaults(t *testing.T) {
+func TestMoarkHy4FlashAndQwen4MaxDefaults(t *testing.T) {
 	s := DefaultSettings()
 	// Qwen4-Max is multimodal: text, image, and video input.
 	wantInputs := map[string][]string{
 		"hy4-flash": {"text", "image"},
 		"Qwen4-Max": {"text", "image", "video"},
 	}
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		for _, modelID := range []string{"hy4-flash", "Qwen4-Max"} {
 			model := s.GetModelConfig(providerName, modelID)
 			if model == nil {
@@ -309,9 +307,29 @@ func TestGiteeMoarkHy4FlashAndQwen4MaxDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkGLM54Defaults(t *testing.T) {
+func TestMoarkQwen435BA3BDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	model := s.GetModelConfig("moark", "qwen4-35b-a3b")
+	if model == nil {
+		t.Fatal("moark missing qwen4-35b-a3b")
+	}
+	if !model.Reasoning || model.ContextWindow != 1000000 {
+		t.Fatalf("qwen4-35b-a3b = %#v, want reasoning model with 1M context", model)
+	}
+	if model.MaxTokens != 65536 {
+		t.Fatalf("qwen4-35b-a3b maxTokens = %d, want 65536", model.MaxTokens)
+	}
+	if len(model.Input) != 2 || model.Input[0] != "text" || model.Input[1] != "image" {
+		t.Fatalf("qwen4-35b-a3b input = %#v, want text,image", model.Input)
+	}
+	if model.Compat == nil || model.Compat.ThinkingFormat != "deepseek-v4.1" {
+		t.Fatalf("qwen4-35b-a3b compat = %#v, want deepseek-v4.1 effort scale", model.Compat)
+	}
+}
+
+func TestMoarkGLM54Defaults(t *testing.T) {
+	s := DefaultSettings()
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "glm-5.4")
 		if model == nil {
 			t.Fatalf("%s missing glm-5.4", providerName)
@@ -328,9 +346,9 @@ func TestGiteeMoarkGLM54Defaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkStep5Defaults(t *testing.T) {
+func TestMoarkStep5Defaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "step-5")
 		if model == nil {
 			t.Fatalf("%s missing step-5", providerName)
@@ -350,9 +368,9 @@ func TestGiteeMoarkStep5Defaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkMiMoV26ProUltraSpeedDefaults(t *testing.T) {
+func TestMoarkMiMoV26ProUltraSpeedDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "mimo-v2.6-pro-ultraspeed")
 		if model == nil {
 			t.Fatalf("%s missing mimo-v2.6-pro-ultraspeed", providerName)
@@ -369,9 +387,9 @@ func TestGiteeMoarkMiMoV26ProUltraSpeedDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkHy4Defaults(t *testing.T) {
+func TestMoarkHy4Defaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "hy4")
 		if model == nil {
 			t.Fatalf("%s missing hy4", providerName)
@@ -478,9 +496,9 @@ func TestXiaomiTokenPlanUltraSpeedModel(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkQwen3827BDefaults(t *testing.T) {
+func TestMoarkQwen3827BDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "qwen3.8-27b")
 		if model == nil {
 			t.Fatalf("%s missing qwen3.8-27b", providerName)
@@ -503,9 +521,9 @@ func TestGiteeMoarkQwen3827BDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkQwen38OmniFlashDefaults(t *testing.T) {
+func TestMoarkQwen38OmniFlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "qwen3.8-omni-flash")
 		if model == nil {
 			t.Fatalf("%s missing qwen3.8-omni-flash", providerName)
@@ -528,9 +546,9 @@ func TestGiteeMoarkQwen38OmniFlashDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkQwen38FlashDefaults(t *testing.T) {
+func TestMoarkQwen38FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "qwen3.8-flash")
 		if model == nil {
 			t.Fatalf("%s missing qwen3.8-flash", providerName)
@@ -553,9 +571,9 @@ func TestGiteeMoarkQwen38FlashDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkQwen38Max0902Defaults(t *testing.T) {
+func TestMoarkQwen38Max0902Defaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "qwen3.8-max-0902")
 		if model == nil {
 			t.Fatalf("%s missing qwen3.8-max-0902", providerName)
@@ -578,9 +596,9 @@ func TestGiteeMoarkQwen38Max0902Defaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkGLM53FlashDefaults(t *testing.T) {
+func TestMoarkGLM53FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "glm-5.3-flash")
 		if model == nil {
 			t.Fatalf("%s missing glm-5.3-flash", providerName)
@@ -603,9 +621,9 @@ func TestGiteeMoarkGLM53FlashDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkDeepSeekV41FlashDefaults(t *testing.T) {
+func TestMoarkDeepSeekV41FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "deepseek-v4.1-flash")
 		if model == nil {
 			t.Fatalf("%s missing deepseek-v4.1-flash", providerName)
@@ -628,9 +646,9 @@ func TestGiteeMoarkDeepSeekV41FlashDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkKimiK31ProDefaults(t *testing.T) {
+func TestMoarkKimiK31ProDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		for _, modelID := range []string{"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"} {
 			model := s.GetModelConfig(providerName, modelID)
 			if model == nil {
@@ -655,9 +673,9 @@ func TestGiteeMoarkKimiK31ProDefaults(t *testing.T) {
 	}
 }
 
-func TestGiteeMoarkMiniMaxM31FlashDefaults(t *testing.T) {
+func TestMoarkMiniMaxM31FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"gitee", "moark"} {
+	for _, providerName := range []string{"moark"} {
 		model := s.GetModelConfig(providerName, "MiniMax-M3.1-Flash")
 		if model == nil {
 			t.Fatalf("%s missing MiniMax-M3.1-Flash", providerName)
@@ -827,7 +845,7 @@ func TestMinimaxM31FlashDefaults(t *testing.T) {
 func TestRecordModelCompatFallbackPersists(t *testing.T) {
 	t.Setenv("MOTHX_DIR", t.TempDir())
 	disabled := false
-	if err := RecordModelCompatFallback("gitee", "deepseek-v4.1-flash-1017", ModelCompatFallback{
+	if err := RecordModelCompatFallback("moark", "deepseek-v4.1-flash-1017", ModelCompatFallback{
 		ThinkingFormat:          "thinking-only",
 		SupportsReasoningEffort: &disabled,
 	}); err != nil {
@@ -838,12 +856,12 @@ func TestRecordModelCompatFallbackPersists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadGlobalSettingsOrDefault: %v", err)
 	}
-	persisted := loaded.GetModelConfig("gitee", "deepseek-v4.1-flash-1017")
+	persisted := loaded.GetModelConfig("moark", "deepseek-v4.1-flash-1017")
 	if persisted == nil || persisted.Compat == nil || persisted.Compat.ThinkingFormat != "thinking-only" || persisted.Compat.SupportsReasoningEffort == nil || *persisted.Compat.SupportsReasoningEffort {
 		t.Fatalf("persisted compat = %#v, want thinking-only with effort disabled", persisted)
 	}
 	// The written model list keeps builtin metadata and ordering.
-	models := loaded.Providers["gitee"].Models
+	models := loaded.Providers["moark"].Models
 	if len(models) < 2 || models[0].ID != "deepseek-v4.1-flash-1017" || models[1].ID != "deepseek-v4.1-flash" {
 		t.Fatalf("persisted model order = %#v, want builtin order preserved", modelIDs(models))
 	}
@@ -1036,7 +1054,7 @@ func TestRoutedProviderModelMaxTokensAreExplicit(t *testing.T) {
 			"ZhipuAI/GLM-4.7-Flash":                      131072,
 			"ZhipuAI/GLM-5.2":                            131072,
 		},
-		"gitee": {
+		"moark": {
 			"glm-5.1":                  131072,
 			"qwen3.6-plus":             65536,
 			"deepseek-v4-pro":          384000,
@@ -1064,6 +1082,7 @@ func TestRoutedProviderModelMaxTokensAreExplicit(t *testing.T) {
 			"hy4-flash":                0,
 			"hy4":                      0,
 			"Qwen4-Max":                0,
+			"qwen4-35b-a3b":            65536,
 			"qwen3.8-flash":            0,
 		},
 		"alibaba-standard": {

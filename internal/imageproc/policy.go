@@ -170,7 +170,6 @@ func isGatewayProvider(s string) bool {
 		"alibaba",
 		"bailian",
 		"dashscope",
-		"gitee",
 		"moark",
 		"opencode",
 	} {

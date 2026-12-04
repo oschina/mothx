@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 💥 行为变更
+
+- **移除 `gitee` 供应商预设，统一使用 `moark`。** Gitee AI 的端点现在会自动重定向到 Moark，因此删除重复的 `gitee` 预设，`moark` 成为唯一的 Gitee 托管网关。`settings.json` 中已有的 `gitee` 条目仍可作为自定义供应商配置继续使用，`ai.gitee.com` 基础地址仍会被识别为 `moark` 厂商，共享厂商适配器也由 `gitee` 重命名为 `moark`。
+
+### ✨ 新功能
+
+- **Moark 新增模型：`qwen4-35b-a3b`**
+  - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过完整的 `deepseek-v4.1` 推理强度档位支持思考等级。
+
 ### 🐛 缺陷修复
 
 - **TUI 执行正确性与生命周期加固。** 系统发起的执行（`/systeminit`、`/compact`、ESM 自动续跑）统一经过共享 `SubmissionCoordinator` 与执行准入，不再直接调用 Agent，避免替换排队 Prompt 的事件流；Serve 与 channels 的 `/compact` 同样持有会话执行租约。回答最后一个待处理问题后会将 durable Run 从 `waiting_for_question` 恢复运行；编号严格解析，`1abc` 不再被当成选项 1；自定义输入选项进入真正的自由文本流程。批准工具不再静默取消排队 Prompt。以命令名开头的多行粘贴按普通 Prompt 提交，而不是执行命令。`/clear` 只清理 TUI 渲染：不取消 Run、不丢弃 Agent、不清空用量统计、不丢待提交附件与已启用技能。会话加载时的决策恢复由共享 Runtime 负责并依据持久化执行事实，打开会话不会误取消其他存活进程的待处理审批/问题；决策注册在 pending 记录持久化失败时回滚。`/reload` 与退出共用有界 shutdown（ESM 中止、Run 终态、打印队列排空）；shutdown 超时时绝不关闭数据库或在其上启动 reload 子进程。剪贴板图片读取异步执行并带超时，迟到结果按会话归属丢弃。后台 Run 回放通过 canonical EventStore 按 RunID 归属消息，不再使用转录长度启发式；Mailbox Wake 投影校验会话身份；编辑器 Up/Down 先在自动换行的视觉行间移动，再回退到输入历史。

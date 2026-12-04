@@ -246,7 +246,7 @@ Selection order:
 2. Base URL detection
 3. Generic fallback: `openai-chat`, `openai-responses`, `anthropic-messages`, `google-gemini`, or `google-vertex`
 
-Built-in vendor adapters include `openai`, `anthropic`, `claude`, `deepseek`, `agnes`, `google-gemini`, `google-vertex`, `xiaomi`, `xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`, `xiaomi-token-plan-sgp`, `volcengine`, `kimi`, `minimax`, `qianfan`, `bailian`, `gitee`, `openrouter`, `together`, `groq`, `fireworks`, `mistral`, `github-copilot`, `cloudflare-ai-gateway`, `cloudflare-workers-ai`, `sensenova`, and `amazon-bedrock`.
+Built-in vendor adapters include `openai`, `anthropic`, `claude`, `deepseek`, `agnes`, `google-gemini`, `google-vertex`, `xiaomi`, `xiaomi-token-plan-ams`, `xiaomi-token-plan-cn`, `xiaomi-token-plan-sgp`, `volcengine`, `kimi`, `minimax`, `qianfan`, `bailian`, `moark`, `openrouter`, `together`, `groq`, `fireworks`, `mistral`, `github-copilot`, `cloudflare-ai-gateway`, `cloudflare-workers-ai`, `sensenova`, and `amazon-bedrock`.
 
 ```json
 {
@@ -517,7 +517,7 @@ DeepSeek effort values follow its documented mapping: `minimal`/`low` → `low`,
 
 Qwen hybrid thinking models send `enable_thinking: false` for an explicit off. GLM models map effort to `low`/`high`/`max` (`medium`/`high`/`xhigh` → `high`); GLM-5.3 cannot disable reasoning, so an explicit off leaves the vendor's always-on default instead of sending the rejected `thinking.type: "disabled"`.
 
-When a Chat Completions request carries tools, replayed assistant messages carry their recorded reasoning content as `reasoning_content`. Endpoints that require the field always receive it, even when no reasoning was recorded: official DeepSeek, Kimi/Moonshot, and MiMo — including `mimo-*` model IDs served by aggregators such as B.AI, Gitee/Moark, or OpenRouter. No empty placeholder is synthesized for models that do not require it.
+When a Chat Completions request carries tools, replayed assistant messages carry their recorded reasoning content as `reasoning_content`. Endpoints that require the field always receive it, even when no reasoning was recorded: official DeepSeek, Kimi/Moonshot, and MiMo — including `mimo-*` model IDs served by aggregators such as B.AI, Moark, or OpenRouter. No empty placeholder is synthesized for models that do not require it.
 
 MothX also learns this at runtime: when an OpenAI-compatible gateway rejects `reasoning_effort`, it retries immediately without the field, shows the reason in the retry notice, and records `thinkingFormat: "thinking-only"` plus `supportsReasoningEffort: false` on that model so later runs omit it.
 

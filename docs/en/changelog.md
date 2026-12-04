@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 💥 Behavior Changes
+
+- **The `gitee` provider preset is removed; use `moark`.** Gitee AI's endpoint now redirects to Moark, so the duplicate `gitee` preset is gone and `moark` is the single Gitee-hosted gateway. Existing `gitee` entries in `settings.json` still work as custom provider configurations, `ai.gitee.com` base URLs are still detected as the `moark` vendor, and the shared vendor adapter is renamed from `gitee` to `moark`.
+
+### ✨ New Features
+
+- **New Moark Model: `qwen4-35b-a3b`**
+  - Added `qwen4-35b-a3b` to the `moark` provider: a multimodal reasoning model with a 1M context window, text+image input, a 65,536-token output ceiling, and the full `deepseek-v4.1` reasoning-effort scale for thinking levels.
+
 ### 🐛 Bug Fixes
 
 - **TUI execution correctness and lifecycle hardening.** System-initiated work (`/systeminit`, `/compact`, ESM automatic continuations) now goes through the shared `SubmissionCoordinator` and execution admission instead of calling the Agent directly, so it can no longer replace a queued prompt's event stream; `/compact` also takes the session execution lease in Serve and channels. Answering the last pending question resumes the durable run from `waiting_for_question`, strict numeric parsing no longer turns `1abc` into option 1, and the custom-input option enters a real free-text flow. Tool approvals no longer silently cancel queued follow-up prompts. Multi-line pastes that start with a command name are submitted as prompt text rather than executed. `/clear` is view-only: it resets the TUI transcript rendering without cancelling runs, discarding the agent, resetting usage, or dropping pending attachments and active skills. Session-load decision recovery is owned by the shared Runtime and uses durable execution facts, so opening a session cannot terminalize another live process's pending approvals/questions; decision registration rolls back when the pending record cannot be persisted. `/reload` shares the bounded shutdown path (ESM abort, run finalization, print-queue drain) and, on a shutdown timeout, never closes databases or spawns the reload child on top of an in-flight write. Clipboard image reads run asynchronously with a deadline and discard results that arrive after a session switch. Background-run replay attributes messages by RunID through the canonical EventStore instead of transcript-length heuristics, mailbox-wake projections verify the session identity, and editor Up/Down navigate wrapped visual lines before falling back to input history.

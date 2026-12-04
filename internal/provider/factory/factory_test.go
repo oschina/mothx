@@ -31,8 +31,8 @@ func TestCreateRecordsReasoningEffortFallback(t *testing.T) {
 	defer srv.Close()
 
 	s := config.DefaultSettings()
-	s.Providers["gitee"] = &config.ProviderConfig{BaseURL: srv.URL, APIKey: "test", API: "openai-chat"}
-	p, model, err := Create(s, "gitee", "deepseek-v4.1-flash")
+	s.Providers["moark"] = &config.ProviderConfig{BaseURL: srv.URL, APIKey: "test", API: "openai-chat"}
+	p, model, err := Create(s, "moark", "deepseek-v4.1-flash")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestCreateRecordsReasoningEffortFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadGlobalSettingsOrDefault: %v", err)
 	}
-	persisted := loaded.GetModelConfig("gitee", "deepseek-v4.1-flash")
+	persisted := loaded.GetModelConfig("moark", "deepseek-v4.1-flash")
 	if persisted == nil || persisted.Compat == nil || persisted.Compat.ThinkingFormat != "thinking-only" {
 		t.Fatalf("persisted compat = %#v, want thinking-only", persisted)
 	}
@@ -64,7 +64,7 @@ func TestCreateRecordsReasoningEffortFallback(t *testing.T) {
 
 	// A provider constructed again in this process observes the learned
 	// fallback without waiting for a settings reload.
-	_, nextModel, err := Create(s, "gitee", "deepseek-v4.1-flash")
+	_, nextModel, err := Create(s, "moark", "deepseek-v4.1-flash")
 	if err != nil {
 		t.Fatalf("second Create: %v", err)
 	}

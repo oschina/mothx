@@ -45,7 +45,6 @@ PROVIDER_LABELS = {
     "alibaba-token-plan": "阿里云百炼 Token Plan",
     "huawei": "华为云（ModelArts）",
     "huawei-plan": "华为云 Coding Plan",
-    "gitee": "Gitee AI",
     "moark": "Moark",
     "moonshotai": "月之暗面（Moonshot / Kimi）",
     "moonshotai-cn": "月之暗面（国内）",
@@ -122,7 +121,7 @@ CONFIG_FIELDS = """## 通用配置字段说明
 | `topP` | Top-P 采样 | 浮点数（0~1） |
 | `reasoning` | 是否支持推理 | `true`/`false` |
 
-内置默认值目前为 `gitee`/`moark` 5 张、官方 OpenAI 1500 张。OpenAI 文档给出单请求最多 1500 个图片输入；xAI 文档标为不限制；Gemini 文档给出 3600 个图片文件；Anthropic 文档按上下文模型给出 100/600 张；Mistral 明确说明上限取决于模型和总 token 预算。因此没有稳定固定上限的 provider 默认保持 `0`，可按实际网关在 `settings.json` 中覆盖。"""
+内置默认值目前为 `moark` 5 张、官方 OpenAI 1500 张。OpenAI 文档给出单请求最多 1500 个图片输入；xAI 文档标为不限制；Gemini 文档给出 3600 个图片文件；Anthropic 文档按上下文模型给出 100/600 张；Mistral 明确说明上限取决于模型和总 token 预算。因此没有稳定固定上限的 provider 默认保持 `0`，可按实际网关在 `settings.json` 中覆盖。"""
 
 THINKING_LEVELS = """## Thinking Levels
 

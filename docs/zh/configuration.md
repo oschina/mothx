@@ -246,7 +246,7 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
 2. `baseUrl` 自动识别
 3. 通用 fallback：`openai-chat`、`openai-responses`、`anthropic-messages`、`google-gemini` 或 `google-vertex`
 
-内置厂商适配器包括 `openai`、`anthropic`、`claude`、`deepseek`、`agnes`、`google-gemini`、`google-vertex`、`xiaomi`、`xiaomi-token-plan-ams`、`xiaomi-token-plan-cn`、`xiaomi-token-plan-sgp`、`volcengine`、`kimi`、`minimax`、`qianfan`、`bailian`、`gitee`、`openrouter`、`together`、`groq`、`fireworks`、`mistral`、`github-copilot`、`cloudflare-ai-gateway`、`cloudflare-workers-ai`、`sensenova` 和 `amazon-bedrock`。
+内置厂商适配器包括 `openai`、`anthropic`、`claude`、`deepseek`、`agnes`、`google-gemini`、`google-vertex`、`xiaomi`、`xiaomi-token-plan-ams`、`xiaomi-token-plan-cn`、`xiaomi-token-plan-sgp`、`volcengine`、`kimi`、`minimax`、`qianfan`、`bailian`、`moark`、`openrouter`、`together`、`groq`、`fireworks`、`mistral`、`github-copilot`、`cloudflare-ai-gateway`、`cloudflare-workers-ai`、`sensenova` 和 `amazon-bedrock`。
 
 ```json
 {
@@ -517,7 +517,7 @@ DeepSeek 的 effort 取值遵循官方映射：`minimal`/`low` → `low`，`medi
 
 Qwen 混合思考模型在显式关闭时发送 `enable_thinking: false`。GLM 模型的 effort 映射为 `low`/`high`/`max`（`medium`/`high`/`xhigh` → `high`）；GLM-5.3 不支持关闭思考，因此显式关闭时保留厂商的常开默认值，而不发送会被拒绝的 `thinking.type: "disabled"`。
 
-Chat Completions 请求携带 tools 时，回放的 assistant 消息会携带真实记录的 `reasoning_content`。要求该字段的端点始终会收到它，即使没有记录到 reasoning：官方 DeepSeek、Kimi/Moonshot，以及 MiMo（包括 B.AI、Gitee/Moark、OpenRouter 等聚合商以 `mimo-*` 模型 ID 提供的 MiMo）。对不要求该字段的模型不会合成空占位。
+Chat Completions 请求携带 tools 时，回放的 assistant 消息会携带真实记录的 `reasoning_content`。要求该字段的端点始终会收到它，即使没有记录到 reasoning：官方 DeepSeek、Kimi/Moonshot，以及 MiMo（包括 B.AI、Moark、OpenRouter 等聚合商以 `mimo-*` 模型 ID 提供的 MiMo）。对不要求该字段的模型不会合成空占位。
 
 MothX 也会在运行时学习该能力：当 OpenAI 兼容网关拒绝 `reasoning_effort` 时，会立即去掉该参数重试，在重试提示中说明原因，并把该模型的 `thinkingFormat` 记录为 `thinking-only`、`supportsReasoningEffort` 记录为 `false`，后续运行不再发送该参数。
 

@@ -2,7 +2,7 @@
 
 > 由 `docs/scripts/generate-models.py` 依据 `internal/config/settings.go`（`defaultProviderConfigs`）与 `internal/provider/vendor_*.go` 生成，请勿手工编辑；运行 `make docs-models` 重新生成。
 
-本文档是 MothX 内置供应商与模型的完整参考：共 **64 个供应商**、**610 个模型**。
+本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**571 个模型**。
 
 ## API 类型说明
 
@@ -32,7 +32,7 @@
 
 | 供应商 | Provider | Vendor | API 协议 | Thinking 格式 | 模型数 |
 |--------|----------|--------|----------|--------------|--------|
-| Moark | `moark` | gitee | openai-chat | - | 40 |
+| Moark | `moark` | moark | openai-chat | - | 41 |
 | DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 3 |
 | DeepSeek（官方） | `deepseek-openai` | - | openai-chat | - | 3 |
 | 小米 MiMo | `xiaomi` | - | openai-chat | xiaomi | 2 |
@@ -65,7 +65,6 @@
 | CodeOK | `codeok` | codeok | openai-responses | - | 4 |
 | 天翼云 Coding Plan | `ctyun-plan` | ctyun-plan | openai-chat | - | 3 |
 | Fireworks AI | `fireworks` | - | anthropic-messages | - | 7 |
-| Gitee AI | `gitee` | gitee | openai-chat | - | 40 |
 | GitHub Copilot | `github-copilot` | github-copilot | openai-chat | - | 10 |
 | Groq | `groq` | - | openai-chat | - | 7 |
 | 华为云（ModelArts） | `huawei` | huawei | openai-chat | - | 8 |
@@ -103,7 +102,7 @@
 
 ### Moark（`moark`） <a id="moark"></a>
 
-Vendor `gitee` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API Key `${MOARK_API_KEY}`
+Vendor `moark` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API Key `${MOARK_API_KEY}`
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
@@ -112,6 +111,7 @@ Vendor `gitee` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API
 | `hy4-flash` | 1M | - | **是** | text,image | - | - | - | - |
 | `hy4` | 1M | - | **是** | text | - | - | - | - |
 | `Qwen4-Max` | 1M | - | **是** | text,image,video | - | - | - | - |
+| `qwen4-35b-a3b` | 1M | 66K | **是** | text,image | - | - | - | - |
 | `qwen3.8-flash` | 1M | - | **是** | text,image | - | - | - | - |
 | `qwen3.8-max` | 1M | - | **是** | text,image | - | - | - | - |
 | `glm-5.3-flash` | 1M | 131K | **是** | text,image | - | - | - | - |
@@ -716,55 +716,6 @@ BaseURL `https://api.fireworks.ai/inference` · API `anthropic-messages` · API 
 
 ---
 
-### Gitee AI（`gitee`） <a id="gitee"></a>
-
-Vendor `gitee` · BaseURL `https://ai.gitee.com/v1` · API `openai-chat` · API Key `${GITEE_API_KEY}`
-
-| 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
-|------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `deepseek-v4.1-flash-1017` | 1M | - | **是** | text,image | - | - | - | - |
-| `deepseek-v4.1-flash` | 1M | - | **是** | text,image | - | - | - | - |
-| `hy4-flash` | 1M | - | **是** | text,image | - | - | - | - |
-| `hy4` | 1M | - | **是** | text | - | - | - | - |
-| `Qwen4-Max` | 1M | - | **是** | text,image,video | - | - | - | - |
-| `qwen3.8-flash` | 1M | - | **是** | text,image | - | - | - | - |
-| `qwen3.8-max` | 1M | - | **是** | text,image | - | - | - | - |
-| `glm-5.3-flash` | 1M | 131K | **是** | text,image | - | - | - | - |
-| `glm-5.3` | 1M | 131K | **是** | text | - | - | - | - |
-| `glm-5.4` | 1M | 131K | **是** | text,image | - | - | - | - |
-| `MiniMax-M3.1-Flash` | 1M | - | **是** | text,image,video | - | - | - | - |
-| `step-3.7-flash` | 262K | 16K | 否 | text,image | - | - | - | - |
-| `step-5` | 1M | 66K | **是** | text,image,video | - | - | - | - |
-| `auto` | 1M | - | **是** | text,image | - | - | - | - |
-| `deepseek-v4-flash` | 1M | 384K | **是** | text | - | - | - | - |
-| `deepseek-v4-flash-0731` | 1M | - | **是** | text | - | - | - | - |
-| `deepseek-v4-pro` | 1M | 384K | **是** | text | - | - | - | - |
-| `deepseek-v4-pro-0813` | 1M | - | **是** | text | - | - | - | - |
-| `ernie-5.0-thinking` | 131K | 66K | **是** | text | - | - | - | - |
-| `gemma-4-26b-a4b-it` | 131K | 33K | **是** | text,image | - | - | - | - |
-| `glm-5` | 200K | 33K | **是** | text | - | - | - | - |
-| `glm-5.1` | 200K | 131K | **是** | text | - | - | - | - |
-| `kimi-k2.5` | 262K | 262K | **是** | text,image,video | - | - | - | - |
-| `kimi-k2.6` | 262K | 262K | **是** | text,image,video | - | - | - | - |
-| `kimi-k2.7-code` | 262K | 262K | **是** | text | - | - | - | - |
-| `kimi-k3` | 1M | 262K | **是** | text,image | - | - | - | - |
-| `kimi-k3.1-pro` | 1M | 262K | **是** | text,image | - | - | - | - |
-| `kimi-k3.1-pro-highspeed` | 1M | 262K | **是** | text,image | - | - | - | - |
-| `mimo-v2.5-pro` | 1M | 131K | **是** | text,image | - | - | - | - |
-| `mimo-v2.6-pro-ultraspeed` | 1M | 131K | **是** | text,image | - | - | - | - |
-| `minimax-m2.7` | 262K | 131K | **是** | text | - | - | - | - |
-| `minimax-m3` | 1M | 128K | **是** | text,image | - | - | - | - |
-| `qwen3.5-flash` | 1M | 66K | **是** | text,image | - | - | - | - |
-| `qwen3.6-flash` | 1M | 66K | **是** | text,image | - | - | - | - |
-| `qwen3.6-plus` | 66K | 66K | **是** | text,image | - | - | - | - |
-| `qwen3.7-max` | 1M | 66K | **是** | text | - | - | - | - |
-| `qwen3.7-plus` | 1M | 66K | **是** | text,image | - | - | - | - |
-| `qwen3.8-27b` | 1M | - | **是** | text,image,video | - | - | - | - |
-| `qwen3.8-max-0902` | 1M | 131K | **是** | text,image | - | - | - | - |
-| `qwen3.8-omni-flash` | 1M | 131K | **是** | text,image,audio,video | - | - | - | - |
-
----
-
 ### GitHub Copilot（`github-copilot`） <a id="github-copilot"></a>
 
 Vendor `github-copilot` · BaseURL `https://api.individual.githubcopilot.com` · API `openai-chat` · API Key `${COPILOT_GITHUB_TOKEN}`
@@ -1302,7 +1253,7 @@ Vendor `zai` · BaseURL `https://open.bigmodel.cn/api/coding/paas/v4` · API `op
 | `topP` | Top-P 采样 | 浮点数（0~1） |
 | `reasoning` | 是否支持推理 | `true`/`false` |
 
-内置默认值目前为 `gitee`/`moark` 5 张、官方 OpenAI 1500 张。OpenAI 文档给出单请求最多 1500 个图片输入；xAI 文档标为不限制；Gemini 文档给出 3600 个图片文件；Anthropic 文档按上下文模型给出 100/600 张；Mistral 明确说明上限取决于模型和总 token 预算。因此没有稳定固定上限的 provider 默认保持 `0`，可按实际网关在 `settings.json` 中覆盖。
+内置默认值目前为 `moark` 5 张、官方 OpenAI 1500 张。OpenAI 文档给出单请求最多 1500 个图片输入；xAI 文档标为不限制；Gemini 文档给出 3600 个图片文件；Anthropic 文档按上下文模型给出 100/600 张；Mistral 明确说明上限取决于模型和总 token 预算。因此没有稳定固定上限的 provider 默认保持 `0`，可按实际网关在 `settings.json` 中覆盖。
 
 ## Thinking Levels
 
@@ -1317,17 +1268,17 @@ xhigh    // 最高
 
 ## 汇总统计
 
-- 支持推理（reasoning）的模型：**501**
+- 支持推理（reasoning）的模型：**463**
 
 ### 上下文长度分布
 
 | 区间 | 数量 |
 |------|------|
-| 1M+ | 267 |
+| 1M+ | 238 |
 | 500K-1M | 6 |
-| 200K-500K | 224 |
-| 100K-200K | 84 |
-| 32K-100K | 12 |
+| 200K-500K | 217 |
+| 100K-200K | 82 |
+| 32K-100K | 11 |
 | <32K | 5 |
 | 未设置 | 12 |
 
@@ -1335,7 +1286,7 @@ xhigh    // 最高
 
 | 模态 | 数量 |
 |------|------|
-| text/image | 347 |
-| text | 223 |
-| text/image/video | 38 |
-| text/image/audio/video | 2 |
+| text/image | 327 |
+| text | 211 |
+| text/image/video | 32 |
+| text/image/audio/video | 1 |
