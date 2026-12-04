@@ -9,7 +9,7 @@
 ### ✨ New Features
 
 - **New Moark Model: `qwen4-35b-a3b`**
-  - Added `qwen4-35b-a3b` to the `moark` provider: a multimodal reasoning model with a 1M context window, text+image input, a 65,536-token output ceiling, and the full `deepseek-v4.1` reasoning-effort scale for thinking levels.
+  - Added `qwen4-35b-a3b` to the `moark` provider: a multimodal reasoning model with a 1M context window, text+image input, a 65,536-token output ceiling, and the endpoint's thinking switch (no `reasoning_effort`) for thinking levels.
 
 ### 🐛 Bug Fixes
 

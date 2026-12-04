@@ -322,8 +322,8 @@ func TestMoarkQwen435BA3BDefaults(t *testing.T) {
 	if len(model.Input) != 2 || model.Input[0] != "text" || model.Input[1] != "image" {
 		t.Fatalf("qwen4-35b-a3b input = %#v, want text,image", model.Input)
 	}
-	if model.Compat == nil || model.Compat.ThinkingFormat != "deepseek-v4.1" {
-		t.Fatalf("qwen4-35b-a3b compat = %#v, want deepseek-v4.1 effort scale", model.Compat)
+	if model.Compat == nil || model.Compat.ThinkingFormat != "thinking-only" {
+		t.Fatalf("qwen4-35b-a3b compat = %#v, want the endpoint's thinking switch (no reasoning_effort)", model.Compat)
 	}
 }
 

@@ -1612,7 +1612,7 @@ Source: https://mothx.net/zh/changelog.md
 ### ✨ 新功能
 
 - **Moark 新增模型：`qwen4-35b-a3b`**
-  - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过完整的 `deepseek-v4.1` 推理强度档位支持思考等级。
+  - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 
 ### 🐛 缺陷修复
 
