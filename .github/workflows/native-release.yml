@@ -176,14 +176,19 @@ jobs:
           MYGO_LDFLAGS: "-X main.NativeBuildVersion=${{ env.VERSION }}"
         run: |
           set -euo pipefail
-          sign_args=()
+          # macOS runners still ship bash 3.2, where expanding an empty array under
+          # `set -u` raises "unbound variable". Unsigned builds are the default, so
+          # branch on the identity instead of building an empty `sign_args` array.
           if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
-            sign_args=(-sign "$MACOS_SIGNING_IDENTITY")
+            go tool mygo build \
+              -version "$VERSION" \
+              -platform "${{ matrix.target }}" \
+              -sign "$MACOS_SIGNING_IDENTITY"
+          else
+            go tool mygo build \
+              -version "$VERSION" \
+              -platform "${{ matrix.target }}"
           fi
-          go tool mygo build \
-            -version "${{ env.VERSION }}" \
-            -platform "${{ matrix.target }}" \
-            "${sign_args[@]}"
 
       - name: Collect release files
         working-directory: native
