@@ -5,10 +5,11 @@
   import { reduceTrajectoryState, trajectoryRecords } from '../../lib/trajectory/reducer.js';
   import { flattenTrajectoryGroups, groupTrajectoryRecords, visibleWindow } from '../../lib/trajectory/layout.js';
   import { createTrajectorySearch } from '../../lib/trajectory/search.js';
-  import { Button } from '$lib/components/ui/button';
-  import { Input } from '$lib/components/ui/input';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
   import { Badge } from '$lib/components/ui/badge';
-  import { Search, ChevronsDownUp, ChevronsUpDown, X, Loader2, ChevronDown } from '@lucide/svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
+  import { Search, ChevronsDownUp, ChevronsUpDown, X, Loader2 } from '@lucide/svelte';
 
   export let sessionID = '';
   export let messages = [];
@@ -245,40 +246,48 @@
         <Input class="trajectory-search" bind:value={query} placeholder={$t('chat.trajectory.search')} aria-label={$t('chat.trajectory.search')} />
       </div>
       <div class="trajectory-filter-wrap">
-        <select class="trajectory-filter" bind:value={kindFilter} aria-label={$t('chat.trajectory.allEvents')}>
-          <option value="all">{$t('chat.trajectory.allEvents')}</option>
-          <option value="user">{$t('chat.trajectory.kind.user')}</option>
-          <option value="assistant">{$t('chat.trajectory.kind.assistant')}</option>
-          <option value="reasoning">{$t('chat.trajectory.kind.reasoning')}</option>
-          <option value="tool">{$t('chat.trajectory.kind.tool')}</option>
-          <option value="run">{$t('chat.trajectory.kind.run')}</option>
-          <option value="capability">{$t('chat.trajectory.kind.capability')}</option>
-          <option value="decision">{$t('chat.trajectory.kind.decision')}</option>
-          <option value="error">{$t('chat.trajectory.kind.error')}</option>
-        </select>
-        <ChevronDown size={14} class="trajectory-filter-chevron" aria-hidden="true" />
+        <SettingsSelect
+          bind:value={kindFilter}
+          className="trajectory-filter"
+          ariaLabel={$t('chat.trajectory.allEvents')}
+          options={[
+            { value: 'all', label: $t('chat.trajectory.allEvents') },
+            { value: 'user', label: $t('chat.trajectory.kind.user') },
+            { value: 'assistant', label: $t('chat.trajectory.kind.assistant') },
+            { value: 'reasoning', label: $t('chat.trajectory.kind.reasoning') },
+            { value: 'tool', label: $t('chat.trajectory.kind.tool') },
+            { value: 'run', label: $t('chat.trajectory.kind.run') },
+            { value: 'capability', label: $t('chat.trajectory.kind.capability') },
+            { value: 'decision', label: $t('chat.trajectory.kind.decision') },
+            { value: 'error', label: $t('chat.trajectory.kind.error') }
+          ]}
+        />
       </div>
       <div class="trajectory-filter-wrap">
-        <select class="trajectory-filter" bind:value={statusFilter} aria-label={$t('chat.trajectory.allStatus')}>
-          <option value="all">{$t('chat.trajectory.allStatus')}</option>
-          <option value="running">{$t('chat.trajectory.status.running')}</option>
-          <option value="completed">{$t('chat.trajectory.status.completed')}</option>
-          <option value="failed">{$t('chat.trajectory.status.failed')}</option>
-          <option value="pending">{$t('chat.trajectory.status.pending')}</option>
-          <option value="canceled">{$t('chat.trajectory.status.canceled')}</option>
-        </select>
-        <ChevronDown size={14} class="trajectory-filter-chevron" aria-hidden="true" />
+        <SettingsSelect
+          bind:value={statusFilter}
+          className="trajectory-filter"
+          ariaLabel={$t('chat.trajectory.allStatus')}
+          options={[
+            { value: 'all', label: $t('chat.trajectory.allStatus') },
+            { value: 'running', label: $t('chat.trajectory.status.running') },
+            { value: 'completed', label: $t('chat.trajectory.status.completed') },
+            { value: 'failed', label: $t('chat.trajectory.status.failed') },
+            { value: 'pending', label: $t('chat.trajectory.status.pending') },
+            { value: 'canceled', label: $t('chat.trajectory.status.canceled') }
+          ]}
+        />
       </div>
-      <Button type="button" variant="ghost" size="xs" onclick={collapseAllGroups} title={$t('chat.trajectory.collapseAll')}>
+      <Button type="button" data-variant="ghost" data-size="xs" onclick={collapseAllGroups} title={$t('chat.trajectory.collapseAll')}>
         <ChevronsDownUp size={14} />
         <span>{$t('chat.trajectory.collapseAll')}</span>
       </Button>
-      <Button type="button" variant="ghost" size="xs" onclick={expandAllGroups} title={$t('chat.trajectory.expandAll')}>
+      <Button type="button" data-variant="ghost" data-size="xs" onclick={expandAllGroups} title={$t('chat.trajectory.expandAll')}>
         <ChevronsUpDown size={14} />
         <span>{$t('chat.trajectory.expandAll')}</span>
       </Button>
       {#if remoteHasMore}
-        <Button type="button" variant="ghost" size="xs" disabled={loadingOlder} onclick={loadEarlier}>
+        <Button type="button" data-variant="ghost" data-size="xs" disabled={loadingOlder} onclick={loadEarlier}>
           {#if loadingOlder}
             <Loader2 size={14} class="trajectory-spin" />
             <span>{$t('common.loading')}</span>
@@ -302,8 +311,8 @@
             {#if record.isGroupSummary}
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
+                data-variant="ghost"
+                data-size="sm"
                 class="trajectory-row trajectory-group-row"
                 onclick={() => toggleGroup(record.groupID)}
               >
@@ -315,8 +324,8 @@
             {:else}
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
+                data-variant="ghost"
+                data-size="sm"
                 class={selectedID === record.id ? 'trajectory-row selected' : 'trajectory-row'}
                 onclick={() => selectRecord(record)}
                 onkeydown={(event) => handleRecordKeydown(event, record)}
@@ -342,7 +351,7 @@
             <Badge variant="secondary" class="trajectory-detail-kind">{selected.kind}</Badge>
             <strong>{selected.summary}</strong>
           </div>
-          <Button type="button" variant="ghost" size="icon-xs" onclick={closeDetails} title={$t('chat.trajectory.closeDetails')} aria-label={$t('chat.trajectory.closeDetails')}>
+          <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={closeDetails} title={$t('chat.trajectory.closeDetails')} aria-label={$t('chat.trajectory.closeDetails')}>
             <X size={16} />
           </Button>
         </header>

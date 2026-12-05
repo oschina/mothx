@@ -31,7 +31,9 @@ test("pane-scoped DOM ids cannot collide in split layouts", () => {
 	assert.equal(/id=\{`chat-command-suggestion-/.test(pane), false);
 	assert.match(pane, /id=\{`\$\{paneId\}-command-suggestions`\}/);
 	assert.match(pane, /id=\{`\$\{paneId\}-command-suggestion-\$\{index\}`\}/);
-	assert.match(pane, /aria-activedescendant=.*\$\{paneId\}-command-suggestion-/);
+	// ui-sdk TriggerMenu owns aria-activedescendant; the pane-local list id is
+	// still the stable reference for the textarea's controlled listbox.
+	assert.match(pane, /aria-controls=.*\$\{paneId\}-command-suggestions/);
 });
 
 test("terminal dock loads xterm styles and keeps recovery hooks", () => {

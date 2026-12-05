@@ -2,7 +2,7 @@
   import { memory, memoryInfo, setError, setNotice, clearBanners } from '../../lib/stores.js';
   import { putJSON } from '../../lib/api.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Save } from '@lucide/svelte';
@@ -29,7 +29,7 @@
       <h2 class="settings-save-title">Memory</h2>
       <p class="settings-save-hint">{memoryPath}</p>
     </div>
-    <Button type="button" variant="outline" size="sm" onclick={save} disabled={disabled}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save} disabled={disabled}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>

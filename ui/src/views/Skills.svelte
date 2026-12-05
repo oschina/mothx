@@ -5,7 +5,9 @@
   import { t } from '../lib/preferences.js';
   import { Download, Package, Search, Star, X } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge';
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent } from '@ui-sdk/svelte/drawer';
+  import SettingsSelect from '../components/UiSelect.svelte';
 
   const pageSize = 20;
   let markets = [];
@@ -382,8 +384,6 @@
   }
 </script>
 
-<svelte:window on:keydown={(event) => { if (event.key === 'Escape' && detailDrawerOpen) closeDetail(); }} />
-
 <section class="page skills-page">
   <div class="skills-hero">
     <div class="skills-hero-copy">
@@ -415,22 +415,28 @@
       {#if supportsFilters && view === 'browse'}
         <label class="skills-filter-select">
           <span>{$t('skills.category')}</span>
-          <select bind:value={category} on:change={() => { resetPaging(); loadResults(); }}>
-            <option value="">{$t('skills.allCategories')}</option>
-            {#each categories as item}
-              <option value={item.key}>{item.nameEn || item.name || item.key}</option>
-            {/each}
-          </select>
+          <SettingsSelect
+            bind:value={category}
+            onValueChange={() => { resetPaging(); loadResults(); }}
+            options={[
+              { value: '', label: $t('skills.allCategories') },
+              ...categories.map((item) => ({ value: item.key, label: item.nameEn || item.name || item.key }))
+            ]}
+          />
         </label>
         <label class="skills-filter-select">
           <span>{$t('skills.sort')}</span>
-          <select bind:value={sort} on:change={() => { resetPaging(); loadResults(); }}>
-            <option value="downloads">{$t('skills.downloads')}</option>
-            <option value="stars">{$t('skills.stars')}</option>
-            <option value="installs">{$t('skills.installs')}</option>
-            <option value="score">Score</option>
-            <option value="updated_at">{$t('skills.updatedAt')}</option>
-          </select>
+          <SettingsSelect
+            bind:value={sort}
+            onValueChange={() => { resetPaging(); loadResults(); }}
+            options={[
+              { value: 'downloads', label: $t('skills.downloads') },
+              { value: 'stars', label: $t('skills.stars') },
+              { value: 'installs', label: $t('skills.installs') },
+              { value: 'score', label: 'Score' },
+              { value: 'updated_at', label: $t('skills.updatedAt') }
+            ]}
+          />
         </label>
       {/if}
     </div>
@@ -441,7 +447,7 @@
       <div class="skills-section-head">
         <strong>{$t('skills.results')}</strong>
         <span class="loading-row">{#if loading}<span class="spinner sm"></span>{$t('common.loading')}{:else}{$t('common.items', { count: total })}{/if}</span>
-        <Button type="button" size="sm" variant={selectedBatch.size > 0 ? 'default' : 'outline'} disabled={selectedBatch.size === 0 || actionLoading || !sessionID || !targetDir} onclick={installBatch}>
+        <Button type="button" data-size="sm" data-variant={selectedBatch.size > 0 ? 'default' : 'outline'} disabled={selectedBatch.size === 0 || actionLoading || !sessionID || !targetDir} onclick={installBatch}>
           {#if actionLoading}<span class="spinner sm"></span> {/if}
           {$t('skills.installSelected', { count: selectedBatch.size })}
         </Button>
@@ -504,8 +510,13 @@
       </div>
     </section>
 
-    <div class="skills-detail-backdrop" class:open={detailDrawerOpen} on:click={closeDetail}></div>
-    <section class="skills-detail" class:open={detailDrawerOpen} role="dialog" aria-modal={detailDrawerOpen ? 'true' : undefined} aria-label={$t('skills.detail')}>
+    <Drawer
+      side="right"
+      open={detailDrawerOpen}
+      onOpenChange={(open) => { if (!open) closeDetail(); }}
+    >
+      <DrawerBackdrop />
+      <DrawerContent class="skills-detail" aria-label={$t('skills.detail')}>
       {#if detailLoading}
         <div class="spinner-center"><span class="spinner lg"></span><span>{$t('common.loading')}</span></div>
       {:else if detail}
@@ -524,9 +535,9 @@
               </div>
               <div class="skills-detail-head-actions">
                 <span class="download-count"><Download size={13} aria-hidden="true" /> {formatCompact(detail.downloads)}</span>
-                <button type="button" data-slot="skill-detail-close" class="skills-detail-close" on:click={closeDetail} aria-label={$t('common.close')}>
+                <DrawerClose class="skills-detail-close" aria-label={$t('common.close')}>
                   <X size={16} />
-                </button>
+                </DrawerClose>
               </div>
             </div>
             <p class="skills-summary">{detail.description || $t('skills.noDescription')}</p>
@@ -547,18 +558,30 @@
                 <div class="skills-install-target-fields">
                   <label>
                     <span>{$t('skills.session')}</span>
-                    <select bind:value={selectedSession} on:change={(event) => selectSession(event.currentTarget.value)}>
-                      <option value="">{$t('skills.selectSession')}</option>
-                      {#each $sessions as item}<option value={item.id}>{item.title || item.id} · {item.workDir || $t('skills.unknownDir')}</option>{/each}
-                    </select>
+                    <SettingsSelect
+                      bind:value={selectedSession}
+                      onValueChange={selectSession}
+                      options={[
+                        { value: '', label: $t('skills.selectSession') },
+                        ...$sessions.map((item) => ({
+                          value: item.id,
+                          label: `${item.title || item.id} · ${item.workDir || $t('skills.unknownDir')}`
+                        }))
+                      ]}
+                    />
                     {#if selectedSessionInfo}<small>{selectedSessionInfo.workDir || $t('skills.workDirUnknown')}</small>{/if}
                   </label>
                   <label>
                     <span>{$t('skills.installDir')}</span>
-                    <select bind:value={targetDir} on:change={() => { scope = targets.find((item) => item.path === targetDir)?.scope || 'project'; }} disabled={!sessionID || targetLoading}>
-                      <option value="">{$t('skills.selectInstallDir')}</option>
-                      {#each targets as target}<option value={target.path}>{target.label} · {target.path}</option>{/each}
-                    </select>
+                    <SettingsSelect
+                      bind:value={targetDir}
+                      onValueChange={() => { scope = targets.find((item) => item.path === targetDir)?.scope || 'project'; }}
+                      disabled={!sessionID || targetLoading}
+                      options={[
+                        { value: '', label: $t('skills.selectInstallDir') },
+                        ...targets.map((target) => ({ value: target.path, label: `${target.label} · ${target.path}` }))
+                      ]}
+                    />
                     {#if targetDir}<small class="skills-target-path">{targetDir}</small>{/if}
                   </label>
                 </div>
@@ -624,6 +647,7 @@
       {:else}
         <p class="empty">{$t('skills.select')}</p>
       {/if}
-    </section>
+      </DrawerContent>
+    </Drawer>
   </div>
 </section>

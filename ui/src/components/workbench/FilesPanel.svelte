@@ -13,13 +13,14 @@
   import { statusName } from '../../lib/workbench/changes-model.js';
   import {
     baseName,
-    flattenRows,
     formatSize,
     parentRel,
     readExpanded,
-    togglePath,
     writeExpanded
   } from '../../lib/workbench/files-tree.js';
+  import { Menu, MenuContent, MenuItem } from '@ui-sdk/svelte/menu';
+  import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from '@ui-sdk/svelte/tree';
+  import { ChevronRight } from '@lucide/svelte';
 
   export let sessionId = '';
   export let workDir = '';
@@ -42,6 +43,7 @@
   // reuses the already-gated dock.
   let openersGated = false;
   let menu = null;
+  let menuOpen = false;
   let preview = null;
   let refreshTimer = 0;
 
@@ -51,7 +53,36 @@
     ? `sessionId=${encodeURIComponent(sessionId)}`
     : `path=${encodeURIComponent(workDir || '')}`;
   $: targetRoot = sessionId || workDir;
-  $: rows = flattenRows(nodes, expanded);
+  $: treeItems = buildTreeItems(nodes, '');
+  $: entryByPath = new Map(
+    Object.values(nodes).flatMap((node) => (node?.entries || []).map((entry) => [entry.path, entry]))
+  );
+
+  function buildTreeItems(cache, dirRel) {
+    return (cache[dirRel]?.entries || []).map((entry) => {
+      const item = {
+        value: entry.path,
+        label: entry.name,
+        dir: Boolean(entry.dir),
+        size: entry.size || 0
+      };
+      if (entry.dir) {
+        item.branch = true;
+        item.children = cache[entry.path]?.entries ? buildTreeItems(cache, entry.path) : [];
+      }
+      return item;
+    });
+  }
+
+  function handleExpandedChange(next) {
+    expanded = next;
+    writeExpanded(storage(), targetRoot, next);
+  }
+
+  function handleTreeAction(value) {
+    const entry = entryByPath.get(value);
+    if (entry && !entry.dir) openPreview(entry);
+  }
 
   function storage() {
     try {
@@ -107,13 +138,6 @@
     }
   }
 
-  function toggleDir(rel) {
-    const willExpand = !expanded.includes(rel);
-    expanded = togglePath(expanded, rel);
-    writeExpanded(storage(), targetRoot, expanded);
-    if (willExpand) ensureLoaded(rel);
-  }
-
   async function openPreview(file) {
     preview = { rel: file.path, loading: true };
     try {
@@ -161,12 +185,13 @@
     event.preventDefault();
     event.stopPropagation();
     menu = { rel: target, dir: Boolean(isDir), x: Math.min(event.clientX, (globalThis.innerWidth || 800) - 220), y: Math.min(event.clientY, (globalThis.innerHeight || 600) - 200) };
+    menuOpen = true;
   }
 
   async function runOpen(item) {
     const target = menu?.rel || '';
     const isDir = Boolean(menu?.dir);
-    menu = null;
+    menuOpen = false;
     if (item.action === 'webterminal') {
       // The dock shell starts in a directory; a file row targets its parent.
       onOpenWebTerminal?.(isDir ? target : parentRel(target));
@@ -183,21 +208,7 @@
     }
   }
 
-  function handleWindowClick() {
-    if (menu) menu = null;
-  }
-  function handleWindowKeydown(event) {
-    if (event.key === 'Escape' && menu) menu = null;
-  }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('click', handleWindowClick);
-    window.addEventListener('keydown', handleWindowKeydown);
-  }
   onDestroy(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('click', handleWindowClick);
-      window.removeEventListener('keydown', handleWindowKeydown);
-    }
     if (refreshTimer) clearTimeout(refreshTimer);
   });
 
@@ -225,6 +236,40 @@
   loadOpeners();
   $: previewLines = preview?.content ? preview.content.split('\n') : [];
 </script>
+
+{#snippet fileRows(items)}
+  {#each items as item (item.value)}
+    <TreeItem value={item.value} branch={item.branch}>
+      <TreeItemLabel
+        class={`wb-files-row${item.dir ? ' wb-files-dir' : ''}`}
+        oncontextmenu={(event) => openMenu(event, item.value, item.dir)}
+      >
+        {#if item.dir}
+          <TreeItemIndicator><ChevronRight size={12} aria-hidden="true" /></TreeItemIndicator>
+        {:else}
+          <span class="wb-files-caret placeholder" aria-hidden="true"></span>
+        {/if}
+        <span class="wb-files-name">{item.label}</span>
+        {#if item.dir && nodes[item.value]?.loading}
+          <span class="wb-files-meta loading">…</span>
+        {:else if !item.dir}
+          <span class="wb-files-meta">{formatSize(item.size)}</span>
+        {/if}
+        {#if item.dir && marks.dirs.has(item.value)}
+          <span class="wb-files-dir-mark" aria-hidden="true" title={$t('workbench.files.hasChanges')}></span>
+        {:else if marks.byFile.get(item.value)}
+          <span class={`wb-files-status status-${statusName(marks.byFile.get(item.value))}`}>{marks.byFile.get(item.value)}</span>
+        {/if}
+        <button type="button" class="wb-files-openin" onclick={(event) => openMenu(event, item.value, item.dir)} title={$t('workbench.files.openIn')} aria-label={$t('workbench.files.openIn')}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+        </button>
+      </TreeItemLabel>
+      {#if item.children}
+        <TreeGroup>{@render fileRows(item.children)}</TreeGroup>
+      {/if}
+    </TreeItem>
+  {/each}
+{/snippet}
 
 <RailPanel titleKey="workbench.files" ariaLabelKey="workbench.files" {width} {mobile} onClose={onClose}>
   <svelte:fragment slot="head">
@@ -269,48 +314,25 @@
       {/if}
     </div>
   {:else}
-    <div class="wb-files-body" role="tree" aria-label={$t('workbench.files')}>
+    <div class="wb-files-body">
       {#if treeError}
         <p class="wb-files-note wb-files-error" role="alert">{treeError}</p>
       {:else if loadingRoot && !nodes['']}
         <p class="wb-files-note">{$t('common.loading')}</p>
-      {:else if nodes[''] && rows.length === 0}
+      {:else if nodes[''] && treeItems.length === 0}
         <p class="wb-files-note">{$t('workbench.files.empty')}</p>
       {/if}
-      {#each rows as row (row.key)}
-        <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div
-          class="wb-files-row"
-          class:wb-files-dir={row.dir}
-          role="treeitem"
-          aria-expanded={row.dir ? row.expanded : undefined}
-          tabindex="0"
-          style={`padding-left:${6 + row.depth * 13}px`}
-          onclick={() => (row.dir ? toggleDir(row.rel) : openPreview({ path: row.rel }))}
-          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.dir ? toggleDir(row.rel) : openPreview({ path: row.rel }); } }}
-          oncontextmenu={(event) => openMenu(event, row.rel)}
-        >
-          {#if row.dir}
-            <span class="wb-files-caret" class:open={row.expanded} aria-hidden="true">›</span>
-          {:else}
-            <span class="wb-files-caret placeholder" aria-hidden="true"></span>
-          {/if}
-          <span class="wb-files-name">{row.name}</span>
-          {#if row.dir && row.loading}
-            <span class="wb-files-meta loading">…</span>
-          {:else if !row.dir}
-            <span class="wb-files-meta">{formatSize(row.size)}</span>
-          {/if}
-          {#if row.dir && marks.dirs.has(row.rel)}
-            <span class="wb-files-dir-mark" aria-hidden="true" title={$t('workbench.files.hasChanges')}></span>
-          {:else if marks.byFile.get(row.rel)}
-            <span class={`wb-files-status status-${statusName(marks.byFile.get(row.rel))}`}>{marks.byFile.get(row.rel)}</span>
-          {/if}
-          <button type="button" class="wb-files-openin" onclick={(event) => openMenu(event, row.rel, row.dir)} title={$t('workbench.files.openIn')} aria-label={$t('workbench.files.openIn')}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-          </button>
-        </div>
-      {/each}
+      <Tree
+        class="wb-files-tree"
+        aria-label={$t('workbench.files')}
+        mode="none"
+        bind:expanded
+        onExpandedChange={handleExpandedChange}
+        loadChildren={(value) => ensureLoaded(value)}
+        onAction={handleTreeAction}
+      >
+        {@render fileRows(treeItems)}
+      </Tree>
       {#if nodes['']?.truncated}
         <p class="wb-files-note">{$t('workbench.files.truncated')}</p>
       {/if}
@@ -318,21 +340,15 @@
   {/if}
 </RailPanel>
 
-{#if menu}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
-    class="wb-files-menu"
-    role="menu"
-    style={`left:${menu.x}px;top:${menu.y}px`}
-    onclick={(event) => event.stopPropagation()}
-  >
-    {#each menuItems(menu.rel) as item (item.action + (item.editor || ''))}
-      <button type="button" role="menuitem" onclick={() => runOpen(item)}>{item.label}</button>
+<Menu open={menuOpen} onOpenChange={(open) => { if (!open) menuOpen = false; }}>
+  <MenuContent class="wb-files-menu" anchor={menu ? { x: menu.x, y: menu.y } : undefined}>
+    {#each menuItems(menu?.rel || '') as item (item.action + (item.editor || ''))}
+      <MenuItem value={item.action + (item.editor || '')} onSelect={() => runOpen(item)}>{item.label}</MenuItem>
     {:else}
       <p class="wb-files-note">{openersGated ? $t('workbench.files.openersGated') : $t('workbench.files.noOpeners')}</p>
     {/each}
-  </div>
-{/if}
+  </MenuContent>
+</Menu>
 
 <style>
   .wb-files-panel header strong { flex: 0 0 auto; font-size: 12px; font-weight: 600; }
@@ -485,8 +501,6 @@
     color: var(--moth-text-primary);
   }
   .wb-files-menu {
-    position: fixed;
-    z-index: 60;
     min-width: 200px;
     padding: 4px;
     border: 1px solid var(--moth-border-strong);
@@ -494,7 +508,7 @@
     background: var(--popover, var(--moth-surface-page));
     box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.16));
   }
-  .wb-files-menu button {
+  .wb-files-menu :global([data-slot="menu-item"]) {
     display: block;
     width: 100%;
     padding: 6px 9px;
@@ -504,7 +518,21 @@
     color: var(--moth-text-primary);
     font-size: 12px;
     text-align: left;
-    cursor: pointer;
   }
-  .wb-files-menu button:hover { background: var(--moth-surface-hover); }
+  .wb-files-menu :global([data-slot="menu-item"][data-highlighted]) { background: var(--moth-surface-hover); }
+  .wb-files-tree { max-width: none; }
+  .wb-files-tree :global([data-slot="tree-label"]) {
+    min-height: 26px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: 6px;
+    color: var(--moth-text-primary);
+    font-size: 11.5px;
+  }
+  .wb-files-tree :global([data-slot="tree-label"] .wb-files-openin) { display: none; }
+  .wb-files-tree :global([data-slot="tree-label"]:hover .wb-files-openin) { display: inline-flex; }
+  .wb-files-tree :global([data-slot="tree-item"]:focus-visible > [data-slot="tree-label"]) {
+    outline: 2px solid var(--moth-selection-indicator);
+    outline-offset: -2px;
+  }
 </style>

@@ -686,10 +686,10 @@ try {
     const steps = document.querySelectorAll('.plan-step-input');
     steps[2].value = 'Ship editable plan';
     steps[2].dispatchEvent(new Event('input', { bubbles: true }));
-    const status = document.querySelectorAll('.plan-edit-status select')[2];
-    status.value = 'done';
-    status.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
+  await evaluate(cdp, `document.querySelectorAll('.plan-edit-status [data-slot="select-trigger"]')[2].click()`);
+  await waitFor(cdp, `document.querySelectorAll('[data-slot="select-content"][data-open] [data-slot="select-item"]').length >= 3`);
+  await evaluate(cdp, `document.querySelectorAll('[data-slot="select-content"][data-open] [data-slot="select-item"]')[2].click()`);
   await evaluate(cdp, `document.querySelector('.plan-edit-actions .plan-btn.primary').click()`);
   await waitFor(cdp, `document.querySelector('.wb-plan-editor') === null`);
   await waitFor(cdp, `document.querySelector('.wb-plan-panel .todo-plan h3')?.textContent === 'Editable plan'`);
@@ -763,6 +763,11 @@ try {
   // Sending from an existing session exercises the canonical composer path.
   // This guards the ChatPane refactor against local session-id shadowing and
   // ensures the optimistic user turn plus the server result render once.
+  // Slash command suggestions are projected by ui-sdk TriggerMenu.
+  await evaluate(cdp, `document.querySelector('textarea').focus()`);
+  await cdp.call('Input.insertText', { text: '/' });
+  await waitFor(cdp, `document.querySelectorAll('.command-suggestions [data-slot="trigger-menu-item"]').length > 0`);
+  await evaluate(cdp, `document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await evaluate(cdp, `(() => { const textarea = document.querySelector('textarea'); textarea.value = 'ping e2e'; textarea.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await waitFor(cdp, `document.querySelector('.send-btn')?.disabled === false`);
   await evaluate(cdp, `document.querySelector('.send-btn').click()`);
@@ -904,9 +909,9 @@ try {
   await evaluate(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-b"] .composer-config-toggle').click()`);
   await waitFor(cdp, `document.querySelectorAll('.composer-config-panel .model-search-select input').length === 2`);
   const modelABefore = await evaluate(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-a"] .model-search-select input')?.value`);
-  await evaluate(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-b"] .model-search-select input').focus()`);
-  await waitFor(cdp, `document.querySelectorAll('.wb-pane[data-selected-tab="session:session-e2e-b"] .model-search-select-option').length >= 2`);
-  await evaluate(cdp, `(() => { const option = [...document.querySelectorAll('.wb-pane[data-selected-tab="session:session-e2e-b"] .model-search-select-option')].find((button) => button.textContent.includes('E2E Model 2')); option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); })()`);
+  await evaluate(cdp, `(() => { const input = document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-b"] .model-search-select input'); input.focus(); input.click(); })()`);
+  await waitFor(cdp, `document.querySelectorAll('.model-search-select-menu [data-slot="combobox-item"]').length >= 2`);
+  await evaluate(cdp, `(() => { const option = [...document.querySelectorAll('.model-search-select-menu [data-slot="combobox-item"]')].find((item) => item.textContent.includes('E2E Model 2')); option.click(); })()`);
   await waitFor(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-b"] .model-search-select input')?.value === 'E2E Model 2'`);
   assert.equal(await evaluate(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-a"] .model-search-select input')?.value`), modelABefore);
   await evaluate(cdp, `document.querySelector('.wb-pane[data-selected-tab="session:session-e2e-a"] .composer-config-toggle').click()`);
@@ -1034,7 +1039,7 @@ try {
   }
   await waitFor(cdp, `document.querySelector('.wb-tab-overflow') !== null`);
   await evaluate(cdp, `document.querySelector('.wb-tab-overflow').click()`);
-  await waitFor(cdp, `document.querySelectorAll('.wb-tab-overflow-menu button').length >= 5`);
+  await waitFor(cdp, `document.querySelectorAll('.wb-tab-overflow-menu [data-slot="menu-item"]').length >= 5`);
   await evaluate(cdp, `document.querySelector('.wb-tab-overflow').click()`);
   await waitFor(cdp, `document.querySelector('.wb-tab-overflow-menu') === null`);
   await cdp.call('Emulation.setDeviceMetricsOverride', { width: 768, height: 900, deviceScaleFactor: 2, mobile: true });

@@ -1,8 +1,9 @@
 <script>
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Input } from '@ui-sdk/svelte/input';
+  import { Button } from '@ui-sdk/svelte/button';
   import SettingsField from './SettingsField.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
+  import SettingsSwitch from './SettingsSwitch.svelte';
   import { t } from '../../lib/preferences.js';
   import { ChevronDown, Plus, Trash2 } from '@lucide/svelte';
 
@@ -32,23 +33,25 @@
       <Input bind:value={provider.vendor} />
     </SettingsField>
     <SettingsField label={$t('settings.app.providerAPI')}>
-      <select bind:value={provider.api} class="settings-select">
-        {#each apiTypeOptionsForProvider(provider, provider.api) as apiType}
-          <option value={apiType}>{apiType}</option>
-        {/each}
-      </select>
+      <SettingsSelect
+        bind:value={provider.api}
+        options={apiTypeOptionsForProvider(provider, provider.api).map((apiType) => ({ value: apiType, label: apiType }))}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.app.providerThinkingFormat')}>
-      <select bind:value={provider.thinkingFormat} class="settings-select">
-        <option value="">{$t('common.uninitialized')}</option>
-        <option value="anthropic">anthropic</option>
-        <option value="deepseek">deepseek</option>
-        <option value="openai">openai</option>
-        <option value="xiaomi">xiaomi</option>
-        <option value="zai">zai</option>
-        <option value="kimi">kimi</option>
-        <option value="qwen">qwen</option>
-      </select>
+      <SettingsSelect
+        bind:value={provider.thinkingFormat}
+        options={[
+          { value: '', label: $t('common.uninitialized') },
+          { value: 'anthropic', label: 'anthropic' },
+          { value: 'deepseek', label: 'deepseek' },
+          { value: 'openai', label: 'openai' },
+          { value: 'xiaomi', label: 'xiaomi' },
+          { value: 'zai', label: 'zai' },
+          { value: 'kimi', label: 'kimi' },
+          { value: 'qwen', label: 'qwen' }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.app.providerBaseURL')} className="full">
       <Input bind:value={provider.baseUrl} />
@@ -62,33 +65,28 @@
     <SettingsField label={$t('settings.app.maxImagesPerRequest')}>
       <Input type="number" min="-1" step="1" bind:value={provider.maxImagesPerRequest} />
     </SettingsField>
-    <label class="settings-switch-row">
-      <span class="settings-switch-text">
-        <span class="settings-switch-title">{$t('settings.app.forceHTTP11')}</span>
-      </span>
-      <span class="settings-switch-control">
-        <Switch
-          bind:checked={provider.forceHTTP11}
-          onCheckedChange={(value) => (provider.forceHTTP11 = value)}
-          aria-label={$t('settings.app.forceHTTP11')}
-        />
-      </span>
-    </label>
+    <SettingsSwitch title={$t('settings.app.forceHTTP11')} bind:checked={provider.forceHTTP11} />
     <SettingsField label={$t('settings.app.cacheControl')}>
-      <select bind:value={provider.cacheControl} class="settings-select">
-        <option value="">{$t('common.uninitialized')}</option>
-        <option value="true">{$t('common.enabled')}</option>
-        <option value="false">{$t('common.disabled')}</option>
-      </select>
+      <SettingsSelect
+        bind:value={provider.cacheControl}
+        options={[
+          { value: '', label: $t('common.uninitialized') },
+          { value: 'true', label: $t('common.enabled') },
+          { value: 'false', label: $t('common.disabled') }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.app.reasoningSummary')}>
-      <select bind:value={provider.responses.reasoningSummary} class="settings-select">
-        <option value="">{$t('common.uninitialized')}</option>
-        <option value="auto">auto</option>
-        <option value="concise">concise</option>
-        <option value="detailed">detailed</option>
-        <option value="none">none</option>
-      </select>
+      <SettingsSelect
+        bind:value={provider.responses.reasoningSummary}
+        options={[
+          { value: '', label: $t('common.uninitialized') },
+          { value: 'auto', label: 'auto' },
+          { value: 'concise', label: 'concise' },
+          { value: 'detailed', label: 'detailed' },
+          { value: 'none', label: 'none' }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.app.promptCacheKey')}>
       <Input bind:value={provider.responses.promptCacheKey} />
@@ -100,26 +98,29 @@
       <Input bind:value={provider.responses.toolChoice} placeholder={$t('settings.app.toolChoiceHint')} />
     </SettingsField>
     <SettingsField label={$t('settings.app.toolParallel')}>
-      <select bind:value={provider.responses.toolParallel} class="settings-select">
-        <option value="">{$t('common.defaultEnabled')}</option>
-        <option value="true">{$t('common.enabled')}</option>
-        <option value="false">{$t('common.disabled')}</option>
-      </select>
+      <SettingsSelect
+        bind:value={provider.responses.toolParallel}
+        options={[
+          { value: '', label: $t('common.defaultEnabled') },
+          { value: 'true', label: $t('common.enabled') },
+          { value: 'false', label: $t('common.disabled') }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.app.toolMaxCalls')}>
       <Input type="number" min="0" step="1" bind:value={provider.responses.toolMaxCalls} placeholder={$t('settings.app.toolMaxCallsHint')} />
     </SettingsField>
   </div>
   <div class="provider-actions">
-    <Button variant="outline" size="sm" type="button" onclick={() => onAddHeader(provider)}>
+    <Button data-variant="outline" data-size="sm" type="button" onclick={() => onAddHeader(provider)}>
       <Plus size={14} aria-hidden="true" />
       <span>{$t('settings.app.addHeader')}</span>
     </Button>
-    <Button variant="outline" size="sm" type="button" onclick={() => onAddModel(provider)}>
+    <Button data-variant="outline" data-size="sm" type="button" onclick={() => onAddModel(provider)}>
       <Plus size={14} aria-hidden="true" />
       <span>{$t('settings.app.addModel')}</span>
     </Button>
-    <Button variant="destructive" size="sm" type="button" onclick={() => onRemoveProvider(provider)}>
+    <Button data-variant="destructive" data-size="sm" type="button" onclick={() => onRemoveProvider(provider)}>
       <Trash2 size={14} aria-hidden="true" />
       <span>{$t('common.remove')}</span>
     </Button>
@@ -131,7 +132,7 @@
         <div class="provider-header-row">
           <Input bind:value={header.key} placeholder="Header" />
           <Input bind:value={header.value} placeholder="Value" />
-          <Button variant="ghost" size="icon-xs" type="button" onclick={() => onRemoveHeader(provider, i)} aria-label={$t('common.remove')}>
+          <Button data-variant="ghost" data-size="icon-xs" type="button" onclick={() => onRemoveHeader(provider, i)} aria-label={$t('common.remove')}>
             <Trash2 size={14} aria-hidden="true" />
           </Button>
         </div>
@@ -142,10 +143,10 @@
     <div class="list-head">
       <span>{$t('settings.app.models')}</span>
       <div class="model-list-actions">
-        <Button variant="outline" size="sm" type="button" disabled={loadingDiscoveredModels} onclick={() => onFetchModels(provider)}>
+        <Button data-variant="outline" data-size="sm" type="button" disabled={loadingDiscoveredModels} onclick={() => onFetchModels(provider)}>
           {$t('settings.app.fetchModels')}
         </Button>
-        <Button variant="outline" size="sm" type="button" onclick={() => onAddModel(provider)}>
+        <Button data-variant="outline" data-size="sm" type="button" onclick={() => onAddModel(provider)}>
           <Plus size={14} aria-hidden="true" />
           <span>{$t('common.add')}</span>
         </Button>
@@ -195,40 +196,32 @@
           <SettingsField label={$t('settings.app.modelInput')}>
             <Input bind:value={model.input} placeholder={$t('settings.app.modelInput')} />
           </SettingsField>
-          <label class="settings-switch-row">
-            <span class="settings-switch-text">
-              <span class="settings-switch-title">{$t('settings.app.modelReasoning')}</span>
-            </span>
-            <span class="settings-switch-control">
-              <Switch bind:checked={model.reasoning} aria-label={$t('settings.app.modelReasoning')} />
-            </span>
-          </label>
-          <label class="settings-switch-row">
-            <span class="settings-switch-text">
-              <span class="settings-switch-title">{$t('settings.app.modelAllowSampling')}</span>
-            </span>
-            <span class="settings-switch-control">
-              <Switch bind:checked={model.allowSampling} aria-label={$t('settings.app.modelAllowSampling')} />
-            </span>
-          </label>
+          <SettingsSwitch title={$t('settings.app.modelReasoning')} bind:checked={model.reasoning} />
+          <SettingsSwitch title={$t('settings.app.modelAllowSampling')} bind:checked={model.allowSampling} />
           <SettingsField label={$t('settings.app.modelSupportsToolChoice')}>
-            <select bind:value={model.supportsToolChoice} class="settings-select">
-              <option value="">{$t('common.uninitialized')}</option>
-              <option value="true">{$t('common.enabled')}</option>
-              <option value="false">{$t('common.disabled')}</option>
-            </select>
+            <SettingsSelect
+              bind:value={model.supportsToolChoice}
+              options={[
+                { value: '', label: $t('common.uninitialized') },
+                { value: 'true', label: $t('common.enabled') },
+                { value: 'false', label: $t('common.disabled') }
+              ]}
+            />
           </SettingsField>
           <SettingsField label={$t('settings.app.modelSupportsParallelToolCalls')}>
-            <select bind:value={model.supportsParallelToolCalls} class="settings-select">
-              <option value="">{$t('common.uninitialized')}</option>
-              <option value="true">{$t('common.enabled')}</option>
-              <option value="false">{$t('common.disabled')}</option>
-            </select>
+            <SettingsSelect
+              bind:value={model.supportsParallelToolCalls}
+              options={[
+                { value: '', label: $t('common.uninitialized') },
+                { value: 'true', label: $t('common.enabled') },
+                { value: 'false', label: $t('common.disabled') }
+              ]}
+            />
           </SettingsField>
           <div class="model-detail-actions">
             <Button
-              variant="outline"
-              size="sm"
+              data-variant="outline"
+              data-size="sm"
               type="button"
               disabled={!model.id.trim() || modelTestStates[testKey]?.loading}
               onclick={(event) => { event.stopPropagation(); onTestModel(provider, model, i); }}
@@ -236,8 +229,8 @@
               {$t('settings.app.testModel')}
             </Button>
             <Button
-              variant="ghost"
-              size="icon-xs"
+              data-variant="ghost"
+              data-size="icon-xs"
               type="button"
               onclick={(event) => { event.stopPropagation(); onRemoveModel(provider, i); }}
               aria-label={$t('common.remove')}

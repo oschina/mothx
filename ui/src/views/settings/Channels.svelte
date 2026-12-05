@@ -4,15 +4,16 @@
   import { del, postJSON, putJSON, patchJSON, request } from '../../lib/api.js';
   import { canRetryDelivery, deliveryFailureLabel, isDeliveryFailureTransient, listDeliveryFailures, retryDelivery } from '../../lib/deliveries.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
+  import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
   import { Save, Settings2, ScanLine, Trash2, X, RefreshCw, Ban } from '@lucide/svelte';
   import Modal from '../../components/Modal.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsField from './SettingsField.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
 
   let form = defaultForm();
   let lastRaw = '';
@@ -563,7 +564,7 @@
 {/if}
 
 <div class="channels-refresh-bar">
-  <Button type="button" variant="outline" size="sm" onclick={refreshAll}>
+  <Button type="button" data-variant="outline" data-size="sm" onclick={refreshAll}>
     <RefreshCw size={14} aria-hidden="true" />
     <span>{$t('common.refresh')}</span>
   </Button>
@@ -587,17 +588,27 @@
       </dl>
       <div class="channel-session-select">
         <span class="channel-select-label">Session {$t('settings.channels.identity')}</span>
-        <select class="settings-select" bind:value={selectedIdentity.feishu} onchange={(event) => selectChannelIdentity('feishu', event.currentTarget.value)}>
-          <option value="">{$t('settings.channels.unboundIdentity')}</option>
-          {#each identityOptions('feishu') as item (item.channelId)}<option value={item.channelId}>{item.channelId}</option>{/each}
-        </select>
+        <SettingsSelect
+          bind:value={selectedIdentity.feishu}
+          onValueChange={(value) => selectChannelIdentity('feishu', value)}
+          options={[
+            { value: '', label: $t('settings.channels.unboundIdentity') },
+            ...identityOptions('feishu').map((item) => ({ value: item.channelId, label: item.channelId }))
+          ]}
+        />
         <span class="channel-select-label">Session</span>
-        <select class="settings-select" bind:value={selectedBinding.feishu} disabled={!selectedIdentity.feishu} onchange={(event) => selectBinding('feishu', event.currentTarget.value)}>
-          <option value="" disabled>{$t('settings.channels.unboundSession')}</option>
-          {#each feishuBindingOptions as item (item.id)}
-            <option value={item.id}>{item.title || item.preview || item.id} · {item.id}</option>
-          {/each}
-        </select>
+        <SettingsSelect
+          bind:value={selectedBinding.feishu}
+          disabled={!selectedIdentity.feishu}
+          onValueChange={(value) => selectBinding('feishu', value)}
+          options={[
+            { value: '', label: $t('settings.channels.unboundSession'), disabled: true },
+            ...feishuBindingOptions.map((item) => ({
+              value: item.id,
+              label: `${item.title || item.preview || item.id} · ${item.id}`
+            }))
+          ]}
+        />
       </div>
       <div class="channel-tools-config">
         <div class="channel-tools-head">
@@ -608,10 +619,10 @@
         <div class="channel-tools-list">
           {#each toolCatalog.feishu as tool}<label class="channel-tool-toggle" title={toolAvailable(tool) ? tool.name : toolUnavailableReason(tool)}><input type="checkbox" disabled={!toolAvailable(tool)} checked={toolEnabled('feishu', tool.name, channelTools.feishu, toolCatalog.feishu)} onchange={(e) => toggleTool('feishu', tool.name, e.currentTarget.checked)} /> <span>{tool.name}</span>{#if !toolAvailable(tool)}<small class="sub tool-state-icon" aria-label={toolUnavailableReason(tool)} title={toolUnavailableReason(tool)}><Ban size={12} aria-hidden="true" /></small>{:else if toolStateLabel('feishu', tool.name, channelTools.feishu)} <small class="sub tool-state-icon" title={toolStateTitle('feishu', tool.name, channelTools.feishu)}>{toolStateLabel('feishu', tool.name, channelTools.feishu)}</small>{/if}</label>{/each}
         </div>
-        <div class="channel-tools-actions"><Button type="button" variant="outline" size="sm" disabled={toolSaving.feishu || !selectedBinding.feishu || !toolCatalogReady.feishu} onclick={() => saveChannelTools('feishu')}>{$t('settings.channels.saveTools')}</Button></div>
+        <div class="channel-tools-actions"><Button type="button" data-variant="outline" data-size="sm" disabled={toolSaving.feishu || !selectedBinding.feishu || !toolCatalogReady.feishu} onclick={() => saveChannelTools('feishu')}>{$t('settings.channels.saveTools')}</Button></div>
       </div>
       <div class="channel-card-actions">
-        <Button type="button" variant="outline" size="sm" onclick={openFeishu}>
+        <Button type="button" data-variant="outline" data-size="sm" onclick={openFeishu}>
           <Settings2 size={14} aria-hidden="true" />
           <span>{$t('settings.channels.configure')}</span>
         </Button>
@@ -639,22 +650,32 @@
         </SettingsField>
         <div class="channel-switch-row">
           <span class="settings-field-label">{$t('settings.serve.autoTyping')}</span>
-          <Switch bind:checked={form.wechat.autoTyping} aria-label={$t('settings.serve.autoTyping')} />
+          <Switch bind:checked={form.wechat.autoTyping} aria-label={$t('settings.serve.autoTyping')}><SwitchThumb /></Switch>
         </div>
       </div>
       <div class="channel-session-select">
         <span class="channel-select-label">Session {$t('settings.channels.identity')}</span>
-        <select class="settings-select" bind:value={selectedIdentity.wechat} onchange={(event) => selectChannelIdentity('wechat', event.currentTarget.value)}>
-          <option value="">{$t('settings.channels.unboundIdentity')}</option>
-          {#each identityOptions('wechat') as item (item.channelId)}<option value={item.channelId}>{item.channelId}</option>{/each}
-        </select>
+        <SettingsSelect
+          bind:value={selectedIdentity.wechat}
+          onValueChange={(value) => selectChannelIdentity('wechat', value)}
+          options={[
+            { value: '', label: $t('settings.channels.unboundIdentity') },
+            ...identityOptions('wechat').map((item) => ({ value: item.channelId, label: item.channelId }))
+          ]}
+        />
         <span class="channel-select-label">Session</span>
-        <select class="settings-select" bind:value={selectedBinding.wechat} disabled={!selectedIdentity.wechat} onchange={(event) => selectBinding('wechat', event.currentTarget.value)}>
-          <option value="" disabled>{$t('settings.channels.unboundSession')}</option>
-          {#each wechatBindingOptions as item (item.id)}
-            <option value={item.id}>{item.title || item.preview || item.id} · {item.id}</option>
-          {/each}
-        </select>
+        <SettingsSelect
+          bind:value={selectedBinding.wechat}
+          disabled={!selectedIdentity.wechat}
+          onValueChange={(value) => selectBinding('wechat', value)}
+          options={[
+            { value: '', label: $t('settings.channels.unboundSession'), disabled: true },
+            ...wechatBindingOptions.map((item) => ({
+              value: item.id,
+              label: `${item.title || item.preview || item.id} · ${item.id}`
+            }))
+          ]}
+        />
       </div>
       <div class="channel-tools-config">
         <div class="channel-tools-head">
@@ -665,19 +686,19 @@
         <div class="channel-tools-list">
           {#each toolCatalog.wechat as tool}<label class="channel-tool-toggle" title={toolAvailable(tool) ? tool.name : toolUnavailableReason(tool)}><input type="checkbox" disabled={!toolAvailable(tool)} checked={toolEnabled('wechat', tool.name, channelTools.wechat, toolCatalog.wechat)} onchange={(e) => toggleTool('wechat', tool.name, e.currentTarget.checked)} /> <span>{tool.name}</span>{#if !toolAvailable(tool)}<small class="sub tool-state-icon" aria-label={toolUnavailableReason(tool)} title={toolUnavailableReason(tool)}><Ban size={12} aria-hidden="true" /></small>{:else if toolStateLabel('wechat', tool.name, channelTools.wechat)} <small class="sub tool-state-icon" title={toolStateTitle('wechat', tool.name, channelTools.wechat)}>{toolStateLabel('wechat', tool.name, channelTools.wechat)}</small>{/if}</label>{/each}
         </div>
-        <div class="channel-tools-actions"><Button type="button" variant="outline" size="sm" disabled={toolSaving.wechat || !selectedBinding.wechat || !toolCatalogReady.wechat} onclick={() => saveChannelTools('wechat')}>{$t('settings.channels.saveTools')}</Button></div>
+        <div class="channel-tools-actions"><Button type="button" data-variant="outline" data-size="sm" disabled={toolSaving.wechat || !selectedBinding.wechat || !toolCatalogReady.wechat} onclick={() => saveChannelTools('wechat')}>{$t('settings.channels.saveTools')}</Button></div>
       </div>
       <div class="channel-card-actions">
-        <Button type="button" variant="outline" size="sm" disabled={saving} onclick={saveWechatConfig}>
+        <Button type="button" data-variant="outline" data-size="sm" disabled={saving} onclick={saveWechatConfig}>
           <Save size={14} aria-hidden="true" />
           <span>{$t('common.save')}</span>
         </Button>
-        <Button type="button" variant="secondary" size="sm" disabled={saving} onclick={startWechatLogin}>
+        <Button type="button" data-variant="secondary" data-size="sm" disabled={saving} onclick={startWechatLogin}>
           <ScanLine size={14} aria-hidden="true" />
           <span>{$t(form.wechat.enabled ? 'settings.channels.wechatRelogin' : 'settings.channels.wechatScanEnable')}</span>
         </Button>
         {#if form.wechat.enabled}
-          <Button type="button" variant="ghost" size="sm" disabled={saving} onclick={disableWechat}>
+          <Button type="button" data-variant="ghost" data-size="sm" disabled={saving} onclick={disableWechat}>
             <Trash2 size={14} aria-hidden="true" />
             <span>{$t('common.disable')}</span>
           </Button>
@@ -692,7 +713,7 @@
         <h3>{$t('settings.channels.deliveriesTitle')}</h3>
         <span class="hint">{$t('settings.channels.deliveriesHint')}</span>
       </div>
-      <Button type="button" variant="outline" size="sm" onclick={loadDeliveries}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={loadDeliveries}>
         <RefreshCw size={14} aria-hidden="true" />
         <span>{$t('settings.channels.deliveriesRefresh')}</span>
       </Button>
@@ -720,8 +741,8 @@
               </div>
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                data-variant="outline"
+                data-size="sm"
                 disabled={deliveryRetrying !== '' || !canRetryDelivery(failure)}
                 onclick={() => retryDeliveryOperation(failure.operationId)}
               >
@@ -744,7 +765,7 @@
           <h3>{$t('settings.channels.feishuConfig')}</h3>
           <span class="hint">{$t('settings.channels.feishuConfigHint')}</span>
         </div>
-        <Button type="button" variant="ghost" size="sm" onclick={closeFeishu}>
+        <Button type="button" data-variant="ghost" data-size="sm" onclick={closeFeishu}>
           <X size={14} aria-hidden="true" />
           <span>{$t('common.close')}</span>
         </Button>
@@ -752,7 +773,7 @@
       <div class="channel-modal-form">
         <div class="channel-switch-row">
           <span class="settings-field-label">{$t('common.enabled')}</span>
-          <Switch bind:checked={feishuDraft.enabled} aria-label={$t('common.enabled')} />
+          <Switch bind:checked={feishuDraft.enabled} aria-label={$t('common.enabled')}><SwitchThumb /></Switch>
         </div>
         <SettingsField label={$t('settings.serve.feishuAppID')}>
           <Input bind:value={feishuDraft.appID} />
@@ -765,8 +786,8 @@
         </SettingsField>
       </div>
       <footer>
-        <Button type="button" variant="outline" size="sm" onclick={closeFeishu}>{$t('common.cancel')}</Button>
-        <Button type="button" variant="outline" size="sm" disabled={saving} onclick={saveFeishu}>{$t('common.save')}</Button>
+        <Button type="button" data-variant="outline" data-size="sm" onclick={closeFeishu}>{$t('common.cancel')}</Button>
+        <Button type="button" data-variant="outline" data-size="sm" disabled={saving} onclick={saveFeishu}>{$t('common.save')}</Button>
       </footer>
     </div>
   </Modal>
@@ -780,7 +801,7 @@
           <h3>{$t('settings.channels.wechatLogin')}</h3>
           <span class="hint">{$t('settings.channels.wechatLoginHint')}</span>
         </div>
-        <Button type="button" variant="ghost" size="sm" onclick={closeWechatLogin}>
+        <Button type="button" data-variant="ghost" data-size="sm" onclick={closeWechatLogin}>
           <X size={14} aria-hidden="true" />
           <span>{$t('common.close')}</span>
         </Button>
@@ -808,9 +829,9 @@
         </div>
       </div>
       <footer>
-        <Button type="button" variant="outline" size="sm" onclick={closeWechatLogin}>{$t('dirBrowser.cancel')}</Button>
-        <Button type="button" variant="outline" size="sm" disabled={!wechatLogin?.qrUrl && !wechatLogin?.qrOpenUrl} onclick={openWechatQRTab}>{$t('settings.channels.openQrTab')}</Button>
-        <Button type="button" variant="outline" size="sm" onclick={startWechatLogin}>{$t('settings.channels.refreshQr')}</Button>
+        <Button type="button" data-variant="outline" data-size="sm" onclick={closeWechatLogin}>{$t('dirBrowser.cancel')}</Button>
+        <Button type="button" data-variant="outline" data-size="sm" disabled={!wechatLogin?.qrUrl && !wechatLogin?.qrOpenUrl} onclick={openWechatQRTab}>{$t('settings.channels.openQrTab')}</Button>
+        <Button type="button" data-variant="outline" data-size="sm" onclick={startWechatLogin}>{$t('settings.channels.refreshQr')}</Button>
       </footer>
     </div>
   </Modal>

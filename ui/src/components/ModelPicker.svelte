@@ -1,9 +1,16 @@
 <script>
-  import { createEventDispatcher, tick } from 'svelte';
-  import { t } from '../lib/preferences.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Button } from '$lib/components/ui/button/index.js';
+  import { createEventDispatcher } from 'svelte';
   import { ChevronsUpDown, FileText, Image as ImageIcon, Mic, Type, Video } from '@lucide/svelte';
+  import {
+    Combobox,
+    ComboboxContent,
+    ComboboxEmpty,
+    ComboboxInput,
+    ComboboxItem,
+    ComboboxList,
+    ComboboxTrigger
+  } from '@ui-sdk/svelte/combobox';
+  import { t } from '../lib/preferences.js';
 
   export let value = '';
   export let options = [];
@@ -14,58 +21,23 @@
   export let noOptionsLabel = '';
 
   const dispatch = createEventDispatcher();
-  let query = '';
-  let open = false;
-  let input;
-  let root;
 
   function modelLabel(model) {
     return model?.name || model?.id || '';
   }
 
-  $: selected = options.find((option) => option.id === value) || null;
-  $: displayValue = open ? query : (selected ? modelLabel(selected) : value || '');
-  $: normalizedQuery = query.trim().toLowerCase();
-  $: filteredOptions = normalizedQuery
-    ? options.filter((option) => {
-        const haystack = `${option.id} ${option.name || ''} ${option.provider || ''}`.toLowerCase();
-        return haystack.includes(normalizedQuery);
-      })
-    : options;
+  $: items = options.map((option) => ({
+    value: option.id,
+    label: modelLabel(option),
+    keywords: [option.id, option.name, option.provider].filter(Boolean)
+  }));
+  $: modelsByID = new Map(options.map((option) => [option.id, option]));
 
-  function openPicker() {
-    if (disabled) return;
-    query = '';
-    open = true;
-    tick().then(() => {
-      if (open) root?.querySelector('input')?.focus();
-    });
-  }
-
-  function closePicker() {
-    open = false;
-    query = '';
-  }
-
-  function choose(option) {
-    value = option.id;
-    closePicker();
-    dispatch('change', value);
-  }
-
-  function handleWindowClick(event) {
-    if (!root?.contains(event.target)) closePicker();
-  }
-
-  function handleKeydown(event) {
-    if (event.key === 'Escape') {
-      closePicker();
-      return;
-    }
-    if (event.key === 'Enter' && filteredOptions.length > 0) {
-      event.preventDefault();
-      choose(filteredOptions[0]);
-    }
+  function handleValueChange(next) {
+    const selected = next ?? '';
+    if (selected === value) return;
+    value = selected;
+    dispatch('change', selected);
   }
 
   function modalityIcon(kind) {
@@ -92,49 +64,28 @@
   }
 </script>
 
-<div bind:this={root} class={`model-search-select ${className}`} class:open class:disabled>
-  <Input
-    bind:this={input}
-    value={displayValue}
+<div class="model-search-select {className}" class:disabled>
+  <Combobox
+    {items}
+    value={value || null}
+    onValueChange={handleValueChange}
+    {disabled}
     {placeholder}
-    aria-label={ariaLabel}
-    aria-expanded={open}
-    aria-haspopup="listbox"
-    autocomplete="off"
-    {disabled}
-    onfocus={openPicker}
-    oninput={(event) => { query = event.currentTarget.value; open = true; }}
-    onkeydown={handleKeydown}
-  />
-  <Button
-    type="button"
-    variant="ghost"
-    size="icon-xs"
-    class="model-search-select-chevron"
-    aria-label={open ? $t('common.close') : $t('common.open')}
-    {disabled}
-    onclick={() => { open ? closePicker() : openPicker(); }}
+    autoHighlight="always"
   >
-    <ChevronsUpDown size={14} aria-hidden="true" />
-  </Button>
-  {#if open}
-    <div class="model-search-select-menu" role="listbox" tabindex="-1">
-      {#if filteredOptions.length === 0}
-        <div class="model-search-select-empty">{noOptionsLabel || $t('common.noMatchingOptions')}</div>
-      {:else}
-        {#each filteredOptions as option (option.id)}
-          <button
-            type="button"
-            class="model-search-select-option"
-            class:active={option.id === value}
-            role="option"
-            aria-selected={option.id === value}
-            on:mousedown={(event) => { event.preventDefault(); choose(option); }}
-          >
-            <span class="model-search-select-label">{modelLabel(option)}</span>
-            <span class="model-search-select-badges">
-              {#if Array.isArray(option.input) && option.input.length > 0}
-                {#each option.input as kind}
+    <ComboboxInput {placeholder} aria-label={ariaLabel} autocomplete="off" />
+    <ComboboxTrigger aria-label={$t('common.open')}>
+      <ChevronsUpDown size={14} aria-hidden="true" />
+    </ComboboxTrigger>
+    <ComboboxContent class="model-search-select-menu" side="top">
+      <ComboboxEmpty>{noOptionsLabel || $t('common.noMatchingOptions')}</ComboboxEmpty>
+      <ComboboxList>
+        {#snippet children(state)}
+          {#each state.items as item (item.value)}
+            <ComboboxItem value={item.value} label={item.label}>
+              <span class="model-search-select-label">{item.label}</span>
+              <span class="model-search-select-badges">
+                {#each modelsByID.get(item.value)?.input || [] as kind}
                   <span class={`model-modality-badge ${modalityClass(kind)}`} title={kind}>
                     {#if modalityIcon(kind)}
                       <svelte:component this={modalityIcon(kind)} size={10} aria-hidden="true" />
@@ -142,13 +93,11 @@
                     <span>{modalityLabel(kind)}</span>
                   </span>
                 {/each}
-              {/if}
-            </span>
-          </button>
-        {/each}
-      {/if}
-    </div>
-  {/if}
+              </span>
+            </ComboboxItem>
+          {/each}
+        {/snippet}
+      </ComboboxList>
+    </ComboboxContent>
+  </Combobox>
 </div>
-
-<svelte:window on:click={handleWindowClick} />

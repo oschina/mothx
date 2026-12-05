@@ -30,13 +30,20 @@
     UsersRound,
     X
   } from '@lucide/svelte';
+  import {
+    Menu,
+    MenuContent,
+    MenuItemIndicator,
+    MenuRadioGroup,
+    MenuRadioItem,
+    MenuTrigger
+  } from '@ui-sdk/svelte/menu';
 
   let searchTerm = '';
   let searchInput;
   let searchExpanded = false;
   let filterMode = 'all';
   let filterMenuOpen = false;
-  let filterButton;
   let isMac = false;
   let newChatShortcut = 'Ctrl⇧K';
   let removeShortcutListener = null;
@@ -106,11 +113,6 @@
     isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '');
     newChatShortcut = isMac ? '⇧⌘K' : 'Ctrl⇧K';
     const onKeydown = (event) => {
-      if (event.key === 'Escape' && filterMenuOpen) {
-        event.preventDefault();
-        closeFilterMenu(true);
-        return;
-      }
       if (event.key === 'Escape' && get(sidebarOpen)) {
         closeSidebar();
         return;
@@ -124,7 +126,6 @@
       if (searchExpanded && !event.target.closest('.side-search, .sidebar-head-icon')) {
         if (!searchTerm) searchExpanded = false;
       }
-      if (filterMenuOpen && !event.target.closest('.workspace-filter')) closeFilterMenu();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     removeMenuOutsideListener = () => document.removeEventListener('pointerdown', onPointerDown, true);
@@ -172,20 +173,8 @@
     });
   }
 
-  function toggleFilterMenu() {
-    filterMenuOpen = !filterMenuOpen;
-    if (filterMenuOpen) openMenu = '';
-  }
-
-  function closeFilterMenu(restoreFocus = false) {
-    if (!filterMenuOpen) return;
-    filterMenuOpen = false;
-    if (restoreFocus) tick().then(() => filterButton?.focus());
-  }
-
   function setFilterMode(mode) {
     filterMode = mode;
-    closeFilterMenu(true);
   }
 
   async function loadProjects() {
@@ -289,7 +278,7 @@
     if ($sidebarCollapsed) sidebarCollapsed.set(false);
     else {
       searchExpanded = false;
-      closeFilterMenu();
+      filterMenuOpen = false;
       sidebarCollapsed.set(true);
     }
   }
@@ -431,25 +420,33 @@
           <button type="button" class="sidebar-head-icon sidebar-head-icon-search" aria-label={$t('sidebar.search')} title={$t('sidebar.search')} on:click={focusSearch}><Search size={15} aria-hidden="true" /></button>
         {/if}
         <div class="workspace-filter" class:open={filterMenuOpen}>
-          <button
-            bind:this={filterButton}
-            type="button"
-            class="sidebar-head-icon"
-            class:active={filterMode !== 'all'}
-            aria-label={$t('sidebar.filter')}
-            aria-controls={filterMenuOpen ? 'workspace-filter-menu' : undefined}
-            aria-expanded={filterMenuOpen}
-            aria-haspopup="menu"
-            title={$t('sidebar.filter')}
-            on:click={toggleFilterMenu}
-          ><ListFilter size={15} aria-hidden="true" /></button>
-          {#if filterMenuOpen}
-            <div id="workspace-filter-menu" class="workspace-filter-menu" role="menu" aria-label={$t('sidebar.filter')}>
-              <button type="button" role="menuitemradio" aria-checked={filterMode === 'all'} class:active={filterMode === 'all'} on:click={() => setFilterMode('all')}><span>{$t('sidebar.filterAll')}</span>{#if filterMode === 'all'}<Check size={13} aria-hidden="true" />{/if}</button>
-              <button type="button" role="menuitemradio" aria-checked={filterMode === 'projects'} class:active={filterMode === 'projects'} on:click={() => setFilterMode('projects')}><span>{$t('sidebar.filterProjects')}</span>{#if filterMode === 'projects'}<Check size={13} aria-hidden="true" />{/if}</button>
-              <button type="button" role="menuitemradio" aria-checked={filterMode === 'unprojected'} class:active={filterMode === 'unprojected'} on:click={() => setFilterMode('unprojected')}><span>{$t('sidebar.filterUnprojected')}</span>{#if filterMode === 'unprojected'}<Check size={13} aria-hidden="true" />{/if}</button>
-            </div>
-          {/if}
+          <Menu
+            bind:open={filterMenuOpen}
+            onOpenChange={(next) => { if (next) openMenu = ''; }}
+          >
+            <MenuTrigger
+              type="button"
+              class={`sidebar-head-icon${filterMode !== 'all' ? ' active' : ''}`}
+              aria-label={$t('sidebar.filter')}
+              title={$t('sidebar.filter')}
+            ><ListFilter size={15} aria-hidden="true" /></MenuTrigger>
+            <MenuContent class="workspace-filter-menu" align="end" sideOffset={6}>
+              <MenuRadioGroup value={filterMode} onValueChange={setFilterMode}>
+                <MenuRadioItem value="all">
+                  <span>{$t('sidebar.filterAll')}</span>
+                  <MenuItemIndicator><Check size={13} aria-hidden="true" /></MenuItemIndicator>
+                </MenuRadioItem>
+                <MenuRadioItem value="projects">
+                  <span>{$t('sidebar.filterProjects')}</span>
+                  <MenuItemIndicator><Check size={13} aria-hidden="true" /></MenuItemIndicator>
+                </MenuRadioItem>
+                <MenuRadioItem value="unprojected">
+                  <span>{$t('sidebar.filterUnprojected')}</span>
+                  <MenuItemIndicator><Check size={13} aria-hidden="true" /></MenuItemIndicator>
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
         </div>
         <button type="button" class="sidebar-head-icon" aria-label={$t('projects.new')} title={$t('projects.new')} on:click={createProject}><FolderPlus size={15} aria-hidden="true" /></button>
       </div>

@@ -21,7 +21,9 @@
   import { t } from '../lib/preferences.js';
   import DirBrowser from '../components/DirBrowser.svelte';
   import { Brain } from '@lucide/svelte';
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/svelte/tabs';
+  import SettingsSelect from '../components/UiSelect.svelte';
   import * as Card from '$lib/components/ui/card';
 
   let bases = [];
@@ -293,16 +295,16 @@
                 </button>
                 <div class="knowledge-actions">
                   <Button
-                    size="sm"
-                    variant="outline"
+                    data-size="sm"
+                    data-variant="outline"
                     disabled={busy === `scan:${view.knowledgeBase.id}` || view.knowledgeBase.enabled === false || knowledgeBaseIndexing(view) !== null}
                     onclick={() => scan(view)}
                   >
                     {knowledgeBaseIndexing(view) ? $t('knowledge.scanning') : $t('knowledge.scan')}
                   </Button>
                   <Button
-                    size="sm"
-                    variant="destructive"
+                    data-size="sm"
+                    data-variant="destructive"
                     disabled={busy === `delete:${view.knowledgeBase.id}`}
                     onclick={() => remove(view)}
                   >
@@ -329,16 +331,15 @@
                 <span>{$t('knowledge.rootDir')}</span>
                 <span class="directory-field">
                   <input bind:value={editing.rootDir} placeholder={$t('knowledge.rootDirHint')} />
-                  <Button type="button" size="sm" variant="outline" onclick={chooseRootDir}>{$t('knowledge.chooseDirectory')}</Button>
+                  <Button type="button" data-size="sm" data-variant="outline" onclick={chooseRootDir}>{$t('knowledge.chooseDirectory')}</Button>
                 </span>
               </label>
               <label>
                 <span>{$t('knowledge.preprocessProfile')}</span>
-                <select bind:value={editing.preprocessProfile}>
-                  {#each ['documents', 'code', 'notes', 'mixed'] as profile}
-                    <option value={profile}>{profile}</option>
-                  {/each}
-                </select>
+                <SettingsSelect
+                  bind:value={editing.preprocessProfile}
+                  options={['documents', 'code', 'notes', 'mixed'].map((profile) => ({ value: profile, label: profile }))}
+                />
               </label>
               <label>
                 <span>{$t('knowledge.provider')}</span>
@@ -350,11 +351,10 @@
               </label>
               <label>
                 <span>{$t('knowledge.mode')}</span>
-                <select bind:value={editing.mode}>
-                  {#each ['yolo', 'agent', 'plan'] as mode}
-                    <option value={mode}>{mode}</option>
-                  {/each}
-                </select>
+                <SettingsSelect
+                  bind:value={editing.mode}
+                  options={['yolo', 'agent', 'plan'].map((mode) => ({ value: mode, label: mode }))}
+                />
               </label>
               <label>
                 <span>{$t('knowledge.thinkingLevel')}</span>
@@ -382,28 +382,32 @@
               <Button disabled={busy === 'save'} onclick={save}>
                 {$t('knowledge.save')}
               </Button>
-              <Button variant="outline" onclick={() => (editing = null)}>
+              <Button data-variant="outline" onclick={() => (editing = null)}>
                 {$t('knowledge.cancel')}
               </Button>
             </div>
 
             {#if editing.id}
               <div class="knowledge-panels">
-                <div class="knowledge-tabs" role="tablist">
-                  <button type="button" class:active={panel === 'runs'} onclick={() => (panel = 'runs')}>{$t('knowledge.panelRuns')}</button>
-                  <button type="button" class:active={panel === 'sources'} onclick={() => (panel = 'sources')}>{$t('knowledge.panelSources')}</button>
-                  <button type="button" class:active={panel === 'query'} onclick={() => (panel = 'query')}>{$t('knowledge.panelQuery')}</button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={panelBusy || busy === `clear:${editing.id}`}
-                    onclick={clearIndex}
-                  >
-                    {$t('knowledge.clearIndex')}
-                  </Button>
-                </div>
+                <Tabs bind:value={panel}>
+                  <div class="knowledge-tabs">
+                    <TabsList class="knowledge-tab-list" aria-label={$t('knowledge.title')}>
+                      <TabsTab value="runs">{$t('knowledge.panelRuns')}</TabsTab>
+                      <TabsTab value="sources">{$t('knowledge.panelSources')}</TabsTab>
+                      <TabsTab value="query">{$t('knowledge.panelQuery')}</TabsTab>
+                    </TabsList>
+                    <Button
+                      class="knowledge-tabs-action"
+                      data-size="sm"
+                      data-variant="outline"
+                      disabled={panelBusy || busy === `clear:${editing.id}`}
+                      onclick={clearIndex}
+                    >
+                      {$t('knowledge.clearIndex')}
+                    </Button>
+                  </div>
 
-                {#if panel === 'runs'}
+                  <TabsPanel value="runs">
                   <div class="knowledge-results">
                     {#if runs.length}
                       {#each runs as run (run.runId)}
@@ -423,7 +427,8 @@
                       <p class="empty">{$t('knowledge.runsEmpty')}</p>
                     {/if}
                   </div>
-                {:else if panel === 'sources'}
+                  </TabsPanel>
+                  <TabsPanel value="sources">
                   <div class="knowledge-results">
                     {#if sources.length}
                       {#each sources as source (source.path)}
@@ -437,13 +442,14 @@
                       <p class="empty">{$t('knowledge.sourcesEmpty')}</p>
                     {/if}
                   </div>
-                {:else}
+                  </TabsPanel>
+                  <TabsPanel value="query">
                   <form class="knowledge-query" onsubmit={(event) => { event.preventDefault(); runQuery(); }}>
                     <label class="query-field">
                       <span>{$t('knowledge.query')}</span>
                       <input bind:value={query} placeholder={$t('knowledge.queryPlaceholder')} />
                     </label>
-                    <Button type="submit" variant="outline" disabled={!query.trim() || busy === `query:${editing.id}`}>
+                    <Button type="submit" data-variant="outline" disabled={!query.trim() || busy === `query:${editing.id}`}>
                       {$t('knowledge.query')}
                     </Button>
                   </form>
@@ -464,7 +470,8 @@
                       {/if}
                     </div>
                   {/if}
-                {/if}
+                  </TabsPanel>
+                </Tabs>
               </div>
             {/if}
           </Card.Content>
@@ -568,7 +575,7 @@
     grid-column: 1 / -1;
   }
   .knowledge-fields input,
-  .knowledge-fields select,
+  .knowledge-fields :global([data-slot="select-trigger"]),
   .knowledge-query input {
     min-width: 0;
     border: 1px solid var(--border);
@@ -592,20 +599,25 @@
     border-bottom: 1px solid var(--border);
     padding-bottom: 8px;
   }
-  .knowledge-tabs button {
+  .knowledge-tab-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .knowledge-tab-list :global([data-slot="tabs-tab"]) {
     background: none;
     border: 0;
+    border-bottom: 2px solid transparent;
     color: var(--muted-foreground);
-    cursor: pointer;
     padding: 4px 2px;
     font: inherit;
   }
-  .knowledge-tabs button.active {
+  .knowledge-tab-list :global([data-slot="tabs-tab"][data-selected]) {
     color: inherit;
     font-weight: 600;
-    border-bottom: 2px solid var(--primary, var(--border));
+    border-bottom-color: var(--primary, var(--border));
   }
-  .knowledge-tabs :global(button:last-child) {
+  .knowledge-tabs :global(.knowledge-tabs-action) {
     margin-left: auto;
   }
   .badge {

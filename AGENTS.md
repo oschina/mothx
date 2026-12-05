@@ -158,6 +158,10 @@ Release and publishing targets (`make dist*`, `make build-all`, npm/PyPI publish
 - Do not add license headers unless the surrounding file/project already uses them.
 - Do not create commits, tags, or pushes unless explicitly requested.
 
+## UI SDK (Web UI)
+
+Before using `@ui-sdk/*` in `ui/`, follow the `ui-sdk` skill if it is installed, and read `ui/node_modules/@ui-sdk/svelte/docs/llms.txt`. To build a new component, also search `ui/node_modules/@ui-sdk/svelte/docs/core.md` by heading, and read `rendering.md` next to it.
+
 ## Agents must not
 
 - Do not expose, print, or commit secrets from `.env`, credentials, keys, tokens, or private configuration.

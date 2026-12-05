@@ -3,8 +3,8 @@
   import { request, patchJSON } from '../../lib/api.js';
   import { setError, setNotice, clearBanners } from '../../lib/stores.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
   import { Plus, Save, Trash2 } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
@@ -103,7 +103,7 @@
       <h2 class="settings-save-title">{$t('settings.env.title')}</h2>
       <p class="settings-save-hint">{$t('settings.env.hint')}</p>
     </div>
-    <Button type="button" variant="outline" size="sm" onclick={save} disabled={loading || saving || !dirty}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save} disabled={loading || saving || !dirty}>
       <Save size={14} aria-hidden="true" />
       <span>{saving ? $t('common.saving') : $t('common.save')}</span>
     </Button>
@@ -135,7 +135,7 @@
         </SettingsField>
       </div>
       <div class="settings-form-actions">
-        <Button type="button" variant="outline" size="sm" onclick={addVariable} disabled={!newKey.trim()}>
+        <Button type="button" data-variant="outline" data-size="sm" onclick={addVariable} disabled={!newKey.trim()}>
           <Plus size={14} aria-hidden="true" />
           <span>{$t('common.add')}</span>
         </Button>
@@ -164,8 +164,8 @@
               />
               <Button
                 type="button"
-                variant="ghost"
-                size="icon-xs"
+                data-variant="ghost"
+                data-size="icon-xs"
                 onclick={() => removeVariable(key)}
                 title={$t('common.remove')}
                 aria-label={$t('common.remove')}

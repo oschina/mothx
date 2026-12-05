@@ -8,6 +8,7 @@
   import { normalizeSessionMessage, upsertMessageInList } from '../../lib/session-view.js';
   import { updateSessionPlan } from '../../lib/stores.js';
   import { t } from '../../lib/preferences.js';
+  import SettingsSelect from '../../components/UiSelect.svelte';
 
   export let sessionId = '';
   export let mobile = false;
@@ -285,15 +286,16 @@
                 <div class="plan-edit-step-meta">
                   <label class="plan-edit-status">
                     <span class="plan-status-dot" class:running={step.status === 'running'} class:done={step.status === 'done'} class:failed={step.status === 'failed'} aria-hidden="true"></span>
-                    <select
+                    <SettingsSelect
                       bind:value={step.status}
-                      aria-label={$t('workbench.plan.statusAria', { n: index + 1 })}
-                    >
-                      <option value="pending">{statusLabel('pending')}</option>
-                      <option value="running">{statusLabel('running')}</option>
-                      <option value="done">{statusLabel('done')}</option>
-                      <option value="failed">{statusLabel('failed')}</option>
-                    </select>
+                      ariaLabel={$t('workbench.plan.statusAria', { n: index + 1 })}
+                      options={[
+                        { value: 'pending', label: statusLabel('pending') },
+                        { value: 'running', label: statusLabel('running') },
+                        { value: 'done', label: statusLabel('done') },
+                        { value: 'failed', label: statusLabel('failed') }
+                      ]}
+                    />
                   </label>
                   <button
                     type="button"
@@ -566,8 +568,10 @@
   .plan-edit-step-main { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
   .plan-edit-step-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .plan-edit-status { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-  .plan-edit-status select {
+  .plan-edit-status :global([data-slot="select-trigger"]) {
     max-width: 100%;
+    min-width: 0;
+    width: auto;
     padding: 2px 4px;
     border: 1px solid transparent;
     border-radius: 5px;
@@ -577,8 +581,8 @@
     font-size: 11.5px;
     cursor: pointer;
   }
-  .plan-edit-status select:hover { background: var(--moth-surface-hover); }
-  .plan-edit-status select:focus-visible { outline: 2px solid var(--moth-selection-indicator); outline-offset: 0; }
+  .plan-edit-status :global([data-slot="select-trigger"]:hover) { background: var(--moth-surface-hover); }
+  .plan-edit-status :global([data-slot="select-trigger"]:focus-visible) { outline: 2px solid var(--moth-selection-indicator); outline-offset: 0; }
   .plan-status-dot {
     width: 6px;
     height: 6px;

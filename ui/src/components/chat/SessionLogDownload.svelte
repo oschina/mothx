@@ -1,7 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { Download, LoaderCircle } from '@lucide/svelte';
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
   import { t } from '../../lib/preferences.js';
   import { setSessionExportState } from '../../lib/stores.js';
   import { downloadSessionLog } from '../../lib/session-export.js';
@@ -58,8 +58,8 @@
 
 <Button
   type="button"
-  variant="ghost"
-  size="icon"
+  data-variant="ghost"
+  data-size="icon"
   class={buttonClass}
   disabled={!sessionID || state === 'preparing'}
   title={label}

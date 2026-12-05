@@ -7,7 +7,7 @@
   import { language, t } from '../lib/preferences.js';
   import SearchSelect from './settings/SearchSelect.svelte';
   import { Badge } from '$lib/components/ui/badge';
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
   import * as Card from '$lib/components/ui/card';
   import { GitFork, Link2Off, RefreshCw, UsersRound } from '@lucide/svelte';
 
@@ -249,7 +249,7 @@
           on:change={(event) => selectSession(event.detail)}
         />
       </label>
-      <Button type="button" variant="outline" size="sm" onclick={() => loadForSession()} disabled={loading || actionLoading || !sessionID}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={() => loadForSession()} disabled={loading || actionLoading || !sessionID}>
         <RefreshCw size={15} aria-hidden="true" />
         {$t('common.refresh')}
       </Button>
@@ -267,7 +267,7 @@
         <strong>{localized(state.expert.displayName) || state.expert.id}</strong>
         <Badge variant="secondary">{$t(`experts.type.${state.expert.expertType}`)}</Badge>
         {#if sessionBusy}<Badge variant="outline">{$t('experts.sessionBusy')}</Badge>{/if}
-        <Button type="button" variant="outline" size="sm" disabled={actionLoading || sessionBusy} onclick={unbind}>
+        <Button type="button" data-variant="outline" data-size="sm" disabled={actionLoading || sessionBusy} onclick={unbind}>
           <Link2Off size={15} aria-hidden="true" />
           {$t('experts.unbind')}
         </Button>

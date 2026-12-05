@@ -2,12 +2,13 @@
   import { settings, setError, setNotice, clearBanners } from '../../lib/stores.js';
   import { putJSON } from '../../lib/api.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
+  import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
   import { Plus, Save, Trash2 } from '@lucide/svelte';
   import SettingsField from './SettingsField.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
 
   let form = { defaultMarket: 'yuandun', defaultInstallScope: 'project', officialHandles: [], markets: [] };
   let last = '';
@@ -56,7 +57,7 @@
       <h2 class="settings-save-title">SkillHub</h2>
       <p class="settings-save-hint">{$t('settings.skillhub.hint')}</p>
     </div>
-    <Button type="button" variant="outline" size="sm" onclick={save}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('settings.skillhub.save')}</span>
     </Button>
@@ -70,10 +71,13 @@
       <Input bind:value={form.defaultMarket} />
     </SettingsField>
     <SettingsField label={$t('settings.skillhub.installScope')}>
-      <select bind:value={form.defaultInstallScope} class="settings-select">
-        <option value="project">{$t('settings.skillhub.project')}</option>
-        <option value="global">{$t('settings.skillhub.global')}</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.defaultInstallScope}
+        options={[
+          { value: 'project', label: $t('settings.skillhub.project') },
+          { value: 'global', label: $t('settings.skillhub.global') }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.skillhub.officialHandles')} className="full">
       <Input value={form.officialHandles.join(', ')} onchange={(e) => form.officialHandles = e.currentTarget.value.split(',').map((v) => v.trim()).filter(Boolean)} />
@@ -83,7 +87,7 @@
   <div class="markets-section">
     <div class="markets-head">
       <h3>{$t('settings.skillhub.markets')}</h3>
-      <Button type="button" variant="outline" size="sm" onclick={addMarket}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={addMarket}>
         <Plus size={14} aria-hidden="true" />
         <span>{$t('settings.skillhub.addMarket')}</span>
       </Button>
@@ -110,11 +114,11 @@
               </SettingsField>
               <div class="market-enabled-row">
                 <span class="settings-field-label">{$t('settings.skillhub.enabled')}</span>
-                <Switch bind:checked={market.enabled} aria-label={$t('settings.skillhub.enabled')} />
+                <Switch bind:checked={market.enabled} aria-label={$t('settings.skillhub.enabled')}><SwitchThumb /></Switch>
               </div>
             </div>
             <div class="market-actions">
-              <Button type="button" variant="ghost" size="icon-xs" onclick={() => removeMarket(i)} title={$t('common.remove')} aria-label={$t('common.remove')}>
+              <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={() => removeMarket(i)} title={$t('common.remove')} aria-label={$t('common.remove')}>
                 <Trash2 size={14} aria-hidden="true" />
               </Button>
             </div>

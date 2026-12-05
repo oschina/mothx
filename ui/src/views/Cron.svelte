@@ -4,6 +4,7 @@
   import { shortID, scheduleLabel, formatDateTime } from '../lib/format.js';
   import { t } from '../lib/preferences.js';
   import Modal from '../components/Modal.svelte';
+  import SettingsSelect from '../components/UiSelect.svelte';
   import { RefreshCw } from '@lucide/svelte';
 
   let form = { name: '', prompt: '', schedule: '', oneshot: false, mode: 'yolo' };
@@ -128,10 +129,15 @@
         </label>
         <label>
           <span>{$t('cron.mode')}</span>
-          <select bind:value={form.mode} disabled={disabled || !sessionID}>
-            <option value="yolo">yolo</option>
-            <option value="agent">agent</option>
-          </select>
+          <SettingsSelect
+            bind:value={form.mode}
+            disabled={disabled || !sessionID}
+            ariaLabel={$t('cron.mode')}
+            options={[
+              { value: 'yolo', label: 'yolo' },
+              { value: 'agent', label: 'agent' }
+            ]}
+          />
         </label>
         <label class="checkbox">
           <input type="checkbox" bind:checked={form.oneshot} disabled={disabled || !sessionID} />

@@ -1,5 +1,6 @@
 <script>
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
+  import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
 
   export let title = '';
   export let description = '';
@@ -7,12 +8,12 @@
   export let disabled = false;
 </script>
 
-<label class="settings-switch-row">
+<Field class="settings-switch-row">
   <span class="settings-switch-text">
-    <span class="settings-switch-title">{title}</span>
-    {#if description}<span class="settings-switch-desc">{description}</span>{/if}
+    {#if title}<FieldLabel class="settings-switch-title">{title}</FieldLabel>{/if}
+    {#if description}<FieldDescription class="settings-switch-desc">{description}</FieldDescription>{/if}
   </span>
   <span class="settings-switch-control">
-    <Switch bind:checked {disabled} aria-label={title} />
+    <Switch bind:checked {disabled} aria-label={title || undefined}><SwitchThumb /></Switch>
   </span>
-</label>
+</Field>

@@ -2,20 +2,19 @@
   import { serveConfig, setError, setNotice, clearBanners, refreshAll } from '../../lib/stores.js';
   import { postJSON, putJSON } from '../../lib/api.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
+  import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
   import { Save } from '@lucide/svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsField from './SettingsField.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
   import SettingsSwitch from './SettingsSwitch.svelte';
   import ListEditor from './ListEditor.svelte';
 
   let form = defaultForm();
-  let jsonDraft = '';
   let parseError = '';
-  let advancedOpen = false;
   let lastRaw = '';
 
   $: syncFromStore($serveConfig);
@@ -74,7 +73,6 @@
   function syncFromStore(raw) {
     if (raw === lastRaw) return;
     lastRaw = raw;
-    jsonDraft = raw || '{}';
     try {
       const cfg = JSON.parse(raw || '{}');
       form = formFromConfig(cfg);
@@ -232,7 +230,7 @@
   }
 
   function buildConfigForSave() {
-    const cfg = JSON.parse(jsonDraft || '{}');
+    const cfg = JSON.parse(lastRaw || '{}');
     const features = ensureObject(cfg, 'features');
     const api = ensureObject(cfg, 'api');
     const webUI = ensureObject(cfg, 'webUI');
@@ -337,7 +335,6 @@
       }
       const text = JSON.stringify(saved, null, 2);
       lastRaw = text;
-      jsonDraft = text;
       serveConfig.set(text);
       form = formFromConfig(saved);
       parseError = '';
@@ -380,7 +377,7 @@
       <h2 class="settings-save-title">{$t('settings.tabs.serve')}</h2>
       <p class="settings-save-hint">{$t('settings.serve.runtimeHint')}</p>
     </div>
-    <Button type="button" variant="outline" size="sm" onclick={save}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>
@@ -424,31 +421,43 @@
 <SettingsSection title={$t('settings.serve.sections.output')} description={$t('settings.serve.outputHint')}>
   <div class="settings-form-grid">
     <SettingsField label={$t('settings.serve.toolMode')}>
-      <select bind:value={form.api.toolVisibility.mode} class="settings-select">
-        <option value="content">content</option>
-        <option value="sse_event">sse_event</option>
-        <option value="none">none</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.api.toolVisibility.mode}
+        options={[
+          { value: 'content', label: 'content' },
+          { value: 'sse_event', label: 'sse_event' },
+          { value: 'none', label: 'none' }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.serve.toolDetail')}>
-      <select bind:value={form.api.toolVisibility.detail} class="settings-select">
-        <option value="collapsed">collapsed</option>
-        <option value="expanded">expanded</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.api.toolVisibility.detail}
+        options={[
+          { value: 'collapsed', label: 'collapsed' },
+          { value: 'expanded', label: 'expanded' }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.serve.systemPromptMode')}>
-      <select bind:value={form.api.systemPromptMode} class="settings-select">
-        <option value="append">append</option>
-        <option value="ignore">ignore</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.api.systemPromptMode}
+        options={[
+          { value: 'append', label: 'append' },
+          { value: 'ignore', label: 'ignore' }
+        ]}
+      />
     </SettingsField>
     <SettingsField label={$t('settings.serve.logLevel')}>
-      <select bind:value={form.api.logLevel} class="settings-select">
-        <option value="debug">debug</option>
-        <option value="info">info</option>
-        <option value="warn">warn</option>
-        <option value="error">error</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.api.logLevel}
+        options={[
+          { value: 'debug', label: 'debug' },
+          { value: 'info', label: 'info' },
+          { value: 'warn', label: 'warn' },
+          { value: 'error', label: 'error' }
+        ]}
+      />
     </SettingsField>
   </div>
 </SettingsSection>
@@ -458,12 +467,15 @@
     <SettingsSwitch title={$t('settings.serve.auth')} bind:checked={form.api.auth.enabled} />
     <SettingsSwitch title={$t('settings.serve.sandbox')} bind:checked={form.api.sandbox.enabled} />
     <SettingsField label={$t('settings.serve.sandboxLevel')}>
-      <select bind:value={form.api.sandbox.level} class="settings-select">
-        <option value="">auto</option>
-        <option value="none">none</option>
-        <option value="standard">standard</option>
-        <option value="strict">strict</option>
-      </select>
+      <SettingsSelect
+        bind:value={form.api.sandbox.level}
+        options={[
+          { value: '', label: 'auto' },
+          { value: 'none', label: 'none' },
+          { value: 'standard', label: 'standard' },
+          { value: 'strict', label: 'strict' }
+        ]}
+      />
     </SettingsField>
     <SettingsSwitch title={$t('settings.serve.smartApprovals')} bind:checked={form.security.smartApprovals} />
     <SettingsSwitch title="CORS" bind:checked={form.api.cors.enabled} />
@@ -559,13 +571,3 @@
     </SettingsField>
   </div>
 </SettingsSection>
-
-<Card class="settings-card settings-advanced-card">
-  <details class="settings-advanced-details" bind:open={advancedOpen}>
-    <summary>
-      <span class="settings-advanced-title">{$t('settings.serve.advancedJson')}</span>
-      <span class="settings-advanced-hint">{$t('settings.serve.advancedJsonHint')}</span>
-    </summary>
-    <textarea class="settings-textarea" bind:value={jsonDraft} spellcheck="false"></textarea>
-  </details>
-</Card>

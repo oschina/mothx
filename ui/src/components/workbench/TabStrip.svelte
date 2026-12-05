@@ -4,6 +4,8 @@
   import { sessions } from '../../lib/stores.js';
   import { shortID } from '../../lib/format.js';
   import { sessionRunStates, isCompletionActive, isSessionRuntimeBusy } from '../../lib/session-runs.js';
+  import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/svelte/menu';
+  import { Tabs, TabsList, TabsTab } from '@ui-sdk/svelte/tabs';
 
   export let groupId = '';
   export let tabs = [];
@@ -16,9 +18,8 @@
   export let groupOfTab = null;
 
   let menu = null;
-  let menuEl;
+  let menuOpen = false;
   let stripEl;
-  let overflowBtnEl;
   let overflow = false;
   let overflowOpen = false;
 
@@ -45,31 +46,12 @@
     event.preventDefault();
     const tabGroupId = typeof groupOfTab === 'function' ? (groupOfTab(tab.id) || groupId) : groupId;
     menu = { tabId: tab.id, groupId: tabGroupId, x: event.clientX, y: event.clientY };
-  }
-
-  function closeMenu() {
-    menu = null;
-  }
-
-  function toggleOverflow() {
-    overflowOpen = !overflowOpen;
+    menuOpen = true;
   }
 
   function selectFromOverflow(tabId) {
     onSelect(groupId, tabId);
     overflowOpen = false;
-  }
-
-  function windowPointer(event) {
-    if (menu && menuEl && !menuEl.contains(event.target)) closeMenu();
-    if (overflowOpen && !event.target.closest?.('.wb-tab-overflow-wrap')) overflowOpen = false;
-  }
-
-  function escape(event) {
-    if (event.key === 'Escape') {
-      closeMenu();
-      overflowOpen = false;
-    }
   }
 
   function label(tab) {
@@ -103,83 +85,73 @@
 </script>
 
 <div class="wb-tabbar">
-  <div class="wb-tabstrip" bind:this={stripEl} role="tablist" aria-label={$t('workbench.tabs.label') || 'Workspace tabs'}>
-    {#each tabs as tab (tab.id)}
-      {@const tabState = tab.kind === 'session' ? ($sessionRunStates?.[tab.sessionId] || null) : null}
-      {@const pendingCount = pendingOf(tabState)}
-      <div
-        class="wb-tab"
-        class:wb-tab-active={tab.id === selectedTabId}
-        role="tab"
-        aria-selected={tab.id === selectedTabId}
-        tabindex={tab.id === selectedTabId ? 0 : -1}
-        draggable="true"
-        ondragstart={(event) => dragStart(event, tab)}
-        onkeydown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect(groupId, tab.id);
-          }
-        }}
-        oncontextmenu={(event) => openMenu(event, tab)}
-      >
-        <button type="button" class="wb-tab-label" onclick={() => onSelect(groupId, tab.id)} title={label(tab)}>
-          {#if runningOf(tabState)}<span class="wb-tab-running" aria-hidden="true"></span>{/if}
-          <span class="wb-tab-text">{label(tab)}</span>
-          {#if pendingCount > 0}<span class="wb-tab-pending">{pendingCount}</span>{/if}
-        </button>
-        <button type="button" class="wb-tab-close" aria-label={$t('workbench.tab.close') || 'Close tab'} onclick={() => onClose(tab.id)}>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
-      </div>
-    {/each}
+  <div class="wb-tabstrip" bind:this={stripEl}>
+    <Tabs
+      value={selectedTabId || null}
+      onValueChange={(value) => { if (value) onSelect(groupId, value); }}
+    >
+      <TabsList class="wb-tabstrip-list" aria-label={$t('workbench.tabs.label') || 'Workspace tabs'}>
+        {#each tabs as tab (tab.id)}
+          {@const tabState = tab.kind === 'session' ? ($sessionRunStates?.[tab.sessionId] || null) : null}
+          {@const pendingCount = pendingOf(tabState)}
+          <TabsTab value={tab.id}>
+            {#snippet render({ props })}
+              <div
+                {...props}
+                class={`wb-tab${tab.id === selectedTabId ? ' wb-tab-active' : ''}`}
+                draggable="true"
+                ondragstart={(event) => dragStart(event, tab)}
+                oncontextmenu={(event) => openMenu(event, tab)}
+              >
+                <span class="wb-tab-label" title={label(tab)} onclick={() => onSelect(groupId, tab.id)}>
+                  {#if runningOf(tabState)}<span class="wb-tab-running" aria-hidden="true"></span>{/if}
+                  <span class="wb-tab-text">{label(tab)}</span>
+                  {#if pendingCount > 0}<span class="wb-tab-pending">{pendingCount}</span>{/if}
+                </span>
+                <button type="button" class="wb-tab-close" aria-label={$t('workbench.tab.close') || 'Close tab'} onclick={(event) => { event.stopPropagation(); onClose(tab.id); }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+              </div>
+            {/snippet}
+          </TabsTab>
+        {/each}
+      </TabsList>
+    </Tabs>
   </div>
   {#if overflow}
     <div class="wb-tab-overflow-wrap">
-      <button
-        type="button"
-        class="wb-tab-overflow"
-        class:active={overflowOpen}
-        bind:this={overflowBtnEl}
-        aria-haspopup="menu"
-        aria-expanded={overflowOpen}
-        title={$t('workbench.tab.overflow') || 'All tabs'}
-        onclick={toggleOverflow}
-      >
-        <span aria-hidden="true">…</span>
-        <span class="wb-tab-overflow-count">{tabs.length}</span>
-      </button>
-      {#if overflowOpen}
-        <div class="wb-tab-menu wb-tab-overflow-menu" role="menu">
+      <Menu bind:open={overflowOpen}>
+        <MenuTrigger
+          class={`wb-tab-overflow${overflowOpen ? ' active' : ''}`}
+          aria-label={$t('workbench.tab.overflow') || 'All tabs'}
+          title={$t('workbench.tab.overflow') || 'All tabs'}
+        >
+          <span aria-hidden="true">…</span>
+          <span class="wb-tab-overflow-count">{tabs.length}</span>
+        </MenuTrigger>
+        <MenuContent class="wb-tab-menu wb-tab-overflow-menu" align="end">
           {#each tabs as tab (tab.id)}
             {@const tabState = tab.kind === 'session' ? ($sessionRunStates?.[tab.sessionId] || null) : null}
             {@const pendingCount = pendingOf(tabState)}
-            <button
-              type="button"
-              role="menuitem"
-              class:wb-tab-overflow-active={tab.id === selectedTabId}
-              onclick={() => selectFromOverflow(tab.id)}
-            >
+            <MenuItem value={tab.id} onSelect={() => selectFromOverflow(tab.id)}>
               {#if runningOf(tabState)}<span class="wb-tab-running" aria-hidden="true"></span>{/if}
               <span class="wb-tab-overflow-label">{label(tab)}</span>
               {#if pendingCount > 0}<span class="wb-tab-pending">{pendingCount}</span>{/if}
-            </button>
+            </MenuItem>
           {/each}
-        </div>
-      {/if}
+        </MenuContent>
+      </Menu>
     </div>
   {/if}
 </div>
 
-{#if menu}
-  <div class="wb-tab-menu" bind:this={menuEl} style={`left:${menu.x}px; top:${menu.y}px`} role="menu">
-    <button type="button" role="menuitem" onclick={() => { onClose(menu.tabId); closeMenu(); }}>{$t('workbench.tab.close') || 'Close'}</button>
-    <button type="button" role="menuitem" onclick={() => { onCloseOthers(menu.groupId, menu.tabId); closeMenu(); }}>{$t('workbench.tab.closeOthers') || 'Close others'}</button>
-    <button type="button" role="menuitem" onclick={() => { onCloseRight(menu.groupId, menu.tabId); closeMenu(); }}>{$t('workbench.tab.closeRight') || 'Close to the right'}</button>
-  </div>
-{/if}
-
-<svelte:window onpointerdown={windowPointer} onkeydown={escape} />
+<Menu open={menuOpen} onOpenChange={(open) => { if (!open) menuOpen = false; }}>
+  <MenuContent class="wb-tab-menu" anchor={menu ? { x: menu.x, y: menu.y } : undefined}>
+    <MenuItem value="close" onSelect={() => onClose(menu.tabId)}>{$t('workbench.tab.close') || 'Close'}</MenuItem>
+    <MenuItem value="close-others" onSelect={() => onCloseOthers(menu.groupId, menu.tabId)}>{$t('workbench.tab.closeOthers') || 'Close others'}</MenuItem>
+    <MenuItem value="close-right" onSelect={() => onCloseRight(menu.groupId, menu.tabId)}>{$t('workbench.tab.closeRight') || 'Close to the right'}</MenuItem>
+  </MenuContent>
+</Menu>
 
 <style>
   .wb-tabbar {
@@ -205,6 +177,12 @@
     overscroll-behavior-x: contain;
   }
   .wb-tabstrip::-webkit-scrollbar { display: none; }
+  .wb-tabstrip-list {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
   .wb-tab {
     position: relative;
     display: flex;
@@ -332,8 +310,6 @@
     font-variant-numeric: tabular-nums;
   }
   .wb-tab-menu {
-    position: fixed;
-    z-index: 50;
     display: flex;
     flex-direction: column;
     min-width: 168px;
@@ -344,7 +320,7 @@
     color: var(--moth-text-primary);
     box-shadow: var(--shadow-md);
   }
-  .wb-tab-menu button {
+  .wb-tab-menu :global([data-slot="menu-item"]) {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -355,15 +331,14 @@
     background: transparent;
     color: inherit;
     padding: 7px 9px;
-    cursor: pointer;
     font: inherit;
     font-size: 12px;
   }
-  .wb-tab-menu button:hover { background: var(--moth-surface-hover); }
-  .wb-tab-overflow-menu { position: absolute; top: calc(100% + 6px); right: 0; left: auto; max-height: 60vh; overflow-y: auto; }
-  .wb-tab-overflow-menu button { min-height: 30px; }
+  .wb-tab-menu :global([data-slot="menu-item"][data-highlighted]) { background: var(--moth-surface-hover); }
+  .wb-tab-overflow-menu { max-height: 60vh; overflow-y: auto; }
+  .wb-tab-overflow-menu :global([data-slot="menu-item"]) { min-height: 30px; }
   .wb-tab-overflow-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .wb-tab-overflow-menu .wb-tab-overflow-active { background: var(--moth-surface-active); color: var(--moth-text-primary); }
+  .wb-tab-overflow-menu :global([data-slot="menu-item"][data-selected]) { background: var(--moth-surface-active); color: var(--moth-text-primary); }
 
   @media (prefers-reduced-motion: reduce) {
     .wb-tab, .wb-tab-close, .wb-tab-overflow { transition: none; }

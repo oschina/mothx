@@ -103,9 +103,20 @@
   import { sessionStateStore, forgetSessionStateStore } from '../../lib/session-store.js';
   import SearchSelect from '../../views/settings/SearchSelect.svelte';
   import ModelPicker from '../ModelPicker.svelte';
+  import Modal from '../Modal.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
+  import {
+    TriggerMenu,
+    TriggerMenuContent,
+    TriggerMenuInput,
+    TriggerMenuItem,
+    TriggerMenuList,
+    TriggerMenuStatus,
+    textFieldAdapter
+  } from '@ui-sdk/svelte/trigger-menu';
   import TrajectoryView from "./TrajectoryView.svelte";
   import SessionHeader from "./SessionHeader.svelte";
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
   import { GitFork, RefreshCw, AlertCircle, RotateCcw, X } from '@lucide/svelte';
 
   // A ChatPane renders exactly one session. The workbench passes an explicit
@@ -220,9 +231,6 @@
     composerDirty = false;
   }
   let composerTextarea;
-  let commandSuggestionIndex = 0;
-  let commandSuggestionDismissedFor = '';
-  let commandSuggestions = [];
   let availableSkills = [];
   let activeSkills = [];
   let showSkillPicker = false;
@@ -590,8 +598,25 @@
   // The local completion covers the short interval before admission returns;
   // after that, Runtime's execution snapshot is the single source of truth.
   $: busy = isCompletionActive(selectedRunState) || isSessionRuntimeBusy(effectiveSessionRuntime);
-  $: commandSuggestions = commandSuggestionsFor(prompt);
-  $: if (commandSuggestionIndex >= commandSuggestions.length) commandSuggestionIndex = 0;
+  $: commandTriggerItems = [...slashCommandItems(), ...esmCommandItems()].map((item) => ({
+    value: item.value,
+    label: item.value.replace(/^\//, ''),
+    insert: item.insert,
+    description: item.description
+  }));
+  $: commandTriggers = [{ char: '/', boundary: 'start', type: 'command', items: commandTriggerItems, insert: (item) => item.insert }];
+  $: commandEditor = composerTextarea ? textFieldAdapter(composerTextarea) : undefined;
+
+  onMount(() => {
+    const handleInput = () => handlePromptInput();
+    const handleKey = (event) => handleKeydown(event);
+    composerTextarea?.addEventListener('input', handleInput);
+    composerTextarea?.addEventListener('keydown', handleKey);
+    return () => {
+      composerTextarea?.removeEventListener('input', handleInput);
+      composerTextarea?.removeEventListener('keydown', handleKey);
+    };
+  });
   $: canStop = isCompletionActive(selectedRunState) || canStopSessionRuntime(effectiveSessionRuntime);
   $: runtimeMode = sessionRuntimeValue?.mode || activeSession?.mode || (!sessionID ? newSessionMode : 'yolo');
   $: toolMessageCount = messages.filter((message) => message.role === 'toolCall' || message.role === 'toolResult').length;
@@ -759,71 +784,12 @@
     ];
   }
 
-  function commandSuggestionsFor(value) {
-    if (busy || !apiEnabled || value.includes('\n') || !value.startsWith('/')) return [];
-    const esmMatch = value.match(/^\/esm(?:\s(.*)|$)/);
-    if (esmMatch) {
-      const query = (esmMatch[1] || '').trim().toLowerCase();
-      return esmCommandItems().filter((item) => !query || item.value.slice('/esm '.length).toLowerCase().startsWith(query));
-    }
-    const query = value.toLowerCase();
-    return slashCommandItems().filter((item) => item.value.toLowerCase().startsWith(query));
-  }
-
-  function handlePromptInput(event) {
-    const next = event.currentTarget.value;
-    if (commandSuggestionDismissedFor !== next) commandSuggestionDismissedFor = '';
-    commandSuggestionIndex = 0;
+  function handlePromptInput() {
     composerDirty = true;
-  }
-
-  function acceptCommandSuggestion(item) {
-    if (!item) return;
-    prompt = item.insert;
-    composerDirty = true;
-    commandSuggestionIndex = 0;
-    commandSuggestionDismissedFor = '';
-    tick().then(() => {
-      composerTextarea?.focus();
-      composerTextarea?.setSelectionRange(prompt.length, prompt.length);
-    });
   }
 
   function handleKeydown(event) {
-    const suggestions = commandSuggestionsFor(prompt);
-    const visible = suggestions.length > 0 && commandSuggestionDismissedFor !== prompt;
-    if (visible) {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        commandSuggestionIndex = (commandSuggestionIndex + 1) % suggestions.length;
-        return;
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        commandSuggestionIndex = (commandSuggestionIndex - 1 + suggestions.length) % suggestions.length;
-        return;
-      }
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        acceptCommandSuggestion(suggestions[commandSuggestionIndex]);
-        return;
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        const item = suggestions[commandSuggestionIndex];
-        if (item && item.insert !== prompt) {
-          acceptCommandSuggestion(item);
-        } else {
-          sendPrompt();
-        }
-        return;
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        commandSuggestionDismissedFor = prompt;
-        return;
-      }
-    }
+    if (event.defaultPrevented) return;
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       sendPrompt();
@@ -1754,10 +1720,7 @@
   function handleLightboxKeydown(event) {
     // Every pane registers the window listener; only the focused one may act.
     if (!active || !lightbox) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeLightbox();
-    } else if (event.key === 'ArrowLeft') {
+    if (event.key === 'ArrowLeft') {
       event.preventDefault();
       stepLightbox(-1);
     } else if (event.key === 'ArrowRight') {
@@ -2508,7 +2471,7 @@
     {#if historyLoadError}
       <div class="chat-history-error" role="alert">
         <span>{errorDisplayMessage(historyLoadError, $t, $t('chat.history.loadFailed'))}</span>
-        <Button type="button" variant="ghost" size="sm" onclick={() => loadSessionMessages(sessionID)}>
+        <Button type="button" data-variant="ghost" data-size="sm" onclick={() => loadSessionMessages(sessionID)}>
           <RefreshCw size={14} />
           <span>{$t('chat.history.retryLoad')}</span>
         </Button>
@@ -2567,7 +2530,7 @@
                 <strong>MothX</strong>
                 <span>{msg.isError ? $t('common.failed') : busy && idx === messages.length - 1 ? $t('chat.generating') : $t('common.completed')}</span>
                 {#if canForkAssistantMessage(msg, idx)}
-                  <Button type="button" variant="ghost" size="xs" onclick={() => forkFromAssistantMessage(msg)} title={$t('chat.forkFromMessage')}>
+                  <Button type="button" data-variant="ghost" data-size="xs" onclick={() => forkFromAssistantMessage(msg)} title={$t('chat.forkFromMessage')}>
                     <GitFork size={14} />
                     <span>{$t('chat.forkFromMessage')}</span>
                   </Button>
@@ -2584,13 +2547,13 @@
               {#if msg.isError && (msg.retryable || requiresRetryConfirmation(msg.error))}
                 <div class="msg-retry">
                   {#if msg.retryable && msg.runId}
-                    <Button type="button" variant="ghost" size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun(msg)}>
+                    <Button type="button" data-variant="ghost" data-size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun(msg)}>
                       <RotateCcw size={14} />
                       <span>{$t('chat.retry')}</span>
                     </Button>
                   {/if}
                   {#if requiresRetryConfirmation(msg.error)}
-                    <Button type="button" variant="destructive" size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun(msg, true)}>
+                    <Button type="button" data-variant="destructive" data-size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun(msg, true)}>
                       <AlertCircle size={14} />
                       <span>{$t('chat.retry.confirm')}</span>
                     </Button>
@@ -2990,19 +2953,19 @@
             {#if persistentRunError.retryMode === 'reconcile' || canRetryError(persistentRunError) || requiresRetryConfirmation(persistentRunError)}
               <div class="msg-retry">
                 {#if persistentRunError.retryMode === 'reconcile'}
-                  <Button type="button" variant="ghost" size="sm" disabled={busy || retrySubmitting} onclick={() => reloadRunStatus(persistentRunError)}>
+                  <Button type="button" data-variant="ghost" data-size="sm" disabled={busy || retrySubmitting} onclick={() => reloadRunStatus(persistentRunError)}>
                     <RefreshCw size={14} />
                     <span>{$t('chat.run.reloadStatus')}</span>
                   </Button>
                 {/if}
                 {#if canRetryError(persistentRunError)}
-                  <Button type="button" variant="ghost" size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun({ runId: persistentRunError.runId, error: persistentRunError })}>
+                  <Button type="button" data-variant="ghost" data-size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun({ runId: persistentRunError.runId, error: persistentRunError })}>
                     <RotateCcw size={14} />
                     <span>{$t('chat.retry')}</span>
                   </Button>
                 {/if}
                 {#if requiresRetryConfirmation(persistentRunError)}
-                  <Button type="button" variant="destructive" size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun({ runId: persistentRunError.runId, error: persistentRunError }, true)}>
+                  <Button type="button" data-variant="destructive" data-size="sm" disabled={busy || retrySubmitting} onclick={() => retryRun({ runId: persistentRunError.runId, error: persistentRunError }, true)}>
                     <AlertCircle size={14} />
                     <span>{$t('chat.retry.confirm')}</span>
                   </Button>
@@ -3076,38 +3039,34 @@
           {/each}
         </div>
       {/if}
-      <textarea
-        bind:this={composerTextarea}
-        bind:value={prompt}
-        on:input={handlePromptInput}
-        on:keydown={handleKeydown}
-        placeholder={!apiEnabled ? $t('chat.apiDisabled') : busy ? $t('chat.runningPlaceholder') : (isNewSession && !workDir.trim()) ? $t('chat.error.needWorkDir') : $t('chat.messagePlaceholder')}
-        disabled={!apiEnabled || busy}
-        rows="1"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={commandSuggestions.length > 0 && commandSuggestionDismissedFor !== prompt}
-        aria-controls={`${paneId}-command-suggestions`}
-        aria-activedescendant={commandSuggestions.length > 0 && commandSuggestionDismissedFor !== prompt ? `${paneId}-command-suggestion-${commandSuggestionIndex}` : undefined}
-      ></textarea>
-      {#if commandSuggestions.length > 0 && commandSuggestionDismissedFor !== prompt}
-        <div id={`${paneId}-command-suggestions`} class="command-suggestions" role="listbox" aria-label={$t('chat.command.suggestions')}>
-          {#each commandSuggestions as item, index}
-            <button
-              id={`${paneId}-command-suggestion-${index}`}
-              type="button"
-              role="option"
-              class:active={index === commandSuggestionIndex}
-              aria-selected={index === commandSuggestionIndex}
-              on:mousedown={(event) => event.preventDefault()}
-              on:click={() => acceptCommandSuggestion(item)}
-            >
-              <code>{item.value}</code>
-              <span>{item.description}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
+      <TriggerMenu editor={commandEditor} triggers={commandTriggers}>
+        <TriggerMenuInput>
+          {#snippet render({ props })}
+            <textarea
+              {...props}
+              bind:this={composerTextarea}
+              bind:value={prompt}
+              aria-controls={`${paneId}-command-suggestions`}
+              placeholder={!apiEnabled ? $t('chat.apiDisabled') : busy ? $t('chat.runningPlaceholder') : (isNewSession && !workDir.trim()) ? $t('chat.error.needWorkDir') : $t('chat.messagePlaceholder')}
+              disabled={!apiEnabled || busy}
+              rows="1"
+            ></textarea>
+          {/snippet}
+        </TriggerMenuInput>
+        <div class="sr-only"><TriggerMenuStatus /></div>
+        <TriggerMenuContent id={`${paneId}-command-suggestions`} class="command-suggestions" side="top">
+          <TriggerMenuList>
+            {#snippet children(state)}
+              {#each state.items as item, index (item.value)}
+                <TriggerMenuItem id={`${paneId}-command-suggestion-${index}`} value={item.value} label={item.label}>
+                  <code>{item.value}</code>
+                  <span>{item.description}</span>
+                </TriggerMenuItem>
+              {/each}
+            {/snippet}
+          </TriggerMenuList>
+        </TriggerMenuContent>
+      </TriggerMenu>
     </div>
       {#if showComposerConfig}
         <div id={`${paneId}-composer-config`} class="composer-controls composer-config-panel">
@@ -3136,6 +3095,7 @@
               disabled={!apiEnabled || providerOptions.length === 0}
               className="provider-search-select"
               menuClassName="provider-search-select-menu"
+              menuSide="top"
               on:change={(event) => handleProviderChange(event.detail)}
             />
             <ModelPicker
@@ -3154,14 +3114,15 @@
               noOptionsLabel={$t('chat.expertTeam.empty')}
               className="expert-team-search-select"
               menuClassName="expert-team-search-select-menu"
+              menuSide="top"
               disabled={!apiEnabled || busy || teamLoading || teamApplying}
               on:change={(event) => selectTeamExpert(event.detail)}
             />
             {#if !isNewSession && teamSelectionChanged}
               <Button
                 type="button"
-                variant={teamMustFork ? 'outline' : 'default'}
-                size="sm"
+                data-variant={teamMustFork ? 'outline' : 'default'}
+                data-size="sm"
                 disabled={!teamCanApply && !teamMustFork}
                 onclick={applyTeamSelection}
               >
@@ -3315,16 +3276,7 @@
 
 <svelte:window on:keydown={handleLightboxKeydown} />
 
-{#if lightbox}
-  <div
-    class="lightbox-overlay"
-    role="dialog"
-    aria-modal="true"
-    aria-label={$t('chat.imagePreview')}
-    tabindex="0"
-    on:click={(event) => event.target === event.currentTarget && closeLightbox()}
-    on:keydown={(event) => event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ') && closeLightbox()}
-  >
+<Modal open={Boolean(lightbox)} title={$t('chat.imagePreview')} className="lightbox-overlay" on:close={closeLightbox}>
     <div class="lightbox-toolbar">
       <span class="lightbox-caption" title={lightbox.urls[lightbox.index].name}>{lightbox.urls[lightbox.index].name || $t('chat.imagePreview')}</span>
       {#if lightbox.urls.length > 1}<span class="lightbox-count">{lightbox.index + 1} / {lightbox.urls.length}</span>{/if}
@@ -3337,12 +3289,10 @@
     {/if}
     <img class="lightbox-image" src={lightbox.urls[lightbox.index].src} alt={lightbox.urls[lightbox.index].name || $t('chat.imagePreview')} />
     <p class="lightbox-hint">{$t('chat.imageHint')}</p>
-  </div>
-{/if}
+</Modal>
 
 
-{#if showApprovalCenter}
-  <div class="subagent-overlay" role="dialog" aria-modal="true" aria-label={$t('chat.approval.center')}>
+<Modal open={showApprovalCenter} title={$t('chat.approval.center')} className="subagent-overlay" on:close={() => (showApprovalCenter = false)}>
     <div class="subagent-modal approval-center">
       <header>
         <div>
@@ -3362,9 +3312,12 @@
               </div>
               {#if pendingApprovalCount > 1}
                 <label class="approval-picker">{$t('chat.approval.request')}
-                  <select aria-label={$t('chat.approval.select')} value={selectedApprovalID} on:change={(event) => { selectedApprovalID = event.currentTarget.value; activeApproval.set((sessionRuntimeValue?.pendingApprovals || []).find((approval) => approval.approvalId === selectedApprovalID) || null); }}>
-                    {#each sessionRuntimeValue?.pendingApprovals || [] as approval}<option value={approval.approvalId}>{approval.summary || approval.tool?.name}</option>{/each}
-                  </select>
+                  <SettingsSelect
+                    value={selectedApprovalID}
+                    onValueChange={(value) => { selectedApprovalID = value; activeApproval.set((sessionRuntimeValue?.pendingApprovals || []).find((approval) => approval.approvalId === selectedApprovalID) || null); }}
+                    ariaLabel={$t('chat.approval.select')}
+                    options={(sessionRuntimeValue?.pendingApprovals || []).map((approval) => ({ value: approval.approvalId, label: approval.summary || approval.tool?.name }))}
+                  />
                 </label>
               {/if}
             </div>
@@ -3442,11 +3395,9 @@
         {/if}
       </div>
     </div>
-  </div>
-{/if}
+</Modal>
 
-{#if active && selectedQuestion}
-  <div class="subagent-overlay question-overlay" role="dialog" aria-modal="true" aria-label={$t('chat.question.title')}>
+<Modal open={active && Boolean(selectedQuestion)} title={$t('chat.question.title')} className="subagent-overlay question-overlay" closeOnOverlay={false} closeOnEscape={false}>
     <div class="subagent-modal approval-center">
       <header>
         <div>
@@ -3470,15 +3421,13 @@
         </article>
       </div>
     </div>
-  </div>
-{/if}
+</Modal>
 
-{#if showMCPConfig && sessionID}
-  <div class="mcp-session-overlay" role="dialog" aria-modal="true" aria-label={$t('chat.mcp.sessionTitle')}>
+<Modal open={showMCPConfig && Boolean(sessionID)} title={$t('chat.mcp.sessionTitle')} className="mcp-session-overlay" on:close={() => (showMCPConfig = false)}>
     <div class="mcp-session-dialog">
       <div class="mcp-session-head">
         <div><strong>{$t('chat.mcp.sessionTitle')}</strong><span>{$t('chat.mcp.sessionHint')}</span></div>
-        <Button type="button" variant="ghost" size="icon" onclick={() => (showMCPConfig = false)} title={$t('common.close')} aria-label={$t('common.close')}>
+        <Button type="button" data-variant="ghost" data-size="icon" onclick={() => (showMCPConfig = false)} title={$t('common.close')} aria-label={$t('common.close')}>
           <X size={16} />
         </Button>
       </div>
@@ -3490,11 +3439,9 @@
         />
       {/key}
     </div>
-  </div>
-{/if}
+</Modal>
 
-{#if showSubAgentModal}
-  <div class="subagent-overlay" role="dialog" aria-modal="true" aria-label={$t('chat.subagents.history')}>
+<Modal open={showSubAgentModal} title={$t('chat.subagents.history')} className="subagent-overlay" on:close={closeSubAgentModal}>
     <div class="subagent-modal">
       <header>
         <div>
@@ -3704,5 +3651,4 @@
         </section>
       </div>
     </div>
-  </div>
-{/if}
+</Modal>

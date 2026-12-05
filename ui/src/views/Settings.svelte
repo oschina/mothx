@@ -2,7 +2,8 @@
   import { route, navigate } from '../lib/router.js';
   import { isMobile } from '../lib/stores.js';
   import { t } from '../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import SettingsSelect from '../components/UiSelect.svelte';
   import SettingsOverview from './settings/Overview.svelte';
   import SettingsServe from './settings/ServeConfig.svelte';
   import SettingsApp from './settings/AppSettings.svelte';
@@ -56,19 +57,19 @@
       <div class="settings-mobile-nav">
         <label class="settings-mobile-select">
           <span class="sr-only">{$t('nav.settings')}</span>
-          <select value={activeKey} on:change={(event) => open(event.currentTarget.value)}>
-            {#each items as item}
-              <option value={item.key}>{$t(item.label)}</option>
-            {/each}
-          </select>
+          <SettingsSelect
+            value={activeKey}
+            onValueChange={open}
+            options={items.map((item) => ({ value: item.key, label: $t(item.label) }))}
+          />
         </label>
       </div>
     {:else}
       <nav class="settings-nav" aria-label={$t('nav.settings')}>
         {#each items as item}
           <Button
-            variant={activeKey === item.key ? 'secondary' : 'ghost'}
-            size="sm"
+            data-variant={activeKey === item.key ? 'secondary' : 'ghost'}
+            data-size="sm"
             class={`settings-nav-item${activeKey === item.key ? ' active' : ''}`}
             onclick={() => open(item.key)}
           >

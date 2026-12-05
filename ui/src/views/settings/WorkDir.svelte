@@ -2,9 +2,9 @@
   import { serveConfig, refreshAll, setError, setNotice, clearBanners } from '../../lib/stores.js';
   import { putJSON } from '../../lib/api.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
+  import { Switch, SwitchThumb } from '@ui-sdk/svelte/switch';
   import { Card, CardContent } from '$lib/components/ui/card/index.js';
   import { Plus, Save, Trash2 } from '@lucide/svelte';
   import SettingsSection from './SettingsSection.svelte';
@@ -110,7 +110,7 @@
       <h2 class="settings-save-title">{$t('settings.workdir.title')}</h2>
       <p class="settings-save-hint">{$t('settings.workdir.mainHint')}</p>
     </div>
-    <Button type="button" variant="outline" size="sm" onclick={save}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>
@@ -129,7 +129,7 @@
   <SettingsField label="" className="full">
     <label class="workdir-restrict-row">
       <span class="settings-switch-title">{$t('settings.workdir.restrict')}</span>
-      <Switch bind:checked={restrictWorkDirs} aria-label={$t('settings.workdir.restrict')} />
+      <Switch bind:checked={restrictWorkDirs} aria-label={$t('settings.workdir.restrict')}><SwitchThumb /></Switch>
     </label>
     <p class="settings-field-hint">{$t('settings.workdir.restrictHint')}</p>
   </SettingsField>
@@ -143,7 +143,7 @@
       {#each allowedWorkDirs as dir, i (i)}
         <li class="workdir-list-item">
           <Input bind:value={allowedWorkDirs[i]} placeholder="/home/user/projects" />
-          <Button type="button" variant="ghost" size="icon-xs" onclick={() => removeAllowed(i)} title={$t('common.remove')} aria-label={$t('common.remove')}>
+          <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={() => removeAllowed(i)} title={$t('common.remove')} aria-label={$t('common.remove')}>
             <Trash2 size={14} aria-hidden="true" />
           </Button>
         </li>
@@ -152,7 +152,7 @@
   {/if}
   <p class="settings-field-hint">{$t('settings.workdir.arrayHint')}</p>
   <div class="settings-form-actions">
-    <Button type="button" variant="outline" size="sm" onclick={addAllowed}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={addAllowed}>
       <Plus size={14} aria-hidden="true" />
       <span>{$t('common.add')}</span>
     </Button>

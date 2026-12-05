@@ -11,6 +11,7 @@
   } from '../lib/stores.js';
   import { t } from '../lib/preferences.js';
   import { RefreshCw } from '@lucide/svelte';
+  import SettingsSelect from '../components/UiSelect.svelte';
 
   let range = 'week';
   let loading = false;
@@ -345,12 +346,17 @@
 
 <section class="page stats-page">
   <div class="page-toolbar">
-    <select bind:value={range} on:change={loadStats} aria-label={$t('stats.range')}>
-      <option value="today">{$t('stats.range.today')}</option>
-      <option value="week">{$t('stats.range.week')}</option>
-      <option value="month">{$t('stats.range.month')}</option>
-      <option value="all">{$t('stats.range.all')}</option>
-    </select>
+    <SettingsSelect
+      bind:value={range}
+      onValueChange={loadStats}
+      ariaLabel={$t('stats.range')}
+      options={[
+        { value: 'today', label: $t('stats.range.today') },
+        { value: 'week', label: $t('stats.range.week') },
+        { value: 'month', label: $t('stats.range.month') },
+        { value: 'all', label: $t('stats.range.all') }
+      ]}
+    />
     <button type="button" class="stats-refresh" on:click={loadStats} disabled={loading}>
       {#if loading}<span class="spinner sm"></span> {$t('common.loading')}{:else}<RefreshCw size={14} aria-hidden="true" /> {$t('common.refresh')}{/if}
     </button>

@@ -2,8 +2,8 @@
   import { logs, logsConnected, connectLogs, disconnectLogs, refreshAll } from '../../lib/stores.js';
   import { formatTime, formatLogMessage } from '../../lib/format.js';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { RefreshCw, X, Trash2, Radio } from '@lucide/svelte';
 
@@ -39,21 +39,21 @@
       {$logsConnected ? $t('common.connected') : $t('common.disconnected')}
     </Badge>
     {#if $logsConnected}
-      <Button type="button" variant="outline" size="sm" onclick={disconnectLogs}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={disconnectLogs}>
         <X size={14} aria-hidden="true" />
         <span>{$t('topbar.closeLogs')}</span>
       </Button>
     {:else}
-      <Button type="button" variant="outline" size="sm" onclick={connectLogs}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={connectLogs}>
         <Radio size={14} aria-hidden="true" />
         <span>{$t('topbar.openLogs')}</span>
       </Button>
     {/if}
-    <Button type="button" variant="outline" size="sm" onclick={refreshAll}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={refreshAll}>
       <RefreshCw size={14} aria-hidden="true" />
       <span>{$t('common.refresh')}</span>
     </Button>
-    <Button type="button" variant="outline" size="sm" onclick={clearLogs}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={clearLogs}>
       <Trash2 size={14} aria-hidden="true" />
       <span>{$t('common.clear')}</span>
     </Button>

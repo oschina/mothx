@@ -1,4 +1,6 @@
 <script>
+  import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
+
   export let label = '';
   export let hint = '';
   export let className = '';
@@ -6,8 +8,8 @@
   export { classProp as class };
 </script>
 
-<label class="settings-field {className || classProp}">
-  <span class="settings-field-label">{label}</span>
+<Field class="settings-field {className || classProp}">
+  <FieldLabel class="settings-field-label">{label}</FieldLabel>
   <slot />
-  {#if hint}<span class="settings-field-hint">{hint}</span>{/if}
-</label>
+  {#if hint}<FieldDescription class="settings-field-hint">{hint}</FieldDescription>{/if}
+</Field>

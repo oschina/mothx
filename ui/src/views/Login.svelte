@@ -1,5 +1,13 @@
 <script>
   import { createEventDispatcher } from 'svelte';
+  import { Eye, EyeOff } from '@lucide/svelte';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Field, FieldError, FieldLabel } from '@ui-sdk/svelte/field';
+  import {
+    PasswordInput,
+    PasswordInputControl,
+    PasswordInputToggle
+  } from '@ui-sdk/svelte/password-input';
   import { request, jsonBody } from '../lib/api.js';
   import { t } from '../lib/preferences.js';
 
@@ -36,22 +44,25 @@
     <p class="login-hint">{$t('login.hint')}</p>
 
     <form on:submit|preventDefault={submit}>
-      <label for="serve-password">
-        <span>{$t('login.password')}</span>
-        <input
-          id="serve-password"
-          type="password"
-          bind:value={password}
-          autocomplete="current-password"
-          disabled={submitting}
-        />
-      </label>
-      {#if error}
-        <p class="login-error" role="alert">{error}</p>
-      {/if}
-      <button class="primary login-submit" type="submit" disabled={submitting}>
+      <Field name="password" invalid={error ? true : undefined}>
+        <FieldLabel>{$t('login.password')}</FieldLabel>
+        <PasswordInput bind:value={password} disabled={submitting} autoComplete="current-password">
+          <PasswordInputControl />
+          <PasswordInputToggle aria-label={$t('login.showPassword')}>
+            {#snippet children(state)}
+              {#if state.visible}
+                <EyeOff size={15} aria-hidden="true" />
+              {:else}
+                <Eye size={15} aria-hidden="true" />
+              {/if}
+            {/snippet}
+          </PasswordInputToggle>
+        </PasswordInput>
+        {#if error}<FieldError match>{error}</FieldError>{/if}
+      </Field>
+      <Button class="login-submit" type="submit" disabled={submitting}>
         {submitting ? $t('login.submitting') : $t('login.submit')}
-      </button>
+      </Button>
     </form>
   </section>
 </main>

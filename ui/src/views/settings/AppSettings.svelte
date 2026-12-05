@@ -3,25 +3,26 @@
   import { postJSON, putJSON } from '../../lib/api.js';
   import { get } from 'svelte/store';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
 
   import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardAction } from '$lib/components/ui/card/index.js';
   import ListEditor from './ListEditor.svelte';
   import SearchSelect from './SearchSelect.svelte';
+  import SettingsSelect from '../../components/UiSelect.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsSwitch from './SettingsSwitch.svelte';
   import SettingsField from './SettingsField.svelte';
   import ProviderEditorDetail from './ProviderEditorDetail.svelte';
   import { Save, Plus, Trash2, X, AlertCircle, Check, Database } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
+  import Modal from '../../components/Modal.svelte';
 
   const API_TYPE_OPTIONS = ['openai-chat', 'openai-responses', 'anthropic-messages', 'google-gemini', 'google-vertex'];
 
   export let section = 'app';
 
   let form = defaultForm();
-  let jsonDraft = '{}';
   let parseError = '';
   let lastRaw = '';
   let selectedProviderID = '';
@@ -116,7 +117,6 @@
   function syncFromStore(raw) {
     if (raw === lastRaw) return;
     lastRaw = raw;
-    jsonDraft = raw || '{}';
     try {
       const cfg = JSON.parse(raw || '{}');
       form = formFromConfig(cfg);
@@ -262,7 +262,7 @@
   }
 
   function buildConfigForSave() {
-    const cfg = JSON.parse(jsonDraft || '{}');
+    const cfg = JSON.parse(lastRaw || '{}');
 
     if (isProviderSettings) {
       cfg.defaultProvider = form.defaults.defaultProvider.trim();
@@ -872,7 +872,7 @@
       <h2 class="settings-save-title">{$t(isProviderSettings ? 'settings.tabs.providers' : 'settings.tabs.app')}</h2>
       <p class="settings-save-hint">{$t(isProviderSettings ? 'settings.providers.hint' : 'settings.app.hint')}</p>
     </div>
-    <Button variant="outline" size="sm" type="button" onclick={save}>
+    <Button data-variant="outline" data-size="sm" type="button" onclick={save}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>
@@ -890,29 +890,38 @@
   <SettingsSection title={$t('settings.app.sections.defaults')} description={$t('settings.app.defaultsHint')}>
     <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.defaultMode')}>
-        <select bind:value={form.defaults.defaultMode} class="settings-select">
-          <option value="plan">plan</option>
-          <option value="agent">agent</option>
-          <option value="yolo">yolo</option>
-          <option value="os">os</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.defaults.defaultMode}
+          options={[
+            { value: 'plan', label: 'plan' },
+            { value: 'agent', label: 'agent' },
+            { value: 'yolo', label: 'yolo' },
+            { value: 'os', label: 'os' }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.enablePlanTool')}>
-        <select bind:value={form.defaults.enablePlanTool} class="settings-select">
-          <option value="">{$t('common.uninitialized')}</option>
-          <option value="true">{$t('common.enabled')}</option>
-          <option value="false">{$t('common.disabled')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.defaults.enablePlanTool}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
       </SettingsField>
       <SettingsSwitch title={$t('settings.app.enableArtifact')} bind:checked={form.defaults.enableArtifact} />
       <SettingsSwitch title={$t('settings.app.enableACPArtifact')} bind:checked={form.defaults.enableACPArtifact} />
       <SettingsSwitch title={$t('settings.app.authored')} bind:checked={form.defaults.authored} />
       <SettingsField label={$t('settings.app.updateCheck')}>
-        <select bind:value={form.defaults.updateCheck} class="settings-select">
-          <option value="">{$t('common.uninitialized')}</option>
-          <option value="true">{$t('common.enabled')}</option>
-          <option value="false">{$t('common.disabled')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.defaults.updateCheck}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.skillsDir')} className="full">
         <Input bind:value={form.defaults.skillsDir} />
@@ -962,17 +971,24 @@
   <SettingsSection title={$t('settings.app.sections.tools')} description={$t('settings.app.toolsHint')}>
     <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.webSearch')}>
-        <select bind:value={form.webSearch.enabled} class="settings-select">
-          <option value="">{$t('common.uninitialized')}</option>
-          <option value="true">{$t('common.enabled')}</option>
-          <option value="false">{$t('common.disabled')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.webSearch.enabled}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.webSearchBackend')}>
-        <select value={form.webSearch.backend || 'deepseek'} on:change={(event) => selectWebSearchBackend(event.currentTarget.value)} class="settings-select">
-          <option value="deepseek">DeepSeek Search</option>
-          <option value="yuanbao">腾讯元宝搜索 (SearchPro)</option>
-        </select>
+        <SettingsSelect
+          value={form.webSearch.backend || 'deepseek'}
+          onValueChange={selectWebSearchBackend}
+          options={[
+            { value: 'deepseek', label: 'DeepSeek Search' },
+            { value: 'yuanbao', label: '腾讯元宝搜索 (SearchPro)' }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.webSearchProvider')}>
         <Input bind:value={form.webSearch.provider} placeholder="deepseek-openai" disabled={webSearchYuanbao} />
@@ -987,10 +1003,13 @@
         <Input type="password" bind:value={form.webSearch.token} placeholder={webSearchTokenPlaceholder} />
       </SettingsField>
       <SettingsField label={$t('settings.app.toolExecutionMode')}>
-        <select bind:value={form.toolExecution.mode} class="settings-select">
-          <option value="parallel">{$t('settings.app.toolExecutionMode.parallel')}</option>
-          <option value="sequential">{$t('settings.app.toolExecutionMode.sequential')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.toolExecution.mode}
+          options={[
+            { value: 'parallel', label: $t('settings.app.toolExecutionMode.parallel') },
+            { value: 'sequential', label: $t('settings.app.toolExecutionMode.sequential') }
+          ]}
+        />
         <span class="settings-field-hint">{$t('settings.app.toolExecutionModeHint')}</span>
       </SettingsField>
       <SettingsField label={$t('settings.app.toolExecutionMaxConcurrency')}>
@@ -1002,21 +1021,27 @@
   <SettingsSection title={$t('settings.app.sections.imageGeneration')} description={$t('settings.app.imageGenerationHint')}>
     <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.imageGeneration.enabled')}>
-        <select bind:value={form.imageGeneration.enabled} class="settings-select">
-          <option value="">{$t('common.uninitialized')}</option>
-          <option value="true">{$t('common.enabled')}</option>
-          <option value="false">{$t('common.disabled')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.imageGeneration.enabled}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.imageGeneration.provider')}>
         <Input bind:value={form.imageGeneration.provider} placeholder="openai" />
       </SettingsField>
       <SettingsField label={$t('settings.app.imageGeneration.apiType')}>
-        <select bind:value={form.imageGeneration.apiType} class="settings-select">
-          <option value="">openai-images</option>
-          <option value="openai-images">openai-images</option>
-          <option value="openai-responses">openai-responses</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.imageGeneration.apiType}
+          options={[
+            { value: '', label: 'openai-images' },
+            { value: 'openai-images', label: 'openai-images' },
+            { value: 'openai-responses', label: 'openai-responses' }
+          ]}
+        />
       </SettingsField>
       <SettingsField label={$t('settings.app.imageGeneration.baseUrl')}>
         <Input bind:value={form.imageGeneration.baseUrl} placeholder="https://api.openai.com/v1" />
@@ -1069,11 +1094,14 @@
         <Input bind:value={form.sandbox.tmpSize} />
       </SettingsField>
       <SettingsField label={$t('settings.app.confirmBeforeWrite')}>
-        <select bind:value={form.approval.confirmBeforeWrite} class="settings-select">
-          <option value="">{$t('common.uninitialized')}</option>
-          <option value="true">{$t('common.enabled')}</option>
-          <option value="false">{$t('common.disabled')}</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.approval.confirmBeforeWrite}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
       </SettingsField>
     </div>
     <div class="settings-lists-grid">
@@ -1110,15 +1138,18 @@
         />
       </SettingsField>
       <SettingsField label={$t('settings.app.thinking')}>
-        <select bind:value={form.defaults.defaultThinkingLevel} class="settings-select">
-          <option value="off">off</option>
-          <option value="minimal">minimal</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-          <option value="xhigh">xhigh</option>
-          <option value="max">max</option>
-        </select>
+        <SettingsSelect
+          bind:value={form.defaults.defaultThinkingLevel}
+          options={[
+            { value: 'off', label: 'off' },
+            { value: 'minimal', label: 'minimal' },
+            { value: 'low', label: 'low' },
+            { value: 'medium', label: 'medium' },
+            { value: 'high', label: 'high' },
+            { value: 'xhigh', label: 'xhigh' },
+            { value: 'max', label: 'max' }
+          ]}
+        />
       </SettingsField>
     </div>
   </SettingsSection>
@@ -1128,7 +1159,7 @@
       <CardTitle>{$t('settings.app.sections.providers')}</CardTitle>
       {#if !$isMobile}
         <CardAction>
-          <Button variant="outline" size="sm" type="button" onclick={addProvider}>
+          <Button data-variant="outline" data-size="sm" type="button" onclick={addProvider}>
             <Plus size={14} aria-hidden="true" />
             <span>{$t('common.add')}</span>
           </Button>
@@ -1153,8 +1184,8 @@
                   {@const isSelected = provider.id === selectedProviderID}
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="default"
+                    data-variant="ghost"
+                    data-size="default"
                     class="provider-list-item {isSelected ? 'active' : ''}"
                     aria-current={isSelected ? 'true' : undefined}
                     title={provider.id || $t('settings.app.unnamedProvider')}
@@ -1207,7 +1238,7 @@
               ariaLabel={$t('settings.app.providerID')}
               on:change={(event) => (selectedProviderID = event.detail)}
             />
-            <Button variant="outline" size="sm" type="button" onclick={addProvider}>
+            <Button data-variant="outline" data-size="sm" type="button" onclick={addProvider}>
               <Plus size={14} aria-hidden="true" />
               <span>{$t('common.add')}</span>
             </Button>
@@ -1238,23 +1269,14 @@
   </Card>
 {/if}
 
-{#if showModelPicker}
-  <div
-    class="provider-model-modal-overlay"
-    role="dialog"
-    aria-modal="true"
-    aria-label={$t('settings.app.fetchModels')}
-    tabindex="-1"
-    on:click={(event) => event.currentTarget === event.target && (showModelPicker = false)}
-    on:keydown={(event) => event.key === 'Escape' && (showModelPicker = false)}
-  >
+<Modal open={showModelPicker} title={$t('settings.app.fetchModels')} className="provider-model-modal-overlay" on:close={() => (showModelPicker = false)}>
     <div class="provider-model-modal">
       <header>
         <div>
           <h3>{$t('settings.app.fetchModels')}</h3>
           <span class="hint">{$t('settings.app.fetchModelsHint')}</span>
         </div>
-        <Button variant="ghost" size="icon-xs" type="button" onclick={() => (showModelPicker = false)} aria-label={$t('common.close')}>
+        <Button data-variant="ghost" data-size="icon-xs" type="button" onclick={() => (showModelPicker = false)} aria-label={$t('common.close')}>
           <X size={14} aria-hidden="true" />
         </Button>
       </header>
@@ -1270,7 +1292,7 @@
                 <strong>{discovered.id}</strong>
                 {#if discovered.name && discovered.name !== discovered.id}<span>{discovered.name}</span>{/if}
               </div>
-              <Button variant="outline" size="sm" type="button" disabled={discoveredModelAdded(currentProvider, discovered)} onclick={() => addDiscoveredModel(currentProvider, discovered)}>
+              <Button data-variant="outline" data-size="sm" type="button" disabled={discoveredModelAdded(currentProvider, discovered)} onclick={() => addDiscoveredModel(currentProvider, discovered)}>
                 {discoveredModelAdded(currentProvider, discovered) ? $t('settings.app.modelAdded') : $t('common.add')}
               </Button>
             </div>
@@ -1278,15 +1300,4 @@
         </div>
       {/if}
     </div>
-  </div>
-{/if}
-
-<Card class="settings-card settings-advanced-card">
-  <details class="settings-advanced-details">
-    <summary>
-      <span class="settings-advanced-title">{$t('settings.app.advancedJson')}</span>
-      <span class="settings-advanced-hint">{$t('settings.app.advancedJsonHint')}</span>
-    </summary>
-    <textarea class="code" bind:value={jsonDraft} spellcheck="false"></textarea>
-  </details>
-</Card>
+</Modal>

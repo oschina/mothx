@@ -1,7 +1,7 @@
 <script>
   import { MessageSquareText, Activity } from '@lucide/svelte';
   import { t } from '../../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button';
+  import { Button } from '@ui-sdk/svelte/button';
   import SessionLogDownload from './SessionLogDownload.svelte';
 
   export let title = '';
@@ -40,8 +40,8 @@
   <nav class="chat-view-tabs" aria-label={$t('chat.session')}>
     <Button
       type="button"
-      variant={view === 'chat' ? 'secondary' : 'ghost'}
-      size="sm"
+      data-variant={view === 'chat' ? 'secondary' : 'ghost'}
+      data-size="sm"
       class={view === 'chat' ? 'chat-view-tab active' : 'chat-view-tab'}
       onclick={() => onViewChange('chat')}
     >
@@ -50,8 +50,8 @@
     </Button>
     <Button
       type="button"
-      variant={view === 'trajectory' ? 'secondary' : 'ghost'}
-      size="sm"
+      data-variant={view === 'trajectory' ? 'secondary' : 'ghost'}
+      data-size="sm"
       class={view === 'trajectory' ? 'chat-view-tab active' : 'chat-view-tab'}
       onclick={() => onViewChange('trajectory')}
     >

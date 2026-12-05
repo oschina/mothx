@@ -3,11 +3,12 @@
   import { request, putJSON } from '../lib/api.js';
   import { setError, setNotice, clearBanners } from '../lib/stores.js';
   import { t } from '../lib/preferences.js';
-  import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
+  import { Button } from '@ui-sdk/svelte/button';
+  import { Input } from '@ui-sdk/svelte/input';
   import { Plus, Trash2 } from '@lucide/svelte';
   import SettingsSection from '../views/settings/SettingsSection.svelte';
   import SettingsField from '../views/settings/SettingsField.svelte';
+  import SettingsSelect from '../components/UiSelect.svelte';
 
   export let endpoint = '/api/mcp';
   export let title = '';
@@ -95,18 +96,18 @@
 
 <SettingsSection {title} description={hint}>
   <div class="mcp-actions">
-    <Button type="button" variant="outline" size="sm" onclick={useBasicTemplate} disabled={loading}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={useBasicTemplate} disabled={loading}>
       {$t('settings.mcp.basicTemplate')}
     </Button>
-    <Button type="button" variant="outline" size="sm" onclick={useFullTemplate} disabled={loading}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={useFullTemplate} disabled={loading}>
       {$t('settings.mcp.fullTemplate')}
     </Button>
-    <Button type="button" variant="outline" size="sm" onclick={() => addServer()} disabled={loading}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={() => addServer()} disabled={loading}>
       <Plus size={14} aria-hidden="true" />
       <span>{$t('settings.mcp.addServer')}</span>
     </Button>
     <div class="mcp-save-wrap">
-      <Button type="button" variant="outline" size="sm" onclick={save} disabled={loading || saving || !dirty}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={save} disabled={loading || saving || !dirty}>
         {saving ? $t('common.saving') : $t('common.save')}
       </Button>
     </div>
@@ -118,7 +119,7 @@
     <div class="mcp-empty">
       <strong>{$t('settings.mcp.empty')}</strong>
       <span>{$t('settings.mcp.emptyHint')}</span>
-      <Button type="button" variant="outline" size="sm" onclick={() => addServer()}>
+      <Button type="button" data-variant="outline" data-size="sm" onclick={() => addServer()}>
         <Plus size={14} aria-hidden="true" />
         <span>{$t('settings.mcp.addServer')}</span>
       </Button>
@@ -129,7 +130,7 @@
         <section class="mcp-server-card">
           <header class="mcp-server-head">
             <strong>{server.name || `${$t('settings.mcp.server')} ${serverIndex + 1}`}</strong>
-            <Button type="button" variant="ghost" size="sm" onclick={() => removeServer(serverIndex)}>
+            <Button type="button" data-variant="ghost" data-size="sm" onclick={() => removeServer(serverIndex)}>
               {$t('common.remove')}
             </Button>
           </header>
@@ -138,11 +139,15 @@
               <Input value={server.name} oninput={(event) => updateServer(server, 'name', event.currentTarget.value)} placeholder="filesystem" />
             </SettingsField>
             <SettingsField label={$t('settings.mcp.transport')}>
-              <select value={server.type} onchange={(event) => updateServer(server, 'type', event.currentTarget.value)} class="settings-select">
-                <option value="stdio">stdio</option>
-                <option value="http">HTTP</option>
-                <option value="sse">SSE</option>
-              </select>
+              <SettingsSelect
+                value={server.type}
+                onValueChange={(value) => updateServer(server, 'type', value)}
+                options={[
+                  { value: 'stdio', label: 'stdio' },
+                  { value: 'http', label: 'HTTP' },
+                  { value: 'sse', label: 'SSE' }
+                ]}
+              />
             </SettingsField>
             {#if server.type === 'stdio'}
               <SettingsField label={$t('settings.mcp.command')} className="full">
@@ -164,7 +169,7 @@
             <div class="mcp-list-section">
               <div class="mcp-list-head">
                 <strong>{$t('settings.mcp.args')}</strong>
-                <Button type="button" variant="ghost" size="sm" onclick={() => addArg(server)}>
+                <Button type="button" data-variant="ghost" data-size="sm" onclick={() => addArg(server)}>
                   <Plus size={14} aria-hidden="true" />
                   <span>{$t('common.add')}</span>
                 </Button>
@@ -172,7 +177,7 @@
               {#each server.args as arg, index}
                 <div class="mcp-list-row">
                   <Input value={arg} oninput={(event) => updateArg(server, index, event.currentTarget.value)} placeholder="--argument" />
-                  <Button type="button" variant="ghost" size="icon-xs" onclick={() => removeArg(server, index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
+                  <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={() => removeArg(server, index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
                     <Trash2 size={14} aria-hidden="true" />
                   </Button>
                 </div>
@@ -184,7 +189,7 @@
             <div class="mcp-list-section">
               <div class="mcp-list-head">
                 <strong>{$t('settings.mcp.headers')}</strong>
-                <Button type="button" variant="ghost" size="sm" onclick={() => addPair(server, 'headers')}>
+                <Button type="button" data-variant="ghost" data-size="sm" onclick={() => addPair(server, 'headers')}>
                   <Plus size={14} aria-hidden="true" />
                   <span>{$t('common.add')}</span>
                 </Button>
@@ -193,7 +198,7 @@
                 <div class="mcp-pair-row">
                   <Input value={item.name} oninput={(event) => updatePair(server, 'headers', index, 'name', event.currentTarget.value)} placeholder={$t('settings.mcp.headerName')} />
                   <Input value={item.value} oninput={(event) => updatePair(server, 'headers', index, 'value', event.currentTarget.value)} placeholder={$t('settings.mcp.value')} />
-                  <Button type="button" variant="ghost" size="icon-xs" onclick={() => removePair(server, 'headers', index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
+                  <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={() => removePair(server, 'headers', index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
                     <Trash2 size={14} aria-hidden="true" />
                   </Button>
                 </div>
@@ -203,7 +208,7 @@
               <div class="mcp-list-section">
                 <div class="mcp-list-head">
                   <strong>{$t('settings.mcp.env')}</strong>
-                  <Button type="button" variant="ghost" size="sm" onclick={() => addPair(server, 'env')}>
+                  <Button type="button" data-variant="ghost" data-size="sm" onclick={() => addPair(server, 'env')}>
                     <Plus size={14} aria-hidden="true" />
                     <span>{$t('common.add')}</span>
                   </Button>
@@ -212,7 +217,7 @@
                   <div class="mcp-pair-row">
                     <Input value={item.name} oninput={(event) => updatePair(server, 'env', index, 'name', event.currentTarget.value)} placeholder="API_KEY" />
                     <Input value={item.value} oninput={(event) => updatePair(server, 'env', index, 'value', event.currentTarget.value)} placeholder={$t('settings.mcp.value')} />
-                    <Button type="button" variant="ghost" size="icon-xs" onclick={() => removePair(server, 'env', index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
+                    <Button type="button" data-variant="ghost" data-size="icon-xs" onclick={() => removePair(server, 'env', index)} title={$t('common.remove')} aria-label={$t('common.remove')}>
                       <Trash2 size={14} aria-hidden="true" />
                     </Button>
                   </div>
