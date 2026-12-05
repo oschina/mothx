@@ -92,6 +92,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # The bundled runtime embeds ui/dist via ui/embed.go; ui/dist is a build
+      # artifact and is never checked in, so it must be built before the CLI.
+      - name: Build web UI
+        shell: bash
+        run: |
+          cd ui
+          npm ci
+          npm run build
 
       - name: Resolve release tag and version
         shell: bash
