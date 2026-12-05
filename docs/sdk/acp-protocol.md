@@ -31,7 +31,6 @@ MothX 的产品边界是“一个 Agent Core + 一个前端中立的 Agent Runti
 15. [错误模型](#15-错误模型)
 16. [完整交互示例](#16-完整交互示例)
 17. [客户端实现清单](#17-客户端实现清单)
-18. [附录：MothX 作为 ACP 客户端](#18-附录mothx-作为-acp-客户端)
 
 ---
 
@@ -141,7 +140,7 @@ mothx acp --browser --web-search --artifact
 |---|---|---|
 | `--provider` | `-p` | Provider 名称（内置或自定义） |
 | `--model` | `-m` | 模型 ID |
-| `--mode` | `-M` | 运行模式：`plan`、`agent`、`yolo`、`os`、`router`；空值按产品规则回退 `yolo` |
+| `--mode` | `-M` | 运行模式：`plan`、`agent`、`yolo`、`os`；空值按产品规则回退 `yolo` |
 | `--thinking` | `-t` | 思考级别：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `--sandbox` | | 启用沙箱执行 |
 | `--verbose` | | 详细日志 |
@@ -335,9 +334,6 @@ MothX 识别的客户端能力如下：
 | `usageCacheProjection` | `usage_update._meta["mothx.dev"]` 携带累计缓存统计 |
 | `attachmentList` | 支持 `mothx/attachment/list` |
 | `manageSettings` | 支持 settings 管理投影 |
-| `manageACPProfiles` | 支持 ACP worker profile 管理投影 |
-| `manageRouter` | 支持 Router 管理投影 |
-| `workerMessages` | 支持 `mothx/worker/messages` |
 | `manageApplicationSettings` | 支持 application settings 管理投影 |
 | `manageServeConfig` | 支持 serve 配置管理投影 |
 | `manageChannels` | 支持渠道配置管理投影 |
@@ -502,8 +498,7 @@ MothX 识别的客户端能力如下：
         {"id": "agent", "name": "Agent"},
         {"id": "plan", "name": "Plan"},
         {"id": "yolo", "name": "Yolo"},
-        {"id": "os", "name": "OS"},
-        {"id": "router", "name": "Router"}
+        {"id": "os", "name": "OS"}
       ]
     },
     "configOptions": [
@@ -533,8 +528,7 @@ MothX 识别的客户端能力如下：
           {"value": "agent", "name": "Agent"},
           {"value": "plan", "name": "Plan"},
           {"value": "yolo", "name": "Yolo"},
-          {"value": "os", "name": "OS"},
-          {"value": "router", "name": "Router"}
+          {"value": "os", "name": "OS"}
         ]
       },
       {
@@ -850,8 +844,7 @@ MothX 识别的客户端能力如下：
 ```
 
 - `modeId` 必填；兼容旧客户端的 `mode` 别名字段。
-- 允许值：`agent`、`plan`、`yolo`、`os`、`router`。
-- `router` 需要已激活的 ACP worker binding；否则返回错误。
+- 允许值：`agent`、`plan`、`yolo`、`os`。
 - 成功广播 `current_mode_update` 与 `config_option_update`。
 - 返回 `{}`。
 
@@ -1734,51 +1727,7 @@ MothX 根据 `initialize.clientCapabilities.elicitation.form` 选择协议。
 
 未知子 Agent 返回 `-32004` 与 `subagent_not_found`。
 
-### 12.5 `mothx/worker/messages`
-
-只读投影 Router worker 消息和待处理问题。
-
-```json
-{"sessionId":"..."}
-```
-
-响应：
-
-```json
-{
-  "sessionId":"...",
-  "messages":[
-    {
-      "id":"...",
-      "sessionId":"...",
-      "childId":"...",
-      "parentRunId":"...",
-      "direction":"worker_to_lead",
-      "kind":"status",
-      "body":"...",
-      "status":"delivered",
-      "runId":"...",
-      "createdAt":"..."
-    }
-  ],
-  "pendingQuestions":[
-    {
-      "id":"...",
-      "sessionId":"...",
-      "runId":"...",
-      "childId":"...",
-      "question":"...",
-      "options":["A","B"],
-      "createdAt":"...",
-      "expiresAt":"..."
-    }
-  ]
-}
-```
-
-该接口不返回 bridge token 或 worker MCP 端点；回答 worker 问题仍通过 Runtime 工具执行。
-
-### 12.6 Worktree
+### 12.5 Worktree
 
 只有在 `features` 包含 `worktrees` 时使用。
 
@@ -2447,69 +2396,6 @@ MothX 根据 `initialize.clientCapabilities.elicitation.form` 选择协议。
 }
 ```
 
-### 13.9 Router 与 ACP profiles
-
-#### Router
-
-| 方法 | 请求 | 响应 |
-|---|---|---|
-| `mothx/manage/router/state` | `{sessionId}` | `{enabled,mode,primaryProfile?,profileIds?}` |
-| `mothx/manage/router/activate` | `{sessionId,profileIds:[...]}` | Router binding 投影 |
-| `mothx/manage/router/deactivate` | `{sessionId}` | Router binding 投影 |
-
-- `activate` 把会话绑定到外部 ACP worker，并进入 Router 模式。
-- 第一个 profile 是主 worker。
-- 会话必须空闲；激活由共享 Runtime 执行 idle fence。
-- `deactivate` 回到普通只读 plan surface，但保留持久化 binding。
-- 成功会广播 `current_mode_update` 与 `config_option_update`。
-- 投影不包含 argv、环境变量或凭证。
-
-#### `mothx/manage/acp/profiles/list`
-
-```json
-{
-  "profiles":[
-    {
-      "id":"codex",
-      "title":"Codex",
-      "transport":"stdio",
-      "model":"",
-      "endpoint":"",
-      "enabled":true,
-      "routerEligible":true,
-      "permissionPolicy":"auto",
-      "maxConcurrentChildren":1,
-      "maxConcurrentChildrenEnforced":1,
-      "driver":"generic-acp",
-      "mcpBridge":"auto",
-      "capabilityOverrides":[]
-    }
-  ],
-  "capabilityNames":["..."]
-}
-```
-
-不返回 command、环境变量名或本地路径；远程 profile 的 `endpoint` 会去掉 query/fragment/用户信息。
-
-#### `mothx/manage/acp/profiles/patch`
-
-```json
-{
-  "id":"codex",
-  "driver":"...",
-  "model":"...",
-  "mcpBridge":"auto|off",
-  "capabilityOverrides":{"someCapability":false}
-}
-```
-
-- 只允许编辑行为元数据。
-- 不能通过该接口修改 argv、URL、环境、trust flag 或授权。
-- `capabilityOverrides` 只能收紧（值必须为 false）。
-- 响应：`{"profiles":[...]}`。
-
----
-
 ## 14. MCP 集成
 
 ### 14.1 配置位置
@@ -2644,7 +2530,6 @@ MothX 结构化错误在 `error.data` 中携带稳定机器码：
 | `workspace_limit_exceeded` | 附加目录超过上限 |
 | `attachment_not_found` / `attachment_expired` / `attachment_too_large` / `attachment_unavailable` | 附件错误 |
 | `subagent_invalid_params` / `subagent_not_found` | 子 Agent 投影错误 |
-| `worker_messages_unavailable` | worker 消息投影不可用 |
 | `worktrees_disabled` / `worktrees_unavailable` / `worktree_not_found` / `worktree_in_use` / `worktree_failed` | worktree 错误 |
 | `manage_method_not_found` | 未知管理方法 |
 | `manage_unavailable` | 管理服务不可用 |
@@ -2658,7 +2543,6 @@ MothX 结构化错误在 `error.data` 中携带稳定机器码：
 | `expert_*` | Expert 错误 |
 | `knowledge_base_*` | 知识库错误 |
 | `env_*` | 环境变量管理错误 |
-| `router_activation_failed` / `router_deactivation_failed` | Router 错误 |
 | `serve_config_unavailable` / `serve_config_save_failed` / `serve_field_invalid` / `serve_field_not_allowed` | Serve 配置错误 |
 | `application_section_not_allowed` / `application_field_invalid` / `application_field_not_allowed` | Application settings 错误 |
 
@@ -2854,75 +2738,9 @@ prompt 响应：
 
 ---
 
-## 18. 附录：MothX 作为 ACP 客户端
-
-MothX 自身也实现了 ACP 客户端，用于 Router 模式连接外部 ACP Agent（例如 Codex 或其他兼容 Agent）。
-
-配置在 `settings.json` 的 `acpAgents` 中：
-
-```json
-{
-  "acpAgents": [
-    {
-      "id": "codex",
-      "title": "Codex",
-      "command": ["codex", "acp"],
-      "model": "",
-      "transport": "stdio",
-      "url": "",
-      "enabled": true,
-      "environment": ["CODEZ_HOME=/home/me/.codex"],
-      "permissionPolicy": "auto",
-      "terminal": false,
-      "maxConcurrentChildren": 1,
-      "allowParallelBaseWorkspaceWrites": false,
-      "driver": "generic-acp",
-      "mcpBridge": "auto",
-      "capabilityOverrides": {}
-    }
-  ]
-}
-```
-
-字段：
-
-| 字段 | 说明 |
-|---|---|
-| `id` | 稳定 profile ID；模型只会看到这个 ID |
-| `title` | 展示名 |
-| `command` | stdio 子进程 argv |
-| `model` | 外部 Agent 自己的模型 ID，不是 MothX provider/model |
-| `transport` | 空/`stdio`，或 `websocket`/`http` |
-| `url` | 远程 transport 必填 |
-| `enabled` | 是否可用 |
-| `environment` | 追加环境变量 |
-| `permissionPolicy` | 外部 Agent 权限策略 |
-| `terminal` | 显式允许客户端 terminal bridge |
-| `maxConcurrentChildren` | 并发 worker 上限，默认 1 |
-| `allowParallelBaseWorkspaceWrites` | 显式允许并行写同一基础工作区 |
-| `driver` | ACP 方言驱动；只描述协议差异，不增加授权 |
-| `mcpBridge` | `auto` / `off`；是否注入 loopback worker bridge |
-| `capabilityOverrides` | 只能把能力收紧为 false |
-
-客户端侧行为：
-
-- 启动外部 Agent 子进程，完成 `initialize`，协商 ACP v1。
-- 使用 `session/new`、`session/load`、`session/resume` 创建或恢复 worker 会话。
-- 通过 `session/set_config_option` 或旧式 `session/set_model` 选择 worker 模型。
-- 发送 `session/prompt` 并消费 `session/update`。
-- 处理 worker 发起的 `session/request_permission`。
-- 可选处理 `fs/read_text_file`、`fs/write_text_file`、`terminal/create`、`terminal/output`、`terminal/wait_for_exit`、`terminal/kill`、`terminal/release`。
-- 支持远程 transport 的 streamable HTTP 与 WebSocket。
-- 外部 worker 永远不是 MothX 会话/运行/凭证状态的 owner；它只是被委派执行的 ACP Agent。
-
-Router 模式的会话级选择和激活通过 `mothx/manage/router/*` 投影；worker 只读消息通过 `mothx/worker/messages` 投影。
-
----
-
 ## 参考实现位置
 
 - 服务端协议与 handler：`internal/acp/acp.go`、`internal/acp/extensions.go`、`internal/acp/manage*.go`、`internal/acp/worktrees.go`
-- ACP 客户端与传输：`internal/acp/client/`
 - 会话配置项：`internal/agentruntime/session_options.go`
 - 共享 Runtime / Run / Decision / 附件 / 知识库：`internal/agentruntime/`
 - MCP 协议服务：`internal/mcp/`
