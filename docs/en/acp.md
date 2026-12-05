@@ -83,7 +83,22 @@ mothx acp --multi-agent
 
 ## Protocol Details
 
-ACP uses JSON-RPC 2.0 over stdio and follows the ACP v1 schema. MothX-specific behavior is isolated in `mothx/*` and `_mothx/*` methods plus `_meta` extension declarations; standard ACP objects receive no non-extension custom fields.
+ACP uses JSON-RPC 2.0 over stdio and speaks both the ACP v1 and ACP v2 schemas on the same endpoint. The connection negotiates its protocol version during `initialize`: a v1 client keeps the v1 wire contract unchanged, while a v2 client gets the v2 contract described below. MothX-specific behavior is isolated in `mothx/*` and `_mothx/*` methods plus `_meta` extension declarations; standard ACP objects receive no non-extension custom fields.
+
+### ACP v2 support
+
+ACP v2 is negotiated per connection (`protocolVersion: 2`) and is additive: v1 remains the default and existing clients are unaffected.
+
+- **Initialization** uses the v2 `capabilities`/`info` shape, and an unsupported request version fails with `-32022` and `{requested, supported}`.
+- **Prompt lifecycle** follows v2: `session/prompt` returns `{messageId}` once the user message is inserted, and completion arrives as a `state_update` with `stopReason` (`error` carries the failure after insertion). `requires_action` is reported while an approval or question blocks the run.
+- **`idempotencyKey`** on `session/prompt` is honored through the shared durable submission store: a retry returns the original `messageId` instead of inserting twice.
+- **Session setup** returns v2 `configOptions` (`configId`) and `availableCommands` (`type`-tagged); `session/resume` supports `replayFrom: {"type":"start"}` with `replay_complete` and a current-state snapshot.
+- **Events** are translated per connection: tool calls are created with `tool_call_update`, tool content streams as `tool_call_content_chunk`, plans use `plan_update`, diffs use structured `changes`, and the artifact projection becomes the `_mothx_artifact` custom update.
+- **Terminals**: an execute-kind tool (bash) is projected as an Agent-owned display terminal (`terminal_update` + `terminal_output_chunk` + `exitStatus`) referenced from the tool call via `ToolCallContent.terminal`.
+- **Subagents** use the standard `subagent_update` on the parent session (announce + mirrored `state`), and their content events are delivered on the child's `sessionId`.
+- **Background work** is reported in `state_update.background`: async bash jobs as Agent-owned terminals (`term_job_<id>`) and unfinished supervised (ESM) objectives as synthetic tool calls (`esm_<id>`), plus child agents still running while the session foreground is idle. A running continuation is foreground work and is not listed.
+- **Errors**: session-not-found uses `-32002` with `data.sessionId` across session-scoped requests, and a capability-gated method returns `-32601` when the matching capability was not advertised.
+- **Cancellation** sends `$/cancel_request` for pending approvals/elicitations on `session/cancel` and `session/close`; a prompt that had not yet inserted its user message is answered with `-32800`.
 
 ### Methods
 

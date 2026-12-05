@@ -180,9 +180,15 @@ type server struct {
 	// instead of allowing one client to spawn unbounded goroutines.
 	manageAsyncSlots chan struct{}
 
-	toolTitles          map[string]string
-	mcpNotify           map[string]bool
-	initialized         bool
+	toolTitles       map[string]string
+	mcpNotify        map[string]bool
+	initialized      bool
+	protocolVersion  int
+	otherRequestSeen bool
+	// advertisedV2Caps flattens the v2 agent capabilities negotiated at
+	// initialize so capability-gated methods can answer -32601 consistently
+	// with what the Client was told. Keyed by dotted capability path.
+	advertisedV2Caps    map[string]bool
 	displayBackfillOnce sync.Once
 	clientCaps          clientCapabilities
 
@@ -190,6 +196,12 @@ type server struct {
 	// projected per session so exactly one started and one terminal subagent
 	// event are emitted per agent ID. Keyed by sessionID\x00agentID.
 	subagents map[string]*subagentProjection
+
+	// jobTerminals tracks the projected Agent-owned terminal state of async
+	// bash jobs so a terminal is announced once and its exitStatus reported
+	// once, before it drops out of the background-work list. Keyed by
+	// sessionID\x00terminalID.
+	jobTerminals map[string]string
 
 	// workspaceCwd and workspaceAdditionalDirectories are negotiated during
 	// initialize and define the only roots this ACP process may expose. They
@@ -519,6 +531,8 @@ type initializeRequest struct {
 	ProtocolVersion    int                `json:"protocolVersion"`
 	ClientCapabilities clientCapabilities `json:"clientCapabilities,omitempty"`
 	ClientInfo         clientInfo         `json:"clientInfo,omitempty"`
+	Capabilities       json.RawMessage    `json:"capabilities,omitempty"`
+	Info               *clientInfo        `json:"info,omitempty"`
 	Meta               requestMeta        `json:"_meta,omitempty"`
 }
 
@@ -790,7 +804,10 @@ type resumeSessionRequest struct {
 	Cwd                   string             `json:"cwd"`
 	AdditionalDirectories []string           `json:"additionalDirectories,omitempty"`
 	McpServers            []mcp.ServerConfig `json:"mcpServers,omitempty"`
-	Meta                  requestMeta        `json:"_meta,omitempty"`
+	ReplayFrom            *struct {
+		Type string `json:"type"`
+	} `json:"replayFrom,omitempty"`
+	Meta requestMeta `json:"_meta,omitempty"`
 }
 
 type forkSessionRequest struct {
@@ -811,6 +828,7 @@ type promptRequest struct {
 	SessionID         string                                `json:"sessionId"`
 	Prompt            []contentBlock                        `json:"prompt"`
 	KnowledgeBaseRefs []agentruntime.KnowledgeBaseReference `json:"knowledgeBaseRefs,omitempty"`
+	IdempotencyKey    string                                `json:"idempotencyKey,omitempty"`
 	Meta              requestMeta                           `json:"_meta,omitempty"`
 }
 
@@ -963,11 +981,12 @@ type sessionUpdate struct {
 }
 
 type toolCallContent struct {
-	Type    string        `json:"type"`
-	Content *contentBlock `json:"content,omitempty"`
-	Path    string        `json:"path,omitempty"`
-	OldText *string       `json:"-"`
-	NewText string        `json:"-"`
+	Type       string        `json:"type"`
+	Content    *contentBlock `json:"content,omitempty"`
+	Path       string        `json:"path,omitempty"`
+	OldText    *string       `json:"-"`
+	NewText    string        `json:"-"`
+	TerminalID string        `json:"-"`
 }
 
 // MarshalJSON keeps the ACP ToolCallContent union strict. In particular, a
@@ -982,6 +1001,11 @@ func (c toolCallContent) MarshalJSON() ([]byte, error) {
 			OldText *string `json:"oldText"`
 			NewText string  `json:"newText"`
 		}{Type: c.Type, Path: c.Path, OldText: c.OldText, NewText: c.NewText})
+	case "terminal":
+		return json.Marshal(struct {
+			Type       string `json:"type"`
+			TerminalID string `json:"terminalId"`
+		}{Type: c.Type, TerminalID: c.TerminalID})
 	default:
 		return json.Marshal(struct {
 			Type    string        `json:"type"`
@@ -1400,6 +1424,13 @@ func Run(opts RunOptions) (runErr error) {
 		if len(req.Method) == 0 {
 			continue
 		}
+		// ACP forbids a request whose id is JSON null: it is neither a valid
+		// request ID nor a notification. Reject it explicitly (v2 MUST), echoing
+		// id:null as the spec requires rather than treating it as a notification.
+		if trimmedID := bytes.TrimSpace(req.ID); len(trimmedID) > 0 && bytes.Equal(trimmedID, []byte("null")) {
+			srv.writeResponse(json.RawMessage("null"), nil, &mcp.RPCError{Code: -32600, Message: "invalid request"})
+			continue
+		}
 		if req.Method != "initialize" {
 			srv.mu.Lock()
 			initialized := srv.initialized
@@ -1421,6 +1452,11 @@ func Run(opts RunOptions) (runErr error) {
 // cannot block the read loop; cancel and decision handling stay synchronous on
 // that loop so they remain reachable while a load is in flight.
 func (s *server) dispatchRequest(req rpcRequest) {
+	if req.Method != "initialize" {
+		s.mu.Lock()
+		s.otherRequestSeen = true
+		s.mu.Unlock()
+	}
 	switch req.Method {
 	case "initialize":
 		s.handleInitialize(req)
@@ -1471,7 +1507,12 @@ func (s *server) dispatchRequest(req rpcRequest) {
 	case "$/cancel_request":
 		s.handleCancelRequest(req)
 	case "session/close":
-		s.dispatchSessionOp(req, sessionOpKey(req.Params), func() { s.handleCloseSession(req) })
+		// Drop held prompts synchronously before the lane job: a prompt still
+		// waiting on admission has not inserted its user message, so session/close
+		// must answer it with -32800 instead of letting it run after the close.
+		closeKey := sessionOpKey(req.Params)
+		s.cancelPromptInflightForSession(closeKey)
+		s.dispatchSessionOp(req, closeKey, func() { s.handleCloseSession(req) })
 	case "mothx/session/delete", "session/delete":
 		s.dispatchSessionOp(req, sessionOpKey(req.Params), func() { s.handleDeleteSession(req) })
 	case "mothx/session/setTitle":
@@ -2084,13 +2125,23 @@ func (s *server) sessionConfigOptions(sessionID string) []agentruntime.SessionCo
 
 func (s *server) handleInitialize(req rpcRequest) {
 	var in initializeRequest
+	selectedVersion := protocolVersion
 	if len(bytes.TrimSpace(req.Params)) == 0 {
 		// Keep direct unit fixtures and legacy embedders working; wire clients
-		// must provide protocolVersion per ACP v1.
+		// must provide protocolVersion per ACP.
 		in.ProtocolVersion = protocolVersion
-	} else if err := json.Unmarshal(req.Params, &in); err != nil || in.ProtocolVersion != protocolVersion {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: fmt.Sprintf("unsupported protocolVersion %d", in.ProtocolVersion)})
+	} else if err := json.Unmarshal(req.Params, &in); err != nil {
+		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "invalid params"})
 		return
+	} else if in.ProtocolVersion < 0 || in.ProtocolVersion > 65535 {
+		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: fmt.Sprintf("invalid protocolVersion %d", in.ProtocolVersion)})
+		return
+	} else {
+		selectedVersion = selectProtocolVersion(in.ProtocolVersion)
+		if selectedVersion == 0 {
+			s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32022, Message: "Unsupported protocol version", Data: map[string]any{"requested": in.ProtocolVersion, "supported": []int{1, 2}}})
+			return
+		}
 	}
 	workspaceCwd, workspaceAdditionalDirectories, err := s.resolveWorkspace(in.Meta, "")
 	if err != nil {
@@ -2098,13 +2149,18 @@ func (s *server) handleInitialize(req rpcRequest) {
 		return
 	}
 	s.mu.Lock()
-	if s.initialized {
+	if s.initialized && s.otherRequestSeen {
 		s.mu.Unlock()
 		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32600, Message: "initialize may only be called once"})
 		return
 	}
 	s.initialized = true
-	s.clientCaps = in.ClientCapabilities
+	s.protocolVersion = selectedVersion
+	if selectedVersion >= 2 {
+		s.clientCaps = parseV2ClientCapabilities(in.Capabilities)
+	} else {
+		s.clientCaps = in.ClientCapabilities
+	}
 	if in.Meta.workspace() != nil && workspaceCwd != "" {
 		s.workspaceCwd = workspaceCwd
 		s.workspaceAdditionalDirectories = workspaceAdditionalDirectories
@@ -2191,6 +2247,11 @@ func (s *server) handleInitialize(req rpcRequest) {
 		if base, ok := caps["features"].([]string); ok {
 			caps["features"] = append(base, "worktrees", "worktreeReset")
 		}
+	}
+	if selectedVersion >= 2 {
+		s.setAdvertisedV2Capabilities(s.v2AgentCapabilities())
+		s.writeResponse(req.ID, s.v2InitializeResult(meta, clientInfo{Name: "mothx", Title: "MothX", Version: s.productVersion()}), nil)
+		return
 	}
 	result := initializeResult{
 		ProtocolVersion: protocolVersion,
@@ -2678,7 +2739,7 @@ func (s *server) handleNewSession(req rpcRequest) {
 	runtime.SetDecisions(rt.decisions)
 	s.mu.Unlock()
 	s.enableSessionMailboxWake(rt)
-	s.writeResponse(req.ID, newSessionResult{SessionID: id, Modes: sessionModes(runtime), ConfigOptions: s.sessionConfigOptions(id)}, nil)
+	s.writeResponse(req.ID, s.sessionSetupResult(id, newSessionResult{SessionID: id, Modes: sessionModes(runtime), ConfigOptions: s.sessionConfigOptions(id)}), nil)
 	_ = s.notifyAvailableCommands(id)
 }
 
@@ -2699,12 +2760,20 @@ func (s *server) handleDraftConfigOptions(req rpcRequest) {
 	}
 	snapshot := s.catalogSnapshot()
 	if snapshot.p == nil {
-		s.writeResponse(req.ID, map[string]any{"configOptions": []agentruntime.SessionConfigOption{}}, nil)
+		if s.isV2() {
+			s.writeResponse(req.ID, map[string]any{"configOptions": []any{}}, nil)
+		} else {
+			s.writeResponse(req.ID, map[string]any{"configOptions": []agentruntime.SessionConfigOption{}}, nil)
+		}
 		return
 	}
 	options := agentruntime.SessionConfigOptionsWithProviders(snapshot.providerName, snapshot.providers, snapshot.p.Models(), snapshot.m, s.mode, s.thinkingLevel)
 	options = append(options, agentruntime.ExpertConfigOption(cwd, ""))
-	s.writeResponse(req.ID, map[string]any{"configOptions": options}, nil)
+	if s.isV2() {
+		s.writeResponse(req.ID, map[string]any{"configOptions": v2ConfigOptions(options)}, nil)
+	} else {
+		s.writeResponse(req.ID, map[string]any{"configOptions": options}, nil)
+	}
 }
 
 func (s *server) handleLoadSession(req rpcRequest) {
@@ -2754,7 +2823,7 @@ func (s *server) handleLoadSession(req rpcRequest) {
 			return
 		}
 		s.replayGeneratedArtifacts(in.SessionID)
-		s.writeResponse(req.ID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(existing.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), History: history, Execution: s.sessionExecutionProjection(in.SessionID)}, nil)
+		s.writeResponse(req.ID, s.sessionSetupResult(in.SessionID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(existing.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), History: history, Execution: s.sessionExecutionProjection(in.SessionID)}), nil)
 		_ = s.notifyAvailableCommands(in.SessionID)
 		return
 	}
@@ -2777,7 +2846,7 @@ func (s *server) handleLoadSession(req rpcRequest) {
 		return
 	}
 	s.replayGeneratedArtifacts(in.SessionID)
-	s.writeResponse(req.ID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(rt.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), History: history, Execution: s.sessionExecutionProjection(in.SessionID)}, nil)
+	s.writeResponse(req.ID, s.sessionSetupResult(in.SessionID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(rt.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), History: history, Execution: s.sessionExecutionProjection(in.SessionID)}), nil)
 	_ = s.notifyAvailableCommands(in.SessionID)
 }
 
@@ -2808,7 +2877,7 @@ func (s *server) handleSessionHistory(req rpcRequest) {
 	}
 	rt := s.sessionRuntime(in.SessionID)
 	if rt == nil || rt.mgr == nil {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "unknown session"})
+		s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
 		return
 	}
 	page, err := s.transcriptPage(in.SessionID, rt.mgr, in.Cursor, in.Limit)
@@ -2848,18 +2917,26 @@ func (s *server) handleResumeSession(req rpcRequest) {
 			return
 		}
 		existing.registry.SetAdditionalDirectories(existing.runtime.AdditionalDirectoriesSnapshot())
+		if rpcErr := s.prepareV2Resume(in, existing.mgr); rpcErr != nil {
+			s.writeResponse(req.ID, nil, rpcErr)
+			return
+		}
 		if err := s.replayPendingDecisionRequests(in.SessionID); err != nil {
 			s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhasePersistence))
 			return
 		}
 		s.replayGeneratedArtifacts(in.SessionID)
-		s.writeResponse(req.ID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(existing.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), Execution: s.sessionExecutionProjection(in.SessionID)}, nil)
+		s.writeResponse(req.ID, s.sessionSetupResult(in.SessionID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(existing.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), Execution: s.sessionExecutionProjection(in.SessionID)}), nil)
 		_ = s.notifyAvailableCommands(in.SessionID)
 		return
 	}
 	rt, err := s.openSessionRuntime(in.SessionID, cwd, in.McpServers)
 	if err != nil {
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhasePersistence))
+		if acpSessionAbsentError(err) {
+			s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
+		} else {
+			s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhasePersistence))
+		}
 		return
 	}
 	if err := s.setSessionAdditionalDirectories(rt, additionalDirectories); err != nil {
@@ -2869,8 +2946,12 @@ func (s *server) handleResumeSession(req rpcRequest) {
 	}
 	rt.registry.SetAdditionalDirectories(rt.runtime.AdditionalDirectoriesSnapshot())
 	s.installSessionRuntime(rt)
+	if rpcErr := s.prepareV2Resume(in, rt.mgr); rpcErr != nil {
+		s.writeResponse(req.ID, nil, rpcErr)
+		return
+	}
 	s.replayGeneratedArtifacts(in.SessionID)
-	s.writeResponse(req.ID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(rt.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), Execution: s.sessionExecutionProjection(in.SessionID)}, nil)
+	s.writeResponse(req.ID, s.sessionSetupResult(in.SessionID, newSessionResult{SessionID: in.SessionID, Modes: sessionModes(rt.runtime), ConfigOptions: s.sessionConfigOptions(in.SessionID), Execution: s.sessionExecutionProjection(in.SessionID)}), nil)
 	_ = s.notifyAvailableCommands(in.SessionID)
 }
 
@@ -2980,16 +3061,19 @@ func (s *server) completeForkSession(req rpcRequest, in forkSessionRequest, resu
 		rt.registry.SetAdditionalDirectories(rt.runtime.AdditionalDirectoriesSnapshot())
 	}
 	s.installSessionRuntime(rt)
-	s.writeResponse(req.ID, newSessionResult{
+	s.writeResponse(req.ID, s.sessionSetupResult(result.SessionID, newSessionResult{
 		SessionID:       result.SessionID,
 		ParentSessionID: result.ParentSessionID,
 		Modes:           sessionModes(rt.runtime),
 		ConfigOptions:   s.sessionConfigOptions(result.SessionID),
-	}, nil)
+	}), nil)
 	_ = s.notifyAvailableCommands(result.SessionID)
 }
 
 func (s *server) handleSetConfigOption(req rpcRequest) {
+	if !s.requireV2Capability(req, "session") {
+		return
+	}
 	var in setConfigOptionRequest
 	if err := json.Unmarshal(req.Params, &in); err != nil || strings.TrimSpace(in.SessionID) == "" || strings.TrimSpace(in.ConfigID) == "" || len(bytes.TrimSpace(in.Value)) == 0 {
 		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "sessionId, configId, and value are required"})
@@ -3002,14 +3086,23 @@ func (s *server) handleSetConfigOption(req rpcRequest) {
 	case "web-search", "websearch":
 		configID = agentruntime.ConfigOptionWebSearch
 	}
-	value, err := acpConfigValue(in.Value, configID == agentruntime.ConfigOptionExpert)
+	rawValue := in.Value
+	if s.isV2() {
+		unwrapped, unwrapErr := v2SetConfigValue(in.Value)
+		if unwrapErr != nil {
+			s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: unwrapErr.Error()})
+			return
+		}
+		rawValue = unwrapped
+	}
+	value, err := acpConfigValue(rawValue, configID == agentruntime.ConfigOptionExpert)
 	if err != nil {
 		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: err.Error()})
 		return
 	}
 	rt := s.sessionRuntime(in.SessionID)
 	if rt == nil || rt.runtime == nil {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "unknown session"})
+		s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
 		return
 	}
 	var mutationErr error
@@ -3047,7 +3140,11 @@ func (s *server) handleSetConfigOption(req rpcRequest) {
 	options := s.sessionConfigOptions(in.SessionID)
 	s.notify(in.SessionID, sessionUpdate{SessionUpdate: "config_option_update", ConfigOptions: options})
 	s.notifySessionInfo(in.SessionID)
-	s.writeResponse(req.ID, map[string]any{"configOptions": options}, nil)
+	if s.isV2() {
+		s.writeResponse(req.ID, map[string]any{"configOptions": v2ConfigOptions(options)}, nil)
+	} else {
+		s.writeResponse(req.ID, map[string]any{"configOptions": options}, nil)
+	}
 }
 
 func acpConfigValue(raw json.RawMessage, allowEmpty bool) (string, error) {
@@ -3082,7 +3179,7 @@ func (s *server) handleSetMode(req rpcRequest) {
 	}
 	rt := s.sessionRuntime(in.SessionID)
 	if rt == nil || rt.runtime == nil {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "unknown session"})
+		s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
 		return
 	}
 	// SessionRuntime snapshots the binding for the active prompt; changing the
@@ -3293,7 +3390,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	}
 	rt := s.sessionForPrompt(in.SessionID)
 	if rt == nil {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "unknown session"})
+		s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
 		return
 	}
 	if rt.runtime == nil {
@@ -3323,6 +3420,27 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 			return
 		}
 	}
+	// promptAnswered tracks whether the client already received its
+	// session/prompt response. v2 acknowledges insertion and reports completion
+	// through state_update; v1 keeps its historical turn-end response.
+	promptAnswered := false
+	respondPrompt := func(result any, rpcErr *mcp.RPCError) {
+		if promptAnswered {
+			return
+		}
+		promptAnswered = true
+		s.writeResponse(req.ID, result, rpcErr)
+	}
+	// respondPromptCancelled answers a prompt that never inserted its user
+	// message: v2 uses the JSON-RPC request-cancelled error, v1 keeps its
+	// historical cancelled stop reason.
+	respondPromptCancelled := func() {
+		if s.isV2() {
+			respondPrompt(nil, &mcp.RPCError{Code: -32800, Message: "Request cancelled"})
+			return
+		}
+		respondPrompt(promptResult{StopReason: "cancelled"}, nil)
+	}
 	promptKey := mcp.RawIDKey(req.ID)
 	// knowledgeBaseRefs is an additive ACP input capability.  Its contents are
 	// resolved by the shared Runtime, so an ACP client does not need to claim a
@@ -3330,34 +3448,45 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// treated as an authorization boundary).
 	promptText, promptIngresses, err := promptToIngresses(in.Prompt, workspaceCwd, workspaceAdditional, "acp:"+promptKey)
 	if err != nil {
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	userText := strings.TrimSpace(promptText)
 	if userText == "" && len(promptIngresses) == 0 {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "empty prompt"})
+		respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "empty prompt"})
 		return
 	}
 	if len(promptIngresses) == 0 {
 		activated, activateErr := s.activateSkillPrompt(rt, userText)
 		if activateErr != nil {
-			s.writeResponse(req.ID, nil, acpFailureRPCError(activateErr, nil, agentruntime.PhaseAdmission))
+			respondPrompt(nil, acpFailureRPCError(activateErr, nil, agentruntime.PhaseAdmission))
 			return
 		}
 		if activated {
-			s.writeResponse(req.ID, promptResult{StopReason: "end_turn"}, nil)
+			if s.isV2() {
+				// A locally handled command is still an accepted prompt: it
+				// inserts a live-only user message and uses the same foreground
+				// lifecycle as model work.
+				messageID := "acp_skill_" + session.GenerateID()
+				_ = s.notify(rt.id, sessionUpdate{SessionUpdate: "user_message_chunk", MessageID: messageID, Content: &contentBlock{Type: "text", Text: userText}})
+				respondPrompt(v2PromptAcceptedResult(messageID), nil)
+				_ = s.notifyV2StateUpdate(rt.id, "running", "", nil)
+				_ = s.notifyV2StateUpdate(rt.id, "idle", "end_turn", nil)
+				return
+			}
+			respondPrompt(promptResult{StopReason: "end_turn"}, nil)
 			return
 		}
 	}
 	editorContextText := formatEditorContext(in.Meta.editorContext())
 	sessionProvider, sessionProviderName, sessionModel, sessionMode, sessionThinking := rt.runtime.ConfigSnapshot()
 	if sessionProvider == nil || sessionModel == nil {
-		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "session model is unavailable"})
+		respondPrompt(nil, &mcp.RPCError{Code: -32000, Message: "session model is unavailable"})
 		return
 	}
 	resolution, effectiveMode, err := rt.runtime.ResolvePolicy(sessionMode, "", agentruntime.ModeYolo)
 	if err != nil {
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	runSource := string(resolution.Source)
@@ -3386,10 +3515,10 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		// failure: answer with the ACP cancelled stop reason the Run goroutine
 		// would have produced, and leave no durable state behind.
 		if errors.Is(admissionErr, context.Canceled) || errors.Is(admissionErr, context.DeadlineExceeded) {
-			s.writeResponse(req.ID, promptResult{StopReason: "cancelled"}, nil)
+			respondPromptCancelled()
 			return
 		}
-		s.writeResponse(req.ID, nil, acpFailureRPCError(admissionErr, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(admissionErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	admissionTransferred := false
@@ -3402,7 +3531,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// before the Run is registered must still abort here instead of starting a
 	// Run the client already cancelled.
 	if admissionCtx.Err() != nil {
-		s.writeResponse(req.ID, promptResult{StopReason: "cancelled"}, nil)
+		respondPromptCancelled()
 		return
 	}
 	if rt.execution == nil {
@@ -3435,19 +3564,19 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		"sandbox":      map[string]any{"enabled": sandboxEnabled}, "approvalPolicy": "runtime", "questionPolicy": "runtime",
 	})
 	if snapshotErr != nil {
-		s.writeResponse(req.ID, nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	runInput, inputErr := rt.runtime.AcceptInput(context.Background(), runID, userText, promptIngresses)
 	if inputErr != nil {
-		s.writeResponse(req.ID, nil, acpFailureRPCError(inputErr, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(inputErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	if len(in.KnowledgeBaseRefs) > 0 {
 		enrichedInput, knowledgeErr := rt.runtime.WithKnowledgeContext(context.Background(), runInput, in.KnowledgeBaseRefs)
 		if knowledgeErr != nil {
 			rt.runtime.DiscardInput(context.Background(), runInput)
-			s.writeResponse(req.ID, nil, manageKnowledgeBaseRPCError(knowledgeErr))
+			respondPrompt(nil, manageKnowledgeBaseRPCError(knowledgeErr))
 			return
 		}
 		runInput = enrichedInput
@@ -3455,21 +3584,46 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	promptMessage, messageErr := rt.runtime.BuildUserMessage(context.Background(), runInput)
 	if messageErr != nil {
 		rt.runtime.DiscardInput(context.Background(), runInput)
-		s.writeResponse(req.ID, nil, acpFailureRPCError(messageErr, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(messageErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	requestSnapshot, snapshotErr := acpPromptRequestSnapshot(context.Background(), rt.runtime, userText, runInput)
 	if snapshotErr != nil {
 		rt.runtime.DiscardInput(context.Background(), runInput)
-		s.writeResponse(req.ID, nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
-	intent := agentruntime.ExecutionIntent{ID: "intent_" + session.GenerateID(), SessionID: rt.id, Source: runSource, Model: sessionModel.ID, Mode: effectiveMode, WorkDir: workDir, RequestFingerprint: fmt.Sprintf("prompt:%x", sha256.Sum256(requestSnapshot)), Request: requestSnapshot, Policy: policySnapshot, CreatedAt: startedAt}
+	requestFingerprint := fmt.Sprintf("prompt:%x", sha256.Sum256(requestSnapshot))
+	submissionKeyHash := ""
+	if s.isV2() {
+		if key := strings.TrimSpace(in.IdempotencyKey); key != "" {
+			if len(key) > 255 {
+				respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "invalid idempotencyKey"})
+				return
+			}
+			existing, idemErr := agentruntime.FindIdempotentRun(context.Background(), s.currentSettings().GetSessionDir(), rt.id, key, requestFingerprint, acpIdempotencyScope)
+			if idemErr != nil {
+				if errors.Is(idemErr, agentruntime.ErrIdempotencyKeyConflict) {
+					respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "idempotencyKey was already used for a different prompt"})
+				} else {
+					respondPrompt(nil, acpFailureRPCError(idemErr, nil, agentruntime.PhaseAdmission))
+				}
+				return
+			}
+			if existing != nil {
+				respondPrompt(v2PromptAcceptedResult(session.RunUserEntryID(existing.ID)), nil)
+				return
+			}
+			submissionKeyHash = agentruntime.IdempotencyKeyFingerprint(key)
+		}
+	}
+	intent := agentruntime.ExecutionIntent{ID: "intent_" + session.GenerateID(), SessionID: rt.id, Source: runSource, Model: sessionModel.ID, Mode: effectiveMode, WorkDir: workDir, RequestFingerprint: requestFingerprint, Request: requestSnapshot, Policy: policySnapshot, CreatedAt: startedAt}
 	startData, _ := json.Marshal(map[string]any{"intentId": intent.ID, "attempt": 1})
 	ctx, err := rt.execution.BeginIntentDurable(context.Background(), intent, agentruntime.DurableRun{
 		ID: runID, SessionID: rt.id, IntentID: intent.ID, Attempt: 1, WorkDir: workDir, Source: runSource, Model: sessionModel.ID, Mode: effectiveMode,
 		InputResourceIDs: runInput.ResourceIDs(),
 		UserEntryID:      session.RunUserEntryID(runID), UserMessage: &promptMessage,
+		SubmissionKeyHash: submissionKeyHash, SubmissionScope: acpIdempotencyScope, SubmissionFingerprint: requestFingerprint,
 		Status: "running", StartedAt: startedAt, ConversationTurnID: "turn-" + intent.ID, ConversationTurn: true,
 	}, agentruntime.RunEvent{SessionID: rt.id, RunID: runID, EventType: "started", Source: runSource, Status: "running", Model: sessionModel.ID, Mode: effectiveMode, Timestamp: startedAt, Data: startData})
 	if err != nil {
@@ -3477,12 +3631,18 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		if active, activeErr := agentruntime.GetActiveDurableRun(context.Background(), s.currentSettings().GetSessionDir(), rt.id); activeErr == nil && active != nil {
 			err = errACPActiveSessionRun
 		}
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	// Project the durable begin as the additive run_status event; it
 	// complements the terminal event and the prompt response.
 	s.notifyRunStatus(rt.id, runID, "running")
+	promptMessageID := "acp_" + rt.id + "_" + promptKey + "_user"
+	if s.isV2() {
+		promptMessageID = session.RunUserEntryID(runID)
+		respondPrompt(v2PromptAcceptedResult(promptMessageID), nil)
+		_ = s.notifyV2StateUpdate(rt.id, "running", "", nil)
+	}
 	cancel := func() { rt.execution.Cancel() }
 	finishEarly := func(state agentruntime.RunState, message string) {
 		cancel()
@@ -3491,12 +3651,28 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 			Status: string(state), Model: sessionModel.ID, Mode: effectiveMode, Timestamp: time.Now(),
 		})
 		s.notifyRunStatus(rt.id, runID, acpRunStatus(string(state)))
+		if s.isV2() {
+			stopReason := "error"
+			var errorPayload map[string]any
+			switch state {
+			case agentruntime.RunStateCancelled:
+				stopReason = "cancelled"
+			case agentruntime.RunStateCompleted:
+				stopReason = "end_turn"
+			default:
+				errorPayload = map[string]any{"code": -32000, "message": message}
+				if strings.TrimSpace(message) == "" {
+					errorPayload["message"] = "run failed"
+				}
+			}
+			_ = s.notifyV2StateUpdate(rt.id, "idle", stopReason, errorPayload)
+		}
 	}
 	// A cancel that arrived while the Run was being admitted/persisted still
 	// aborts: terminalize the freshly begun Run as cancelled and answer.
 	if admissionCtx.Err() != nil {
 		finishEarly(agentruntime.RunStateCancelled, "")
-		s.writeResponse(req.ID, promptResult{StopReason: "cancelled"}, nil)
+		respondPromptCancelled()
 		return
 	}
 	// Publication is a Runtime capability, not an ACP-local output convention.
@@ -3504,13 +3680,13 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	artifacts, err := rt.runtime.BeginArtifactCollection(runID)
 	if err != nil {
 		finishEarly(agentruntime.RunStateFailed, err.Error())
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	if admissionCtx.Err() != nil {
 		artifacts.Close()
 		finishEarly(agentruntime.RunStateCancelled, "")
-		s.writeResponse(req.ID, promptResult{StopReason: "cancelled"}, nil)
+		respondPromptCancelled()
 		return
 	}
 	// Project generated artifacts to the client as canonical session/update
@@ -3527,7 +3703,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	rt.streamSegment = 0
 	rt.messageID = acpStreamMessageID(rt.id, promptKey, "message", rt.streamSegment)
 	rt.thoughtMessageID = acpStreamMessageID(rt.id, promptKey, "thought", rt.streamSegment)
-	rt.userMessageID = "acp_" + rt.id + "_" + promptKey + "_user"
+	rt.userMessageID = promptMessageID
 	rt.activeModel = sessionModel
 	rt.activeMode = effectiveMode
 	rt.activeThinking = sessionThinking
@@ -3547,7 +3723,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		rt.activeThinking = ""
 		rt.cancelMu.Unlock()
 		finishEarly(agentruntime.RunStateCancelled, "")
-		s.writeResponse(req.ID, promptResult{StopReason: "cancelled"}, nil)
+		respondPromptCancelled()
 		return
 	}
 	// Echo the accepted user content using the same message grouping contract
@@ -3599,7 +3775,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		}
 		log.Printf("[acp] build agent for %s failed: %v", runID, err)
 		finishEarly(agentruntime.RunStateFailed, agentruntime.DisplayErrorMessage(info))
-		s.writeResponse(req.ID, nil, acpFailureRPCError(err, &info, agentruntime.PhaseAdmission))
+		respondPrompt(nil, acpFailureRPCError(err, &info, agentruntime.PhaseAdmission))
 		return
 	}
 	// Seed the freshly built Agent with the persisted session history so a
@@ -3687,6 +3863,14 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 			}
 			_ = rt.execution.FinishDurableWithRetry(context.Background(), runID, state, message, agentruntime.RunEvent{SessionID: rt.id, RunID: runID, EventType: "finished", Source: runSource, Status: string(state), Model: sessionModel.ID, Mode: effectiveMode, Timestamp: time.Now(), Data: data})
 			s.notifyRunStatus(rt.id, runID, acpRunStatus(string(state)))
+			if s.isV2() {
+				if runErr != nil {
+					info := acpFailureInfo(runErr, terminalInfo, agentruntime.PhaseModel)
+					_ = s.notifyV2StateUpdate(rt.id, "idle", "error", v2ErrorPayload(info))
+				} else {
+					_ = s.notifyV2StateUpdate(rt.id, "idle", v2IdleStopReason(stopReason), nil)
+				}
+			}
 		}()
 		// Consume the canonical internal event stream for Runtime observation,
 		// then project each event to ACP's public wire format below.
@@ -3764,10 +3948,10 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		}
 		if runErr != nil && stopReason != "cancelled" {
 			log.Printf("[acp] agent prompt %s failed: %v", runID, runErr)
-			s.writeResponse(req.ID, nil, acpFailureRPCError(runErr, terminalInfo, agentruntime.PhaseModel))
+			respondPrompt(nil, acpFailureRPCError(runErr, terminalInfo, agentruntime.PhaseModel))
 			return
 		}
-		s.writeResponse(req.ID, promptResult{StopReason: stopReason}, nil)
+		respondPrompt(promptResult{StopReason: stopReason}, nil)
 	}()
 }
 
@@ -3785,6 +3969,7 @@ func (s *server) handleCancel(req rpcRequest) {
 	// installed rt in s.sessions. Returning "unknown session" first would let
 	// that already-cancelled prompt start as soon as the load completes.
 	sessionID := strings.TrimSpace(in.SessionID)
+	s.cancelPendingDecisions(sessionID)
 	cancelledInflight := s.cancelPromptInflightForSession(sessionID)
 	s.mu.Lock()
 	rt := s.sessions[sessionID]
@@ -3956,11 +4141,16 @@ func (s *server) handleCloseSession(req rpcRequest) {
 		// The requested session already runs on its own lane; a descendant is
 		// closed on its own lane so a concurrent prompt for that descendant —
 		// which shares the lane — cannot interleave with its shutdown.
+		s.cancelPendingDecisions(target)
+		hadActiveRun := s.sessionRunID(target) != ""
 		var closeErr error
 		if target == in.SessionID {
 			_, closeErr = s.closeSessionRuntime(target)
 		} else {
 			s.runSessionLaneJob(target, func() { _, closeErr = s.closeSessionRuntime(target) })
+		}
+		if closeErr == nil && hadActiveRun && s.isV2() {
+			_ = s.notifyV2StateUpdate(target, "idle", "cancelled", nil)
 		}
 		if closeErr != nil {
 			s.writeResponse(req.ID, nil, acpFailureRPCError(closeErr, nil, agentruntime.PhasePersistence))
@@ -4081,6 +4271,9 @@ func (s *server) sessionCascadeIDs(root string) ([]string, error) {
 }
 
 func (s *server) handleDeleteSession(req rpcRequest) {
+	if !s.requireV2Capability(req, "session.delete") {
+		return
+	}
 	var in deleteSessionRequest
 	if err := json.Unmarshal(req.Params, &in); err != nil || strings.TrimSpace(in.SessionID) == "" {
 		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "invalid params"})
@@ -4722,12 +4915,24 @@ func (s *server) sessionForPrompt(sessionID string) *sessionRuntime {
 }
 
 func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
-	if ev.AgentID != "" {
-		// Project child-agent lifecycle as additive subagent session events.
-		// Child text/tool events below continue to render on the parent
-		// session stream (single stream); child terminal events never mutate
-		// parent run facts.
+	// targetSession is where this event's standard content is projected. A child
+	// agent streams on its own announced sessionId in v2 (the parent keeps the
+	// single-stream rendering in v1). Child terminal events never mutate parent
+	// run facts.
+	targetSession := sessionID
+	isChild := ev.AgentID != ""
+	childID := string(ev.AgentID)
+	if isChild {
 		s.observeSubagentEvent(sessionID, ev)
+		if s.isV2() {
+			targetSession = childID
+		}
+	}
+	eventMessageID := func(thought bool, text string) string {
+		if isChild && s.isV2() {
+			return s.childMessageID(sessionID, childID, thought)
+		}
+		return s.streamMessageID(sessionID, thought, text)
 	}
 	switch ev.Type {
 	case agentpkg.EventHostedItem:
@@ -4740,7 +4945,7 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 			if title == "" {
 				title = "hosted item"
 			}
-			s.notify(sessionID, sessionUpdate{
+			s.notify(targetSession, sessionUpdate{
 				SessionUpdate: "tool_call_update",
 				ToolCallID:    ev.HostedItem.ID,
 				Title:         fmt.Sprintf("%s: %s", title, status),
@@ -4749,15 +4954,15 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 			})
 		}
 	case agentpkg.EventTextDelta:
-		messageID := s.streamMessageID(sessionID, false, ev.TextDelta)
-		s.notify(sessionID, sessionUpdate{
+		messageID := eventMessageID(false, ev.TextDelta)
+		s.notify(targetSession, sessionUpdate{
 			SessionUpdate: "agent_message_chunk",
 			MessageID:     messageID,
 			Content:       &contentBlock{Type: "text", Text: ev.TextDelta},
 		})
 	case agentpkg.EventThinkDelta:
-		messageID := s.streamMessageID(sessionID, true, ev.ThinkDelta)
-		s.notify(sessionID, sessionUpdate{
+		messageID := eventMessageID(true, ev.ThinkDelta)
+		s.notify(targetSession, sessionUpdate{
 			SessionUpdate: "agent_thought_chunk",
 			MessageID:     messageID,
 			Content:       &contentBlock{Type: "text", Text: ev.ThinkDelta},
@@ -4765,7 +4970,7 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 	case agentpkg.EventToolCall:
 		if ev.ToolCall != nil {
 			title := s.rememberToolTitle(ev.ToolCall.ID, ev.ToolCall.Name, ev.ToolArgs)
-			s.notify(sessionID, sessionUpdate{
+			s.notify(targetSession, sessionUpdate{
 				SessionUpdate: "tool_call",
 				ToolCallID:    ev.ToolCall.ID,
 				Title:         title,
@@ -4776,7 +4981,7 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 		}
 	case agentpkg.EventToolExecutionStart:
 		title := s.rememberToolTitle(ev.ToolCallID, ev.ToolName, ev.ToolArgs)
-		s.notify(sessionID, sessionUpdate{
+		s.notify(targetSession, sessionUpdate{
 			SessionUpdate: "tool_call_update",
 			ToolCallID:    ev.ToolCallID,
 			Title:         title,
@@ -4800,8 +5005,15 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 		if ev.ToolDiff != nil {
 			rawOutput["diff"] = ev.ToolDiff
 		}
+		kind := acpToolKind(ev.ToolName)
+		isExecuteTerminal := s.isV2() && kind == "execute"
 		var toolContents []toolCallContent
-		if text := strings.TrimSpace(toolContent); text != "" {
+		if isExecuteTerminal {
+			// v2 projects an execute tool's command output as an Agent-owned
+			// display terminal; the terminal reference replaces the text block.
+			terminalID := s.projectV2Terminal(targetSession, ev.ToolCallID, ev.ToolArgs, toolContent, ev.ToolError != nil)
+			toolContents = append(toolContents, toolCallContent{Type: "terminal", TerminalID: terminalID})
+		} else if text := strings.TrimSpace(toolContent); text != "" {
 			toolContents = append(toolContents, toolCallContent{Type: "content", Content: &contentBlock{Type: "text", Text: text}})
 		}
 		if len(ev.ToolImages) > 0 {
@@ -4811,26 +5023,51 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 			toolContents = append(toolContents, toolCallContent{Type: "diff", Path: ev.ToolDiff.Path, OldText: ev.ToolDiff.OldText, NewText: ev.ToolDiff.NewText})
 		}
 		locations := toolCallLocations(ev.ToolDiff)
-		s.notify(sessionID, sessionUpdate{
-			SessionUpdate: "tool_call_update",
-			ToolCallID:    ev.ToolCallID,
-			Title:         s.toolTitleFor(ev.ToolCallID, ev.ToolName),
-			Kind:          acpToolKind(ev.ToolName),
-			Status:        status,
-			Content:       toolContents,
-			Locations:     locations,
-			RawOutput:     rawOutput,
-		})
+		if s.isV2() {
+			// Stream each content item as an append chunk, then patch the tool
+			// call without `content` so the streamed items are not replaced.
+			for _, item := range toolContents {
+				_ = s.notifyV2ToolCallContentChunk(targetSession, ev.ToolCallID, item)
+			}
+			s.notify(targetSession, sessionUpdate{
+				SessionUpdate: "tool_call_update",
+				ToolCallID:    ev.ToolCallID,
+				Title:         s.toolTitleFor(ev.ToolCallID, ev.ToolName),
+				Kind:          kind,
+				Status:        status,
+				Locations:     locations,
+				RawOutput:     rawOutput,
+			})
+		} else {
+			s.notify(targetSession, sessionUpdate{
+				SessionUpdate: "tool_call_update",
+				ToolCallID:    ev.ToolCallID,
+				Title:         s.toolTitleFor(ev.ToolCallID, ev.ToolName),
+				Kind:          kind,
+				Status:        status,
+				Content:       toolContents,
+				Locations:     locations,
+				RawOutput:     rawOutput,
+			})
+		}
 	case agentpkg.EventToolExecutionUpdate:
-		s.notify(sessionID, sessionUpdate{
-			SessionUpdate: "tool_call_update",
-			ToolCallID:    ev.ToolCallID,
-			Content:       textToolContent(fmt.Sprint(ev.PartialResult)),
-		})
+		if s.isV2() {
+			if acpToolKind(ev.ToolName) == "execute" {
+				_ = s.notifyV2TerminalOutputChunk(targetSession, "term_"+ev.ToolCallID, []byte(fmt.Sprint(ev.PartialResult)))
+			} else {
+				_ = s.notifyV2ToolCallContentChunk(targetSession, ev.ToolCallID, toolCallContent{Type: "content", Content: &contentBlock{Type: "text", Text: fmt.Sprint(ev.PartialResult)}})
+			}
+		} else {
+			s.notify(targetSession, sessionUpdate{
+				SessionUpdate: "tool_call_update",
+				ToolCallID:    ev.ToolCallID,
+				Content:       textToolContent(fmt.Sprint(ev.PartialResult)),
+			})
+		}
 	case agentpkg.EventToolResult:
 	case agentpkg.EventPlanUpdate:
 		if ev.Plan != nil {
-			s.notify(sessionID, sessionUpdate{
+			s.notify(targetSession, sessionUpdate{
 				SessionUpdate: "plan",
 				Entries:       acpPlanEntries(ev.Plan),
 				Meta:          acpPlanMeta(ev.Plan),
@@ -4903,7 +5140,11 @@ func (s *server) handleAgentEvent(sessionID string, ev agentpkg.Event) {
 		// A model turn begins after any preceding tool executions. Assigning a
 		// new ID here keeps its streamed text/thought separate from earlier
 		// turns and leaves the tool cards at their canonical transcript point.
-		s.advanceStreamSegment(sessionID)
+		if isChild && s.isV2() {
+			s.advanceChildSegment(sessionID, childID)
+		} else {
+			s.advanceStreamSegment(sessionID)
+		}
 		s.notifyExtension("_mothx/session_event", map[string]any{
 			"sessionId": sessionID,
 			"event":     acpEventName(ev.Type),
@@ -5721,11 +5962,13 @@ func (s *server) requestQuestion(ctx context.Context, sessionID, question string
 		return ""
 	}
 
+	s.notifyDecisionBlockedState(sessionID)
 	if err := s.notifyRequest(id, method, payload); err != nil {
 		s.deletePending(id)
 		s.resolveDecision(sessionID, id, agentruntime.DecisionQuestion, "", "cancelled")
 		return ""
 	}
+	defer s.notifyDecisionResolvedState(sessionID)
 	// Remind the client as the decision deadline approaches; the stop call on
 	// every resolution path guarantees no reminder fires afterwards and no
 	// timer goroutine leaks.
@@ -5804,7 +6047,7 @@ func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCa
 		s.deletePending(id)
 		return false
 	}
-	if err := s.notifyRequest(id, "session/request_permission", requestPermissionRequest{
+	permissionRequest := requestPermissionRequest{
 		SessionID: sessionID,
 		ToolCall: permissionToolCall{
 			ToolCallID: toolCallID,
@@ -5817,11 +6060,18 @@ func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCa
 			{OptionID: "allow-once", Name: "Allow once", Kind: "allow_once"},
 			{OptionID: "reject-once", Name: "Reject", Kind: "reject_once"},
 		},
-	}); err != nil {
+	}
+	var permissionParams any = permissionRequest
+	if s.isV2() {
+		permissionParams = v2PermissionRequest(permissionRequest)
+	}
+	s.notifyDecisionBlockedState(sessionID)
+	if err := s.notifyRequest(id, "session/request_permission", permissionParams); err != nil {
 		s.deletePending(id)
 		s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "cancelled")
 		return false
 	}
+	defer s.notifyDecisionResolvedState(sessionID)
 	stopDeadlineReminders := s.scheduleDecisionDeadline(sessionID, id, agentruntime.DecisionApproval, timeout, deadline)
 	defer stopDeadlineReminders()
 	select {
@@ -5982,6 +6232,11 @@ func (s *server) projectInitialTranscript(sessionID string, mgr *session.Manager
 
 func (s *server) messageUpdates(sessionID string, msg provider.Message, entryID string) []sessionUpdate {
 	messageID := func(kind string, index int, text string) string {
+		if kind == "user" && entryID != "" && s.isV2() {
+			// v2 requires a retained user message to reuse the messageId that
+			// session/prompt returned, which is the canonical user entry ID.
+			return entryID
+		}
 		if entryID == "" {
 			return replayMessageID(sessionID, kind, text)
 		}
@@ -6545,6 +6800,20 @@ func (s *server) writeResponse(id json.RawMessage, result any, errResp *mcp.RPCE
 }
 
 func (s *server) notify(sessionID string, update sessionUpdate) error {
+	if s.isV2() {
+		payload := s.v2SessionUpdate(update)
+		if payload == nil {
+			return nil
+		}
+		return s.writeMessage(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "session/update",
+			"params": map[string]any{
+				"sessionId": sessionID,
+				"update":    payload,
+			},
+		})
+	}
 	return s.writeMessage(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/update",

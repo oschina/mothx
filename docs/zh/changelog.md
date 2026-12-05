@@ -8,6 +8,8 @@
 
 ### ✨ 新功能
 
+- **`mothx acp` 现在在同一端点上同时支持 ACP v1 与 ACP v2。** 连接在 `initialize` 阶段协商协议版本：v1 客户端保持现有行为不变；v2 客户端获得 v2 握手结构（`capabilities`/`info`，版本不匹配返回 `-32022`）、v2 会话建立响应（`configId` 配置项、带 `type` 的斜杠命令）、v2 Prompt 生命周期（`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告，插入后的失败使用 `error`）、审批/提问阻塞时的 `requires_action` 状态、`session/cancel`/`session/close` 对待决决策发送 `$/cancel_request`、`session/resume` 支持 `replayFrom` 历史重放（含 `replay_complete` 与当前状态快照），以及 v2 工具调用/计划/Diff/配置/权限投影。v2 Prompt 支持 `idempotencyKey`，复用共享持久化提交存储，重试返回原始 `messageId` 而不是重复插入。MothX 制品投影在 v2 连接上改为 `_mothx_artifact` 自定义更新。工具内容以 `tool_call_content_chunk` 流式追加，execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`）并通过 `ToolCallContent.terminal` 引用，子代理在父会话使用标准 `subagent_update`，尚未插入用户消息的 prompt 在取消/关闭时以 `-32800` 结束。v2 下会话不存在返回 `-32002` + `data.sessionId`，带 `id: null` 的 `method` 消息以 `-32600` 拒绝，重放的用户消息复用 prompt 返回的 `messageId`。子代理的内容事件投递到其 announce 的子会话 `sessionId`，`state_update.background` 列出会话前台 idle 时仍在运行的子代理，以及投影为 Agent 自有 terminal 的异步 bash job。各类会话请求的会话不存在统一返回 `-32002` + `data.sessionId`，未完成的监督目标（ESM）以合成 `esm_<id>` tool-call 出现在后台列表，能力门控方法在未 advertise 对应能力时返回 `-32601`。内置 ACP v1/v2 schema fixture 与 wire 一致性测试固化两套编码。
+
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 

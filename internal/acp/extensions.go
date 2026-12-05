@@ -581,6 +581,12 @@ type subagentProjection struct {
 	memberDisplayName string
 	memberEmoji       string
 	memberRole        string
+	// v2 child-stream message identity: when child events are routed to the
+	// child's announced sessionId, each child needs its own turn segmentation
+	// independent of the parent session's runtime.
+	streamSegment    int
+	messageID        string
+	thoughtMessageID string
 }
 
 type subagentEventMeta struct {
@@ -706,6 +712,102 @@ func (s *server) emitSubagentEvent(sessionID, agentID, parentID, status string, 
 		params["memberRole"] = meta.memberRole
 	}
 	_ = s.notifyExtension("_mothx/session_event", params)
+	if s.isV2() {
+		s.emitSubagentUpdateV2(sessionID, agentID, status, meta)
+	}
+}
+
+// emitSubagentUpdateV2 projects the standard ACP v2 subagent_update on the
+// parent session: the first update announces the child and later ones mirror
+// its work state. The child's own transcript events stay on the parent stream
+// (MothX's single-stream sub-agent model).
+func (s *server) emitSubagentUpdateV2(sessionID, agentID, status string, meta subagentEventMeta) {
+	fields := map[string]any{}
+	if status == "started" {
+		title := strings.TrimSpace(meta.memberDisplayName)
+		if title == "" {
+			title = agentID
+		}
+		fields["title"] = title
+		description := strings.TrimSpace(meta.memberRole)
+		if description == "" {
+			description = strings.TrimSpace(meta.expertID)
+		}
+		if description != "" {
+			fields["description"] = description
+		}
+		fields["state"] = map[string]any{"state": "running"}
+	} else {
+		state := map[string]any{"state": "idle"}
+		if status == "failed" {
+			state["stopReason"] = "error"
+		} else {
+			state["stopReason"] = "end_turn"
+		}
+		fields["state"] = state
+	}
+	_ = s.notifyV2SubagentUpdate(sessionID, agentID, fields)
+}
+
+// childMessageID returns the stable ACP message ID for one streaming chunk of a
+// child agent's own text/thought on its announced sessionId. It mirrors the
+// parent session's turn segmentation so chunks of one child turn group
+// together while distinct turns stay distinct.
+func (s *server) childMessageID(sessionID, agentID string, thought bool) string {
+	key := sessionID + "\x00" + agentID
+	s.mu.Lock()
+	if s.subagents == nil {
+		s.subagents = make(map[string]*subagentProjection)
+	}
+	state := s.subagents[key]
+	if state == nil {
+		state = &subagentProjection{}
+		s.subagents[key] = state
+	}
+	segment := state.streamSegment
+	s.mu.Unlock()
+	kind := "message"
+	if thought {
+		kind = "thought"
+	}
+	return acpStreamMessageID(agentID, "child", kind, segment)
+}
+
+// advanceChildSegment starts a new model turn for a child agent's own stream.
+func (s *server) advanceChildSegment(sessionID, agentID string) {
+	key := sessionID + "\x00" + agentID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.subagents == nil {
+		return
+	}
+	if state := s.subagents[key]; state != nil {
+		state.streamSegment++
+	}
+}
+
+// activeSubagentBackground lists child agents that still have work running as
+// v2 background-work items. A child is listed while it is started and has not
+// reported a terminal status; its subagent_update already announced it.
+func (s *server) activeSubagentBackground(sessionID string) []any {
+	items := []any{}
+	if s == nil {
+		return items
+	}
+	prefix := sessionID + "\x00"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, state := range s.subagents {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if state == nil || !state.started || state.terminal {
+			continue
+		}
+		agentID := strings.TrimPrefix(key, prefix)
+		items = append(items, map[string]any{"type": "subagent", "sessionId": agentID})
+	}
+	return items
 }
 
 // clearSubagentProjections forgets the projected sub-agent lifecycle states
@@ -720,6 +822,11 @@ func (s *server) clearSubagentProjections(sessionID string) {
 	for key := range s.subagents {
 		if strings.HasPrefix(key, prefix) {
 			delete(s.subagents, key)
+		}
+	}
+	for key := range s.jobTerminals {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.jobTerminals, key)
 		}
 	}
 }

@@ -83,7 +83,22 @@ mothx acp --multi-agent
 
 ## 协议细节
 
-ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并遵循 ACP v1 schema。MothX 的业务扩展使用独立的 `mothx/*`、`_mothx/*` 方法和 `_meta` 扩展声明；标准 ACP 对象不会添加非扩展用途的自定义字段。
+ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并在同一端点上同时支持 ACP v1 与 ACP v2 两套 schema。连接在 `initialize` 阶段协商协议版本：v1 客户端保持 v1 wire 契约不变，v2 客户端使用下文所述的 v2 契约。MothX 的业务扩展使用独立的 `mothx/*`、`_mothx/*` 方法和 `_meta` 扩展声明；标准 ACP 对象不会添加非扩展用途的自定义字段。
+
+### ACP v2 支持
+
+ACP v2 按连接协商（`protocolVersion: 2`），并且是增量支持：v1 仍是默认，现有客户端不受影响。
+
+- **初始化** 使用 v2 的 `capabilities`/`info` 结构；版本不支持时返回 `-32022` 及 `{requested, supported}`。
+- **Prompt 生命周期** 遵循 v2：`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告（插入后的失败使用 `error`）。审批/提问阻塞时报告 `requires_action`。
+- **`idempotencyKey`** 通过共享持久化提交存储生效：重试返回原始 `messageId`，不会重复插入。
+- **会话建立** 返回 v2 的 `configOptions`（`configId`）与 `availableCommands`（带 `type`）；`session/resume` 支持 `replayFrom: {"type":"start"}` 历史重放（含 `replay_complete` 与当前状态快照）。
+- **事件** 按连接翻译：工具调用由 `tool_call_update` 创建，工具内容以 `tool_call_content_chunk` 流式追加，计划使用 `plan_update`，Diff 使用结构化 `changes`，制品投影在 v2 上改为 `_mothx_artifact` 自定义更新。
+- **终端**：execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`），并通过 `ToolCallContent.terminal` 从工具调用引用。
+- **子代理** 在父会话使用标准 `subagent_update`（announce + 镜像 `state`），其内容事件投递到子会话的 `sessionId`。
+- **后台工作** 在 `state_update.background` 中报告：异步 bash job 作为 Agent 自有 terminal（`term_job_<id>`）、未完成的监督目标（ESM）作为合成 tool-call（`esm_<id>`），以及会话前台 idle 时仍在运行的子代理。运行中的续跑属前台工作，不列入。
+- **错误码**：会话不存在在各类会话请求上统一返回 `-32002` + `data.sessionId`；能力门控方法在未 advertise 对应能力时返回 `-32601`。
+- **取消** 在 `session/cancel` 与 `session/close` 时对待决审批/elicitation 发送 `$/cancel_request`；尚未插入用户消息的 prompt 以 `-32800` 结束。
 
 ### 方法
 
