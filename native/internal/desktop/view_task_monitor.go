@@ -115,7 +115,7 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 		hovered := card.Hovered()
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(12, 14, 4, 14).Children(func() {
 			ui.Icon(c, iconChat).FontSize(13).TextColor(p.T.Accent)
-			ui.Text(c, T("对话摘要")).FontSize(11).FontWeight(650).TextColor(p.T.Text).Grow(1)
+			ui.Text(c, T("对话摘要")).FontSize(11).LineHeight(1.5).FontWeight(650).TextColor(p.T.Text).Grow(1)
 			hint := T("悬停展开")
 			if hovered {
 				hint = T("最近三轮")
@@ -123,7 +123,7 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 			ui.Text(c, hint).FontSize(9).TextColor(p.T.TextMuted.Alpha(0.85))
 		})
 		if len(turns) == 0 {
-			ui.Text(c, T("暂无对话内容")).FontSize(10).TextColor(p.T.TextMuted).Padding(0, 12, 8, 12)
+			ui.Text(c, T("暂无对话内容")).FontSize(10).LineHeight(1.5).TextColor(p.T.TextMuted).Padding(0, 12, 8, 12)
 			return
 		}
 		if !hovered {
@@ -132,7 +132,7 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 			if line == "" {
 				line = last.User
 			}
-			ui.Text(c, line).FontSize(10).TextColor(p.T.TextMuted).SingleLine().Padding(0, 14, 12, 14)
+			ui.Text(c, line).FontSize(10).LineHeight(1.5).TextColor(p.T.TextMuted).SingleLine().Padding(0, 14, 12, 14)
 			return
 		}
 		ui.Column(c).Padding(0, 10, 12, 10).Gap(5).Children(func() {
@@ -152,14 +152,14 @@ func (a *nativeApp) taskMonitorConversationDigest(c *ui.Context, p palette) {
 							ui.Box(c).Padding(1, 5).Radius(5).Background(p.Active).Children(func() {
 								ui.Text(c, T("我")).FontSize(8.5).FontWeight(700).TextColor(p.T.Accent)
 							})
-							ui.Text(c, turn.User).FontSize(10).TextColor(p.T.Text).SingleLine().Grow(1)
+							ui.Text(c, turn.User).FontSize(10).LineHeight(1.5).TextColor(p.T.Text).SingleLine().Grow(1)
 						})
 						if turn.Assistant != "" {
 							ui.Row(c).AlignItems(ui.Start).Gap(7).Children(func() {
 								ui.Box(c).Padding(1, 5).Radius(5).Background(p.OkBg).Children(func() {
 									ui.Text(c, "AI").FontSize(8.5).FontWeight(700).TextColor(p.T.Success)
 								})
-								ui.Text(c, turn.Assistant).FontSize(10).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+								ui.Text(c, turn.Assistant).FontSize(10).LineHeight(1.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
 							})
 						}
 					})

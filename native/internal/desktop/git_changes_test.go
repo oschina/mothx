@@ -173,6 +173,8 @@ func TestTaskMonitorGitChangesReadSessionWorkdir(t *testing.T) {
 		}
 	}
 	gitIn(repo, "init", "-q")
+	gitIn(repo, "config", "user.email", "test@example.com")
+	gitIn(repo, "config", "user.name", "Task Monitor Test")
 	if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
