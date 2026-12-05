@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/egoist/mygo"
 )
 
 // launchBinaryOverride is the executable named by the Native shell's own
@@ -85,6 +87,7 @@ const (
 	sourceLaunchArg   = "launch-arg"
 	sourcePreferences = "native-settings"
 	sourceEnv         = "MOTHX_BIN"
+	sourceBundled     = "bundled-resources"
 	sourcePath        = "PATH"
 	sourceRepo        = "repo-bin"
 )
@@ -98,6 +101,8 @@ func runtimeSourceLabel(source string) string {
 		return "Native 设置"
 	case sourceEnv:
 		return "MOTHX_BIN"
+	case sourceBundled:
+		return "应用内置"
 	case sourcePath:
 		return "PATH"
 	case sourceRepo:
@@ -128,6 +133,12 @@ func resolveMothxBinarySource() (bin, source string) {
 		}
 		return p, sourceEnv
 	}
+	// Release packages bundle their matching mothx runtime beside the app, so
+	// a fresh install works without a separate CLI installation. An explicit
+	// launch argument, Native setting, or MOTHX_BIN above still overrides it.
+	if p := bundledMothxBinary(); p != "" {
+		return p, sourceBundled
+	}
 	if p, err := exec.LookPath("mothx"); err == nil {
 		return p, sourcePath
 	}
@@ -140,6 +151,30 @@ func resolveMothxBinarySource() (bin, source string) {
 		}
 	}
 	return "", ""
+}
+
+func bundledRuntimeCandidates(resources string) []string {
+	return []string{
+		// A packaged app merges the target platform's resources to the top.
+		filepath.Join(resources, "bin", "mothx"),
+		// go run and go test see resources as it is, with platform dirs.
+		filepath.Join(resources, runtime.GOOS+"-"+runtime.GOARCH, "bin", "mothx"),
+		filepath.Join(resources, runtime.GOOS, "bin", "mothx"),
+	}
+}
+
+// bundledMothxBinary finds the runtime shipped in the app's resources.
+func bundledMothxBinary() string {
+	dir, err := mygo.App.Path(mygo.PathResources)
+	if err != nil || dir == "" {
+		return ""
+	}
+	for _, candidate := range bundledRuntimeCandidates(dir) {
+		if resolved := repoExecutableCandidate(candidate); resolved != "" {
+			return resolved
+		}
+	}
+	return ""
 }
 
 func mothxCheckoutRoot() string {

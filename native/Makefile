@@ -9,12 +9,16 @@ OUT ?= build
 BIN ?= $(OUT)/mothx-native
 CGO_ENABLED ?= 0
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
-NATIVE_LDFLAGS ?= -s -w -X main.NativeBuildVersion=$(VERSION)
+NATIVE_LDFLAGS ?= -s -w -X github.com/egoist/mygo.production=1 -X main.NativeBuildVersion=$(VERSION)
+RUNTIME_LDFLAGS ?= -s -w -X main.version=$(VERSION) -X github.com/oschina/mothx/internal/version.Version=$(VERSION) -X github.com/oschina/mothx/internal/ua.Version=$(VERSION)
+HOST_OS ?= $(shell $(GO) env GOOS)
+HOST_ARCH ?= $(shell $(GO) env GOARCH)
+RUNTIME_EXE = $(if $(filter windows,$(HOST_OS)),.exe,)
 export CGO_ENABLED
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev run build test test-race vet fmt tidy dist dist-linux dist-darwin dist-windows clean
+.PHONY: help dev run build test test-race vet fmt tidy dist dist-linux dist-linux-arm64 dist-darwin dist-windows dist-windows-arm64 runtime-helper-host runtime-helper-linux-amd64 runtime-helper-linux-arm64 runtime-helper-darwin-universal runtime-helper-windows-amd64 runtime-helper-windows-arm64 clean
 
 help:
 	@echo "MothX Native"
@@ -28,13 +32,16 @@ help:
 	@echo "  make fmt           Format Go sources"
 	@echo "  make tidy          Tidy the module"
 	@echo "  make dist          Package the app for the current platform"
-	@echo "  make dist-linux    Package linux/amd64 (deb, tar.gz, PKGBUILD)"
+	@echo "  make dist-linux    Package linux/amd64 (deb, rpm, tar.gz, PKGBUILD)"
+	@echo "  make dist-linux-arm64 Package linux/arm64"
 	@echo "  make dist-darwin   Package darwin/universal"
 	@echo "  make dist-windows  Package windows/amd64"
+	@echo "  make dist-windows-arm64 Package windows/arm64"
+	@echo "  make runtime-helper-host Build the bundled mothx runtime for this host"
 	@echo "  make clean         Remove $(OUT)/, .mygo/, and stray binaries"
 	@echo ""
 	@echo "Runtime selection: --mothx-bin, the persisted Settings > Runtime choice,"
-	@echo "MOTHX_BIN, PATH, or the repository's ../bin/mothx fallback."
+	@echo "MOTHX_BIN, bundled resources, PATH, or the repository's ../bin/mothx fallback."
 
 dev:
 	$(GO) run -ldflags "$(NATIVE_LDFLAGS)" .
@@ -62,19 +69,45 @@ fmt:
 tidy:
 	$(GO) mod tidy
 
-dist:
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build
+dist: runtime-helper-host
+	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)"
 
-dist-linux:
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -platform linux/amd64
+dist-linux: runtime-helper-linux-amd64
+	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/amd64
 
-dist-darwin:
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -platform darwin/universal
+dist-linux-arm64: runtime-helper-linux-arm64
+	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/arm64
 
-dist-windows:
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -platform windows/amd64
+dist-darwin: runtime-helper-darwin-universal
+	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform darwin/universal
+
+dist-windows: runtime-helper-windows-amd64
+	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform windows/amd64
+
+dist-windows-arm64: runtime-helper-windows-arm64
+	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform windows/arm64
+
+runtime-helper-host:
+	cd .. && CGO_ENABLED=0 GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/$(HOST_OS)-$(HOST_ARCH)/bin/mothx$(RUNTIME_EXE) ./cmd/mothx
+
+runtime-helper-linux-amd64:
+	cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/linux-amd64/bin/mothx ./cmd/mothx
+
+runtime-helper-linux-arm64:
+	cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/linux-arm64/bin/mothx ./cmd/mothx
+
+runtime-helper-darwin-universal:
+	cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/darwin-arm64/bin/mothx ./cmd/mothx
+	cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/darwin-amd64/bin/mothx ./cmd/mothx
+
+runtime-helper-windows-amd64:
+	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/windows-amd64/bin/mothx.exe ./cmd/mothx
+
+runtime-helper-windows-arm64:
+	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/windows-arm64/bin/mothx.exe ./cmd/mothx
 
 clean:
 	@rm -rf $(OUT)
 	@rm -rf .mygo
+	@rm -rf resources/*/bin
 	@rm -f native native.exe

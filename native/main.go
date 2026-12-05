@@ -1,6 +1,9 @@
 package main
 
-import "github.com/oschina/mothx/native/internal/desktop"
+import (
+	"github.com/oschina/mothx/native/internal/desktop"
+	_ "github.com/oschina/mothx/native/locales"
+)
 
 // NativeBuildVersion is the release version injected by the build:
 // -ldflags "-X main.NativeBuildVersion=...". The private desktop package keeps

@@ -3,5 +3,18 @@
   "identifier": "dev.mothx.native",
   "version": "0.1.0",
   "out": "build",
-  "slug": "mothx-native"
+  "slug": "mothx-native",
+  "copyright": "© 2025 VibeCoding Contributors",
+  "publisher": "VibeCoding Contributors",
+  "license": "MIT",
+  "linux": {
+    "webview": false,
+    "maintainer": "MothX Team <admin@pkold.com>",
+    "comment": "MothX desktop client powered by the shared Agent Runtime",
+    "categories": ["Development"]
+  },
+  "i18n": {
+    "dir": "locales",
+    "source": "en"
+  }
 }

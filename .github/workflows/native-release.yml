@@ -60,12 +60,18 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             target: linux/amd64
+          - os: ubuntu-latest
+            platform: linux
+            target: linux/arm64
           - os: macos-latest
             platform: darwin
             target: darwin/universal
           - os: windows-latest
             platform: windows
             target: windows/amd64
+          - os: windows-latest
+            platform: windows
+            target: windows/arm64
 
     steps:
       - name: Checkout
@@ -78,7 +84,9 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: native/go.mod
-          cache-dependency-path: native/go.sum
+          cache-dependency-path: |
+            native/go.sum
+            go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -115,18 +123,33 @@ jobs:
           printf 'TAG=%s\nVERSION=%s\nPLATFORM_ARCH=%s\nRELEASE_BASE=%s\n' \
             "$tag" "$version" "$platform_arch" "$release_base" >> "$GITHUB_ENV"
 
-      - name: Sync native package version
-        working-directory: native
+      - name: Build bundled mothx runtime
+        shell: bash
         env:
-          PKG_VERSION: ${{ env.VERSION }}
+          CGO_ENABLED: "0"
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = "mygo.json";
-            const config = JSON.parse(fs.readFileSync(path, "utf8"));
-            config.version = process.env.PKG_VERSION;
-            fs.writeFileSync(path, JSON.stringify(config, null, 2) + "\n");
-          '
+          set -euo pipefail
+          ldflags="-s -w -X main.version=$VERSION -X github.com/oschina/mothx/internal/version.Version=$VERSION -X github.com/oschina/mothx/internal/ua.Version=$VERSION"
+          build_runtime() {
+            local goos="$1" goarch="$2" output="$3"
+            mkdir -p "$(dirname "$output")"
+            GOOS="$goos" GOARCH="$goarch" go build -trimpath \
+              -ldflags "$ldflags" -o "$output" ./cmd/mothx
+          }
+          case "${{ matrix.target }}" in
+            darwin/universal)
+              build_runtime darwin arm64 native/resources/darwin-arm64/bin/mothx
+              build_runtime darwin amd64 native/resources/darwin-amd64/bin/mothx
+              ;;
+            linux/amd64) build_runtime linux amd64 native/resources/linux-amd64/bin/mothx ;;
+            linux/arm64) build_runtime linux arm64 native/resources/linux-arm64/bin/mothx ;;
+            windows/amd64) build_runtime windows amd64 native/resources/windows-amd64/bin/mothx.exe ;;
+            windows/arm64) build_runtime windows arm64 native/resources/windows-arm64/bin/mothx.exe ;;
+            *)
+              echo "::error::No bundled runtime rule for ${{ matrix.target }}."
+              exit 1
+              ;;
+          esac
 
       - name: Download native module
         working-directory: native
@@ -137,11 +160,19 @@ jobs:
         shell: bash
         env:
           CGO_ENABLED: "0"
+          GOFLAGS: ${{ matrix.platform == 'windows' && '-tags=mygo_nowebview' || '' }}
+          MACOS_SIGNING_IDENTITY: ${{ matrix.platform == 'darwin' && secrets.MACOS_SIGNING_IDENTITY || '' }}
           MYGO_LDFLAGS: "-X main.NativeBuildVersion=${{ env.VERSION }}"
         run: |
+          set -euo pipefail
+          sign_args=()
+          if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
+            sign_args=(-sign "$MACOS_SIGNING_IDENTITY")
+          fi
           go tool mygo build \
+            -version "${{ env.VERSION }}" \
             -platform "${{ matrix.target }}" \
-            -sign -
+            "${sign_args[@]}"
 
       - name: Collect release files
         working-directory: native
@@ -166,7 +197,11 @@ jobs:
             case "$PLATFORM:$name" in
               linux:mothx-native) copy_as "$file" "$RELEASE_BASE" ;;
               linux:*.deb) copy_as "$file" "$RELEASE_BASE.deb" ;;
+              linux:*.rpm) copy_as "$file" "$RELEASE_BASE.rpm" ;;
               linux:*.tar.gz) copy_as "$file" "$RELEASE_BASE.tar.gz" ;;
+              linux:install.sh) copy_as "$file" "$RELEASE_BASE-install.sh" ;;
+              linux:*-256x256.png) copy_as "$file" "$name" ;;
+              linux:*-512x512.png) copy_as "$file" "$name" ;;
               linux:PKGBUILD) copy_as "$file" "$RELEASE_BASE.PKGBUILD" ;;
               darwin:*.dmg) copy_as "$file" "$RELEASE_BASE.dmg" ;;
               windows:mothx-native.exe) copy_as "$file" "$RELEASE_BASE.exe" ;;

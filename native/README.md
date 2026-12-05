@@ -66,8 +66,9 @@ mark from `docs/assets/mothx.png` (a cleaned copy lives in `internal/icons/asset
 
 MothX Native needs a `mothx` binary. It resolves, in order, the launch
 argument `--mothx-bin`, the binary persisted in Settings → Runtime,
-`MOTHX_BIN`, `PATH`, then `../bin/mothx` (the repository's development
-binary):
+`MOTHX_BIN`, the runtime bundled in the app's resources (`resources/<platform>/bin/`
+when running from source, `bin/mothx` in a packaged app), `PATH`, then
+`../bin/mothx` (the repository's development binary):
 
 ```sh
 cd native
@@ -77,6 +78,12 @@ go run .
 go run . --mothx-bin /path/to/mothx
 MOTHX_BIN=/path/to/mothx go run .
 ```
+
+Release packages include a runtime built for the same platform, so an
+installed app works without a separate CLI install; Settings → Runtime can
+still replace it. A source checkout that has no bundled runtime uses the
+repository's `../bin/mothx` or an external `mothx`, or builds the bundled one
+with `make runtime-helper-host`.
 
 The choice is Native shell launch state. It is not an ACP setting and is never
 stored in `settings.json`/`serve.json`; a selection made in Settings → Runtime

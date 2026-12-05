@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,6 +54,83 @@ func TestParseLaunchBinaryArg(t *testing.T) {
 				t.Fatalf("parseLaunchBinaryArg(%v) = %q,%v want %q,%v", tc.args, got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+func writeRuntimeFixture(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "mothx"
+	mode := os.FileMode(0o755)
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+		mode = 0o644
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("x"), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestBundledRuntimeIsDefaultAndOverridable pins the distribution contract:
+// a packaged app starts its own bundled runtime by default, while an explicit
+// launch argument, Native setting, or MOTHX_BIN still selects another one.
+func TestBundledRuntimeIsDefaultAndOverridable(t *testing.T) {
+	previousLaunch := launchBinaryOverride
+	previousPreference := getRuntimeBinaryPreference()
+	t.Cleanup(func() {
+		launchBinaryOverride = previousLaunch
+		setRuntimeBinaryPreference(previousPreference, false)
+		mygo.App.SetPath(mygo.PathResources, "")
+	})
+	t.Setenv("MOTHX_BIN", "")
+
+	resources := t.TempDir()
+	mygo.App.SetPath(mygo.PathResources, resources)
+	bundled := writeRuntimeFixture(t, filepath.Join(resources, "bin"))
+
+	bin, source := resolveMothxBinarySource()
+	if bin != bundled || source != sourceBundled {
+		t.Fatalf("bundled runtime resolution = %q, %q; want %q, %q", bin, source, bundled, sourceBundled)
+	}
+	if runtimeSourceLabel(source) != "应用内置" {
+		t.Fatalf("bundled source label = %q", runtimeSourceLabel(source))
+	}
+
+	preferred := writeRuntimeFixture(t, filepath.Join(t.TempDir(), "bin"))
+	setRuntimeBinaryPreference(preferred, false)
+	if bin, source = resolveMothxBinarySource(); bin != preferred || source != sourcePreferences {
+		t.Fatalf("Native setting must beat the bundled runtime: %q, %q", bin, source)
+	}
+
+	env := writeRuntimeFixture(t, filepath.Join(t.TempDir(), "bin"))
+	setRuntimeBinaryPreference("", false)
+	t.Setenv("MOTHX_BIN", env)
+	if bin, source = resolveMothxBinarySource(); bin != env || source != sourceEnv {
+		t.Fatalf("MOTHX_BIN must beat the bundled runtime: %q, %q", bin, source)
+	}
+
+	launch := writeRuntimeFixture(t, filepath.Join(t.TempDir(), "bin"))
+	setLaunchBinaryOverride(launch)
+	wantLaunch, _ := filepath.Abs(launch)
+	if bin, source = resolveMothxBinarySource(); bin != wantLaunch || source != sourceLaunchArg {
+		t.Fatalf("launch argument must beat MOTHX_BIN: %q, %q", bin, source)
+	}
+}
+
+// TestBundledRuntimeFindsDevPlatformDirectory covers go run and go test, where
+// PathResources is the resources directory itself with platform dirs intact.
+func TestBundledRuntimeFindsDevPlatformDirectory(t *testing.T) {
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathResources, "") })
+	resources := t.TempDir()
+	mygo.App.SetPath(mygo.PathResources, resources)
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	want := writeRuntimeFixture(t, filepath.Join(resources, platform, "bin"))
+	if got := bundledMothxBinary(); got != want {
+		t.Fatalf("platform resource runtime = %q, want %q", got, want)
 	}
 }
 

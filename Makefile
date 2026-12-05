@@ -1,6 +1,6 @@
 .PHONY: help build build-all install test test-all test-ui test-npm test-pypi fuzz lint fmt clean run serve docs-llms docs-models
 .PHONY: ui-install ui-build ui-dev ui-preview
-.PHONY: native-build native-dev native-test native-vet native-fmt native-dist native-dist-linux native-dist-darwin native-dist-windows native-clean
+.PHONY: native-build native-dev native-test native-vet native-fmt native-dist native-dist-linux native-dist-linux-arm64 native-dist-darwin native-dist-windows native-dist-windows-arm64 native-clean
 .PHONY: build-linux build-linux-loong64 build-linux-musl build-darwin build-windows
 .PHONY: build-freebsd build-openbsd build-netbsd
 .PHONY: dist dist-linux dist-darwin dist-windows
@@ -102,8 +102,10 @@ help:
 	@echo "  native-vet         Run Go vet and MyGo lifetime checks"
 	@echo "  native-dist        Package the native app for the current platform"
 	@echo "  native-dist-linux  Package the native app for Linux amd64"
+	@echo "  native-dist-linux-arm64 Package the native app for Linux arm64"
 	@echo "  native-dist-darwin Package the native app for macOS universal"
 	@echo "  native-dist-windows Package the native app for Windows amd64"
+	@echo "  native-dist-windows-arm64 Package the native app for Windows arm64"
 	@echo "  native-clean       Remove native build artifacts"
 	@echo ""
 	@echo "Serve UI targets:"
@@ -295,11 +297,17 @@ native-dist:
 native-dist-linux:
 	$(MAKE) -C native dist-linux VERSION=$(VERSION)
 
+native-dist-linux-arm64:
+	$(MAKE) -C native dist-linux-arm64 VERSION=$(VERSION)
+
 native-dist-darwin:
 	$(MAKE) -C native dist-darwin VERSION=$(VERSION)
 
 native-dist-windows:
 	$(MAKE) -C native dist-windows VERSION=$(VERSION)
+
+native-dist-windows-arm64:
+	$(MAKE) -C native dist-windows-arm64 VERSION=$(VERSION)
 
 native-clean:
 	$(MAKE) -C native clean

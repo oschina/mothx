@@ -1,0 +1,11 @@
+{
+  "@@locale": "en",
+  "mygo.appName": "MothX Native",
+  "@mygo.appName": {
+    "description": "The desktop app's name where launchers and installers show it."
+  },
+  "mygo.appDescription": "AI coding assistant for the terminal",
+  "@mygo.appDescription": {
+    "description": "A short description of the app in launchers and installers."
+  }
+}
