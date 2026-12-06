@@ -13,8 +13,14 @@
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 
+### 🔧 改进
+
+- **`vibe-browser` 升级至 v0.1.6**
+  - 升级浏览器自动化 SDK，新增按 selector 限定范围、紧凑、限制深度与附带 URL 的无障碍快照，视口相对元素定位、可配置输入延迟与 daemon 会话关闭。Browser 工具现在显式传递 headless 模式，有头启动仍然有效；`close` 会关闭 daemon 会话及其浏览器，而不只是释放本地连接。
+
 ### 🐛 缺陷修复
 
+- **TUI `/browser` 在已完成 Run 后不再报“session runtime lease was lost”。** 能力变更现在会先通过共享 mutation lease 重新预留空闲会话再持久化，因此上一次 Run 留下的 released execution lease tombstone 不再把这次变更当作延迟写入而拒绝。Runtime 的内存能力状态只在持久化成功后更新；该修复同样覆盖 ACP `session/set_config_option` 及其他 Runtime 能力开关。
 - **Moark `qwen4-35b-a3b` 不再发送不支持的 `reasoning_effort`。** 模型预设改为端点支持的 thinking-only 格式，首次请求即使用 thinking 开关，不再先返回 400 并额外重试一次后才落到相同行为。
 - **TUI 执行正确性与生命周期加固。** 系统发起的执行（`/systeminit`、`/compact`、ESM 自动续跑）统一经过共享 `SubmissionCoordinator` 与执行准入，不再直接调用 Agent，避免替换排队 Prompt 的事件流；Serve 与 channels 的 `/compact` 同样持有会话执行租约。回答最后一个待处理问题后会将 durable Run 从 `waiting_for_question` 恢复运行；编号严格解析，`1abc` 不再被当成选项 1；自定义输入选项进入真正的自由文本流程。批准工具不再静默取消排队 Prompt。以命令名开头的多行粘贴按普通 Prompt 提交，而不是执行命令。`/clear` 只清理 TUI 渲染：不取消 Run、不丢弃 Agent、不清空用量统计、不丢待提交附件与已启用技能。会话加载时的决策恢复由共享 Runtime 负责并依据持久化执行事实，打开会话不会误取消其他存活进程的待处理审批/问题；决策注册在 pending 记录持久化失败时回滚。`/reload` 与退出共用有界 shutdown（ESM 中止、Run 终态、打印队列排空）；shutdown 超时时绝不关闭数据库或在其上启动 reload 子进程。剪贴板图片读取异步执行并带超时，迟到结果按会话归属丢弃。后台 Run 回放通过 canonical EventStore 按 RunID 归属消息，不再使用转录长度启发式；Mailbox Wake 投影校验会话身份；编辑器 Up/Down 先在自动换行的视觉行间移动，再回退到输入历史。
 - **配置安全与对话框完善。** `/env` 对话框不再用空配置覆盖损坏或不可读的 `env.json`：加载失败禁止保存，并提供显式备份重建路径。`/cron enable|disable|run` 在更新失败时报错，不再显示成功。模型与环境对话框完成中英文翻译；过期的在线模型拉取结果按请求代次丢弃。

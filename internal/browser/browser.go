@@ -164,7 +164,9 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (result tools
 	}
 	if action == "close" {
 		if t.client != nil {
-			_ = t.client.Close()
+			// CloseSession also shuts down a daemon session and its browser;
+			// Client.Close only releases the local daemon connection.
+			_ = t.client.CloseSession(ctx)
 			t.client = nil
 		}
 		return tools.NewTextToolResult("browser closed"), nil
@@ -354,6 +356,9 @@ func clientOptions(params map[string]any) *vbclient.Options {
 	opts.Launch.ExecutablePath = opts.ExecutablePath
 	if headless, ok := boolParamOK(params, "headless"); ok {
 		opts.Launch.Headless = headless
+		// v0.1.6 only honors an explicit headed request through HeadlessMode;
+		// Launch.Headless=false alone is overridden by the library default.
+		opts.HeadlessMode = &headless
 	}
 	return opts
 }

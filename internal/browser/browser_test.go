@@ -93,6 +93,9 @@ func TestClientOptionsDefaultLaunchViewport(t *testing.T) {
 	if !opts.Launch.Headless {
 		t.Fatal("default launch should remain headless")
 	}
+	if opts.HeadlessMode != nil {
+		t.Fatal("default launch should leave HeadlessMode unset")
+	}
 }
 
 func testPNG(t *testing.T, width, height int) []byte {
@@ -127,6 +130,16 @@ func TestClientOptionsAllowsViewportAndHeadlessOverride(t *testing.T) {
 	}
 	if opts.Launch.Headless {
 		t.Fatal("headless override was not honored")
+	}
+	if opts.HeadlessMode == nil || *opts.HeadlessMode {
+		t.Fatalf("HeadlessMode = %v, want explicit false", opts.HeadlessMode)
+	}
+}
+
+func TestClientOptionsHeadlessModeTracksExplicitTrue(t *testing.T) {
+	opts := clientOptions(map[string]any{"headless": true})
+	if opts.HeadlessMode == nil || !*opts.HeadlessMode {
+		t.Fatalf("HeadlessMode = %v, want explicit true", opts.HeadlessMode)
 	}
 }
 

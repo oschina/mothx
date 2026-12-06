@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -711,14 +712,25 @@ func (r *SessionRuntime) ConfigureCapabilities(sandboxEnabled, browserEnabled, w
 }
 
 // SetCapabilityOption persists and applies one boolean session capability.
+// Persistence happens first under a shared mutation reservation: a completed
+// Run leaves a released execution lease tombstone, and an idle capability
+// change must re-reserve the session instead of being rejected as a delayed
+// write from that former owner (ErrRuntimeLeaseLost). The runtime fields are
+// only updated after the durable write succeeds.
 func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	if err := r.ensureOpen(); err != nil {
 		return err
 	}
 	id = strings.TrimSpace(id)
-	r.mu.Lock()
+	r.mu.RLock()
 	manager := r.Manager
+	sessionID := r.ID
+	closed := r.closed
 	sandboxEnabled, browserEnabled, webSearchEnabled := r.SandboxEnabled, r.BrowserEnabled, r.WebSearchEnabled
+	r.mu.RUnlock()
+	if closed {
+		return fmt.Errorf("agent runtime is closed")
+	}
 	switch id {
 	case ConfigOptionSandbox:
 		sandboxEnabled = enabled
@@ -727,10 +739,46 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	case ConfigOptionWebSearch:
 		webSearchEnabled = enabled
 	default:
-		r.mu.Unlock()
 		return fmt.Errorf("unknown capability config option %q", id)
 	}
-	r.SandboxEnabled, r.BrowserEnabled, r.WebSearchEnabled = sandboxEnabled, browserEnabled, webSearchEnabled
+	if manager != nil {
+		sessionDir := manager.GetSessionDir()
+		guard, leaseErr := AcquireSessionMutationUnlessHeld(context.Background(), sessionDir, sessionID, ExecutionAdmissionOptions{})
+		// A not-yet-persisted runtime-only session has no durable lease row, so
+		// ErrRuntimeSessionNotFound keeps the legacy unfenced compatibility path.
+		if leaseErr != nil && !errors.Is(leaseErr, session.ErrRuntimeSessionNotFound) {
+			return leaseErr
+		}
+		if guard != nil {
+			defer guard.Release()
+		}
+		caps, _, err := session.LoadSessionCapabilities(sessionDir, sessionID)
+		if err != nil {
+			return err
+		}
+		persisted := session.SessionCapabilities{SessionID: sessionID}
+		if caps != nil {
+			persisted = *caps
+		}
+		persisted.SessionID = sessionID
+		persisted.Browser = browserEnabled
+		persisted.WebSearch = webSearchEnabled
+		if err := session.SaveSessionCapabilities(sessionDir, persisted); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return fmt.Errorf("agent runtime is closed")
+	}
+	if r.Manager != manager || r.ID != sessionID {
+		return fmt.Errorf("session identity changed while updating runtime capabilities")
+	}
+	r.SandboxEnabled = sandboxEnabled
+	r.BrowserEnabled = browserEnabled
+	r.WebSearchEnabled = webSearchEnabled
 	r.resourceBrowser = browserEnabled
 	if r.Registry != nil && r.SandboxMgr != nil {
 		active := r.SandboxMgr.GetActive()
@@ -747,23 +795,6 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	}
 	r.synchronizeCoreToolsLocked(browserEnabled, webSearchEnabled, r.resourceSettings)
 	r.LastUsed = time.Now()
-	r.mu.Unlock()
-	if manager != nil {
-		caps, _, err := session.LoadSessionCapabilities(manager.GetSessionDir(), r.ID)
-		if err != nil {
-			return err
-		}
-		persisted := session.SessionCapabilities{SessionID: r.ID}
-		if caps != nil {
-			persisted = *caps
-		}
-		persisted.SessionID = r.ID
-		persisted.Browser = browserEnabled
-		persisted.WebSearch = webSearchEnabled
-		if err := session.SaveSessionCapabilities(manager.GetSessionDir(), persisted); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

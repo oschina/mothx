@@ -17,7 +17,7 @@ require (
 	github.com/startvibecoding/GoStreamingMarkdown v0.0.6
 	github.com/startvibecoding/go-fd v0.0.7
 	github.com/startvibecoding/go-ripgrep v0.0.7
-	github.com/startvibecoding/vibe-browser v0.1.5
+	github.com/startvibecoding/vibe-browser v0.1.6
 	github.com/uptrace/bun v1.2.15
 	github.com/uptrace/bun/dialect/sqlitedialect v1.2.15
 	golang.org/x/image v0.41.0

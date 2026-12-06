@@ -58,6 +58,31 @@ func TestBrowserCommandUpdatesRuntimeStateAndSkill(t *testing.T) {
 	}
 }
 
+// A finished Run leaves a released execution-lease tombstone. Enabling the
+// browser afterward is a fresh administrative change and must succeed rather
+// than reporting "session runtime lease was lost".
+func TestBrowserCommandAfterReleasedExecutionLease(t *testing.T) {
+	app := newBrowserRuntimeApp(t)
+	admission, err := session.AcquireExecutionAdmission(app.runtime.Manager.GetSessionDir(), app.runtime.ID)
+	if err != nil {
+		t.Fatalf("acquire execution admission: %v", err)
+	}
+	admission.Release()
+
+	app.handleCommand("/browser on")
+
+	if _, ok := app.registry.Get("browser"); !ok {
+		t.Fatal("registry has no browser tool after /browser on")
+	}
+	_, browserEnabled, _ := app.runtime.CapabilitySnapshot()
+	if !browserEnabled {
+		t.Fatal("runtime browser capability is false after /browser on")
+	}
+	if !strings.Contains(app.extraContext, "Vibe Browser") {
+		t.Fatalf("browser skill missing from agent context:\n%s", app.extraContext)
+	}
+}
+
 // TestBrowserCommandSurvivesFirstSessionBind mirrors the production TUI flow: the
 // runtime is built without a session, the user runs /browser on, and the first
 // prompt creates + binds a session.
