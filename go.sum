@@ -88,8 +88,8 @@ github.com/startvibecoding/GoStreamingMarkdown v0.0.6 h1:tfGCc7NWBNd1sfevwj73PVM
 github.com/startvibecoding/GoStreamingMarkdown v0.0.6/go.mod h1:kVUdAdDqDHG7h/GGBWfwKw1V2dWAGmQEicQCsfMYT+I=
 github.com/startvibecoding/go-fd v0.0.7 h1:tDE1kLCQ5MeqfPi7+Do85483ha4Q/7v1OhPfhDv8V4Y=
 github.com/startvibecoding/go-fd v0.0.7/go.mod h1:coDfZb2HSCZ52XD7W9W7vP5e3n/TGgrBbxvyxk8gUTQ=
-github.com/startvibecoding/go-ripgrep v0.0.7 h1:o3tJTW9I8gdKLtgpFbG9xUP55n+zXS//WcK6kF2PDcI=
-github.com/startvibecoding/go-ripgrep v0.0.7/go.mod h1:Xfw8FjnPBgbkWxa6EsPxYT4m8qTBo57czwaa12D+yhE=
+github.com/startvibecoding/go-ripgrep v0.0.8 h1:MrwBd2NHNYkyltVvJwORh9DSEWL/hQJzguILkPvNdCo=
+github.com/startvibecoding/go-ripgrep v0.0.8/go.mod h1:Xfw8FjnPBgbkWxa6EsPxYT4m8qTBo57czwaa12D+yhE=
 github.com/startvibecoding/vibe-browser v0.1.7 h1:5fnViZ+LpndwZqmpkSMJ6SKfn1XADQOObWmUYcmnLuk=
 github.com/startvibecoding/vibe-browser v0.1.7/go.mod h1:t62BPkQUBQApMIlR0BYQXUpOt9iUAH6Rzw1jFLTmnNY=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=

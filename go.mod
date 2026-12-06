@@ -15,7 +15,7 @@ require (
 	github.com/spf13/pflag v1.0.9
 	github.com/startvibecoding/GoStreamingMarkdown v0.0.6
 	github.com/startvibecoding/go-fd v0.0.7
-	github.com/startvibecoding/go-ripgrep v0.0.7
+	github.com/startvibecoding/go-ripgrep v0.0.8
 	github.com/startvibecoding/vibe-browser v0.1.7
 	github.com/uptrace/bun v1.2.15
 	github.com/uptrace/bun/dialect/sqlitedialect v1.2.15
