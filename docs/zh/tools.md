@@ -387,7 +387,8 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 |------|------|------|------|
 | `action` | string | ✓ | 要执行的动作。常用值：`open`、`navigate`、`back`、`forward`、`reload`、`snapshot`、`click`、`fill`、`type`、`press`、`select`、`get_text`、`get_html`、`get_value`、`screenshot`、`wait_for_selector`、`wait_for_text`、`wait_for_url`、`tab_new`、`tab_close`、`close`。 |
 | `url` | string | - | `open` / `navigate` 的目标 URL。 |
-| `selector` | string | - | CSS selector，或 `snapshot` 返回的 ref。 |
+| `selector` | string | - | 对应动作的元素目标：`snapshot` 返回的引用（`@3`）、普通 CSS（取第一个匹配）、严格 `loc=css:...`、`xpath=...`、`loc=href:...`，或 `loc=role:button[name="Save"]`。 |
+| `snapshot` 选项 | bool / integer | - | `interactive`、`compact`、`depth`、`urls` 与 `locators` 控制无障碍快照；`locators` 会在带引用的行后追加稳定的角色/名称定位器。 |
 | `value` / `text` / `key` | string | - | 对应动作的输入值、目标文本或按键。 |
 | `outputPath` | string | - | `screenshot` 输出的项目相对路径。 |
 | `format` / `quality` | string / integer | - | 截图编码（`png`、`jpeg`、`webp`）与质量。 |

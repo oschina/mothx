@@ -15,8 +15,8 @@
 
 ### 🔧 改进
 
-- **`vibe-browser` 升级至 v0.1.6**
-  - 升级浏览器自动化 SDK，新增按 selector 限定范围、紧凑、限制深度与附带 URL 的无障碍快照，视口相对元素定位、可配置输入延迟与 daemon 会话关闭。Browser 工具现在显式传递 headless 模式，有头启动仍然有效；`close` 会关闭 daemon 会话及其浏览器，而不只是释放本地连接。
+- **`vibe-browser` 升级至 v0.1.7**
+  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。Browser 工具转发新的 `locators` 快照选项，所有 selector 字段都接受新的目标形式，内置 `vibe-browser` Skill 同步记录上游的引用/定位器工作流。
 
 ### 🐛 缺陷修复
 

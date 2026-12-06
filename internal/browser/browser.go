@@ -71,6 +71,8 @@ func (t *Tool) PromptSnippet() string {
 func (t *Tool) PromptGuidelines() []string {
 	return []string{
 		"Use browser snapshot before interacting so selectors/refs are grounded in the current page",
+		"Prefer @N refs from the latest snapshot for the next action; after a re-snapshot use loc=role:... or loc=css:... for stable targets",
+		"Refs are cleared by navigation/reload/tab changes; re-snapshot instead of guessing a stale ref",
 		"After click/fill/press/navigation, wait for a selector/text/url or take another snapshot before reporting success",
 		"Use screenshot with outputPath for visual verification artifacts",
 	}
@@ -82,7 +84,7 @@ func (t *Tool) Parameters() json.RawMessage {
   "properties": {
     "action": {"type": "string", "description": "Browser action: open, navigate, back, forward, reload, snapshot, click, dblclick, hover, focus, fill, type, press, scroll, click_at, dblclick_at, move_mouse, drag, check, uncheck, select, get_text, get_html, get_value, get_attr, get_url, get_title, is_visible, is_enabled, is_checked, eval, wait_ms, wait_for_selector, wait_for_text, wait_for_url, screenshot, set_viewport, set_geolocation, set_offline, set_headers, cookies_get, cookies_clear, set_cookie, tab_new, tab_close, close"},
     "url": {"type": "string"},
-    "selector": {"type": "string", "description": "CSS selector or ref from snapshot"},
+    "selector": {"type": "string", "description": "Element target: a snapshot ref such as @3, plain CSS (first match), strict loc=css:..., xpath=..., loc=href:..., or loc=role:button[name=\"Save\"]"},
     "value": {"type": "string"},
     "text": {"type": "string"},
     "key": {"type": "string"},
@@ -100,6 +102,7 @@ func (t *Tool) Parameters() json.RawMessage {
     "compact": {"type": "boolean"},
     "depth": {"type": "integer"},
     "urls": {"type": "boolean"},
+    "locators": {"type": "boolean", "description": "Append a stable loc=role:... locator to snapshot lines when the role/name pair is unique (snapshot)."},
     "width": {"type": "integer"},
     "height": {"type": "integer"},
     "viewportWidth": {"type": "integer", "description": "Initial browser viewport width. Defaults to 1920."},
@@ -216,6 +219,7 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (result tools
 			Compact:     boolParam(params, "compact"),
 			Depth:       intParam(params, "depth"),
 			URLs:        boolParam(params, "urls"),
+			Locators:    boolParam(params, "locators"),
 		})
 		return tools.NewTextToolResult(s), err
 	case "click":

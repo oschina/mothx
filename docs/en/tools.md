@@ -387,7 +387,8 @@ Typical flow: `open` or `navigate` to a URL, call `snapshot` to obtain grounded 
 |-----------|------|----------|-------------|
 | `action` | string | ✓ | Action to perform. Common values: `open`, `navigate`, `back`, `forward`, `reload`, `snapshot`, `click`, `fill`, `type`, `press`, `select`, `get_text`, `get_html`, `get_value`, `screenshot`, `wait_for_selector`, `wait_for_text`, `wait_for_url`, `tab_new`, `tab_close`, `close`. |
 | `url` | string | - | Target URL for `open`/`navigate`. |
-| `selector` | string | - | CSS selector, or a ref returned by `snapshot`. |
+| `selector` | string | - | Element target for the matching actions: a `snapshot` ref (`@3`), plain CSS (first match), strict `loc=css:...`, `xpath=...`, `loc=href:...`, or `loc=role:button[name="Save"]`. |
+| `snapshot` options | bool / integer | - | `interactive`, `compact`, `depth`, `urls`, and `locators` shape the accessibility snapshot; `locators` appends stable role/name locators to ref-bearing lines. |
 | `value` / `text` / `key` | string | - | Input value, text target, or keyboard key for the matching actions. |
 | `outputPath` | string | - | Project-relative path for `screenshot` output. |
 | `format` / `quality` | string / integer | - | Screenshot encoding (`png`, `jpeg`, `webp`) and quality. |

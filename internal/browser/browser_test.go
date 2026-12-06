@@ -28,12 +28,26 @@ func TestBuiltInBrowserSkillIsDiscoverable(t *testing.T) {
 		"# Vibe Browser",
 		"`browser` tool",
 		"`snapshot`",
+		"locators=true",
 		"`screenshot`",
 		"Never claim a UI state changed until you verify it",
 	} {
 		if !strings.Contains(context, want) {
 			t.Fatalf("skill content missing %q", want)
 		}
+	}
+}
+
+func TestToolParametersExposeSnapshotLocators(t *testing.T) {
+	tool := NewTool(nil)
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Parameters(), &schema); err != nil {
+		t.Fatalf("Parameters() is not valid JSON: %v", err)
+	}
+	if _, ok := schema.Properties["locators"]; !ok {
+		t.Fatal("parameters missing snapshot locators option")
 	}
 }
 

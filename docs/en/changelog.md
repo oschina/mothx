@@ -15,8 +15,8 @@
 
 ### 🔧 Improvements
 
-- **vibe-browser v0.1.6**
-  - Upgraded the browser automation SDK with selector-scoped, compact, depth-bounded, and URL-annotated accessibility snapshots, viewport-relative element targeting, configurable typing delay, and daemon-session shutdown. The browser tool now passes an explicit headless mode so headed launches still work, and `close` shuts down a daemon session and its browser instead of only releasing the local connection.
+- **vibe-browser v0.1.7**
+  - Upgraded the browser automation SDK with live accessibility-snapshot refs (`@N` plus strict `loc=css:`, `xpath=`, `loc=href:`, and `loc=role:` targets), `snapshot locators=true` output for stable role/name locators, and serialized direct-mode SDK commands so concurrent callers cannot interleave a navigation with an action. The browser tool forwards the new `locators` snapshot option, every selector field accepts the new target forms, and the built-in `vibe-browser` Skill now documents the ref/locator workflow from upstream.
 
 ### 🐛 Bug Fixes
 
