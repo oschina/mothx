@@ -43,6 +43,9 @@ func (a *nativeApp) decisionCard(c *ui.Context, p palette, message *chatMessage)
 					Background(p.T.Background).Border(1, p.T.Border).MaxLines(12).Selectable()
 			}
 		}
+		if d.sending {
+			return
+		}
 		if d.Resolved {
 			ui.Text(c, d.ResolvedValue).FontSize(10.5).TextColor(p.T.TextMuted)
 			return
@@ -52,9 +55,6 @@ func (a *nativeApp) decisionCard(c *ui.Context, p palette, message *chatMessage)
 		}
 		if d.client != nil && (d.client != a.client() || d.client.Closed()) {
 			ui.Text(c, T("尚未连接到 MothX ACP")).FontSize(10.5).TextColor(p.T.TextMuted)
-			return
-		}
-		if d.sending {
 			return
 		}
 		if d.Multi {

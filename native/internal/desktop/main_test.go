@@ -882,3 +882,28 @@ func TestPathWithinDirectoryKeepsAttachmentBoundary(t *testing.T) {
 		t.Fatal("empty workspace must embed")
 	}
 }
+
+func TestBackgroundRenameDuringSessionLoad(t *testing.T) {
+	a := testApp()
+	a.currentSession, a.loadingSession, a.currentTitle = "B", "B", "visible"
+	a.sessions = []listedSession{{SessionID: "A"}}
+	a.applyUpdate(sessionUpdateNotification{SessionID: "A", Update: sessionUpdate{SessionUpdate: "session_info_update", Title: "renamed"}})
+	if !a.sessionLoadCurrent("B", 0, 0) || a.currentTitle != "visible" || a.sessions[0].Title != "renamed" {
+		t.Fatalf("load=%q title=%q catalog=%q", a.loadingSession, a.currentTitle, a.sessions[0].Title)
+	}
+}
+
+func TestReplacedClientQueuedSessionNotifications(t *testing.T) {
+	a := testApp()
+	q := installDispatchQueue(a)
+	old := newACPClient(nil, nil, nil)
+	a.setClient(old)
+	a.currentSession, a.running = "B", true
+	a.handleIncoming(old, incoming{Method: "session/update", Params: json.RawMessage(`{"sessionId":"B","update":{"sessionUpdate":"session_info_update","title":"old"}}`)})
+	a.handleIncoming(old, incoming{Method: "_mothx/session_event", Params: json.RawMessage(`{"sessionId":"B","event":"terminal"}`)})
+	a.setClient(newACPClient(nil, nil, nil))
+	q.drain()
+	if !a.running || a.currentTitle == "old" {
+		t.Fatal("old notifications changed the active session")
+	}
+}

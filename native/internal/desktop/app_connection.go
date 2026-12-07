@@ -119,10 +119,10 @@ func (a *nativeApp) connect() {
 	if a.closing.Load() {
 		return
 	}
-	seq := atomic.AddInt64(&a.reloadSeq, 1)
 	ctx, cancel := context.WithCancel(context.Background())
-	attempt := &connectAttempt{seq: seq, superseded: make(chan struct{}), cancel: cancel}
 	a.connectMu.Lock()
+	seq := atomic.AddInt64(&a.reloadSeq, 1)
+	attempt := &connectAttempt{seq: seq, superseded: make(chan struct{}), cancel: cancel}
 	previous := a.activeConnect
 	a.activeConnect = attempt
 	a.connectMu.Unlock()

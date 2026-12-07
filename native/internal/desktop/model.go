@@ -415,7 +415,9 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		}
 	case "session_info_update":
 		if u.Title != "" {
-			a.currentTitle = u.Title
+			if !a.backgroundRouting {
+				a.currentTitle = u.Title
+			}
 			a.updateSessionTitle(n.SessionID, u.Title, u.UpdatedAt)
 		}
 	case "config_option_update":

@@ -57,6 +57,7 @@ type sessionSnapshot struct {
 func (a *nativeApp) snapshotSession() sessionSnapshot {
 	return sessionSnapshot{
 		ID:                    a.currentSession,
+		LoadingSession:        a.loadingSession,
 		Messages:              a.messages,
 		MessageIndex:          a.messageIndex,
 		PlanMessageID:         a.planMessageID,

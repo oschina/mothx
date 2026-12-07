@@ -14,13 +14,21 @@ func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
 		if err := json.Unmarshal(msg.Params, &n); err != nil {
 			return
 		}
-		a.dispatch(func() { a.applyUpdate(n) })
+		a.dispatch(func() {
+			if client == a.client() {
+				a.applyUpdate(n)
+			}
+		})
 	case "_mothx/session_event":
 		var ev sessionEvent
 		if err := json.Unmarshal(msg.Params, &ev); err != nil {
 			return
 		}
-		a.dispatch(func() { a.handleSessionEvent(ev) })
+		a.dispatch(func() {
+			if client == a.client() {
+				a.handleSessionEvent(ev)
+			}
+		})
 	case "mothx/worktree/status":
 		var payload worktreeStatusPayload
 		if err := json.Unmarshal(msg.Params, &payload); err != nil {

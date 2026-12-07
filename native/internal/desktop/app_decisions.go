@@ -156,13 +156,17 @@ func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
 		err := client.Respond(d.ID, response)
 		a.dispatch(func() {
 			d.sending = false
-			if client != a.client() || d.Resolved {
+			if client != a.client() {
 				return
 			}
 			if err != nil {
-				a.failDecisionResponse(d, err.Error())
+				if !d.Resolved {
+					a.failDecisionResponse(d, err.Error())
+				}
 				return
 			}
+			// A fast run may have closed the card while this write completed.
+			// Preserve the choice we successfully sent on this connection.
 			d.Error = ""
 			d.Resolved = true
 			d.ResolvedValue = resolved

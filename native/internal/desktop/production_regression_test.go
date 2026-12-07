@@ -27,8 +27,10 @@ func TestDecisionResponseSuccessResolvesOnlyAfterWrite(t *testing.T) {
 	}
 	d := &decision{client: a.client(), ID: json.RawMessage(`"decision-1"`), Kind: "permission",
 		Options: []decisionOption{{ID: "allow_once", Label: "允许一次"}}}
+	a.appendMessage(&chatMessage{ID: "decision:decision-1", Kind: messageDecision, Decision: d})
 	a.answerDecision(d, "allow_once")
-	if !d.sending || !queue.runUntil(t, 5*time.Second, func() bool { return d.Resolved }) || d.Error != "" || d.ResolvedValue == "" {
+	a.markRunDone("end_turn")
+	if !d.sending || !queue.runUntil(t, 5*time.Second, func() bool { return !d.sending }) || !d.Resolved || d.Error != "" || d.ResolvedValue != Tf("已选择：%s", "允许一次") {
 		t.Fatalf("successful response did not resolve decision: %+v", d)
 	}
 }
