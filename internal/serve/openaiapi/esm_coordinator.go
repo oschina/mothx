@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -212,10 +213,12 @@ func (s *Server) shutdownESM() {
 func (s *Server) runESMCoordinator(ctx context.Context, sessionID string) {
 	store := s.esmStore()
 	if store == nil {
+		s.reportESMCoordinatorError(sessionID, errors.New("esm store is unavailable"))
 		return
 	}
 	workDir, found, err := s.findSessionWorkDir(sessionID)
 	if err != nil {
+		s.reportESMCoordinatorError(sessionID, err)
 		return
 	}
 	if !found {
@@ -223,26 +226,26 @@ func (s *Server) runESMCoordinator(ctx context.Context, sessionID string) {
 	}
 	sess, err := s.getOrCreateSession(sessionID, workDir)
 	if err != nil || sess == nil || !s.pool.Pin(sess) {
+		if err == nil {
+			err = errors.New("esm session is unavailable")
+		}
+		s.reportESMCoordinatorError(sessionID, err)
 		return
 	}
 	defer s.pool.Unpin(sess)
 	// A user can create or edit an objective while a foreground run owns this
-	// session. Wait for that canonical run to finish instead of treating the
-	// temporary lease conflict as a reason to drop the requested continuation.
-	// Its run-scoped SteeringSource still receives the updated objective at its
-	// next loop boundary, so waiting here never creates a concurrent run.
-	releaseRuntime, err := agentruntime.AcquireExecutionSubmission(ctx, s.settings.GetSessionDir(), sessionID, "esm_admission_"+session.GenerateID(), true)
-	if err != nil {
-		return
-	}
+	// session. Each Role acquires canonical admission immediately before it
+	// starts, so waiting never drops the continuation and distinct Role RunIDs
+	// never reuse one execution lease.
 	sess.Lock()
-	defer releaseRuntime()
 	defer sess.Unlock()
 	if err := sess.Manager.Reload(); err != nil {
+		s.reportESMCoordinatorError(sessionID, err)
 		return
 	}
 	effectiveSource, effectiveMode, err := s.resolveESMRuntimePolicy(sess)
 	if err != nil {
+		s.reportESMCoordinatorError(sessionID, err)
 		return
 	}
 
@@ -251,7 +254,11 @@ func (s *Server) runESMCoordinator(ctx context.Context, sessionID string) {
 			return
 		}
 		obj, err := store.Get(ctx, sessionID)
-		if err != nil || obj == nil || !obj.CanAutoRun() {
+		if err != nil {
+			s.reportESMCoordinatorError(sessionID, err)
+			return
+		}
+		if obj == nil || !obj.CanAutoRun() {
 			return
 		}
 		runID := newRunID()
@@ -260,13 +267,25 @@ func (s *Server) runESMCoordinator(ctx context.Context, sessionID string) {
 		}
 		runtime := &esm.Supervisor{Store: store, Adapter: adapter, Events: adapter}
 		if _, err := runtime.Run(ctx, sessionID, runID, workDir, effectiveMode); err != nil {
+			s.reportESMCoordinatorError(sessionID, err)
 			return
 		}
 		obj, err = store.Get(ctx, sessionID)
-		if err != nil || obj == nil || obj.Status != esm.StatusActive && obj.Status != esm.StatusCompleteCandidate {
+		if err != nil {
+			s.reportESMCoordinatorError(sessionID, err)
+			return
+		}
+		if obj == nil || obj.Status != esm.StatusActive && obj.Status != esm.StatusCompleteCandidate {
 			return
 		}
 	}
+}
+
+func (s *Server) reportESMCoordinatorError(sessionID string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	log.Printf("[esm] coordinator for session %s stopped: %v", sessionID, err)
 }
 
 func (s *Server) resolveESMRuntimePolicy(sess *APISession) (string, string, error) {
@@ -299,7 +318,14 @@ type webESMRuntimeAdapter struct {
 	mode    string
 }
 
-func (a *webESMRuntimeAdapter) RunRole(parent context.Context, req esm.RoleRequest) (esm.RoleResult, error) {
+func (a *webESMRuntimeAdapter) AcquireRole(ctx context.Context, req esm.RoleRequest) (func(), error) {
+	if a == nil || a.server == nil || a.sess == nil {
+		return nil, fmt.Errorf("webui ESM adapter is unavailable")
+	}
+	return agentruntime.AcquireExecutionSubmission(ctx, a.server.settings.GetSessionDir(), req.SessionID, req.RunID, true)
+}
+
+func (a *webESMRuntimeAdapter) RunRole(parent context.Context, req esm.RoleRequest) (result esm.RoleResult, runErr error) {
 	ctx, cancel := esm.RoleContext(parent, req.Role)
 	defer cancel()
 	if a == nil || a.server == nil || a.sess == nil {
@@ -350,10 +376,13 @@ func (a *webESMRuntimeAdapter) RunRole(parent context.Context, req esm.RoleReque
 		_ = a.server.runManager.Register(session.SessionRun{ID: runID, SessionID: req.SessionID, IntentID: intent.ID, Attempt: 1})
 	}
 	defer func() {
-		_ = execution.FinishDurableWithRetry(context.Background(), runID, webUIRunState(finalStatus, finalError), finalError, agentruntime.RunEvent{
+		finishErr := execution.FinishDurableWithRetry(context.Background(), runID, webUIRunState(finalStatus, finalError), finalError, agentruntime.RunEvent{
 			SessionID: req.SessionID, RunID: runID, EventType: "esm.role_finished", Source: effectiveSource, Status: finalStatus, Model: model.ID, Mode: effectiveMode, Timestamp: time.Now(), Data: rawEventData(map[string]any{"role": req.Role, "error": finalError}),
 		})
 		a.sess.clearDurableRun(runID)
+		if finishErr != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("finish webui esm role %s: %w", runID, finishErr))
+		}
 	}()
 
 	mgr := a.server.newAgentManagerForSession(a.sess)
@@ -378,10 +407,9 @@ func (a *webESMRuntimeAdapter) RunRole(parent context.Context, req esm.RoleReque
 	mgr.MarkRunning(child.ID())
 	a.server.PublishExternalSubAgentEvent(req.SessionID, agent.Event{AgentID: child.ID(), Type: agent.EventAgentStart})
 
-	result := esm.RoleResult{ToolError: make(map[string]bool), ToolNames: make(map[string]int)}
+	result = esm.RoleResult{ToolError: make(map[string]bool), ToolNames: make(map[string]int)}
 	tracker := esm.NewEvidenceTracker()
 	completed := false
-	var runErr error
 	for ev := range child.Run(runCtx, req.Prompt) {
 		a.publishRoleEvent(req.SessionID, child.ID(), ev)
 		if ev.Usage != nil {

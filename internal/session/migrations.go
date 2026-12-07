@@ -12,9 +12,8 @@ import (
 )
 
 // Version 59 was assigned to the removed session file-effect ledger migration
-// and may still be recorded in existing databases. Do not reuse it: the next
-// schema migration must start at version 60.
-const currentSchemaVersion = 58
+// and may still be recorded in existing databases. Do not reuse it.
+const currentSchemaVersion = 60
 
 type schemaMigration struct {
 	version int
@@ -938,6 +937,13 @@ var schemaMigrations = []schemaMigration{
 			}
 		}
 		return nil
+	}},
+	{version: 60, name: "add_esm_objective_revision", apply: func(tx *sql.Tx) error {
+		exists, err := tableExists(tx, "session_esm_objectives")
+		if err != nil || !exists {
+			return err
+		}
+		return addColumnIfMissing(tx, "session_esm_objectives", "revision", "INTEGER NOT NULL DEFAULT 1")
 	}},
 }
 

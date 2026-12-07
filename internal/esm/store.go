@@ -17,6 +17,7 @@ var (
 	ErrObjectiveExists   = errors.New("esm objective already exists")
 	ErrInvalidObjective  = errors.New("esm objective cannot be empty")
 	ErrInvalidTransition = errors.New("invalid esm status transition")
+	ErrObjectiveChanged  = errors.New("esm objective changed during run")
 )
 
 // Store persists Enable Supervisor Mode state in the shared sessions database.
@@ -54,12 +55,16 @@ func objectiveFromRecord(record *dao.ESMObjectiveRecord) (*Objective, error) {
 	if record == nil {
 		return nil, ErrNotFound
 	}
+	revision := record.Revision
+	if revision < 1 {
+		revision = 1
+	}
 	var remaining []string
 	if err := json.Unmarshal([]byte(record.RemainingWork), &remaining); err != nil {
 		return nil, fmt.Errorf("decode esm remaining work: %w", err)
 	}
 	return &Objective{
-		SessionID: record.SessionID, ESMID: record.ESMID, Objective: record.Objective,
+		SessionID: record.SessionID, ESMID: record.ESMID, Revision: revision, Objective: record.Objective,
 		Status: Status(record.Status), TokensUsed: record.TokensUsed,
 		TimeUsedMS: record.TimeUsedMS, BlockedCount: record.BlockedCount, BlockedReason: record.BlockedReason,
 		BlockedRunID: record.BlockedRunID, CompletionReason: record.CompletionReason,
@@ -75,12 +80,16 @@ func objectiveRecord(obj *Objective) (*dao.ESMObjectiveRecord, error) {
 	if obj == nil || obj.SessionID == "" {
 		return nil, fmt.Errorf("esm objective is invalid")
 	}
+	revision := obj.Revision
+	if revision < 1 {
+		revision = 1
+	}
 	remaining, err := encodeStringSlice(obj.RemainingWork)
 	if err != nil {
 		return nil, err
 	}
 	return &dao.ESMObjectiveRecord{
-		SessionID: obj.SessionID, ESMID: obj.ESMID, Objective: obj.Objective, Status: string(obj.Status),
+		SessionID: obj.SessionID, ESMID: obj.ESMID, Revision: revision, Objective: obj.Objective, Status: string(obj.Status),
 		TokensUsed: obj.TokensUsed, TimeUsedMS: obj.TimeUsedMS,
 		BlockedCount: obj.BlockedCount, BlockedReason: obj.BlockedReason, BlockedRunID: obj.BlockedRunID,
 		CompletionReason: obj.CompletionReason, CompletionRunID: obj.CompletionRunID,
@@ -99,6 +108,9 @@ func formatTime(value time.Time) string {
 }
 
 func saveObjective(ctx context.Context, executor dao.Executor, obj *Objective) error {
+	if err := validateRuntimeFenceTx(ctx, executor, obj); err != nil {
+		return err
+	}
 	record, err := objectiveRecord(obj)
 	if err != nil {
 		return err
@@ -166,8 +178,11 @@ func (s *Store) Create(ctx context.Context, sessionID, objective string) (*Objec
 				return err
 			}
 		}
+		if err := dao.NewESMGuidanceDAO(db.Bun()).DeleteBySession(ctx, tx, sessionID); err != nil {
+			return err
+		}
 		return (&dao.ESMDAO{}).Insert(ctx, tx, &dao.ESMObjectiveRecord{
-			SessionID: sessionID, ESMID: esmID, Objective: objective, Status: string(StatusActive),
+			SessionID: sessionID, ESMID: esmID, Revision: 1, Objective: objective, Status: string(StatusActive),
 			Phase: string(PhaseWorker), RemainingWork: "[]", CreatedAt: now, UpdatedAt: now,
 		})
 	}); err != nil {
@@ -205,11 +220,15 @@ func (s *Store) Edit(ctx context.Context, sessionID, objective string) (*Objecti
 			return ErrInvalidTransition
 		}
 		current.Objective = objective
+		current.Revision++
 		current.BlockedCount, current.BlockedReason, current.BlockedRunID = 0, "", ""
 		current.CompletionReason, current.CompletionRunID, current.CompletionReview = "", "", ""
 		current.Phase, current.ProgressSummary, current.RemainingWork = PhaseWorker, "", []string{}
 		current.RejectionCount, current.RejectionRunID, current.RecoveryCount, current.RecoveryReason = 0, "", 0, ""
 		current.UpdatedAt = s.now().UTC()
+		if err := dao.NewESMGuidanceDAO(db.Bun()).DeleteBySession(ctx, tx, sessionID); err != nil {
+			return err
+		}
 		return saveObjective(ctx, tx, current)
 	}); err != nil {
 		if errors.Is(err, ErrInvalidTransition) {
@@ -226,7 +245,12 @@ func (s *Store) Clear(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	return (&dao.ESMDAO{}).Delete(ctx, db.Bun(), sessionID)
+	return db.RunInTx(ctx, nil, func(ctx context.Context, tx dao.Tx) error {
+		if err := (&dao.ESMDAO{}).Delete(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		return dao.NewESMGuidanceDAO(db.Bun()).DeleteBySession(ctx, tx, sessionID)
+	})
 }
 
 // Pause disables idle continuation for an unfinished objective.

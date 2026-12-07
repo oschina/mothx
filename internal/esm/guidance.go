@@ -23,7 +23,7 @@ func (s *Store) AddGuidance(ctx context.Context, sessionID, text string) (*Objec
 	g := session.ESMGuidance{
 		ID:               "guidance-" + session.GenerateID(),
 		SessionID:        sessionID,
-		ObjectiveVersion: formatTime(obj.UpdatedAt),
+		ObjectiveVersion: objectiveVersion(obj),
 		Guidance:         text,
 	}
 	if err := session.SaveESMGuidance(s.sessionDir, g); err != nil {
@@ -42,6 +42,27 @@ func (s *Store) PendingGuidance(ctx context.Context, sessionID string) ([]sessio
 func (s *Store) ConsumeGuidance(ctx context.Context, sessionID string, ids []string) error {
 	_ = ctx
 	return session.ConsumeESMGuidance(s.sessionDir, sessionID, ids)
+}
+
+func objectiveVersion(obj *Objective) string {
+	if obj == nil {
+		return ""
+	}
+	return session.ESMObjectiveVersion(obj.ESMID, obj.Revision)
+}
+
+func guidanceForObjective(items []session.ESMGuidance, obj *Objective) []session.ESMGuidance {
+	version := objectiveVersion(obj)
+	if version == "" {
+		return nil
+	}
+	filtered := make([]session.ESMGuidance, 0, len(items))
+	for _, item := range items {
+		if item.ObjectiveVersion == version {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
 }
 
 // FormatGuidanceSuffix renders queued user guidance as a prompt section. The

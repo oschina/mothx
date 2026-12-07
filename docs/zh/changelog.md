@@ -20,6 +20,7 @@
 
 ### 🐛 缺陷修复
 
+- **ESM 的生命周期、所有权与 steering 现在在 TUI 和 WebUI 中保持一致。** WebUI 为 worker/critic/audit/recovery 每个 Role 分别获取 canonical 执行租约，不再在不同 RunID 之间复用同一租约。ESM 目标新增稳定 revision，编辑或替换目标后会丢弃旧 Role 结果，避免用旧证据完成新目标；Role 状态写入由当前执行租约 fence。用量记账不再重复注入相同的 steering，guidance 不会跨越目标编辑或替换，ESM 完成与准入错误也不再被静默丢弃。
 - **TUI `/browser` 在已完成 Run 后不再报“session runtime lease was lost”。** 能力变更现在会先通过共享 mutation lease 重新预留空闲会话再持久化，因此上一次 Run 留下的 released execution lease tombstone 不再把这次变更当作延迟写入而拒绝。Runtime 的内存能力状态只在持久化成功后更新；该修复同样覆盖 ACP `session/set_config_option` 及其他 Runtime 能力开关。
 - **Moark `qwen4-35b-a3b` 不再发送不支持的 `reasoning_effort`。** 模型预设改为端点支持的 thinking-only 格式，首次请求即使用 thinking 开关，不再先返回 400 并额外重试一次后才落到相同行为。
 - **TUI 执行正确性与生命周期加固。** 系统发起的执行（`/systeminit`、`/compact`、ESM 自动续跑）统一经过共享 `SubmissionCoordinator` 与执行准入，不再直接调用 Agent，避免替换排队 Prompt 的事件流；Serve 与 channels 的 `/compact` 同样持有会话执行租约。回答最后一个待处理问题后会将 durable Run 从 `waiting_for_question` 恢复运行；编号严格解析，`1abc` 不再被当成选项 1；自定义输入选项进入真正的自由文本流程。批准工具不再静默取消排队 Prompt。以命令名开头的多行粘贴按普通 Prompt 提交，而不是执行命令。`/clear` 只清理 TUI 渲染：不取消 Run、不丢弃 Agent、不清空用量统计、不丢待提交附件与已启用技能。会话加载时的决策恢复由共享 Runtime 负责并依据持久化执行事实，打开会话不会误取消其他存活进程的待处理审批/问题；决策注册在 pending 记录持久化失败时回滚。`/reload` 与退出共用有界 shutdown（ESM 中止、Run 终态、打印队列排空）；shutdown 超时时绝不关闭数据库或在其上启动 reload 子进程。剪贴板图片读取异步执行并带超时，迟到结果按会话归属丢弃。后台 Run 回放通过 canonical EventStore 按 RunID 归属消息，不再使用转录长度启发式；Mailbox Wake 投影校验会话身份；编辑器 Up/Down 先在自动换行的视觉行间移动，再回退到输入历史。

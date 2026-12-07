@@ -93,6 +93,13 @@ type RuntimeAdapter interface {
 	RunRecoveryObserver(context.Context, RoleRequest, error) (RoleResult, error)
 }
 
+// RoleAdmission is an optional host hook for adapters that own a distinct
+// durable execution lease per Role. The lease must remain held until the Role
+// result has been applied to ESM state.
+type RoleAdmission interface {
+	AcquireRole(context.Context, RoleRequest) (func(), error)
+}
+
 // RuntimeEvent is UI-neutral lifecycle output. It is informational only.
 type RuntimeEvent struct {
 	SessionID string
@@ -122,13 +129,28 @@ type Supervisor struct {
 // the continuation uses this base ID so FinishRun and the per-run idempotency
 // checks line up; role sub-agents and events keep suffixed IDs derived from
 // it. The Supervisor owns the terminal FinishRun call for both adapters.
-func (s *Supervisor) Run(ctx context.Context, sessionID, runID, workDir, mode string) (*Objective, error) {
+func (s *Supervisor) Run(ctx context.Context, sessionID, runID, workDir, mode string) (result *Objective, runErr error) {
 	if s == nil || s.Store == nil {
 		return nil, errors.New("esm supervisor store is nil")
 	}
 	if s.Adapter == nil {
 		return nil, errors.New("esm supervisor adapter is nil")
 	}
+	defer func() {
+		if !errors.Is(runErr, ErrObjectiveChanged) && !errors.Is(runErr, ErrNotFound) {
+			return
+		}
+		current, loadErr := s.Store.Get(ctx, sessionID)
+		if loadErr == nil {
+			result, runErr = current, nil
+			return
+		}
+		if errors.Is(loadErr, ErrNotFound) {
+			result, runErr = nil, nil
+			return
+		}
+		result, runErr = current, loadErr
+	}()
 	obj, err := s.Store.Get(ctx, sessionID)
 	if err != nil || obj == nil || !obj.CanAutoRun() {
 		return obj, err
@@ -160,7 +182,11 @@ func (s *Supervisor) finishContinuation(ctx context.Context, sessionID, runID st
 	if obj == nil {
 		return nil, nil
 	}
-	if finished, err := s.Store.FinishRun(ctx, sessionID, runID); err == nil && finished != nil {
+	finished, err := s.Store.FinishRun(ctx, sessionID, runID)
+	if err != nil {
+		return obj, err
+	}
+	if finished != nil {
 		return finished, nil
 	}
 	return obj, nil
@@ -169,13 +195,21 @@ func (s *Supervisor) finishContinuation(ctx context.Context, sessionID, runID st
 func (s *Supervisor) runRole(ctx context.Context, obj *Objective, role Role, baseRunID, workDir, mode string) (*Objective, error) {
 	runID := baseRunID + "-" + string(role)
 	req := RoleRequest{SessionID: obj.SessionID, RunID: runID, Role: role, WorkDir: workDir, Mode: mode, Objective: obj, Prompt: rolePrompt(obj, role)}
+	ctx, release, err := s.admitRole(ctx, req)
+	if err != nil {
+		return obj, err
+	}
+	defer release()
 	// Queued user guidance is injected into every non-recovery role prompt and
 	// consumed once the role result is applied, so both adapters share one
 	// guidance lifecycle owned by the core.
 	var guidanceIDs []string
 	if role != RoleRecovery && s.Store != nil {
 		if guidance, guidanceErr := s.Store.PendingGuidance(ctx, obj.SessionID); guidanceErr == nil && len(guidance) > 0 {
-			req.Prompt += FormatGuidanceSuffix(guidance)
+			guidance = guidanceForObjective(guidance, obj)
+			if len(guidance) > 0 {
+				req.Prompt += FormatGuidanceSuffix(guidance)
+			}
 			for _, item := range guidance {
 				guidanceIDs = append(guidanceIDs, item.ID)
 			}
@@ -205,7 +239,7 @@ func (s *Supervisor) runRole(ctx context.Context, obj *Objective, role Role, bas
 	if result.DurationMS <= 0 {
 		result.DurationMS = time.Since(started).Milliseconds()
 	}
-	obj, err := s.account(ctx, obj, result)
+	obj, err = s.account(ctx, obj, result)
 	if err != nil {
 		return obj, err
 	}
@@ -238,6 +272,20 @@ func (s *Supervisor) runRole(ctx context.Context, obj *Objective, role Role, bas
 	}
 	_ = s.publish(ctx, RuntimeEvent{SessionID: obj.SessionID, RunID: runID, Role: role, Type: "role_finished", Status: string(obj.Status), Message: message})
 	return obj, nil
+}
+
+func (s *Supervisor) admitRole(ctx context.Context, req RoleRequest) (context.Context, func(), error) {
+	if admission, ok := s.Adapter.(RoleAdmission); ok {
+		release, err := admission.AcquireRole(ctx, req)
+		if err != nil {
+			return ctx, nil, err
+		}
+		if release == nil {
+			release = func() {}
+		}
+		return withRuntimeFence(ctx, s.Store.sessionDir, req.Objective), release, nil
+	}
+	return withRuntimeFence(ctx, s.Store.sessionDir, req.Objective), func() {}, nil
 }
 
 func (s *Supervisor) account(ctx context.Context, obj *Objective, result RoleResult) (*Objective, error) {
@@ -283,6 +331,11 @@ func (s *Supervisor) runRecoveryObserver(ctx context.Context, obj *Objective, re
 	observer.MaxIterations = 80
 	observer.Tools = []string{"read", "grep", "find", "ls"}
 	observer.Prompt = RecoveryObserverTaskPrompt(obj, string(req.Role), compactESMError(interruption))
+	ctx, release, err := s.admitRole(ctx, observer)
+	if err != nil {
+		return obj, err
+	}
+	defer release()
 	started := time.Now()
 	result, err := s.Adapter.RunRecoveryObserver(ctx, observer, interruption)
 	if result.DurationMS <= 0 {

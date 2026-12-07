@@ -18,6 +18,11 @@ type ESMGuidance struct {
 	ConsumedAt       *time.Time `json:"consumedAt,omitempty"`
 }
 
+// ESMObjectiveVersion is the stable identity of one objective revision.
+func ESMObjectiveVersion(esmID string, revision int64) string {
+	return fmt.Sprintf("%s:%d", esmID, revision)
+}
+
 func SaveESMGuidance(sessionDir string, g ESMGuidance) error {
 	g.Guidance = strings.TrimSpace(g.Guidance)
 	if g.ID == "" || g.SessionID == "" || g.Guidance == "" {
@@ -40,6 +45,15 @@ func SaveESMGuidance(sessionDir string, g ESMGuidance) error {
 	defer func() { _ = tx.Rollback() }()
 	if err := validateRuntimeLeaseTx(tx, sessionDir, g.SessionID); err != nil {
 		return err
+	}
+	if g.ObjectiveVersion != "" {
+		objective, err := dao.NewESMDAO(nil).GetFrom(context.Background(), tx, g.SessionID)
+		if err != nil {
+			return fmt.Errorf("save ESM guidance: objective is unavailable: %w", err)
+		}
+		if ESMObjectiveVersion(objective.ESMID, objective.Revision) != g.ObjectiveVersion {
+			return fmt.Errorf("save ESM guidance: objective changed")
+		}
 	}
 	var consumedAt *string
 	if value := nullableTime(g.ConsumedAt); value != nil {

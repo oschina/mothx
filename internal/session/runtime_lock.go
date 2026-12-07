@@ -734,6 +734,14 @@ func validateRuntimeLeaseTx(tx *dao.Tx, sessionDir, sessionID string) error {
 	return validateRuntimeLeaseTxContext(context.Background(), tx, sessionDir, sessionID)
 }
 
+// ValidateRuntimeLeaseInTx revalidates the process-owned execution lease inside
+// an existing transaction. Runtime-owned state machines use it to fence every
+// read-modify-write with the same owner/epoch/token authority as transcript and
+// durable Run writes. A session without a lease remains a cold/manual path.
+func ValidateRuntimeLeaseInTx(ctx context.Context, tx *dao.Tx, sessionDir, sessionID string) error {
+	return validateRuntimeLeaseTxContext(ctx, tx, sessionDir, sessionID)
+}
+
 func validateRuntimeLeaseTxContext(ctx context.Context, tx *dao.Tx, sessionDir, sessionID string) error {
 	record, err := dao.NewRuntimeLeaseDAO(nil).Find(ctx, tx, sessionID)
 	if err == dao.ErrNoRows {

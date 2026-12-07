@@ -63,8 +63,7 @@ func steeringVersion(obj *Objective) string {
 	if obj == nil {
 		return ""
 	}
-	// UpdatedAt is the persisted optimistic-concurrency version. Include the
-	// value fields as a defensive fallback for tests or imported legacy rows
-	// whose timestamp was stored at lower precision.
-	return fmt.Sprintf("%s|%s|%s|%s|%s", obj.ESMID, obj.UpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), obj.Status, obj.Phase, obj.Objective)
+	// Revision changes only when the objective is edited or replaced. Usage,
+	// phase, and progress updates must not re-inject identical steering.
+	return fmt.Sprintf("%s|%d|%s", obj.ESMID, obj.Revision, obj.Status)
 }

@@ -407,3 +407,25 @@ func TestEditSurvivesConcurrentWorkerProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreRevisionChangesOnlyOnObjectiveEdit(t *testing.T) {
+	ctx := context.Background()
+	store, sessionID := newTestStore(t)
+	created, err := store.Create(ctx, sessionID, "first objective")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Revision != 1 {
+		t.Fatalf("created revision = %d, want 1", created.Revision)
+	}
+	if _, err := store.AccountUsage(ctx, sessionID, 10, 1); err != nil {
+		t.Fatal(err)
+	}
+	edited, err := store.Edit(ctx, sessionID, "second objective")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Revision != created.Revision+1 {
+		t.Fatalf("edited revision = %d, want %d", edited.Revision, created.Revision+1)
+	}
+}

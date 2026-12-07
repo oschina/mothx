@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -322,5 +323,60 @@ func TestSupervisorBlockedAuditAccumulatesAcrossContinuations(t *testing.T) {
 	}
 	if obj.Status != StatusBlocked {
 		t.Fatalf("after repeated blocker: status=%s blockedCount=%d, want blocked", obj.Status, obj.BlockedCount)
+	}
+}
+
+type blockingEditAdapter struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	roles   []Role
+}
+
+func (a *blockingEditAdapter) RunRole(_ context.Context, req RoleRequest) (RoleResult, error) {
+	a.roles = append(a.roles, req.Role)
+	if req.Role == RoleWorker {
+		a.once.Do(func() { close(a.started) })
+		<-a.release
+		return RoleResult{Response: `{"status":"complete_candidate","summary":"old objective done","evidence":["old evidence"],"remaining_work":[],"blockers":[]}`, ToolCalls: 1, ToolError: map[string]bool{}}, nil
+	}
+	return RoleResult{Response: `{"verdict":"pass","review":"reviewed","requirements_checked":["requirement"],"missing_work":[],"evidence":["read files"]}`, ToolCalls: 1, ToolError: map[string]bool{}}, nil
+}
+
+func (a *blockingEditAdapter) RunRecoveryObserver(context.Context, RoleRequest, error) (RoleResult, error) {
+	return RoleResult{}, context.Canceled
+}
+
+func TestSupervisorEditDuringWorkerDiscardsStaleResult(t *testing.T) {
+	store, sessionID := newRuntimeTestStore(t)
+	ctx := context.Background()
+	if _, err := store.Create(ctx, sessionID, "old objective"); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &blockingEditAdapter{started: make(chan struct{}), release: make(chan struct{})}
+	type runResult struct {
+		obj *Objective
+		err error
+	}
+	done := make(chan runResult, 1)
+	go func() {
+		obj, err := (&Supervisor{Store: store, Adapter: adapter}).Run(ctx, sessionID, "run-edit", rootForRuntimeTest(t), "yolo")
+		done <- runResult{obj: obj, err: err}
+	}()
+	<-adapter.started
+	edited, err := store.Edit(ctx, sessionID, "new objective")
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(adapter.release)
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if got.obj == nil || got.obj.Objective != "new objective" || got.obj.Status != StatusActive || got.obj.Revision != edited.Revision {
+		t.Fatalf("objective after stale worker result = %#v, want active edited objective", got.obj)
+	}
+	if !reflect.DeepEqual(adapter.roles, []Role{RoleWorker}) {
+		t.Fatalf("roles = %v, want only the stale worker", adapter.roles)
 	}
 }

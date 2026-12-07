@@ -113,7 +113,12 @@ func (t *updateTool) Execute(ctx context.Context, params map[string]any) (tools.
 	if t.runID != nil {
 		runID = t.runID()
 	}
-	obj, err := t.store.UpdateFromModelForRun(ctx, t.sessionID(), status, reason, runID)
+	obj, err := t.store.Get(ctx, t.sessionID())
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	ctx = withRuntimeFence(ctx, t.store.sessionDir, obj)
+	obj, err = t.store.UpdateFromModelForRun(ctx, t.sessionID(), status, reason, runID)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}

@@ -58,3 +58,21 @@ func TestSteeringSourceSkipsPausedObjectiveUntilResumed(t *testing.T) {
 		t.Fatalf("resumed steering = %#v, want one message", messages)
 	}
 }
+
+func TestSteeringSourceIgnoresUsageAccountingUpdates(t *testing.T) {
+	store, sessionID := newRuntimeTestStore(t)
+	ctx := context.Background()
+	if _, err := store.Create(ctx, sessionID, "same objective"); err != nil {
+		t.Fatal(err)
+	}
+	source := NewSteeringSource(store, sessionID)
+	if got := source.Next(); len(got) != 1 {
+		t.Fatalf("initial steering = %d, want 1", len(got))
+	}
+	if _, err := store.AccountUsage(ctx, sessionID, 10, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := source.Next(); len(got) != 0 {
+		t.Fatalf("usage accounting re-injected unchanged steering %d time(s)", len(got))
+	}
+}

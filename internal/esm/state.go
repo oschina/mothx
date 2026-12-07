@@ -34,6 +34,7 @@ const (
 type Objective struct {
 	SessionID        string
 	ESMID            string
+	Revision         int64
 	Objective        string
 	Status           Status
 	TokensUsed       int64

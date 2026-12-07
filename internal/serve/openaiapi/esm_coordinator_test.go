@@ -255,3 +255,26 @@ func TestResolveESMRuntimePolicyDerivesUnattendedMode(t *testing.T) {
 		}
 	}
 }
+
+func TestWebESMRuntimeAdapterCanAcquireDistinctRoleLeases(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	sess, err := srv.getOrCreateSession("webui-esm-distinct-role-leases", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Runtime.Close()
+	adapter := &webESMRuntimeAdapter{server: srv, sess: sess, workDir: sess.WorkDir, source: "webui", mode: "yolo"}
+	for _, role := range []esm.Role{esm.RoleWorker, esm.RoleCritic, esm.RoleAudit} {
+		req := esm.RoleRequest{SessionID: sess.ID, RunID: "lease-" + string(role), Role: role, WorkDir: sess.WorkDir, Mode: "yolo", Prompt: "should fail cleanly"}
+		release, err := adapter.AcquireRole(context.Background(), req)
+		if err != nil {
+			t.Fatalf("acquire %s lease: %v", role, err)
+		}
+		_, runErr := adapter.RunRole(context.Background(), req)
+		release()
+		if runErr == nil || !strings.Contains(runErr.Error(), "agent manager is unavailable") {
+			t.Fatalf("%s RunRole error = %v, want unavailable manager error", role, runErr)
+		}
+	}
+}

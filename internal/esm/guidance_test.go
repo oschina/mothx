@@ -23,7 +23,7 @@ func TestStoreAddGuidanceStampsObjectiveVersion(t *testing.T) {
 	if len(pending) != 1 || pending[0].Guidance != "focus on failing tests" || pending[0].Status != "pending" {
 		t.Fatalf("pending = %#v", pending)
 	}
-	if pending[0].ObjectiveVersion != formatTime(obj.UpdatedAt) {
+	if pending[0].ObjectiveVersion != objectiveVersion(obj) {
 		t.Fatalf("version = %q, want %q", pending[0].ObjectiveVersion, formatTime(obj.UpdatedAt))
 	}
 	if _, err := store.AddGuidance(ctx, sessionID, "   "); err == nil {
@@ -89,5 +89,50 @@ func TestSupervisorKeepsGuidanceWhenRoleFails(t *testing.T) {
 	}
 	if len(pending) != 1 {
 		t.Fatalf("guidance should stay pending after a failed role: %#v", pending)
+	}
+}
+
+func TestGuidanceDoesNotCrossObjectiveReplacement(t *testing.T) {
+	store, sessionID := newRuntimeTestStore(t)
+	ctx := context.Background()
+	if _, err := store.Create(ctx, sessionID, "first objective"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddGuidance(ctx, sessionID, "first-only guidance"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Clear(ctx, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(ctx, sessionID, "replacement objective"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.PendingGuidance(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("guidance crossed objective replacement: %#v", pending)
+	}
+}
+
+func TestEditDropsGuidanceForPreviousRevision(t *testing.T) {
+	store, sessionID := newRuntimeTestStore(t)
+	ctx := context.Background()
+	if _, err := store.Create(ctx, sessionID, "first objective"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddGuidance(ctx, sessionID, "first-only guidance"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Edit(ctx, sessionID, "edited objective"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.PendingGuidance(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("guidance survived objective edit: %#v", pending)
 	}
 }

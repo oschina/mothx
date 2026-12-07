@@ -27,6 +27,7 @@ type ESMControlRequest struct {
 type ESMSnapshot struct {
 	SessionID        string                `json:"sessionId"`
 	ESMID            string                `json:"esmId,omitempty"`
+	Revision         int64                 `json:"revision,omitempty"`
 	Status           string                `json:"status"`
 	Phase            string                `json:"phase,omitempty"`
 	Objective        string                `json:"objective,omitempty"`
@@ -59,7 +60,7 @@ func esmSnapshot(obj *esm.Objective) *ESMSnapshot {
 		return &ESMSnapshot{Status: "none"}
 	}
 	return &ESMSnapshot{
-		SessionID: obj.SessionID, ESMID: obj.ESMID, Status: string(obj.Status), Phase: string(obj.Phase),
+		SessionID: obj.SessionID, ESMID: obj.ESMID, Revision: obj.Revision, Status: string(obj.Status), Phase: string(obj.Phase),
 		Objective: obj.Objective, TokensUsed: obj.TokensUsed, TimeUsedMS: obj.TimeUsedMS,
 		BlockedCount: obj.BlockedCount, BlockedReason: obj.BlockedReason, CompletionReason: obj.CompletionReason,
 		CompletionReview: obj.CompletionReview, ProgressSummary: obj.ProgressSummary, RemainingWork: append([]string(nil), obj.RemainingWork...),

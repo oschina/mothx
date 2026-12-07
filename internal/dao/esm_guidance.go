@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/uptrace/bun"
 )
@@ -41,6 +42,14 @@ func (d *ESMGuidanceDAO) Consume(ctx context.Context, executor bun.IDB, sessionI
 	_, err := executor.NewUpdate().Model((*ESMGuidanceRecord)(nil)).
 		Set("status = ?", "consumed").Set("consumed_at = ?", consumedAt).
 		Where("id = ? AND session_id = ? AND status = ?", id, sessionID, "pending").Exec(ctx)
+	return err
+}
+
+func (d *ESMGuidanceDAO) DeleteBySession(ctx context.Context, executor bun.IDB, sessionID string) error {
+	if executor == nil {
+		return fmt.Errorf("esm guidance database executor is nil")
+	}
+	_, err := executor.NewDelete().Model((*ESMGuidanceRecord)(nil)).Where("session_id = ?", sessionID).Exec(ctx)
 	return err
 }
 
