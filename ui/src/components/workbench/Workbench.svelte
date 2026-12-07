@@ -510,7 +510,9 @@
             ondblclick={resetChangesWidth}
           ></div>
         {/if}
-        <ChangesPanel sessionId={changesSessionId} workDir={changesWorkDir} {mobile} width={changesWidth} onClose={() => (changesOpen = false)} />
+        {#key changesTargetKey}
+          <ChangesPanel sessionId={changesSessionId} workDir={changesWorkDir} {mobile} width={changesWidth} onClose={() => (changesOpen = false)} />
+        {/key}
       {/if}
       {#if filesOpen && filesTargetKey}
         {#if !mobile}
@@ -530,15 +532,17 @@
             ondblclick={resetFilesWidth}
           ></div>
         {/if}
-        <FilesPanel
-          sessionId={filesSessionId}
-          workDir={filesWorkDir}
-          {mobile}
-          width={filesWidth}
-          onClose={() => (filesOpen = false)}
-          terminalAvailable={terminalAvailable && Boolean(focusedSessionId)}
-          onOpenWebTerminal={handleOpenWebTerminal}
-        />
+        {#key filesTargetKey}
+          <FilesPanel
+            sessionId={filesSessionId}
+            workDir={filesWorkDir}
+            {mobile}
+            width={filesWidth}
+            onClose={() => (filesOpen = false)}
+            terminalAvailable={terminalAvailable && Boolean(focusedSessionId)}
+            onOpenWebTerminal={handleOpenWebTerminal}
+          />
+        {/key}
       {/if}
     </div>
 

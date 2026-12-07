@@ -3,6 +3,8 @@
   import { currentSession, sessions, setError, setNotice, clearBanners } from '../lib/stores.js';
   import { request, postJSON } from '../lib/api.js';
   import { t } from '../lib/preferences.js';
+  import { createRequestGate } from '../lib/request-gate.js';
+  import { clearSubmittedSkills, selectedSkillPayload, skillSelectionKey, toggleSkillSelection } from '../lib/skill-selection.js';
   import { Download, Package, Search, Star, X } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '@ui-sdk/svelte/button';
@@ -35,9 +37,11 @@
   let loading = false;
   let detailLoading = false;
   let actionLoading = false;
-  let selectedBatch = new Set();
+  let selectedBatch = new Map();
   let resultsRequest = 0;
   let detailRequest = 0;
+  const targetGate = createRequestGate();
+  const installedGate = createRequestGate();
 
   $: sessionID = selectedSession || '';
   $: selectedSessionInfo = $sessions.find((item) => item.id === sessionID) || null;
@@ -48,9 +52,10 @@
   $: detailDrawerOpen = detailLoading || Boolean(detail);
 
   onMount(async () => {
-    if (!selectedSession && $currentSession) selectedSession = $currentSession;
+    const initialSession = selectedSession || $currentSession || '';
+    if (!selectedSession && initialSession) selectedSession = initialSession;
     await loadMarkets();
-    await Promise.all([loadCategories(), loadInstalled(), loadTargets()]);
+    await Promise.all([loadCategories(), loadInstalled(initialSession), loadTargets(initialSession)]);
     await loadResults();
   });
 
@@ -73,18 +78,21 @@
     }
   }
 
-  function sessionParams(extra = {}) {
+  function sessionParams(extra = {}, id = selectedSession) {
     const params = new URLSearchParams(extra);
-    if (sessionID) params.set('sessionId', sessionID);
+    if (id) params.set('sessionId', id);
     return params;
   }
 
-  async function loadInstalled() {
+  async function loadInstalled(id = selectedSession) {
+    const token = installedGate.begin('installed');
+    const stillCurrent = () => installedGate.isCurrent('installed', token) && selectedSession === id;
     try {
-      const data = await request(`/api/skillhub/installed?${sessionParams()}`);
+      const data = await request(`/api/skillhub/installed?${sessionParams({}, id)}`);
+      if (!stillCurrent()) return;
       activeSkills = data?.session?.activeSkills || [];
     } catch (err) {
-      setError(err);
+      if (stillCurrent()) setError(err);
     }
   }
 
@@ -102,25 +110,34 @@
     }
   }
 
-  async function loadTargets() {
+  async function loadTargets(id = selectedSession) {
+    const token = targetGate.begin('targets');
+    const stillCurrent = () => targetGate.isCurrent('targets', token) && selectedSession === id;
     targets = [];
     targetDir = '';
-    if (!sessionID) return;
+    if (!id) {
+      targetLoading = false;
+      return;
+    }
     targetLoading = true;
     try {
-      const data = await request(`/api/skillhub/targets?${sessionParams()}`);
+      const data = await request(`/api/skillhub/targets?${sessionParams({}, id)}`);
+      if (!stillCurrent()) return;
       targets = data?.targets || [];
     } catch (err) {
-      setError(err);
+      if (stillCurrent()) setError(err);
     } finally {
-      targetLoading = false;
+      if (stillCurrent()) targetLoading = false;
     }
   }
 
   function selectSession(id) {
     selectedSession = id;
-    loadTargets();
-    loadInstalled();
+    activeSkills = [];
+    // Use the just-selected id directly: the reactive sessionID may not have
+    // propagated yet, and the previous session's request must not win.
+    loadTargets(id);
+    loadInstalled(id);
   }
 
   async function loadResults() {
@@ -260,8 +277,23 @@
     loading = true; clearBanners();
     try { const data = await request(`/api/skillhub/showcase/${encodeURIComponent(kind)}?${sessionParams({ market })}`); items = data?.items || []; total = Number(data?.total || items.length); selected = null; detail = null; } catch (err) { setError(err); } finally { loading = false; }
   }
-  function toggleBatch(item) { const next = new Set(selectedBatch); const key = `${item.market}:${item.id}`; if (next.has(key)) next.delete(key); else next.add(key); selectedBatch = next; }
-  async function installBatch() { const chosen = items.filter((item) => selectedBatch.has(`${item.market}:${item.id}`)); if (!chosen.length || !sessionID || !targetDir) return; actionLoading = true; try { await postJSON('/api/skillhub/skillset', { skills: chosen.map((item) => ({ market: item.market, id: item.id, version: item.version || '', scope, targetDir })), sessionId: sessionID, targetDir, scope }); selectedBatch = new Set(); setNotice($t('skills.batchInstalled')); await loadResults(); } catch (err) { setError(err); } finally { actionLoading = false; } }
+  function toggleBatch(item) { selectedBatch = toggleSkillSelection(selectedBatch, item); }
+  async function installBatch() {
+    const submittedKeys = [...selectedBatch.keys()];
+    const skills = selectedSkillPayload(selectedBatch);
+    if (!skills.length || !sessionID || !targetDir) return;
+    actionLoading = true;
+    try {
+      await postJSON('/api/skillhub/skillset', { skills: skills.map((skill) => ({ ...skill, scope, targetDir })), sessionId: sessionID, targetDir, scope });
+      selectedBatch = clearSubmittedSkills(selectedBatch, submittedKeys);
+      setNotice($t('skills.batchInstalled'));
+      await loadResults();
+    } catch (err) {
+      setError(err);
+    } finally {
+      actionLoading = false;
+    }
+  }
   async function loadFileContent(file) { if (!detail || !file?.path) return; try { const data = await request(`/api/skillhub/content/${encodeURIComponent(detail.market)}/${encodeURIComponent(detail.id)}?${sessionParams({ path: file.path, version: detail.version || '' })}`); file.content = data?.content || ''; detail = { ...detail }; } catch (err) { setError(err); } }
   async function install(activate = false, overwrite = false) {
     if (!detail) return;
@@ -493,7 +525,7 @@
             <label class="skill-market-check" title={$t('skills.selectForBatch')}>
               <input
                 type="checkbox"
-                checked={selectedBatch.has(`${item.market}:${item.id}`)}
+                checked={selectedBatch.has(skillSelectionKey(item))}
                 on:change={() => toggleBatch(item)}
                 aria-label={`${$t('skills.selectForBatch')}: ${item.displayName || item.name || item.slug || item.id}`}
               />

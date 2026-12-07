@@ -18,6 +18,7 @@
   } from '../lib/knowledge-base.js';
   import { postJSON } from '../lib/api.js';
   import { setError, setNotice } from '../lib/stores.js';
+  import { createRequestGate } from '../lib/request-gate.js';
   import { t } from '../lib/preferences.js';
   import DirBrowser from '../components/DirBrowser.svelte';
   import { Brain } from '@lucide/svelte';
@@ -38,6 +39,14 @@
   let runs = [];
   let sources = [];
   let panelBusy = false;
+  let queryBusy = false;
+  let queryError = '';
+  // Query and panel responses belong to the editor instance that started
+  // them. Opening another knowledge base (or reopening the same one) bumps the
+  // generation so older responses, errors, and busy flags are dropped.
+  const queryGate = createRequestGate();
+  const panelGate = createRequestGate();
+  const editorGate = createRequestGate();
 
   const PHASE_KEYS = {
     scanning: 'knowledge.phase.scanning',
@@ -89,13 +98,32 @@
   });
 
   function openEditor(view) {
+    editorGate.begin('editor');
+    queryGate.begin('query');
+    panelGate.begin('panels');
     editing = view ? { ...view.knowledgeBase, ignoreGlobs: [...(view.knowledgeBase.ignoreGlobs || [])] } : defaultKnowledgeBase();
     query = '';
     queryResult = null;
+    queryError = '';
+    queryBusy = false;
     runs = [];
     sources = [];
+    panelBusy = false;
     panel = 'runs';
     if (editing.id) loadPanels(editing.id);
+  }
+
+  function closeEditor() {
+    // Invalidate an in-flight save together with any query/panel request before
+    // the editor closes.
+    editorGate.begin('editor');
+    queryGate.begin('query');
+    panelGate.begin('panels');
+    editing = null;
+    queryResult = null;
+    queryError = '';
+    queryBusy = false;
+    panelBusy = false;
   }
 
   // loadPanels refreshes the run-history and source-provenance projections for
@@ -103,19 +131,21 @@
   // file contents.
   async function loadPanels(id) {
     if (!id) return;
+    const token = panelGate.begin('panels');
+    const stillCurrent = () => editing?.id === id && panelGate.isCurrent('panels', token);
     panelBusy = true;
     try {
       const [nextRuns, nextSources] = await Promise.all([
         listKnowledgeBaseRuns(id, 20),
         listKnowledgeBaseSources(id)
       ]);
-      if (editing?.id !== id) return;
+      if (!stillCurrent()) return;
       runs = nextRuns.filter(Boolean);
       sources = nextSources.filter(Boolean);
     } catch (err) {
-      setError(err);
+      if (stillCurrent()) setError(err);
     } finally {
-      panelBusy = false;
+      if (stillCurrent()) panelBusy = false;
     }
   }
 
@@ -133,7 +163,7 @@
   }
 
   async function clearIndex() {
-    if (!editing?.id || busy) return;
+    if (!editing?.id || busy || queryBusy) return;
     if (!confirm($t('knowledge.clearConfirm', { name: editing.name }))) return;
     const id = editing.id;
     busy = `clear:${id}`;
@@ -188,7 +218,9 @@
   }
 
   async function save() {
-    if (!editing || busy) return;
+    if (!editing || busy || queryBusy) return;
+    const editorToken = editorGate.current('editor') || editorGate.begin('editor');
+    const stillCurrent = () => editorGate.isCurrent('editor', editorToken);
     const payload = knowledgeBasePayload(editing);
     const errors = validateKnowledgeBase(payload);
     if (errors.length > 0) {
@@ -205,10 +237,13 @@
         await createKnowledgeBase(payload);
         setNotice($t('knowledge.created', { name: payload.name }));
       }
-      editing = null;
+      // Only the editor instance that started this save may be closed. If the
+      // user opened another editor (even the same knowledge base again) while
+      // the request was in flight, keep its unsaved edits intact.
+      if (stillCurrent()) closeEditor();
       await load();
     } catch (err) {
-      setError(err);
+      if (stillCurrent()) setError(err);
     } finally {
       busy = '';
     }
@@ -237,7 +272,7 @@
     busy = `delete:${base.id}`;
     try {
       await deleteKnowledgeBase(base.id);
-      if (editing?.id === base.id) editing = null;
+      if (editing?.id === base.id) closeEditor();
       setNotice($t('knowledge.deleted', { name: base.name }));
       await load();
     } catch (err) {
@@ -248,14 +283,23 @@
   }
 
   async function runQuery() {
-    if (!editing?.id || !query.trim() || busy) return;
-    busy = `query:${editing.id}`;
+    if (!editing?.id || !query.trim() || busy || queryBusy) return;
+    const id = editing.id;
+    const token = queryGate.begin('query');
+    const stillCurrent = () => editing?.id === id && queryGate.isCurrent('query', token);
+    queryBusy = true;
+    queryResult = null;
+    queryError = '';
     try {
-      queryResult = (await queryKnowledgeBase(editing.id, query.trim(), 8))?.query || null;
+      const result = (await queryKnowledgeBase(id, query.trim(), 8))?.query || null;
+      if (!stillCurrent()) return;
+      queryResult = result;
     } catch (err) {
+      if (!stillCurrent()) return;
+      queryError = err?.message || String(err);
       setError(err);
     } finally {
-      busy = '';
+      if (stillCurrent()) queryBusy = false;
     }
   }
 </script>
@@ -379,10 +423,10 @@
             </div>
 
             <div class="knowledge-actions">
-              <Button disabled={busy === 'save'} onclick={save}>
+              <Button disabled={busy === 'save' || queryBusy} onclick={save}>
                 {$t('knowledge.save')}
               </Button>
-              <Button data-variant="outline" onclick={() => (editing = null)}>
+              <Button data-variant="outline" onclick={closeEditor}>
                 {$t('knowledge.cancel')}
               </Button>
             </div>
@@ -400,7 +444,7 @@
                       class="knowledge-tabs-action"
                       data-size="sm"
                       data-variant="outline"
-                      disabled={panelBusy || busy === `clear:${editing.id}`}
+                      disabled={panelBusy || busy === `clear:${editing.id}` || queryBusy}
                       onclick={clearIndex}
                     >
                       {$t('knowledge.clearIndex')}
@@ -449,10 +493,14 @@
                       <span>{$t('knowledge.query')}</span>
                       <input bind:value={query} placeholder={$t('knowledge.queryPlaceholder')} />
                     </label>
-                    <Button type="submit" data-variant="outline" disabled={!query.trim() || busy === `query:${editing.id}`}>
+                    <Button type="submit" data-variant="outline" disabled={!query.trim() || busy || queryBusy}>
                       {$t('knowledge.query')}
                     </Button>
                   </form>
+
+                  {#if queryError}
+                    <p class="empty run-error" role="alert">{queryError}</p>
+                  {/if}
 
                   {#if queryResult}
                     <div class="knowledge-results">

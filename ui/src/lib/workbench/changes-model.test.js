@@ -4,6 +4,7 @@ import {
   buildChangeMarks,
   changeCount,
   changeSections,
+  changeSectionsForScope,
   classifyDiffLine,
   renderDiffLines,
   splitPath,
@@ -33,6 +34,22 @@ test('changeSections groups staged, unstaged, and untracked files', () => {
   assert.deepEqual(sections.staged.files.map((f) => f.path), ['a.go', 'gone.go']);
   assert.deepEqual(sections.unstaged.files.map((f) => f.path), ['a.go']);
   assert.deepEqual(sections.untracked.files.map((f) => f.path), ['new.txt']);
+});
+
+test('working scope shows unstaged and untracked files without staged files', () => {
+  const payload = {
+    repo: true,
+    files: [
+      { path: 'staged.go', status: 'M', staged: true },
+      { path: 'working.go', status: 'M', staged: false },
+      { path: 'new.txt', status: '?' }
+    ]
+  };
+  const sections = changeSections(payload);
+  assert.deepEqual(changeSectionsForScope(sections, 'working').map((section) => section.label), ['unstaged', 'untracked']);
+  assert.deepEqual(changeSectionsForScope(sections, 'working').flatMap((section) => section.files.map((file) => file.path)), ['working.go', 'new.txt']);
+  assert.deepEqual(changeSectionsForScope(sections, 'staged').map((section) => section.label), ['staged']);
+  assert.equal(changeSectionsForScope(sections, 'all').flatMap((section) => section.files).length, 3);
 });
 
 test('changeCount is zero for non-repositories and missing payloads', () => {

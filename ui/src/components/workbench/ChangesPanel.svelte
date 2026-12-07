@@ -6,8 +6,9 @@
   import { request } from '../../lib/api.js';
   import { isSessionRuntimeBusy, sessionRunStates } from '../../lib/session-runs.js';
   import { t } from '../../lib/preferences.js';
+  import { createRequestGate } from '../../lib/request-gate.js';
   import RailPanel from './RailPanel.svelte';
-  import { changeCount, changeSections, renderDiffLines, splitPath, statusName } from '../../lib/workbench/changes-model.js';
+  import { changeCount, changeSections, changeSectionsForScope, renderDiffLines, splitPath, statusName } from '../../lib/workbench/changes-model.js';
 
   export let sessionId = '';
   export let workDir = '';
@@ -23,6 +24,10 @@
   let diff = null;
   let diffLoading = false;
   let diffError = '';
+  // Responses belong to the target/file generation that started them. A
+  // target switch resets the visible projection immediately, and a slow list
+  // or diff response from the previous target/file is dropped.
+  const requestGate = createRequestGate();
 
   $: state = sessionId ? $sessionRunStates?.[sessionId] : null;
   $: running = isSessionRuntimeBusy(state?.runtime);
@@ -30,28 +35,31 @@
     ? `sessionId=${encodeURIComponent(sessionId)}`
     : `path=${encodeURIComponent(workDir || '')}`;
   $: sections = changeSections(payload);
-  $: visibleSections = computeSections(sections, scope);
+  $: visibleSections = changeSectionsForScope(sections, scope);
   $: totalChanges = changeCount(payload);
-
-  function computeSections(sectionsValue, scopeValue) {
-    const order = scopeValue === 'staged'
-      ? [sectionsValue.staged]
-      : scopeValue === 'unstaged'
-        ? [sectionsValue.unstaged, sectionsValue.untracked]
-        : [sectionsValue.staged, sectionsValue.unstaged, sectionsValue.untracked];
-    return order.filter((section) => section.files.length > 0);
-  }
+  $: scopeCounts = {
+    all: totalChanges,
+    staged: changeSectionsForScope(sections, 'staged').reduce((count, section) => count + section.files.length, 0),
+    working: changeSectionsForScope(sections, 'working').reduce((count, section) => count + section.files.length, 0)
+  };
 
   async function refresh() {
     if (!sessionId && !workDir) {
       payload = null;
       error = '';
+      loading = false;
       return;
     }
+    const targetToken = requestGate.current('target') || requestGate.begin('target');
+    const refreshToken = requestGate.begin('refresh');
+    const stillCurrent = () => requestGate.isCurrent('target', targetToken)
+      && requestGate.isCurrent('refresh', refreshToken);
     loading = true;
     error = '';
     try {
-      payload = await request(`/api/git/changes?${queryKey}`);
+      const next = await request(`/api/git/changes?${queryKey}`);
+      if (!stillCurrent()) return;
+      payload = next;
       if (selected && payload?.repo) {
         const stillThere = (payload.files || []).some(
           (file) => file.path === selected.path && file.staged === selected.staged
@@ -59,14 +67,19 @@
         if (!stillThere) closeDiff();
       }
     } catch (err) {
+      if (!stillCurrent()) return;
       payload = null;
       error = err?.message || String(err);
     } finally {
-      loading = false;
+      if (stillCurrent()) loading = false;
     }
   }
 
   async function openDiff(file) {
+    const targetToken = requestGate.current('target') || requestGate.begin('target');
+    const diffToken = requestGate.begin('diff');
+    const stillCurrent = () => requestGate.isCurrent('target', targetToken)
+      && requestGate.isCurrent('diff', diffToken);
     selected = file;
     diff = null;
     diffError = '';
@@ -76,37 +89,51 @@
       params.set('file', file.path);
       if (file.status === '?') params.set('untracked', '1');
       else if (file.staged) params.set('staged', '1');
-      diff = await request(`/api/git/diff?${params.toString()}`);
+      const next = await request(`/api/git/diff?${params.toString()}`);
+      if (!stillCurrent()) return;
+      diff = next;
     } catch (err) {
+      if (!stillCurrent()) return;
       diff = null;
       diffError = err?.message || String(err);
     } finally {
-      diffLoading = false;
+      if (stillCurrent()) diffLoading = false;
     }
   }
 
   function closeDiff() {
+    requestGate.begin('diff');
     selected = null;
     diff = null;
     diffError = '';
-  }
-
-  function scopeCount(scopeValue) {
-    if (scopeValue === 'all') return totalChanges;
-    if (scopeValue === 'staged') return sections.staged.files.length;
-    return sections.unstaged.files.length + sections.untracked.files.length;
+    diffLoading = false;
   }
 
   // Re-read when the resolved target changes and when a run reaches its
   // terminal state, mirroring how the plan panel follows the session runtime.
   let lastRefreshKey = '';
   let wasRunning = false;
-  $: if (lastRefreshKey !== queryKey || (wasRunning && !running)) {
+  $: if (lastRefreshKey !== queryKey) {
     lastRefreshKey = queryKey;
+    requestGate.begin('target');
+    requestGate.begin('refresh');
+    requestGate.begin('diff');
+    payload = null;
+    loading = false;
+    error = '';
+    selected = null;
+    diff = null;
+    diffError = '';
+    diffLoading = false;
+    scope = 'all';
     wasRunning = running;
     refresh();
+  } else if (wasRunning && !running) {
+    wasRunning = running;
+    refresh();
+  } else {
+    wasRunning = running;
   }
-  $: wasRunning = running;
 </script>
 
 <RailPanel titleKey="workbench.changes" ariaLabelKey="workbench.changes" {width} {mobile} onClose={onClose}>
@@ -152,7 +179,7 @@
       {#each ['all', 'staged', 'working'] as mode (mode)}
         <button type="button" class:active={scope === mode} aria-pressed={scope === mode} onclick={() => (scope = mode)}>
           {mode === 'all' ? $t('workbench.changes.scopeAll') : mode === 'staged' ? $t('workbench.changes.staged') : $t('workbench.changes.scopeWorking')}
-          <em>{scopeCount(mode)}</em>
+          <em>{scopeCounts[mode]}</em>
         </button>
       {/each}
     </div>

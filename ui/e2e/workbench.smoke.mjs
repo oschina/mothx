@@ -165,11 +165,17 @@ const server = createServer((req, res) => {
     });
   }
   if (url.pathname === '/api/git/diff') {
-    return json(res, 200, {
-      diff: 'diff --git a/internal/serve/run.go b/internal/serve/run.go\nindex 1111111..2222222 100644\n--- a/internal/serve/run.go\n+++ b/internal/serve/run.go\n@@ -1,2 +1,3 @@\n context line\n-removed line\n+added line\n',
+    const file = url.searchParams.get('file') || 'internal/serve/run.go';
+    const payload = {
+      diff: `diff --git a/${file} b/${file}\nindex 1111111..2222222 100644\n--- a/${file}\n+++ b/${file}\n@@ -1,2 +1,3 @@\n context line\n-removed line\n+added line for ${file}\n`,
       truncated: false,
       binary: false
-    });
+    };
+    // The first file is intentionally slow so the smoke test can prove that a
+    // closed/backtracked diff cannot overwrite the file opened afterwards.
+    if (file === 'ui/src/style.css') setTimeout(() => json(res, 200, payload), 350);
+    else json(res, 200, payload);
+    return;
   }
   if (url.pathname === '/api/files/list') {
     const dir = url.searchParams.get('dir') || '';
@@ -716,10 +722,35 @@ try {
   const changesLayout = await evaluate(cdp, `(() => { const panel = document.querySelector('.wb-rail').getBoundingClientRect(); const panes = document.querySelector('.wb-panes').getBoundingClientRect(); return { width: panel.width, left: panel.left, panesRight: panes.right }; })()`);
   assert.ok(changesLayout.width >= 280, `changes dock must keep a readable width (${changesLayout.width}px)`);
   assert.ok(changesLayout.left >= changesLayout.panesRight - 1, 'changes dock must sit beside the pane area, not overlay it on desktop');
+  // The "working" scope counts and lists only unstaged + untracked files; the
+  // staged file must not leak in through the all-scope fallback.
+  await evaluate(cdp, `document.querySelectorAll('.wb-changes-scope button')[2].click()`);
+  await waitFor(cdp, `document.querySelectorAll('.wb-changes-file').length === 2`);
+  assert.equal(await evaluate(cdp, `document.querySelectorAll('.wb-changes-section').length`), 2, 'working scope hides the staged section');
+  const workingScope = await evaluate(cdp, `(() => { const button = document.querySelectorAll('.wb-changes-scope button')[2]; return { label: button.textContent, count: button.querySelector('em')?.textContent }; })()`);
+  assert.equal(workingScope.count, '2', `working scope count matches its list (${JSON.stringify(workingScope)})`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.wb-rail').textContent.includes('internal/serve/run.go')`), false, 'working scope excludes staged files');
+  await evaluate(cdp, `document.querySelectorAll('.wb-changes-scope button')[0].click()`);
+  await waitFor(cdp, `document.querySelectorAll('.wb-changes-file').length === 3`);
+
   await evaluate(cdp, `document.querySelector('.wb-changes-file').click()`);
   await waitFor(cdp, `document.querySelector('.wb-changes-diff .diff-added') !== null`);
   await waitFor(cdp, `document.querySelector('.wb-changes-diff .diff-removed') !== null`);
   await waitFor(cdp, `document.querySelector('.wb-changes-diff .diff-hunk') !== null`);
+  await evaluate(cdp, `document.querySelector('.wb-changes-back').click()`);
+  await waitFor(cdp, `document.querySelectorAll('.wb-changes-file').length === 3`);
+
+  // Open the slow diff, close it, then immediately open another file. The
+  // first response must be discarded instead of replacing the second diff.
+  await evaluate(cdp, `(() => { const row = [...document.querySelectorAll('.wb-changes-file')].find((file) => file.textContent.includes('style.css')); row.click(); })()`);
+  await waitFor(cdp, `document.querySelector('.wb-changes-back') !== null`);
+  await evaluate(cdp, `document.querySelector('.wb-changes-back').click()`);
+  await waitFor(cdp, `document.querySelectorAll('.wb-changes-file').length === 3`);
+  await evaluate(cdp, `(() => { const row = [...document.querySelectorAll('.wb-changes-file')].find((file) => file.textContent.includes('notes.txt')); row.click(); })()`);
+  await waitFor(cdp, `document.querySelector('.wb-changes-diff-path')?.textContent.includes('notes.txt') === true`);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(await evaluate(cdp, `document.querySelector('.wb-changes-diff-path')?.textContent.includes('notes.txt')`), true, 'slow closed diff must not replace the current file');
+  assert.equal(await evaluate(cdp, `(document.querySelector('.wb-changes-diff')?.textContent || '').includes('notes.txt')`), true, 'diff body belongs to the current file');
   await evaluate(cdp, `document.querySelector('.wb-changes-back').click()`);
   await waitFor(cdp, `document.querySelectorAll('.wb-changes-file').length === 3`);
   await evaluate(cdp, `document.querySelector('.wb-rail-close').click()`);

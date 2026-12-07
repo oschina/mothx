@@ -9,6 +9,7 @@
   import RailPanel from './RailPanel.svelte';
   import { isSessionRuntimeBusy, sessionRunStates } from '../../lib/session-runs.js';
   import { t } from '../../lib/preferences.js';
+  import { createRequestGate } from '../../lib/request-gate.js';
   import { buildChangeMarks } from '../../lib/workbench/changes-model.js';
   import { statusName } from '../../lib/workbench/changes-model.js';
   import {
@@ -46,6 +47,10 @@
   let menuOpen = false;
   let preview = null;
   let refreshTimer = 0;
+  // Every list/preview/refresh request carries a generation captured before it
+  // was sent. Results from a previous target (or a closed/superseded preview)
+  // are dropped instead of overwriting current state.
+  const requestGate = createRequestGate();
 
   $: state = sessionId ? $sessionRunStates?.[sessionId] : null;
   $: running = isSessionRuntimeBusy(state?.runtime);
@@ -92,28 +97,38 @@
     }
   }
 
-  async function ensureLoaded(dirRel) {
+  async function ensureLoaded(dirRel, stillWanted = null) {
+    const targetToken = requestGate.current('target') || requestGate.begin('target');
+    const isCurrent = () => requestGate.isCurrent('target', targetToken)
+      && (!stillWanted || stillWanted());
     if (nodes[dirRel]?.loading || nodes[dirRel]?.entries) return nodes[dirRel];
     nodes = { ...nodes, [dirRel]: { ...(nodes[dirRel] || {}), loading: true, error: '' } };
     try {
       const params = dirRel ? `${queryKey}&dir=${encodeURIComponent(dirRel)}` : queryKey;
       const data = await request(`/api/files/list?${params}`);
+      if (!isCurrent()) return nodes[dirRel];
       nodes = {
         ...nodes,
         [dirRel]: { loading: false, entries: data?.entries || [], error: '', truncated: Boolean(data?.truncated) }
       };
       if (dirRel === '') rootName = baseName((data?.root || '').replace(/\/+$/, '')) || data?.root || '';
     } catch (err) {
+      if (!isCurrent()) return nodes[dirRel];
       nodes = { ...nodes, [dirRel]: { loading: false, entries: [], error: err?.message || String(err) } };
     }
     return nodes[dirRel];
   }
 
   async function refresh() {
+    const targetToken = requestGate.current('target') || requestGate.begin('target');
+    const refreshToken = requestGate.begin('refresh');
+    const stillCurrent = () => requestGate.isCurrent('target', targetToken)
+      && requestGate.isCurrent('refresh', refreshToken);
     if (!sessionId && !workDir) {
       nodes = {};
       marks = { byFile: new Map(), dirs: new Set() };
       preview = null;
+      loadingRoot = false;
       return;
     }
     loadingRoot = true;
@@ -125,31 +140,40 @@
         if (!reload.has(key)) next[key] = nodes[key];
       }
       nodes = next;
-      await ensureLoaded('');
+      await ensureLoaded('', stillCurrent);
+      if (!stillCurrent()) return;
       if (nodes['']?.error) treeError = nodes[''].error;
       const pending = [...reload].filter((key) => key !== '' && !(nodes[key]?.entries?.length));
       for (const key of pending) {
-        if (expanded.includes(key)) await ensureLoaded(key);
+        if (expanded.includes(key)) await ensureLoaded(key, stillCurrent);
+        if (!stillCurrent()) return;
       }
       const changes = await request(`/api/git/changes?${queryKey}`).catch(() => null);
+      if (!stillCurrent()) return;
       marks = buildChangeMarks(changes?.files);
     } finally {
-      loadingRoot = false;
+      if (stillCurrent()) loadingRoot = false;
     }
   }
 
   async function openPreview(file) {
+    const targetToken = requestGate.current('target') || requestGate.begin('target');
+    const previewToken = requestGate.begin('preview');
     preview = { rel: file.path, loading: true };
     try {
       const params = `${queryKey}&file=${encodeURIComponent(file.path)}`;
       const data = await request(`/api/files/content?${params}`);
+      if (!requestGate.isCurrent('target', targetToken) || !requestGate.isCurrent('preview', previewToken)) return;
       preview = { rel: file.path, loading: false, ...data };
     } catch (err) {
+      if (!requestGate.isCurrent('target', targetToken) || !requestGate.isCurrent('preview', previewToken)) return;
       preview = { rel: file.path, loading: false, error: err?.message || String(err) };
     }
   }
 
   function closePreview() {
+    // Invalidate a content request that has not landed yet.
+    requestGate.begin('preview');
     preview = null;
   }
 
@@ -220,9 +244,16 @@
     const targetChanged = lastRefreshKey !== `${queryKey}`;
     lastRefreshKey = `${queryKey}`;
     if (targetChanged) {
+      // A new target invalidates every request started for the old one. The
+      // Workbench also remounts this panel per target, so old promises can
+      // never write into the replacement panel's state.
+      requestGate.begin('target');
+      requestGate.begin('preview');
+      requestGate.begin('refresh');
       nodes = {};
       preview = null;
       treeError = '';
+      loadingRoot = false;
       expanded = readExpanded(storage(), targetRoot);
     }
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -240,29 +271,31 @@
 {#snippet fileRows(items)}
   {#each items as item (item.value)}
     <TreeItem value={item.value} branch={item.branch}>
-      <TreeItemLabel
-        class={`wb-files-row${item.dir ? ' wb-files-dir' : ''}`}
-        oncontextmenu={(event) => openMenu(event, item.value, item.dir)}
-      >
-        {#if item.dir}
-          <TreeItemIndicator><ChevronRight size={12} aria-hidden="true" /></TreeItemIndicator>
-        {:else}
-          <span class="wb-files-caret placeholder" aria-hidden="true"></span>
-        {/if}
-        <span class="wb-files-name">{item.label}</span>
-        {#if item.dir && nodes[item.value]?.loading}
-          <span class="wb-files-meta loading">…</span>
-        {:else if !item.dir}
-          <span class="wb-files-meta">{formatSize(item.size)}</span>
-        {/if}
-        {#if item.dir && marks.dirs.has(item.value)}
-          <span class="wb-files-dir-mark" aria-hidden="true" title={$t('workbench.files.hasChanges')}></span>
-        {:else if marks.byFile.get(item.value)}
-          <span class={`wb-files-status status-${statusName(marks.byFile.get(item.value))}`}>{marks.byFile.get(item.value)}</span>
-        {/if}
-        <button type="button" class="wb-files-openin" onclick={(event) => openMenu(event, item.value, item.dir)} title={$t('workbench.files.openIn')} aria-label={$t('workbench.files.openIn')}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-        </button>
+      <TreeItemLabel>
+        <span
+          class={`wb-files-row${item.dir ? ' wb-files-dir' : ''}`}
+          oncontextmenu={(event) => openMenu(event, item.value, item.dir)}
+        >
+          {#if item.dir}
+            <TreeItemIndicator><ChevronRight size={12} aria-hidden="true" /></TreeItemIndicator>
+          {:else}
+            <span class="wb-files-caret placeholder" aria-hidden="true"></span>
+          {/if}
+          <span class="wb-files-name">{item.label}</span>
+          {#if item.dir && nodes[item.value]?.loading}
+            <span class="wb-files-meta loading">…</span>
+          {:else if !item.dir}
+            <span class="wb-files-meta">{formatSize(item.size)}</span>
+          {/if}
+          {#if item.dir && marks.dirs.has(item.value)}
+            <span class="wb-files-dir-mark" aria-hidden="true" title={$t('workbench.files.hasChanges')}></span>
+          {:else if marks.byFile.get(item.value)}
+            <span class={`wb-files-status status-${statusName(marks.byFile.get(item.value))}`}>{marks.byFile.get(item.value)}</span>
+          {/if}
+          <button type="button" class="wb-files-openin" onclick={(event) => openMenu(event, item.value, item.dir)} title={$t('workbench.files.openIn')} aria-label={$t('workbench.files.openIn')}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+          </button>
+        </span>
       </TreeItemLabel>
       {#if item.children}
         <TreeGroup>{@render fileRows(item.children)}</TreeGroup>
@@ -322,17 +355,19 @@
       {:else if nodes[''] && treeItems.length === 0}
         <p class="wb-files-note">{$t('workbench.files.empty')}</p>
       {/if}
-      <Tree
-        class="wb-files-tree"
-        aria-label={$t('workbench.files')}
-        mode="none"
-        bind:expanded
-        onExpandedChange={handleExpandedChange}
-        loadChildren={(value) => ensureLoaded(value)}
-        onAction={handleTreeAction}
-      >
-        {@render fileRows(treeItems)}
-      </Tree>
+      <div class="wb-files-tree-scope">
+        <Tree
+          class="wb-files-tree"
+          aria-label={$t('workbench.files')}
+          mode="none"
+          bind:expanded
+          onExpandedChange={handleExpandedChange}
+          loadChildren={(value) => ensureLoaded(value)}
+          onAction={handleTreeAction}
+        >
+          {@render fileRows(treeItems)}
+        </Tree>
+      </div>
       {#if nodes['']?.truncated}
         <p class="wb-files-note">{$t('workbench.files.truncated')}</p>
       {/if}
@@ -428,7 +463,8 @@
   .status-renamed, .status-copied { background: color-mix(in srgb, var(--moth-state-running) 12%, transparent); color: var(--moth-state-running); }
   .status-modified, .status-updated { background: color-mix(in srgb, #d97706 14%, transparent); color: #b45309; }
   .wb-files-openin {
-    display: none;
+    opacity: 0;
+    pointer-events: none;
     flex: 0 0 auto;
     width: 20px;
     height: 20px;
@@ -438,8 +474,13 @@
     background: transparent;
     color: var(--moth-text-muted);
     cursor: pointer;
+    transition: opacity var(--moth-motion-fast) ease;
   }
-  .wb-files-row:hover .wb-files-openin, .wb-files-preview-head .wb-files-openin { display: inline-flex; }
+  .wb-files-row:hover .wb-files-openin,
+  .wb-files-row:focus-within .wb-files-openin,
+  .wb-files-openin:focus-visible,
+  .wb-files-preview-head .wb-files-openin { opacity: 1; pointer-events: auto; }
+  .wb-files-openin:focus-visible { outline: 2px solid var(--moth-selection-indicator); outline-offset: -1px; }
   .wb-files-openin:hover { background: var(--moth-surface-active); color: var(--moth-text-primary); }
   .wb-files-preview-head {
     display: flex;
@@ -520,8 +561,9 @@
     text-align: left;
   }
   .wb-files-menu :global([data-slot="menu-item"][data-highlighted]) { background: var(--moth-surface-hover); }
-  .wb-files-tree { max-width: none; }
-  .wb-files-tree :global([data-slot="tree-label"]) {
+  .wb-files-tree-scope { max-width: none; }
+  .wb-files-tree-scope :global([data-slot="tree-label"]) {
+    display: block;
     min-height: 26px;
     padding-top: 0;
     padding-bottom: 0;
@@ -529,9 +571,11 @@
     color: var(--moth-text-primary);
     font-size: 11.5px;
   }
-  .wb-files-tree :global([data-slot="tree-label"] .wb-files-openin) { display: none; }
-  .wb-files-tree :global([data-slot="tree-label"]:hover .wb-files-openin) { display: inline-flex; }
-  .wb-files-tree :global([data-slot="tree-item"]:focus-visible > [data-slot="tree-label"]) {
+  .wb-files-tree-scope :global([data-slot="tree-item"]:focus-within .wb-files-openin) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .wb-files-tree-scope :global([data-slot="tree-item"]:focus-visible > [data-slot="tree-label"]) {
     outline: 2px solid var(--moth-selection-indicator);
     outline-offset: -2px;
   }

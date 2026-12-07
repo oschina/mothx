@@ -93,6 +93,7 @@
   import MCPConfigEditor from '../MCPConfigEditor.svelte';
   import DirBrowser from '../DirBrowser.svelte';
   import { language, t } from '../../lib/preferences.js';
+  import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
   import { safeAttachmentURL, validProviderRef } from '../../lib/attachments.js';
   import { canRetryError, errorDisplayMessage, normalizeErrorInfo, requiresRetryConfirmation } from '../../lib/run-error.js';
   import { route, navigate } from '../../lib/router.js';
@@ -598,12 +599,10 @@
   // The local completion covers the short interval before admission returns;
   // after that, Runtime's execution snapshot is the single source of truth.
   $: busy = isCompletionActive(selectedRunState) || isSessionRuntimeBusy(effectiveSessionRuntime);
-  $: commandTriggerItems = [...slashCommandItems(), ...esmCommandItems()].map((item) => ({
-    value: item.value,
-    label: item.value.replace(/^\//, ''),
-    insert: item.insert,
-    description: item.description
-  }));
+  // Read `$t` here explicitly: the command builders receive the current
+  // translator, so a language switch rebuilds every localized description
+  // immediately instead of keeping the old labels until the pane remounts.
+  $: commandTriggerItems = buildCommandTriggerItems($t);
   $: commandTriggers = [{ char: '/', boundary: 'start', type: 'command', items: commandTriggerItems, insert: (item) => item.insert }];
   $: commandEditor = composerTextarea ? textFieldAdapter(composerTextarea) : undefined;
 
@@ -749,39 +748,6 @@
     if (busy) return;
     prompt = text;
     sendPrompt();
-  }
-
-  function slashCommandItems() {
-    return [
-      { value: '/clear', insert: '/clear', description: $t('chat.command.clear') },
-      { value: '/mode [plan|agent|yolo|os]', insert: '/mode ', description: $t('chat.command.mode') },
-      { value: '/model [model_id]', insert: '/model ', description: $t('chat.command.model') },
-      { value: '/defaultModel <provider> <model> [project|global]', insert: '/defaultModel ', description: $t('chat.command.defaultModel') },
-      { value: '/models', insert: '/models', description: $t('chat.command.models') },
-      { value: '/sessions [ls|clear|del <id>]', insert: '/sessions ', description: $t('chat.command.sessions') },
-      { value: '/status', insert: '/status', description: $t('chat.command.status') },
-      { value: '/compact', insert: '/compact', description: $t('chat.command.compact') },
-      { value: '/delegate [on|off|status]', insert: '/delegate ', description: $t('chat.command.delegate') },
-      { value: '/alloweditpath [add <glob>|remove <glob>|clear]', insert: '/alloweditpath ', description: $t('chat.command.allowEditPath') },
-      { value: '/allowautoedit [on|off] [global]', insert: '/allowautoedit ', description: $t('chat.command.allowAutoEdit') },
-      { value: '/workflows [list|show <id>|cancel <id>]', insert: '/workflows ', description: $t('chat.command.workflows') },
-      { value: '/skill <name>', insert: '/skill ', description: $t('chat.command.skill') },
-      { value: '/skills', insert: '/skills', description: $t('chat.command.skills') },
-      { value: '/rule [force]', insert: '/rule ', description: $t('chat.command.rule') },
-      { value: '/esm [objective|edit|pause|resume|clear|guide]', insert: '/esm ', description: $t('chat.command.esm') },
-      { value: '/help', insert: '/help', description: $t('chat.command.help') }
-    ];
-  }
-
-  function esmCommandItems() {
-    return [
-      { value: '/esm <objective>', insert: '/esm ', description: $t('chat.command.esm') },
-      { value: '/esm edit <objective>', insert: '/esm edit ', description: $t('chat.command.esmEdit') },
-      { value: '/esm pause', insert: '/esm pause', description: $t('chat.command.esmPause') },
-      { value: '/esm resume', insert: '/esm resume', description: $t('chat.command.esmResume') },
-      { value: '/esm clear', insert: '/esm clear', description: $t('chat.command.esmClear') },
-      { value: '/esm guide <text>', insert: '/esm guide ', description: $t('chat.command.esmGuide') }
-    ];
   }
 
   function handlePromptInput() {

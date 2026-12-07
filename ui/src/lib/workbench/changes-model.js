@@ -43,6 +43,18 @@ export function changeCount(payload) {
   return Array.isArray(payload.files) ? payload.files.length : 0;
 }
 
+// Visible sections for the scope selector. The working scope is the combination
+// of unstaged and untracked files, so it must not fall through to the "all"
+// branch (which would also show staged files).
+export function changeSectionsForScope(sections, scope) {
+  const order = scope === 'staged'
+    ? [sections.staged]
+    : scope === 'working'
+      ? [sections.unstaged, sections.untracked]
+      : [sections.staged, sections.unstaged, sections.untracked];
+  return order.filter((section) => section.files.length > 0);
+}
+
 // splitPath mirrors thinkrail: render the directory dimmed before the file.
 export function splitPath(path) {
   const idx = path.lastIndexOf('/');
