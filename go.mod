@@ -14,7 +14,7 @@ require (
 	github.com/rivo/uniseg v0.4.7
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
-	github.com/startvibecoding/GoStreamingMarkdown v0.0.6
+	github.com/startvibecoding/GoStreamingMarkdown v0.1.7
 	github.com/startvibecoding/go-fd v0.0.7
 	github.com/startvibecoding/go-ripgrep v0.1.9
 	github.com/startvibecoding/vibe-browser v0.1.7

@@ -762,7 +762,22 @@ mothx acp --multi-agent
 
 ## 协议细节
 
-ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并遵循 ACP v1 schema。MothX 的业务扩展使用独立的 `mothx/*`、`_mothx/*` 方法和 `_meta` 扩展声明；标准 ACP 对象不会添加非扩展用途的自定义字段。
+ACP 使用 JSON-RPC 2.0 通过 stdio 进行通信，并在同一端点上同时支持 ACP v1 与 ACP v2 两套 schema。连接在 `initialize` 阶段协商协议版本：v1 客户端保持 v1 wire 契约不变，v2 客户端使用下文所述的 v2 契约。MothX 的业务扩展使用独立的 `mothx/*`、`_mothx/*` 方法和 `_meta` 扩展声明；标准 ACP 对象不会添加非扩展用途的自定义字段。
+
+### ACP v2 支持
+
+ACP v2 按连接协商（`protocolVersion: 2`），并且是增量支持：v1 仍是默认，现有客户端不受影响。
+
+- **初始化** 使用 v2 的 `capabilities`/`info` 结构；版本不支持时返回 `-32022` 及 `{requested, supported}`。
+- **Prompt 生命周期** 遵循 v2：`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告（插入后的失败使用 `error`）。审批/提问阻塞时报告 `requires_action`。
+- **`idempotencyKey`** 通过共享持久化提交存储生效：重试返回原始 `messageId`，不会重复插入。
+- **会话建立** 返回 v2 的 `configOptions`（`configId`）与 `availableCommands`（带 `type`）；`session/resume` 支持 `replayFrom: {"type":"start"}` 历史重放（含 `replay_complete` 与当前状态快照）。
+- **事件** 按连接翻译：工具调用由 `tool_call_update` 创建，工具内容以 `tool_call_content_chunk` 流式追加，计划使用 `plan_update`，Diff 使用结构化 `changes`，制品投影在 v2 上改为 `_mothx_artifact` 自定义更新。
+- **终端**：execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`），并通过 `ToolCallContent.terminal` 从工具调用引用。
+- **子代理** 在父会话使用标准 `subagent_update`（announce + 镜像 `state`），其内容事件投递到子会话的 `sessionId`。
+- **后台工作** 在 `state_update.background` 中报告：异步 bash job 作为 Agent 自有 terminal（`term_job_<id>`）、未完成的监督目标（ESM）作为合成 tool-call（`esm_<id>`），以及会话前台 idle 时仍在运行的子代理。运行中的续跑属前台工作，不列入。
+- **错误码**：会话不存在在各类会话请求上统一返回 `-32002` + `data.sessionId`；能力门控方法在未 advertise 对应能力时返回 `-32601`。
+- **取消** 在 `session/cancel` 与 `session/close` 时对待决审批/elicitation 发送 `$/cancel_request`；尚未插入用户消息的 prompt 以 `-32800` 结束。
 
 ### 方法
 
@@ -1611,11 +1626,23 @@ Source: https://mothx.net/zh/changelog.md
 
 ### ✨ 新功能
 
+- **`mothx acp` 现在在同一端点上同时支持 ACP v1 与 ACP v2。** 连接在 `initialize` 阶段协商协议版本：v1 客户端保持现有行为不变；v2 客户端获得 v2 握手结构（`capabilities`/`info`，版本不匹配返回 `-32022`）、v2 会话建立响应（`configId` 配置项、带 `type` 的斜杠命令）、v2 Prompt 生命周期（`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告，插入后的失败使用 `error`）、审批/提问阻塞时的 `requires_action` 状态、`session/cancel`/`session/close` 对待决决策发送 `$/cancel_request`、`session/resume` 支持 `replayFrom` 历史重放（含 `replay_complete` 与当前状态快照），以及 v2 工具调用/计划/Diff/配置/权限投影。v2 Prompt 支持 `idempotencyKey`，复用共享持久化提交存储，重试返回原始 `messageId` 而不是重复插入。MothX 制品投影在 v2 连接上改为 `_mothx_artifact` 自定义更新。工具内容以 `tool_call_content_chunk` 流式追加，execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`）并通过 `ToolCallContent.terminal` 引用，子代理在父会话使用标准 `subagent_update`，尚未插入用户消息的 prompt 在取消/关闭时以 `-32800` 结束。v2 下会话不存在返回 `-32002` + `data.sessionId`，带 `id: null` 的 `method` 消息以 `-32600` 拒绝，重放的用户消息复用 prompt 返回的 `messageId`。子代理的内容事件投递到其 announce 的子会话 `sessionId`，`state_update.background` 列出会话前台 idle 时仍在运行的子代理，以及投影为 Agent 自有 terminal 的异步 bash job。各类会话请求的会话不存在统一返回 `-32002` + `data.sessionId`，未完成的监督目标（ESM）以合成 `esm_<id>` tool-call 出现在后台列表，能力门控方法在未 advertise 对应能力时返回 `-32601`。内置 ACP v1/v2 schema fixture 与 wire 一致性测试固化两套编码。
+
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 
+### 🔧 改进
+
+- **`GoStreamingMarkdown` 升级至 v0.1.7**
+  - print 模式、本地 TUI 与 Channels 远程 TUI 的流式 Markdown 渲染器从 `v0.0.6` 升级到 `v0.1.7`。缩进的表格示例仍按代码原样显示，同段落中的 `\(...\)` 公式可跨行，公式内的 `\$` 会保留，全角中文标点旁的强调只作用于被标记文字、标点留在强调之外，结束代码围栏可以比开始围栏更长，强调中转义的星号按字面显示，列表续行中的多行公式保持整体，流式输出中以 `|` 开头的行会暂存为候选表头待下一行确认，反斜杠后的中文字符原样保留，窄屏按字符换行而不再溢出。`gsm.NewStream`/`gsm.Render` 签名不变，`nil` 主题仍为默认深色主题。
+
+- **`vibe-browser` 升级至 v0.1.7**
+  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。Browser 工具转发新的 `locators` 快照选项，所有 selector 字段都接受新的目标形式，内置 `vibe-browser` Skill 同步记录上游的引用/定位器工作流。
+
 ### 🐛 缺陷修复
 
+- **ESM 的生命周期、所有权与 steering 现在在 TUI 和 WebUI 中保持一致。** WebUI 为 worker/critic/audit/recovery 每个 Role 分别获取 canonical 执行租约，不再在不同 RunID 之间复用同一租约。ESM 目标新增稳定 revision，编辑或替换目标后会丢弃旧 Role 结果，避免用旧证据完成新目标；Role 状态写入由当前执行租约 fence。用量记账不再重复注入相同的 steering，guidance 不会跨越目标编辑或替换，ESM 完成与准入错误也不再被静默丢弃。
+- **TUI `/browser` 在已完成 Run 后不再报“session runtime lease was lost”。** 能力变更现在会先通过共享 mutation lease 重新预留空闲会话再持久化，因此上一次 Run 留下的 released execution lease tombstone 不再把这次变更当作延迟写入而拒绝。Runtime 的内存能力状态只在持久化成功后更新；该修复同样覆盖 ACP `session/set_config_option` 及其他 Runtime 能力开关。
 - **Moark `qwen4-35b-a3b` 不再发送不支持的 `reasoning_effort`。** 模型预设改为端点支持的 thinking-only 格式，首次请求即使用 thinking 开关，不再先返回 400 并额外重试一次后才落到相同行为。
 - **TUI 执行正确性与生命周期加固。** 系统发起的执行（`/systeminit`、`/compact`、ESM 自动续跑）统一经过共享 `SubmissionCoordinator` 与执行准入，不再直接调用 Agent，避免替换排队 Prompt 的事件流；Serve 与 channels 的 `/compact` 同样持有会话执行租约。回答最后一个待处理问题后会将 durable Run 从 `waiting_for_question` 恢复运行；编号严格解析，`1abc` 不再被当成选项 1；自定义输入选项进入真正的自由文本流程。批准工具不再静默取消排队 Prompt。以命令名开头的多行粘贴按普通 Prompt 提交，而不是执行命令。`/clear` 只清理 TUI 渲染：不取消 Run、不丢弃 Agent、不清空用量统计、不丢待提交附件与已启用技能。会话加载时的决策恢复由共享 Runtime 负责并依据持久化执行事实，打开会话不会误取消其他存活进程的待处理审批/问题；决策注册在 pending 记录持久化失败时回滚。`/reload` 与退出共用有界 shutdown（ESM 中止、Run 终态、打印队列排空）；shutdown 超时时绝不关闭数据库或在其上启动 reload 子进程。剪贴板图片读取异步执行并带超时，迟到结果按会话归属丢弃。后台 Run 回放通过 canonical EventStore 按 RunID 归属消息，不再使用转录长度启发式；Mailbox Wake 投影校验会话身份；编辑器 Up/Down 先在自动换行的视觉行间移动，再回退到输入历史。
 - **配置安全与对话框完善。** `/env` 对话框不再用空配置覆盖损坏或不可读的 `env.json`：加载失败禁止保存，并提供显式备份重建路径。`/cron enable|disable|run` 在更新失败时报错，不再显示成功。模型与环境对话框完成中英文翻译；过期的在线模型拉取结果按请求代次丢弃。
@@ -14434,7 +14461,8 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 |------|------|------|------|
 | `action` | string | ✓ | 要执行的动作。常用值：`open`、`navigate`、`back`、`forward`、`reload`、`snapshot`、`click`、`fill`、`type`、`press`、`select`、`get_text`、`get_html`、`get_value`、`screenshot`、`wait_for_selector`、`wait_for_text`、`wait_for_url`、`tab_new`、`tab_close`、`close`。 |
 | `url` | string | - | `open` / `navigate` 的目标 URL。 |
-| `selector` | string | - | CSS selector，或 `snapshot` 返回的 ref。 |
+| `selector` | string | - | 对应动作的元素目标：`snapshot` 返回的引用（`@3`）、普通 CSS（取第一个匹配）、严格 `loc=css:...`、`xpath=...`、`loc=href:...`，或 `loc=role:button[name="Save"]`。 |
+| `snapshot` 选项 | bool / integer | - | `interactive`、`compact`、`depth`、`urls` 与 `locators` 控制无障碍快照；`locators` 会在带引用的行后追加稳定的角色/名称定位器。 |
 | `value` / `text` / `key` | string | - | 对应动作的输入值、目标文本或按键。 |
 | `outputPath` | string | - | `screenshot` 输出的项目相对路径。 |
 | `format` / `quality` | string / integer | - | 截图编码（`png`、`jpeg`、`webp`）与质量。 |

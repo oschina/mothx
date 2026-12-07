@@ -15,6 +15,9 @@
 
 ### 🔧 Improvements
 
+- **GoStreamingMarkdown v0.1.7**
+  - Upgraded the streaming Markdown renderer from `v0.0.6` to `v0.1.7` for print mode, the local TUI, and the Channels remote TUI. Indented table examples stay literal code, `\(...\)` formulas may span lines, a `\$` inside a formula is preserved, emphasis next to full-width CJK punctuation keeps the punctuation outside the emphasis, a closing code fence may be longer than the opening one, escaped asterisks inside emphasis render literally, list continuations keep multi-line formulas, a streaming line starting with `|` is held as a candidate table header until the next line decides, a backslash before a CJK character is preserved, and narrow widths wrap by character instead of overflowing. `gsm.NewStream`/`gsm.Render` keep their signatures and `nil` still selects the default dark theme.
+
 - **vibe-browser v0.1.7**
   - Upgraded the browser automation SDK with live accessibility-snapshot refs (`@N` plus strict `loc=css:`, `xpath=`, `loc=href:`, and `loc=role:` targets), `snapshot locators=true` output for stable role/name locators, and serialized direct-mode SDK commands so concurrent callers cannot interleave a navigation with an action. The browser tool forwards the new `locators` snapshot option, every selector field accepts the new target forms, and the built-in `vibe-browser` Skill now documents the ref/locator workflow from upstream.
 
