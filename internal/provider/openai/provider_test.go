@@ -2770,9 +2770,48 @@ func TestResponsesHostedToolRegistryIsCodecScoped(t *testing.T) {
 	}
 }
 
+func TestStreamTerminalSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		name, stream, reason, text string
+		responses, truncated       bool
+	}{
+		{name: "chat partial tool", stream: `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"id","function":{"name":"run"}}]}}]}`, truncated: true},
+		{name: "refusal", stream: `data: {"choices":[{"delta":{"refusal":"declined"},"finish_reason":"stop"}]}`, reason: "stop", text: "declined"},
+		{name: "responses EOF", responses: true, truncated: true},
+		{name: "responses sentinel", responses: true, stream: "data: [DONE]", truncated: true},
+		{name: "filtered", responses: true, stream: `data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}`, reason: "content_filter"},
+		{name: "output limit", responses: true, stream: `data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`, reason: "length"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			adapter := newMockOpenAIProvider(t, []*provider.Model{{ID: "mock"}}, tc.stream+"\n\n", nil, nil)
+			adapter.SetUseResponsesAPI(tc.responses)
+			var done, truncated bool
+			var text string
+			for _, event := range chatAndCollect(t, adapter, provider.ChatParams{ModelID: "mock"}) {
+				switch event.Type {
+				case provider.StreamDone:
+					done = true
+					if event.StopReason != tc.reason {
+						t.Fatalf("stop reason %q", event.StopReason)
+					}
+				case provider.StreamError:
+					truncated = errors.Is(event.Error, io.ErrUnexpectedEOF)
+				case provider.StreamTextDelta:
+					text += event.TextDelta
+				case provider.StreamToolCall:
+					t.Fatal("unexpected tool call")
+				}
+			}
+			if done == tc.truncated || truncated != tc.truncated || text != tc.text {
+				t.Fatalf("done=%v truncated=%v text=%q", done, truncated, text)
+			}
+		})
+	}
+}
+
 func TestOpenAIResponsesAPIBackgroundFallsBackToSynchronousChat(t *testing.T) {
 	bodyCh := make(chan string, 1)
-	p := newMockOpenAIProvider(t, []*provider.Model{{ID: "responses-test"}}, "data: [DONE]\n", bodyCh, nil)
+	p := newMockOpenAIProvider(t, []*provider.Model{{ID: "responses-test"}}, `data: {"type":"response.completed","response":{"status":"completed"}}`+"\n\n", bodyCh, nil)
 	p.SetUseResponsesAPI(true)
 	p.SetResponsesConfig(config.ResponsesConfig{Background: config.BoolPtr(true)})
 

@@ -194,9 +194,10 @@ type anthropicCacheControl struct {
 }
 
 type anthropicContentBlock struct {
+	Data         string                  `json:"data,omitempty"`
 	Type         string                  `json:"type"`
 	Text         string                  `json:"text,omitempty"`
-	Thinking     string                  `json:"thinking,omitempty"`
+	Thinking     *string                 `json:"thinking,omitempty"`
 	Signature    string                  `json:"signature,omitempty"`
 	Source       *anthropicImage         `json:"source,omitempty"`
 	ID           string                  `json:"id,omitempty"`
@@ -247,6 +248,7 @@ type anthropicDelta struct {
 }
 
 type contentBlock struct {
+	Data  string          `json:"data,omitempty"`
 	Type  string          `json:"type"`
 	ID    string          `json:"id,omitempty"`
 	Name  string          `json:"name,omitempty"`
@@ -341,7 +343,11 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 					reqBody.Thinking = &anthropicThinking{Type: "adaptive", Display: "summarized"}
 					reqBody.OutputConfig = &anthropicOutputConfig{Effort: anthropicAdaptiveEffort(params.ThinkingLevel)}
 				} else {
-					budget := thinkingBudget(params.ThinkingLevel)
+					if maxTokens <= 1024 {
+						ch <- provider.StreamEvent{Type: provider.StreamError, Error: fmt.Errorf("manual thinking requires max_tokens above 1024 (got %d)", maxTokens)}
+						return
+					}
+					budget := min(thinkingBudget(params.ThinkingLevel), maxTokens-1)
 					reqBody.Thinking = &anthropicThinking{Type: "enabled", BudgetTokens: &budget}
 				}
 			}
@@ -559,6 +565,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		textContent      string
 		reasonContent    string
 		thinkSignature   string
+		blockThinking    strings.Builder
 		toolCalls        []provider.ToolCallBlock
 		toolCallBuffers  = make(map[int]*strings.Builder)
 		toolCallInitial  = make(map[int]json.RawMessage)
@@ -568,6 +575,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		currentBlockType string
 		toolCallIndex    int = -1
 		visibleOutput    bool
+		messageStopped   bool
 	)
 
 	ch <- provider.StreamEvent{Type: provider.StreamStart}
@@ -578,6 +586,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		})
 	}()
 
+stream:
 	for scanner.Scan() {
 		select {
 		case <-ctx.Done():
@@ -601,6 +610,9 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		}
 
 		switch event.Type {
+		case "message_stop":
+			messageStopped = true
+			break stream
 		case "message_start":
 			if event.Message != nil && event.Message.Usage != nil {
 				usage = &provider.Usage{
@@ -611,6 +623,10 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		case "content_block_start":
 			if event.ContentBlock != nil {
 				currentBlockType = event.ContentBlock.Type
+				if currentBlockType == "redacted_thinking" {
+					visibleOutput = true
+					ch <- provider.StreamEvent{Type: provider.StreamReplayBlock, ReplayBlock: &provider.ContentBlock{Type: currentBlockType, Data: event.ContentBlock.Data}}
+				}
 				if event.ContentBlock.Type == "tool_use" {
 					visibleOutput = true
 					toolCallIndex = len(toolCalls)
@@ -633,6 +649,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 			case "thinking_delta":
 				visibleOutput = true
 				reasonContent += event.Delta.Thinking
+				blockThinking.WriteString(event.Delta.Thinking)
 				ch <- provider.StreamEvent{Type: provider.StreamThinkDelta, ThinkDelta: event.Delta.Thinking}
 			case "signature_delta":
 				visibleOutput = true
@@ -649,6 +666,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 			if currentBlockType == "thinking" && thinkSignature != "" {
 				visibleOutput = true
 				ch <- provider.StreamEvent{Type: provider.StreamThinkSignature, ThinkSignature: thinkSignature}
+				ch <- provider.StreamEvent{Type: provider.StreamReplayBlock, ReplayBlock: &provider.ContentBlock{Type: "thinking", Thinking: blockThinking.String(), Signature: thinkSignature}}
 				thinkSignature = ""
 			}
 			if currentBlockType == "tool_use" && toolCallIndex >= 0 && toolCallIndex < len(toolCalls) {
@@ -659,6 +677,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 				}
 			}
 			toolCallIndex = -1
+			blockThinking.Reset()
 		case "message_delta":
 			if event.Delta != nil && event.Delta.StopReason != "" {
 				stopReason = event.Delta.StopReason
@@ -672,7 +691,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 				}
 				// Some proxies send all usage data in message_delta instead of message_start.
 				// Only update values if they haven't been set yet (to avoid overwriting with partial values).
-				if event.Usage.OutputTokens > 0 && usage.Output == 0 {
+				if event.Usage.OutputTokens > 0 {
 					usage.Output = event.Usage.OutputTokens
 				}
 				if event.Usage.InputTokens > 0 && usage.Input == 0 {
@@ -702,6 +721,9 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 
 	if err := scanner.Err(); err != nil {
 		return visibleOutput, err
+	}
+	if !messageStopped {
+		return visibleOutput, io.ErrUnexpectedEOF
 	}
 
 	if usage != nil {
@@ -744,7 +766,9 @@ func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessag
 					// dropping the media reference.
 					block = anthropicContentBlock{Type: "text", Text: fmt.Sprintf("[%s unavailable: this provider does not support %s input; the original file remains available in the project workspace]", c.Type, c.Type)}
 				case "thinking":
-					block = anthropicContentBlock{Type: "thinking", Thinking: c.Thinking, Signature: c.Signature}
+					block = anthropicContentBlock{Type: "thinking", Thinking: &c.Thinking, Signature: c.Signature}
+				case "redacted_thinking":
+					block = anthropicContentBlock{Type: c.Type, Data: c.Data}
 				case "toolCall":
 					if c.ToolCall != nil {
 						input := make(map[string]interface{})
@@ -835,7 +859,7 @@ func (p *Provider) convertTools(tools []provider.ToolDefinition) []anthropicTool
 			if toolType == "" {
 				continue
 			}
-			result = append(result, anthropicTool{Type: toolType})
+			result = append(result, anthropicTool{Type: toolType, Name: t.Name})
 			continue
 		}
 		result = append(result, anthropicTool{Name: t.Name, Description: t.Description, InputSchema: t.Parameters})

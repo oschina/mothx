@@ -108,6 +108,7 @@ type Message struct {
 
 // ContentBlock represents a typed block within a message.
 type ContentBlock struct {
+	Data         string `json:"data,omitempty"`
 	Type         string // "text", "toolCall", "thinking", "image", "file", "audio", "video"
 	Text         string
 	ToolCall     *ToolCallBlock

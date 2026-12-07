@@ -468,6 +468,7 @@ type openAIChoice struct {
 }
 
 type openAIDelta struct {
+	Refusal   string           `json:"refusal,omitempty"`
 	Role      string           `json:"role"`
 	Content   string           `json:"content"`
 	Reasoning *string          `json:"reasoning_content,omitempty"`
@@ -818,6 +819,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		toolCalls       []provider.ToolCallBlock
 		toolCallBuffers = make(map[int]*strings.Builder)
 		stopReason      string
+		doneMarker      bool
 		title           string
 		usage           *provider.Usage
 		visibleOutput   bool
@@ -853,6 +855,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		}
 		data := strings.TrimPrefix(line, "data: ")
 		if data == "[DONE]" {
+			doneMarker = true
 			break
 		}
 
@@ -880,6 +883,11 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		}
 
 		for _, choice := range chunk.Choices {
+			if choice.Delta.Refusal != "" {
+				visibleOutput = true
+				textContent.WriteString(choice.Delta.Refusal)
+				ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: choice.Delta.Refusal, Metadata: map[string]any{"refusal": true}}
+			}
 			if choice.Delta.Content != "" {
 				if splitter != nil {
 					text, think := splitter.push(choice.Delta.Content)
@@ -939,6 +947,9 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 
 	if err := scanner.Err(); err != nil {
 		return visibleOutput, err
+	}
+	if !doneMarker && stopReason == "" {
+		return visibleOutput, io.ErrUnexpectedEOF
 	}
 
 	if splitter != nil {

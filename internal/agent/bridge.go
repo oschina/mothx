@@ -66,6 +66,7 @@ func ContentBlockToPublic(cb provider.ContentBlock) agentpkg.ContentBlock {
 		Text:      cb.Text,
 		Thinking:  cb.Thinking,
 		Signature: cb.Signature,
+		Data:      cb.Data,
 	}
 	if cb.ToolCall != nil {
 		pub.ToolCall = &agentpkg.ToolCallBlock{
@@ -119,6 +120,7 @@ func ContentBlockFromPublic(cb agentpkg.ContentBlock) provider.ContentBlock {
 		Text:      cb.Text,
 		Thinking:  cb.Thinking,
 		Signature: cb.Signature,
+		Data:      cb.Data,
 	}
 	if cb.ToolCall != nil {
 		internal.ToolCall = &provider.ToolCallBlock{

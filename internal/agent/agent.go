@@ -1662,8 +1662,11 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			textContent    string
 			thinkContent   string
 			thinkSignature string
+			replayBlocks   []provider.ContentBlock
 			toolCalls      []provider.ToolCallBlock
 			toolCallIDs    = make(map[string]struct{})
+			hostedCallID   string
+			hostedCallSeen bool
 			usage          *provider.Usage
 			attachments    []provider.Attachment
 			stopReason     string
@@ -1684,8 +1687,14 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 				a.sendEvent(ch, Event{Type: EventThinkDelta, ThinkDelta: event.ThinkDelta})
 			case provider.StreamThinkSignature:
 				thinkSignature = event.ThinkSignature
+			case provider.StreamReplayBlock:
+				if event.ReplayBlock != nil {
+					replayBlocks = append(replayBlocks, *event.ReplayBlock)
+				}
 			case provider.StreamHostedItem:
 				if event.HostedItem != nil {
+					hostedCallSeen = true
+					hostedCallID = event.HostedItem.ID
 					a.sendEvent(ch, Event{Type: EventHostedItem, HostedItem: event.HostedItem})
 				}
 			case provider.StreamToolCall:
@@ -1777,6 +1786,13 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			if responseTurnID != "" && responseState.remoteStateActive {
 				failureClass = a.recordResponsesStateFailure(responseTurnID, responseState, streamErr)
 			}
+			if hostedCallSeen {
+				streamErr = fmt.Errorf("provider stream failed after hosted tool item %q; execution outcome uncertain: %w", hostedCallID, streamErr)
+				a.emitRunFinished(ch, TaskFailed, "error", streamErr, usage, nil)
+				ch <- Event{Type: EventError, Error: streamErr, StopReason: "error", ResponseStateFailureClass: string(failureClass)}
+				ch <- a.agentEndEvent()
+				return
+			}
 			if !responsesReplayFallback && responseState.remoteStateActive {
 				if fallbackProvider, ok := a.config.Provider.(provider.ResponseStateFallbackProvider); ok && fallbackProvider.ResponseStateFallbackError(streamErr) {
 					responsesReplayFallback = true
@@ -1802,7 +1818,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			// remote holds the conversation, so a locally persisted partial turn
 			// plus continuation injection would desync the lineage.
 			if !responseState.remoteStateActive &&
-				a.tryContinueStreamFailure(runCtx, ch, &streamFailureRetries, maxStreamFailureRetries, textContent, thinkContent, thinkSignature, toolCalls, &recoveryAssistantContents, streamErr) {
+				a.tryContinueStreamFailure(runCtx, ch, &streamFailureRetries, maxStreamFailureRetries, textContent, thinkContent, thinkSignature, replayBlocks, toolCalls, &recoveryAssistantContents, streamErr) {
 				i-- // continuation resumes the interrupted turn, not a new turn
 				continue
 			}
@@ -1836,9 +1852,9 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			}
 			if escalated && len(toolCalls) == 0 && recoveryAttempts < maxOutputRecoveryAttempts {
 				recoveryAttempts++
-				if textContent != "" || thinkContent != "" {
-					var partialContents []provider.ContentBlock
-					if thinkContent != "" {
+				if textContent != "" || thinkContent != "" || len(replayBlocks) > 0 {
+					partialContents := replayBlocks
+					if len(replayBlocks) == 0 && thinkContent != "" {
 						partialContents = append(partialContents, provider.ContentBlock{Type: "thinking", Thinking: thinkContent, Signature: thinkSignature})
 					}
 					if textContent != "" {
@@ -1897,8 +1913,8 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		streamTimeoutRetries = 0
 
 		// Build assistant message
-		var contents []provider.ContentBlock
-		if thinkContent != "" {
+		contents := replayBlocks
+		if len(replayBlocks) == 0 && thinkContent != "" {
 			contents = append(contents, provider.ContentBlock{
 				Type:      "thinking",
 				Thinking:  thinkContent,

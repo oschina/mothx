@@ -1236,7 +1236,7 @@ func waitForStreamRecoveryRetry(ctx context.Context, delay time.Duration) bool {
 // path. A timeout with no output uses the dedicated fresh-turn retry path;
 // after partial output, this continuation path keeps resuming until the run is
 // explicitly cancelled.
-func (a *Agent) tryContinueStreamFailure(ctx context.Context, ch chan<- Event, retried *int, maxRetries int, textContent, thinkContent, thinkSignature string, toolCalls []provider.ToolCallBlock, recoveryAssistantContents *[]provider.ContentBlock, cause error) bool {
+func (a *Agent) tryContinueStreamFailure(ctx context.Context, ch chan<- Event, retried *int, maxRetries int, textContent, thinkContent, thinkSignature string, replayBlocks []provider.ContentBlock, toolCalls []provider.ToolCallBlock, recoveryAssistantContents *[]provider.ContentBlock, cause error) bool {
 	if cause == nil {
 		return false
 	}
@@ -1263,8 +1263,8 @@ func (a *Agent) tryContinueStreamFailure(ctx context.Context, ch chan<- Event, r
 	// Persist the already-streamed partial turn so the retry continues it
 	// instead of repeating it. Thinking is replayed only when its signature
 	// completed; providers such as Anthropic reject unsigned thinking blocks.
-	var partialContents []provider.ContentBlock
-	if thinkContent != "" && thinkSignature != "" {
+	partialContents := replayBlocks
+	if len(replayBlocks) == 0 && thinkContent != "" && thinkSignature != "" {
 		partialContents = append(partialContents, provider.ContentBlock{Type: "thinking", Thinking: thinkContent, Signature: thinkSignature})
 	}
 	if textContent != "" {

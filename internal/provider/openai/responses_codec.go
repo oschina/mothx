@@ -504,6 +504,9 @@ func (n *responsesNormalizer) unsupportedError() error {
 	if n == nil || len(n.response.UnsupportedItemTypes) == 0 {
 		return nil
 	}
+	if n.response.UnsupportedItemTypes[0] == "mcp_approval_request" {
+		return errors.New("remote MCP requires approval; approval continuation is unavailable")
+	}
 	return fmt.Errorf("%w: item type %q", errResponsesComputerUseUnsupported, n.response.UnsupportedItemTypes[0])
 }
 
@@ -790,7 +793,7 @@ func isKnownResponsesItemType(itemType string) bool {
 
 func isUnsupportedResponsesItemType(itemType string) bool {
 	switch itemType {
-	case "computer_call", "computer_call_output":
+	case "computer_call", "computer_call_output", "mcp_approval_request":
 		return true
 	default:
 		return false

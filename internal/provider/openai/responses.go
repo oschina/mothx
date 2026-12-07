@@ -855,6 +855,7 @@ func (p *Provider) parseResponsesSSE(ctx context.Context, body io.Reader, ch cha
 			return fmt.Errorf("responses event %d (%s): %w", frame.Sequence, event.Type, err)
 		}
 		if (event.Type == "response.output_item.added" || event.Type == "response.output_item.done") && event.Item != nil && isHostedResponsesItemType(event.Item.Type) {
+			visibleOutput = true
 			ch <- provider.StreamEvent{
 				Type: provider.StreamHostedItem, ProviderEventType: event.Type,
 				ItemID: event.Item.ID, HostedItem: &provider.HostedItem{
@@ -969,15 +970,16 @@ func (p *Provider) parseResponsesSSE(ctx context.Context, body io.Reader, ch cha
 			return errResponsesStop
 		case "response.incomplete":
 			completed = true
+			stopReason = "incomplete"
 			if event.Response != nil {
 				usage = convertResponsesUsage(event.Response.Usage)
-				stopReason = responseStopReason(event.Response.Status)
 				title = event.Response.Title
-				if stopReason == "" {
-					stopReason = "incomplete"
+				if details := event.Response.IncompleteDetails; details != nil && details.Reason != "" {
+					stopReason = details.Reason
+					if stopReason == "max_output_tokens" {
+						stopReason = "length"
+					}
 				}
-			} else {
-				stopReason = "incomplete"
 			}
 			return errResponsesStop
 		case "response.failed", "error":
@@ -1001,6 +1003,9 @@ func (p *Provider) parseResponsesSSE(ctx context.Context, body io.Reader, ch cha
 		}
 	}
 
+	if !completed {
+		return visibleOutput, io.ErrUnexpectedEOF
+	}
 	for _, call := range normalizer.toolCalls() {
 		id := call.ID
 		if id == "" {

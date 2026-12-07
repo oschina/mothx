@@ -583,8 +583,8 @@ func TestChatRequestHostedWebSearchTool(t *testing.T) {
 	if req.Tools[0].Type != "web_search_20250305" {
 		t.Fatalf("tool.type = %q, want web_search_20250305", req.Tools[0].Type)
 	}
-	if req.Tools[0].Name != "" {
-		t.Fatalf("hosted tool should not include name: %#v", req.Tools[0])
+	if req.Tools[0].Name != "web_search" {
+		t.Fatalf("unexpected hosted tool name: %#v", req.Tools[0])
 	}
 }
 
@@ -1095,7 +1095,7 @@ func TestAnthropicCache_ProxySplitUsage(t *testing.T) {
 // message_start and message_delta with conflicting values, the message_start
 // values (first seen) must be preserved.
 func TestAnthropicCache_FirstWinsOnConflict(t *testing.T) {
-	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_6\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1000,\"output_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":750}}}\n" +
+	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_6\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1000,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":750}}}\n" +
 		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Done\"}}\n" +
 		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":999,\"output_tokens\":12,\"cache_read_input_tokens\":800}}\n" +
 		"data: {\"type\":\"message_stop\"}\n"
@@ -1110,10 +1110,56 @@ func TestAnthropicCache_FirstWinsOnConflict(t *testing.T) {
 	if u.CacheRead != 750 {
 		t.Errorf("CacheRead = %d, want 750 (message_start wins)", u.CacheRead)
 	}
-	// output_tokens was 0 in message_start, so message_delta fills it in
 	if u.Output != 12 {
-		t.Errorf("Output = %d, want 12 (message_delta fills zero)", u.Output)
+		t.Errorf("Output = %d, want cumulative count 12", u.Output)
 	}
+}
+
+func TestMissingMessageStop(t *testing.T) {
+	stream := `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}}`
+	events := make(chan provider.StreamEvent, 8)
+	visible, err := new(Provider).parseSSE(context.Background(), strings.NewReader(stream), events, provider.ChatParams{})
+	if !visible || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("visible=%v err=%v", visible, err)
+	}
+}
+
+func TestManualThinkingBudgetFitsOutputLimit(t *testing.T) {
+	body := make(chan string, 1)
+	adapter := newMockAnthropicProvider(t, []*provider.Model{{ID: "mock", Reasoning: true}}, "data: {\"type\":\"message_stop\"}\n", body, nil)
+	params := provider.ChatParams{ModelID: "mock", MaxTokens: 1025, ThinkingLevel: provider.ThinkingHigh}
+	request := captureAnthropicRequestBody(t, adapter, params, body)
+	if request.Thinking == nil || request.Thinking.BudgetTokens == nil || *request.Thinking.BudgetTokens != 1024 {
+		t.Fatalf("unexpected manual thinking budget: %#v", request.Thinking)
+	}
+	params.MaxTokens = 1024
+	events := chatAndCollect(t, adapter, params)
+	if len(events) != 1 || events[0].Type != provider.StreamError {
+		t.Fatalf("expected local validation error, got %v", events)
+	}
+}
+
+func TestRedactedThinkingReplay(t *testing.T) {
+	stream := `data: {"type":"content_block_start","content_block":{"type":"redacted_thinking","data":"opaque"}}
+data: {"type":"content_block_stop"}
+data: {"type":"message_stop"}`
+	events := make(chan provider.StreamEvent, 8)
+	adapter := NewProvider("mock", "")
+	if _, err := adapter.parseSSE(context.Background(), strings.NewReader(stream), events, provider.ChatParams{}); err != nil {
+		t.Fatal(err)
+	}
+	close(events)
+	for event := range events {
+		if event.ReplayBlock != nil {
+			messages := adapter.convertMessages(provider.ChatParams{Messages: []provider.Message{provider.NewAssistantMessage([]provider.ContentBlock{*event.ReplayBlock})}})
+			wire, err := json.Marshal(messages[0].Content)
+			if err != nil || string(wire) != `[{"data":"opaque","type":"redacted_thinking"}]` {
+				t.Fatalf("unexpected replay %s: %v", wire, err)
+			}
+			return
+		}
+	}
+	t.Fatal("missing replay block")
 }
 
 // ─── sampling params suppression ─────────────────────────────────────────────
@@ -1266,6 +1312,7 @@ func TestConvertMessagesReplacesAudioVideoWithPlaceholder(t *testing.T) {
 func TestAnthropicDeepSeekNativeTitle(t *testing.T) {
 	sse := strings.Join([]string{
 		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn","title":"北京明天天气"}}`,
+		`data: {"type":"message_stop"}`,
 		``,
 	}, "\n")
 	bodyCh := make(chan string, 1)

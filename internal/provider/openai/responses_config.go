@@ -732,16 +732,15 @@ func (p *Provider) mergeResponsesTools(explicit []responsesTool) []responsesTool
 		return explicit
 	}
 	result := append([]responsesTool(nil), explicit...)
-	seen := make(map[string]struct{}, len(result))
-	for _, tool := range result {
-		seen[tool.Type] = struct{}{}
-	}
 	for _, tool := range p.responsesConfig.hostedTools {
-		if _, ok := seen[tool.Type]; ok {
+		index := slices.IndexFunc(result, func(existing responsesTool) bool {
+			return existing.Type == tool.Type && (tool.Type == "web_search" || tool.Type == "web_search_preview")
+		})
+		if index >= 0 {
+			result[index] = tool
 			continue
 		}
 		result = append(result, tool)
-		seen[tool.Type] = struct{}{}
 	}
 	return result
 }

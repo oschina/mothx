@@ -15,6 +15,7 @@ type CacheControl struct {
 
 // ContentBlock represents a block of content in a message.
 type ContentBlock struct {
+	Data         string         `json:"data,omitempty"`
 	Type         string         `json:"type"` // "text", "image", "file", "audio", "video", "thinking", "toolCall"
 	Text         string         `json:"text,omitempty"`
 	Thinking     string         `json:"thinking,omitempty"`
@@ -607,10 +608,12 @@ const (
 	StreamError                                 // Error occurred
 	StreamHostedItem                            // Hosted Responses item lifecycle event
 	StreamRetry                                 // Retry attempt in progress
+	StreamReplayBlock
 )
 
 // StreamEvent represents a single event from a streaming response.
 type StreamEvent struct {
+	ReplayBlock    *ContentBlock
 	Type           StreamEventType
 	TextDelta      string         // for StreamTextDelta
 	ThinkDelta     string         // for StreamThinkDelta
