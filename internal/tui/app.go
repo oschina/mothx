@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/bubbles/stopwatch"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/startvibecoding/GoStreamingMarkdown/gsm"
 
 	agentpkg "github.com/oschina/mothx/agent"
@@ -1926,7 +1927,17 @@ func (a *App) View() string {
 		parts = append(parts, tabBar)
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+	frame := strings.Join(parts, "\n")
+	if a.width > 0 {
+		lines := strings.Split(frame, "\n")
+		for index, line := range lines {
+			if xansi.StringWidth(line) > a.width {
+				lines[index] = xansi.Hardwrap(line, a.width, true)
+			}
+		}
+		frame = strings.Join(lines, "\n")
+	}
+	return frame
 }
 
 // retireEventStream detaches the UI from the current run's event stream and

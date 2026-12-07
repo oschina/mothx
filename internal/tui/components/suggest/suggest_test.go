@@ -14,6 +14,14 @@ func testItems() []Item {
 	}
 }
 
+func TestTruncateChineseFilename(t *testing.T) {
+	for width, want := range map[int]string{2: "目", 7: "目录..."} {
+		if got := truncate("目录/文件名", width); got != want {
+			t.Errorf("truncate at %d = %q, want %q", width, got, want)
+		}
+	}
+}
+
 func TestNew(t *testing.T) {
 	m := New(40)
 	if m.Visible() {

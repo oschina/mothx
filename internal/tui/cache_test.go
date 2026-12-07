@@ -871,6 +871,29 @@ func TestViewKeepsTranscriptInMainOutputWhenNoProgram(t *testing.T) {
 	}
 }
 
+func TestCursorRedrawWithWideTranscript(t *testing.T) {
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app.ready = true
+	app.width = 32
+	app.height = 20
+	app.liveContent = strings.Repeat("界", app.width)
+	app.input = app.input.SetWidth(app.width).SetValue("第一行\n第二行")
+	for _, key := range []tea.KeyType{tea.KeyLeft, tea.KeyUp, tea.KeyRight, tea.KeyDown} {
+		app.Update(tea.KeyMsg{Type: key})
+		frame := stripANSI(app.View())
+		for _, line := range strings.Split(frame, "\n") {
+			if lipgloss.Width(line) > app.width {
+				t.Fatalf("after %v, line exceeds terminal width: %q", key, line)
+			}
+		}
+		for _, text := range []string{"第一行", "第二行"} {
+			if strings.Count(frame, text) != 1 {
+				t.Fatalf("after %v, expected one copy of %q in %q", key, text, frame)
+			}
+		}
+	}
+}
+
 func TestViewDoesNotForceOuterHeight(t *testing.T) {
 	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
 	app.ready = true

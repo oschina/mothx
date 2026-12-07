@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 
 	"github.com/oschina/mothx/internal/tui/i18n"
 	"github.com/oschina/mothx/internal/tui/renderutil"
@@ -294,8 +295,13 @@ func (a *App) renderBuiltinFooter() string {
 	}
 
 	cwd := a.currentCwd()
-	if len(cwd) > 30 {
-		cwd = "..." + cwd[len(cwd)-27:]
+	if width := uniseg.StringWidth(cwd); width > 30 {
+		clusters := uniseg.NewGraphemes(cwd)
+		for width > 27 && clusters.Next() {
+			width -= clusters.Width()
+		}
+		_, start := clusters.Positions()
+		cwd = "..." + cwd[start:]
 	}
 
 	// Build right column: sandbox + context + cache (fixed width, never compressed)

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
 // Item represents a single autocomplete suggestion.
@@ -215,11 +216,7 @@ func clampCursor(cursor int, items []Item) int {
 // truncate shortens a string to fit within maxWidth, appending "..." if needed.
 func truncate(s string, maxWidth int) string {
 	if maxWidth <= 3 {
-		return s[:maxWidth]
+		return xansi.Truncate(s, maxWidth, "")
 	}
-	runes := []rune(s)
-	if len(runes) <= maxWidth {
-		return s
-	}
-	return string(runes[:maxWidth-3]) + "..."
+	return xansi.Truncate(s, maxWidth, "...")
 }
