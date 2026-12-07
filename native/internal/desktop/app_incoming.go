@@ -67,7 +67,7 @@ func (a *nativeApp) handleReverse(client *acpClient, msg incoming) {
 		for _, opt := range p.Options {
 			d.Options = append(d.Options, decisionOption{ID: opt.OptionID, Label: permissionOptionLabel(opt.Name, opt.Kind), Kind: opt.Kind})
 		}
-		a.queueDecision(d)
+		a.queueDecision(client, d)
 	case "mothx/requestQuestion", "_mothx/request_question":
 		var p questionParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -96,7 +96,7 @@ func (a *nativeApp) handleReverse(client *acpClient, msg incoming) {
 			d.Deadline = time.Now().Add(time.Duration(p.TimeoutMs) * time.Millisecond)
 		}
 		d.Options = parseQuestionOptions(p.Options)
-		a.queueDecision(d)
+		a.queueDecision(client, d)
 	case "elicitation/create":
 		var p elicitationParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -106,7 +106,7 @@ func (a *nativeApp) handleReverse(client *acpClient, msg incoming) {
 			return
 		}
 		d := buildElicitationDecision(msg.ID, p)
-		a.queueDecision(d)
+		a.queueDecision(client, d)
 	default:
 		if client != nil && msg.HasID() {
 			_ = client.RespondError(msg.ID, -32601, "method not found: "+msg.Method)

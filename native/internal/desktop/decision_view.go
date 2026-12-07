@@ -50,6 +50,13 @@ func (a *nativeApp) decisionCard(c *ui.Context, p palette, message *chatMessage)
 		if d.Error != "" {
 			ui.Text(c, d.Error).FontSize(10.5).TextColor(p.T.Danger).Selectable()
 		}
+		if d.client != nil && (d.client != a.client() || d.client.Closed()) {
+			ui.Text(c, T("尚未连接到 MothX ACP")).FontSize(10.5).TextColor(p.T.TextMuted)
+			return
+		}
+		if d.sending {
+			return
+		}
 		if d.Multi {
 			for _, option := range d.Options {
 				if ptr := d.Choices[option.ID]; ptr != nil {

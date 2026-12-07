@@ -117,6 +117,10 @@ func TestACPStdioChild(t *testing.T) {
 		if json.Unmarshal(in.Bytes(), &req) != nil {
 			continue
 		}
+		if scenario == "eof" {
+			_ = os.Stdout.Close()
+			continue
+		}
 		if scenario == "huge" {
 			fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"blob":"%s"}}`+"\n", req.ID, strings.Repeat("a", 256*1024))
 			out.Flush()
@@ -194,6 +198,20 @@ func TestOwnedPipesDeliverTheFinalMessageBeforeExit(t *testing.T) {
 			}
 		}
 		client.Close()
+	}
+}
+
+func TestLiveChildClosingStdoutFailsPrompt(t *testing.T) {
+	shim, scenarioEnv := acpChildShim(t, "eof")
+	client := NewClient(nil, nil, nil)
+	if err := client.Start(shim, t.TempDir(), append(os.Environ(), scenarioEnv)); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := client.CallContext(ctx, "session/prompt", nil); !errors.Is(err, ErrStreamFailed) {
+		t.Fatalf("prompt error = %v, want ErrStreamFailed", err)
 	}
 }
 

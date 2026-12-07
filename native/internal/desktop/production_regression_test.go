@@ -19,10 +19,16 @@ func TestDecisionResponseSuccessResolvesOnlyAfterWrite(t *testing.T) {
 		t.Fatalf("runtime did not connect: %s", a.connErr)
 	}
 	a.currentSession = "s1"
-	d := &decision{ID: json.RawMessage(`"decision-1"`), Kind: "permission",
+	stale := &decision{client: newACPClient(nil, nil, nil), ID: json.RawMessage(`"decision-1"`), Kind: "permission"}
+	a.answerDecision(stale, "allow_once")
+	a.cancelDecision(stale)
+	if stale.sending || stale.Resolved {
+		t.Fatal("decision from a replaced connection accepted a response")
+	}
+	d := &decision{client: a.client(), ID: json.RawMessage(`"decision-1"`), Kind: "permission",
 		Options: []decisionOption{{ID: "allow_once", Label: "允许一次"}}}
 	a.answerDecision(d, "allow_once")
-	if !d.Resolved || d.Error != "" || d.ResolvedValue == "" {
+	if !d.sending || !queue.runUntil(t, 5*time.Second, func() bool { return d.Resolved }) || d.Error != "" || d.ResolvedValue == "" {
 		t.Fatalf("successful response did not resolve decision: %+v", d)
 	}
 }

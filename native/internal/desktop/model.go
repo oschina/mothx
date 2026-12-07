@@ -159,6 +159,9 @@ func embeddedAttachmentBytes(attachments []attachment) int64 {
 }
 
 type decision struct {
+	client  *acpClient
+	sending bool
+
 	ID            json.RawMessage
 	Kind          string // permission, question, elicitation
 	Session       string

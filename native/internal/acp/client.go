@@ -172,8 +172,18 @@ func (c *Client) Start(binary, dir string, env []string) error {
 
 	go c.readLoop(stdout)
 	go c.readStderr(stderr)
+	processDone := make(chan struct{})
+	go func() {
+		<-c.readDone
+		select {
+		case <-processDone:
+		case <-time.After(acpDrainGrace):
+			c.fail(io.ErrUnexpectedEOF)
+		}
+	}()
 	go func() {
 		waitErr := cmd.Wait()
+		close(processDone)
 		var err error
 		if waitErr != nil && !errors.Is(waitErr, os.ErrProcessDone) {
 			err = waitErr

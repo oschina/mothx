@@ -2,8 +2,12 @@ package desktop
 
 import "strings"
 
-func (a *nativeApp) queueDecision(d decision) {
+func (a *nativeApp) queueDecision(client *acpClient, d decision) {
+	d.client = client
 	a.dispatch(func() {
+		if client != a.client() {
+			return
+		}
 		add := func() {
 			id := "decision:" + decisionIDString(d.ID)
 			if id == "decision:" {
@@ -42,7 +46,7 @@ func (a *nativeApp) answerDecision(d *decision, optionID string) {
 	if d == nil || d.Resolved {
 		return
 	}
-	client := a.client()
+	client := d.client
 	answer := strings.TrimSpace(d.Answer)
 	if optionID != "" {
 		answer = optionID
@@ -118,23 +122,14 @@ func (a *nativeApp) answerDecision(d *decision, optionID string) {
 	if cancelled {
 		response = map[string]any{"cancelled": true}
 	}
-	if err := client.Respond(d.ID, response); err != nil {
-		a.failDecisionResponse(d, err.Error())
-		return
-	}
-	d.Error = ""
-	d.Resolved = true
-	d.ResolvedValue = resolved
-	if message := a.decisionMessage(d); message != nil {
-		message.Done = true
-	}
+	a.sendDecision(d, response, resolved)
 }
 
 func (a *nativeApp) cancelDecision(d *decision) {
 	if d == nil || d.Resolved {
 		return
 	}
-	client := a.client()
+	client := d.client
 	if client == nil {
 		a.failDecisionResponse(d, "尚未连接到 MothX ACP")
 		return
@@ -148,16 +143,34 @@ func (a *nativeApp) cancelDecision(d *decision) {
 	default:
 		response = map[string]any{"cancelled": true}
 	}
-	if err := client.Respond(d.ID, response); err != nil {
-		a.failDecisionResponse(d, err.Error())
+	a.sendDecision(d, response, T("已取消"))
+}
+
+func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
+	client := d.client
+	if d.sending || client != a.client() || client == nil || client.Closed() {
 		return
 	}
-	d.Error = ""
-	d.Resolved = true
-	d.ResolvedValue = T("已取消")
-	if message := a.decisionMessage(d); message != nil {
-		message.Done = true
-	}
+	d.sending = true
+	go func() {
+		err := client.Respond(d.ID, response)
+		a.dispatch(func() {
+			d.sending = false
+			if client != a.client() || d.Resolved {
+				return
+			}
+			if err != nil {
+				a.failDecisionResponse(d, err.Error())
+				return
+			}
+			d.Error = ""
+			d.Resolved = true
+			d.ResolvedValue = resolved
+			if message := a.decisionMessage(d); message != nil {
+				message.Done = true
+			}
+		})
+	}()
 }
 
 func (a *nativeApp) failDecisionResponse(d *decision, detail string) {
