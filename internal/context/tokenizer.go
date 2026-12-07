@@ -66,11 +66,24 @@ func estimateMessageTokens(msg provider.Message, estimateImage func(*provider.Im
 				}
 			case "image":
 				tokens += estimateImage(block.Image)
+			case "audio":
+				if block.Audio != nil {
+					tokens += estimateMediaTokens(block.Audio.Bytes, block.Audio.Data)
+				}
+			case "video":
+				if block.Video != nil {
+					tokens += estimateMediaTokens(block.Video.Bytes, block.Video.Data)
+				}
 			}
 		}
 		return tokens
 	}
 	return deepSeekTokenCount(msg.Content)
+}
+
+func estimateMediaTokens(size int, encoded string) int {
+	payloadBytes := max(size, len(encoded)/4*3)
+	return max(64, ceilDiv(payloadBytes, 1024))
 }
 
 func estimateImageTokens(image *provider.ImageContent) int {

@@ -525,61 +525,57 @@ func (m *InputMaterializer) Read(ctx context.Context, sessionID, resourceID stri
 	if err != nil {
 		return InputResource{}, nil, err
 	}
-	if record.Status == "deleted" || record.Status == "missing" {
-		return record, nil, fmt.Errorf("input resource %s is %s", resourceID, record.Status)
-	}
-	path, err := m.readResourcePath(record.RelativePath)
-	if err != nil {
-		return record, nil, err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return record, nil, fmt.Errorf("open input resource: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return record, nil, fmt.Errorf("input resource %s is not a regular file", resourceID)
-	}
-	if info.Size() != record.Bytes {
-		return record, nil, fmt.Errorf("input resource %s failed integrity check: size mismatch", resourceID)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return record, nil, fmt.Errorf("read input resource: %w", err)
-	}
-	hash := sha256.Sum256(data)
-	if hex.EncodeToString(hash[:]) != strings.TrimSpace(record.SHA256) {
-		return record, nil, fmt.Errorf("input resource %s failed integrity check: hash mismatch", resourceID)
-	}
-	return record, data, nil
+	data, err := m.readVerifiedData(record)
+	return record, data, err
 }
 
-// readResourcePath resolves an input resource back to its private Runtime input
-// root, not merely somewhere lexically below the work directory. The canonical
-// root check rejects a symlinked resource directory or file that would otherwise
-// let a workspace mutation redirect an attachment read outside the workspace.
-func (m *InputMaterializer) readResourcePath(relativePath string) (string, error) {
-	path, err := m.resourcePath(relativePath)
+func (m *InputMaterializer) readVerifiedData(record InputResource) ([]byte, error) {
+	if record.Status == "deleted" || record.Status == "missing" {
+		return nil, fmt.Errorf("input resource %s is %s", record.ID, record.Status)
+	}
+	file, err := m.openResource(record.RelativePath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	workDir, err := filepath.EvalSymlinks(m.workDir)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
-		return "", fmt.Errorf("resolve input work directory: %w", err)
+		return nil, fmt.Errorf("open input resource: %w", err)
 	}
-	root := filepath.Join(workDir, ".mothx", "tmp", "inputs")
-	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("input resource %s is not a regular file", record.ID)
+	}
+	if info.Size() != record.Bytes {
+		return nil, fmt.Errorf("input resource %s failed integrity check: size mismatch", record.ID)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, record.Bytes+1))
 	if err != nil {
-		return "", fmt.Errorf("resolve input root: %w", err)
+		return nil, fmt.Errorf("read input resource: %w", err)
 	}
-	resolvedPath, err := filepath.EvalSymlinks(path)
+	hash := sha256.Sum256(data)
+	if int64(len(data)) != record.Bytes || hex.EncodeToString(hash[:]) != strings.TrimSpace(record.SHA256) {
+		return nil, fmt.Errorf("input resource %s failed integrity check: hash mismatch", record.ID)
+	}
+	return data, nil
+}
+
+func (m *InputMaterializer) openResource(relativePath string) (*os.File, error) {
+	inputDir := filepath.Join(".mothx", "tmp", "inputs")
+	rel, err := filepath.Rel(inputDir, filepath.FromSlash(relativePath))
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("input resource escaped the Runtime input root")
+	}
+	workspace, err := os.OpenRoot(m.workDir)
 	if err != nil {
-		return "", fmt.Errorf("resolve input resource: %w", err)
+		return nil, err
 	}
-	rel, err := filepath.Rel(resolvedRoot, resolvedPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("input resource escaped the Runtime input root")
+	defer workspace.Close()
+	inputs, err := workspace.OpenRoot(inputDir)
+	if err != nil {
+		return nil, err
 	}
-	return resolvedPath, nil
+	defer inputs.Close()
+	return inputs.Open(rel)
 }
 
 func (m *InputMaterializer) getByItemKey(ctx context.Context, sessionID, itemKey string) (InputResource, error) {
@@ -980,10 +976,13 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 			delivery[record.ID] = "workspace file only: the selected model does not support " + kind + " input"
 			continue
 		}
-		data, err := inputs.readInlineData(record)
-		if err != nil {
-			delivery[record.ID] = "workspace file only: " + err.Error()
+		if record.Bytes > inputs.policy.MaxInlineMediaBytes {
+			delivery[record.ID] = fmt.Sprintf("workspace file only: media is %d bytes, above the %d-byte inline limit", record.Bytes, inputs.policy.MaxInlineMediaBytes)
 			continue
+		}
+		data, err := inputs.readVerifiedData(record)
+		if err != nil {
+			return provider.Message{}, err
 		}
 		mediaBlocks = append(mediaBlocks, mediaContentBlock(record, data))
 		delivery[record.ID] = "inline " + kind + " content attached to this message"
@@ -1006,27 +1005,6 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	contents = append(contents, provider.ContentBlock{Type: "text", Text: text})
 	contents = append(contents, mediaBlocks...)
 	return provider.Message{Role: "user", Content: text, Contents: contents, Timestamp: time.Now()}, nil
-}
-
-// readInlineData reads an input resource payload for inline provider content.
-// The inline cap keeps oversized recordings out of requests and persisted
-// message entries; those stay workspace files with a manifest note.
-func (m *InputMaterializer) readInlineData(record InputResource) ([]byte, error) {
-	if record.Bytes > m.policy.MaxInlineMediaBytes {
-		return nil, fmt.Errorf("media is %d bytes, above the %d-byte inline limit", record.Bytes, m.policy.MaxInlineMediaBytes)
-	}
-	path, err := m.resourcePath(record.RelativePath)
-	if err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read media file: %w", err)
-	}
-	if int64(len(data)) > m.policy.MaxInlineMediaBytes {
-		return nil, fmt.Errorf("media is %d bytes, above the %d-byte inline limit", len(data), m.policy.MaxInlineMediaBytes)
-	}
-	return data, nil
 }
 
 // mediaContentBlock converts one Runtime-owned input resource into the

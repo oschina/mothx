@@ -744,10 +744,16 @@ func TestInputMediaContractAcrossEntryPoints(t *testing.T) {
 			}
 			if want == nil {
 				want = &got
-				return
-			}
-			if got != *want {
+			} else if got != *want {
 				t.Fatalf("entry outcome = %#v, want %#v", got, *want)
+			}
+			changed := wavPayload()
+			changed[len(changed)-1] ^= 1
+			if err := os.WriteFile(filepath.Join(workDir, record.RelativePath), changed, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runtime.BuildUserMessage(t.Context(), InputSubmission{Resources: []PreparedInput{record.Prepared()}}); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
+				t.Fatalf("changed audio error = %v", err)
 			}
 		})
 	}

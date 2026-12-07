@@ -1119,3 +1119,16 @@ func TestSummarizeToolResultUsesValidStandaloneUserMessage(t *testing.T) {
 		t.Fatalf("sub-summary request omitted tool output: %q", request.Content)
 	}
 }
+
+func TestMediaTokenEstimateAccountsForEachPayload(t *testing.T) {
+	audio := provider.ContentBlock{Type: "audio", Audio: &provider.AudioContent{Bytes: 1024 * 1024}}
+	video := provider.ContentBlock{Type: "video", Video: &provider.VideoContent{Data: "YWJj"}}
+	for _, estimator := range []TokenEstimator{GenericTokenEstimator{}, ModelAwareTokenEstimator{}} {
+		count := func(blocks ...provider.ContentBlock) int {
+			return estimator.EstimateTokens(provider.Message{Contents: blocks})
+		}
+		if count(video) <= 0 || count(audio) <= count(video) || count(audio, video) != count(audio)+count(video) {
+			t.Fatal("media estimates should grow with size and accumulate across blocks")
+		}
+	}
+}

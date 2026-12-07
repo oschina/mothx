@@ -21,6 +21,14 @@ func TestSupportsInputUsesModelCapabilities(t *testing.T) {
 	}
 }
 
+func TestRejectedImageInMixedMessageKeepsModelVisibleExplanation(t *testing.T) {
+	message := provider.Message{Role: "user", Contents: []provider.ContentBlock{{Type: "text", Text: "describe"}, {Type: "image", Image: &provider.ImageContent{}}}}
+	got, removed := stripImagesFromMessage(message, "filtered")
+	if removed != 1 || len(got.Contents) != 2 || got.Contents[0].Text != "describe" || !strings.Contains(got.Contents[1].Text, "filtered") {
+		t.Fatalf("mixed content after image rejection = %#v", got.Contents)
+	}
+}
+
 func TestStripUnsupportedMediaRewritesOnlyUnsupportedBlocks(t *testing.T) {
 	a := &Agent{config: AgentLoopConfig{Model: &provider.Model{ID: "text-model", Input: []string{"text"}}}}
 	messages := []provider.Message{{

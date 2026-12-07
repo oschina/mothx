@@ -35,10 +35,12 @@ func (a *Agent) supportsInput(kind string) bool {
 	return a.config.Model.SupportsInput(kind)
 }
 
-// mediaBlockKind returns the input modality of an audio/video content block and
+// mediaBlockKind returns the input modality of a media content block and
 // an empty string for every other block type.
 func mediaBlockKind(block provider.ContentBlock) string {
 	switch {
+	case block.Type == "image" || block.Image != nil:
+		return "image"
 	case block.Type == "audio" || block.Audio != nil:
 		return "audio"
 	case block.Type == "video" || block.Video != nil:
@@ -49,7 +51,7 @@ func mediaBlockKind(block provider.ContentBlock) string {
 
 const unsupportedMediaTemplate = "[%s unavailable: the selected model does not support %s input; the original file remains available in the project workspace]"
 
-// stripUnsupportedMedia rewrites audio/video content blocks the selected model
+// stripUnsupportedMedia rewrites media content blocks the selected model
 // cannot accept into explicit placeholder text before the request crosses the
 // provider boundary, for example after a mid-session model switch. The rewrite
 // is request-local: persisted history keeps the original blocks so a capable
@@ -71,7 +73,14 @@ func (a *Agent) stripUnsupportedMedia(messages []provider.Message) []provider.Me
 				blocks = append(blocks, block)
 				continue
 			}
-			blocks = append(blocks, provider.ContentBlock{Type: "text", Text: fmt.Sprintf(unsupportedMediaTemplate, kind, kind)})
+			text := fmt.Sprintf(unsupportedMediaTemplate, kind, kind)
+			if kind == "image" {
+				text = "[image unavailable: the selected model does not support image input]"
+			}
+			blocks = append(blocks, provider.ContentBlock{Type: "text", Text: text})
+			if msg.Role == "toolResult" && msg.Content != "" {
+				out[i].Content += "\n" + text
+			}
 			changed = true
 		}
 		if changed {
@@ -324,7 +333,7 @@ func (a *Agent) buildRequestMessages(sessionContextMsg provider.Message) []provi
 	a.mu.RUnlock()
 
 	allMessages = repairDanglingToolCalls(allMessages)
-	return allMessages
+	return a.stripUnsupportedMedia(allMessages)
 }
 
 // repairDanglingToolCalls returns a copy of messages where every assistant
@@ -945,6 +954,9 @@ func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error 
 				return a.summarizeMessagesWithSubAgent(summaryCtx, summaryMessages, maxTokens)
 			},
 		})
+	if cancelErr := compactCtx.Err(); cancelErr != nil {
+		err = cancelErr
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			a.sendEvent(ch, Event{Type: EventCompactionEnd, StatusMessage: "Context compaction canceled", StopReason: "canceled"})
@@ -957,8 +969,11 @@ func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error 
 	// Replace messages with summary + kept messages
 	// Mark summary as system_injected so cache markers skip it
 	firstKeptEntryID := ""
-	if result.FirstKeptIndex >= 0 && result.FirstKeptIndex < len(msgIDs) {
-		firstKeptEntryID = msgIDs[result.FirstKeptIndex]
+	for _, id := range msgIDs[result.FirstKeptIndex:] {
+		if id != "" {
+			firstKeptEntryID = id
+			break
+		}
 	}
 	a.mu.Lock()
 	summaryMsg := provider.NewSystemInjectedUserMessage(result.Summary)
@@ -1008,11 +1023,17 @@ func (a *Agent) tryRecoverContextOverflow(ctx context.Context, ch chan<- Event, 
 	*retried = true
 	a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Context too large (%v); compacting context and retrying...", cause)})
 	if err := a.CompactForced(ctx, ch); err != nil {
+		if ctx.Err() != nil || a.Aborted() {
+			return true
+		}
+		if !provider.IsContextOverflowError(err) {
+			return false
+		}
 		// The summarization request itself no longer fits the context window;
 		// fall back to deterministic truncation so the session can recover
 		// instead of failing on every subsequent message.
-		a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Context compaction failed (%v); dropping oldest messages to fit the context window...", err)})
-		a.truncateHistoryForOverflow(ch)
+		a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Summary request exceeded the context window (%v); reducing history while preserving the current user request...", err)})
+		return a.truncateHistoryForOverflow(ch)
 	}
 	return true
 }
@@ -1059,8 +1080,13 @@ func stripImagesFromMessage(msg provider.Message, detail string) (provider.Messa
 		msg.Contents = kept
 	}
 	placeholder := contentRejectionPlaceholder(removed, detail)
+	if len(msg.Contents) > 0 {
+		msg.Contents = append(msg.Contents, provider.ContentBlock{Type: "text", Text: placeholder})
+	}
 	if strings.TrimSpace(msg.Content) == "" {
-		msg.Content = placeholder
+		if len(msg.Contents) == 0 {
+			msg.Content = placeholder
+		}
 	} else {
 		msg.Content = msg.Content + "\n\n" + placeholder
 	}
@@ -1320,7 +1346,7 @@ func (a *Agent) setMessageID(index int, id string) {
 // until the estimated request fits a safe share of the context budget, then
 // persists the cut as a compaction entry so sessions that are rebuilt from
 // storage (e.g. messaging channel sessions) keep the truncated state.
-func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) {
+func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) bool {
 	a.mu.RLock()
 	msgs := make([]provider.Message, len(a.messages))
 	copy(msgs, a.messages)
@@ -1328,16 +1354,14 @@ func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) {
 	a.mu.RUnlock()
 
 	if len(msgs) == 0 {
-		return
+		return false
 	}
 
 	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
 	tokensBefore := estimateChatRequestTokens(a.frozenSystemPrompt, msgs, a.frozenToolDefs, estimator)
 
-	target := 0
-	if budget, _, _, ok := a.requestTokenBudget(); ok {
-		target = int(float64(budget) * 0.6)
-	}
+	budget, reserve, window, hasBudget := a.requestTokenBudget()
+	target := int(float64(budget) * 0.6)
 	fits := func(candidate []provider.Message) bool {
 		return target > 0 && estimateChatRequestTokens(a.frozenSystemPrompt, candidate, a.frozenToolDefs, estimator) <= target
 	}
@@ -1346,35 +1370,25 @@ func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) {
 	// result). When a session is attached, the first kept message must have an
 	// entry ID so the cut can be persisted and replayed consistently.
 	cut := -1
-	for i := 1; i < len(msgs); i++ {
+	lastUser := lastUserTurnIndex(msgs)
+	for i := 1; i <= lastUser; i++ {
 		if msgs[i].Role != "user" && msgs[i].Role != "assistant" {
 			continue
 		}
 		if a.config.Session != nil && (i >= len(msgIDs) || msgIDs[i] == "") {
 			continue
 		}
+		cut = i
 		if fits(msgs[i:]) {
-			cut = i
 			break
 		}
 	}
 	if cut < 0 {
-		// No cut satisfies the target; keep only the final turn so the retry is
-		// as small as possible. Skip persistence when the kept window cannot be
-		// anchored to a stored entry.
-		for i := len(msgs) - 1; i >= 1; i-- {
-			if msgs[i].Role != "user" && msgs[i].Role != "assistant" {
-				continue
-			}
-			if a.config.Session != nil && (i >= len(msgIDs) || msgIDs[i] == "") {
-				continue
-			}
-			cut = i
-			break
+		if !hasBudget {
+			return false
 		}
-	}
-	if cut < 0 {
-		return
+		_, _, replaced := a.replaceLargestToolResultForContext(tokensBefore, budget, window, reserve)
+		return replaced
 	}
 
 	kept := cloneMessagesWithoutUsage(msgs[cut:])
@@ -1408,4 +1422,5 @@ func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) {
 	}
 
 	a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Context recovery: dropped %d oldest messages after provider context overflow", cut)})
+	return true
 }

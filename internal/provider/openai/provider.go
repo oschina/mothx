@@ -1427,7 +1427,7 @@ func (p *Provider) convertMessages(params provider.ChatParams, forceAssistantRea
 					}
 				case "audio":
 					if c.Audio != nil {
-						blocks = append(blocks, openAIContentBlock{Type: "input_audio", InputAudio: openAIInputAudioPart(c.Audio)})
+						blocks = append(blocks, openAIContentBlock{Type: "input_audio", InputAudio: p.openAIInputAudioPart(c.Audio)})
 					}
 				case "video":
 					if c.Video != nil {
@@ -1633,11 +1633,17 @@ func mediaSourceURL(mimeType, data, url string) string {
 }
 
 // openAIInputAudioPart builds the input_audio payload for one audio block.
-func openAIInputAudioPart(audio *provider.AudioContent) *openAIInputAudio {
+func (p *Provider) openAIInputAudioPart(audio *provider.AudioContent) *openAIInputAudio {
 	if audio == nil {
 		return nil
 	}
-	return &openAIInputAudio{Data: mediaSourceURL(audio.MimeType, audio.Data, audio.URL), Format: audioInputFormat(audio)}
+	data := audio.Data
+	if provider.VendorFromBaseURL(p.baseURL) == "bailian" {
+		data = mediaSourceURL(audio.MimeType, audio.Data, audio.URL)
+	} else if data == "" {
+		data = audio.URL
+	}
+	return &openAIInputAudio{Data: data, Format: audioInputFormat(audio)}
 }
 
 // audioInputFormat resolves the wire format name for an input_audio part,

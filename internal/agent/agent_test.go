@@ -2305,14 +2305,18 @@ func TestToolResultImageCapabilityGate(t *testing.T) {
 	}
 }
 
-func TestBuildRequestMessagesRetainsImagesForUnsupportedModel(t *testing.T) {
+func TestBuildRequestMessagesProjectsHistoricalImageForSelectedModel(t *testing.T) {
 	a := &Agent{
 		config:   AgentLoopConfig{Config: Config{Model: &provider.Model{Input: []string{"text"}}}},
 		messages: []provider.Message{{Role: "toolResult", Contents: []provider.ContentBlock{{Type: "image", Image: &provider.ImageContent{MimeType: "image/png", Data: "base64data"}}}}},
 	}
 	messages := a.buildRequestMessages(provider.NewSystemInjectedUserMessage("context"))
-	if len(messages) != 2 || len(messages[1].Contents) != 1 || messages[1].Contents[0].Type != "image" {
-		t.Fatalf("buildRequestMessages dropped image content: %#v", messages)
+	if len(messages) != 2 || len(messages[1].Contents) != 1 || !strings.Contains(messages[1].Contents[0].Text, "image unavailable") {
+		t.Fatal("text model must receive a placeholder")
+	}
+	a.config.Model = &provider.Model{Input: []string{"image"}}
+	if restored := a.buildRequestMessages(provider.Message{}); restored[1].Contents[0].Image == nil {
+		t.Fatal("visual model must receive the original image")
 	}
 }
 
@@ -4151,6 +4155,103 @@ func TestRunFallsBackToTruncationWhenCompactionOverflows(t *testing.T) {
 		if strings.Contains(msg.Content, "old user 0") {
 			t.Fatal("replayed history still included oldest messages after persisted truncation")
 		}
+	}
+}
+
+func TestCompactionReplaysFromFirstDurableKeptMessage(t *testing.T) {
+	work := t.TempDir()
+	store := session.New(work, filepath.Join(work, "sessions"))
+	if err := store.Init(); err != nil {
+		t.Fatal(err)
+	}
+	p := newOverflowThenRecoverProvider(nil)
+	a := New(Config{Provider: p, Model: p.models[0], Session: store, CompactionSettings: ctxpkg.CompactionSettings{Enabled: true, KeepRecentTokens: 1}}, tools.NewRegistry(work, sandbox.NewNoneSandbox()))
+	messages := []provider.Message{provider.NewUserMessage("old task"), provider.NewSystemInjectedUserMessage("continue"), provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recent answer"}})}
+	ids := make([]string, len(messages))
+	for index, message := range messages {
+		if message.SystemInjected {
+			continue
+		}
+		id, err := store.AppendMessage(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[index] = id
+	}
+	a.LoadHistoryState(messages, ids)
+	if err := a.Compact(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := session.Open(store.GetFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := reopened.GetReplayState()
+	if len(replay.EntryIDs) != 2 || replay.EntryIDs[1] != ids[2] {
+		t.Fatalf("replay IDs %v, want summary followed by %s", replay.EntryIDs, ids[2])
+	}
+}
+
+func TestContextOverflowPreservesHistoryOnSummaryError(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("canceled=%t", canceled), func(t *testing.T) {
+			work := t.TempDir()
+			store := session.New(work, filepath.Join(work, "sessions"))
+			if err := store.Init(); err != nil {
+				t.Fatal(err)
+			}
+			p := newOverflowThenRecoverProvider(map[int]string{1: "unauthorized"})
+			a := New(Config{Provider: p, Model: p.models[0], Session: store, CompactionSettings: ctxpkg.CompactionSettings{Enabled: true}}, tools.NewRegistry(work, sandbox.NewNoneSandbox()))
+			for _, text := range []string{"old", "current"} {
+				if _, err := store.AppendMessage(provider.NewUserMessage(text)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			replay := store.GetReplayState()
+			a.LoadHistoryState(replay.Messages, replay.EntryIDs)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if canceled {
+				cancel()
+			}
+			retried := false
+			a.tryRecoverContextOverflow(ctx, nil, &retried, errors.New("context length exceeded"))
+			if _, ok := store.GetLatestCompaction(); ok || !reflect.DeepEqual(a.GetMessages(), replay.Messages) {
+				t.Fatal("failed summary changed session history")
+			}
+		})
+	}
+}
+
+func TestContextOverflowKeepsActiveUserWithToolCall(t *testing.T) {
+	p := newOverflowThenRecoverProvider(nil)
+	a := New(Config{Provider: p, Model: p.models[0]}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	messages := []provider.Message{
+		provider.NewUserMessage("retain this constraint"),
+		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "toolCall", ToolCall: &provider.ToolCallBlock{ID: "call", Name: "read"}}}),
+		provider.NewToolResultMessage("call", "read", strings.Repeat("data", 4096), false),
+	}
+	a.LoadHistoryMessages(messages)
+	if !a.truncateHistoryForOverflow(nil) {
+		t.Fatal("expected recovery to reduce tool output")
+	}
+	got := a.GetMessages()
+	if len(got) != 3 || got[0].Content != messages[0].Content || got[2].ToolCallID != "call" || !isContextGuardToolResult(got[2]) {
+		t.Fatal("recovery must retain the user request and matching tool exchange")
+	}
+}
+
+func TestLocalContextOverflowPreservesFinalIteration(t *testing.T) {
+	p := newOverflowThenRecoverProvider(nil)
+	p.models[0].ContextWindow = 32768
+	a := NewWithLoopConfig(AgentLoopConfig{Config: Config{Provider: p, Model: p.models[0], MaxTokens: 16384, CompactionSettings: ctxpkg.CompactionSettings{Enabled: true}}, MaxIterations: 1}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	for event := range a.Run(context.Background(), strings.Repeat("long request ", 12000)) {
+		if event.Type == EventError {
+			t.Fatal(event.Error)
+		}
+	}
+	if len(p.calls) != 2 {
+		t.Fatalf("got %d provider calls, want summary and recovered request", len(p.calls))
 	}
 }
 

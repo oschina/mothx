@@ -1602,6 +1602,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			// The estimated request no longer fits the context budget. Recover
 			// once via compaction/truncation instead of failing permanently.
 			if a.tryRecoverContextOverflow(runCtx, ch, &contextOverflowRetried, err) {
+				i--
 				continue
 			}
 			a.emitRunFinished(ch, TaskIncomplete, "context_limit", err, nil, nil)
@@ -1609,7 +1610,6 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			ch <- a.agentEndEvent()
 			return
 		}
-		allMessages = a.stripUnsupportedMedia(allMessages)
 
 		// Select cache markers (dual-marker rolling buffer, R3.1-R3.3)
 		markers := selectCacheMarkers(allMessages)

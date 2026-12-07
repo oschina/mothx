@@ -3729,12 +3729,20 @@ func TestConvertMessagesAudioVideoBlocks(t *testing.T) {
 		t.Fatalf("content = %#v, want three content blocks", messages[0].Content)
 	}
 	if blocks[1].Type != "input_audio" || blocks[1].InputAudio == nil ||
-		blocks[1].InputAudio.Data != "data:audio/wav;base64,YXVkaW8=" || blocks[1].InputAudio.Format != "wav" {
+		blocks[1].InputAudio.Data != "YXVkaW8=" || blocks[1].InputAudio.Format != "wav" {
 		t.Fatalf("audio block = %#v", blocks[1])
 	}
 	if blocks[2].Type != "video_url" || blocks[2].VideoURL == nil ||
 		blocks[2].VideoURL.URL != "data:video/mp4;base64,dmlkZW8=" {
 		t.Fatalf("video block = %#v", blocks[2])
+	}
+}
+
+func TestDashScopeInputAudioDataURL(t *testing.T) {
+	p := &Provider{baseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"}
+	part := p.openAIInputAudioPart(&provider.AudioContent{MimeType: "audio/wav", Data: "YXVkaW8="})
+	if part.Data != "data:audio/wav;base64,YXVkaW8=" {
+		t.Fatalf("DashScope audio data = %q", part.Data)
 	}
 }
 
