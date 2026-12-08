@@ -25,6 +25,9 @@
 
 ### 🐛 缺陷修复
 
+- TUI 恢复会话时按 Markdown 渲染历史回复，可立即使用 `/btw` 追问或用 `/compact` 压缩历史。`/sessions set` 和 `del` 按解析后的完整 ID 保护当前会话，帮助和补全已列出 `fork`。
+- `/allowautoedit` 和 `/alloweditpath` 在保存成功后才更新生效权限，`/allowautoedit` 会拒绝无效作用域。`/cron run` 调用调度器立即执行。`/env list` 打开变量列表，`set`、`unset` 和 `clear` 可直接修改配置。
+- `subagent_spawn` 在 yolo 父代理下收到 agent 模式请求时继承 yolo，专家成员声明的能力上限仍然生效。省略工作目录时优先采用成员固定目录。首轮提交失败会释放子代理名额，`subagent_wait(handle)` 在通知已读后仍可返回待回答的问题。
 - **ESM 的生命周期、所有权与 steering 现在在 TUI 和 WebUI 中保持一致。** WebUI 为 worker/critic/audit/recovery 每个 Role 分别获取 canonical 执行租约，不再在不同 RunID 之间复用同一租约。ESM 目标新增稳定 revision，编辑或替换目标后会丢弃旧 Role 结果，避免用旧证据完成新目标；Role 状态写入由当前执行租约 fence。用量记账不再重复注入相同的 steering，guidance 不会跨越目标编辑或替换，ESM 完成与准入错误也不再被静默丢弃。
 - **TUI `/browser` 在已完成 Run 后不再报“session runtime lease was lost”。** 能力变更现在会先通过共享 mutation lease 重新预留空闲会话再持久化，因此上一次 Run 留下的 released execution lease tombstone 不再把这次变更当作延迟写入而拒绝。Runtime 的内存能力状态只在持久化成功后更新；该修复同样覆盖 ACP `session/set_config_option` 及其他 Runtime 能力开关。
 - **Moark `qwen4-35b-a3b` 不再发送不支持的 `reasoning_effort`。** 模型预设改为端点支持的 thinking-only 格式，首次请求即使用 thinking 开关，不再先返回 400 并额外重试一次后才落到相同行为。

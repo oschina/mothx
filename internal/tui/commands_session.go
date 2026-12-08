@@ -377,12 +377,6 @@ func (a *App) sessionsList() {
 func (a *App) sessionsSet(id string) {
 	cwd := a.sessionsCwd()
 
-	// Don't switch to the same session
-	if id == a.getCurrentSessionID() {
-		a.addCommandStatus(a.translator.Text(i18n.MsgSessionsAlreadyCurrent))
-		return
-	}
-
 	sessionDir := a.getSessionDir()
 	details, err := session.ListForDirDetailed(cwd, sessionDir)
 	if err != nil {
@@ -404,6 +398,12 @@ func (a *App) sessionsSet(id string) {
 
 	if match == nil {
 		a.addCommandError(a.translator.Text(i18n.MsgSessionsNoMatch, id))
+		return
+	}
+
+	// Don't switch to the same session
+	if match.ID == a.getCurrentSessionID() {
+		a.addCommandStatus(a.translator.Text(i18n.MsgSessionsAlreadyCurrent))
 		return
 	}
 
@@ -488,12 +488,6 @@ func (a *App) sessionsClear() {
 func (a *App) sessionsDel(id string) {
 	cwd := a.sessionsCwd()
 
-	// Don't delete the current session
-	if id == a.getCurrentSessionID() {
-		a.addCommandError(a.translator.Text(i18n.MsgSessionsCannotDeleteCurrent))
-		return
-	}
-
 	sessionDir := a.getSessionDir()
 	details, err := session.ListForDirDetailed(cwd, sessionDir)
 	if err != nil {
@@ -515,6 +509,12 @@ func (a *App) sessionsDel(id string) {
 
 	if match == nil {
 		a.addCommandError(a.translator.Text(i18n.MsgSessionsNoMatch, id))
+		return
+	}
+
+	// Don't delete the current session
+	if match.ID == a.getCurrentSessionID() {
+		a.addCommandError(a.translator.Text(i18n.MsgSessionsCannotDeleteCurrent))
 		return
 	}
 

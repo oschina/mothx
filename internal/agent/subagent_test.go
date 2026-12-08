@@ -401,6 +401,21 @@ func TestSubAgentInheritsRegisteredParentProvider(t *testing.T) {
 	}
 }
 
+func TestSubAgentSpawnCanceledBeforeSubmission(t *testing.T) {
+	_, mgr := newTestFactoryAndManager(t)
+	parent, err := mgr.Create(AgentOptions{ID: "main", Mode: "yolo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, cancel := context.WithCancel(context.Background())
+	cancel()
+	ctx := ContextWithParentRunContext(ContextWithAgentID(context.Background(), parent.ID()), run)
+	_, err = NewSubAgentSpawnTool(mgr).Execute(ctx, map[string]any{"task": "review"})
+	if err != context.Canceled || mgr.Count() != 1 {
+		t.Fatalf("spawn error = %v, manager count = %d", err, mgr.Count())
+	}
+}
+
 func TestSubAgentSpawnToolInheritsParentYoloMode(t *testing.T) {
 	_, mgr := newTestFactoryAndManager(t)
 	parent, err := mgr.Create(AgentOptions{ID: "main", Mode: "yolo"})
@@ -411,7 +426,7 @@ func TestSubAgentSpawnToolInheritsParentYoloMode(t *testing.T) {
 	ctx := ContextWithAgentID(context.Background(), parent.ID())
 	ctx = ContextWithParentMode(ctx, "yolo")
 
-	result, err := tool.Execute(ctx, map[string]any{"task": "list files"})
+	result, err := tool.Execute(ctx, map[string]any{"task": "list files", "mode": "agent"})
 	if err != nil {
 		t.Fatalf("execute spawn: %v", err)
 	}

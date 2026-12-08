@@ -285,3 +285,18 @@ func withTempAllowPaths(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(oldWd) })
 	t.Setenv("MOTHX_DIR", filepath.Join(tmp, "global"))
 }
+
+func TestUpdateProjectSaveFailurePreservesPermissions(t *testing.T) {
+	withTempAllowPaths(t)
+	if err := os.MkdirAll(ProjectAllowPath(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := &AllowConfig{}
+	changed, err := c.UpdateProject(func(draft *AllowConfig) bool {
+		draft.SetProjectAutoEdit(true)
+		return draft.AddEditPath("**")
+	})
+	if err == nil || changed || c.GetAutoEdit() || len(c.EditPathList()) != 0 {
+		t.Fatalf("failed save published permissions: changed=%v err=%v", changed, err)
+	}
+}

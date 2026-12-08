@@ -108,7 +108,7 @@ func (t *SubAgentSpawnTool) Parameters() json.RawMessage {
 		"properties": {
 			"task": {"type": "string", "description": "Focused task for the sub-agent, including scope, relevant paths/context, expected artifact, and stop conditions"},
 			"member": {"type": "string", "description": "Member definition id from the bound expert team roster (see system prompt roster). Resolves the member persona and capability overrides."},
-			"mode": {"type": "string", "enum": ["plan", "agent", "yolo", "os"], "description": "Sub-agent execution mode. Defaults to the parent agent's mode; if unavailable, falls back to 'yolo'."},
+			"mode": {"type": "string", "enum": ["plan", "agent", "yolo", "os"], "description": "Sub-agent execution mode. Defaults to the parent mode (fallback: yolo). An agent request under yolo inherits yolo, subject to member capability limits."},
 			"work_dir": {"type": "string", "description": "Working directory for the sub-agent (defaults to the parent workspace)"},
 			"worktree": {"type": "string", "description": "Run this sub-agent in its own isolated git worktree. Pass \"true\" to create one, or a worktree name. Defaults to inheriting the parent workspace."},
 			"tools": {"type": "array", "items": {"type": "string"}, "description": "Allowed tools (empty = all)"},
@@ -153,6 +153,9 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	// member declaration or an explicit tool argument.
 	parentMode, _ := ParentModeFromContext(ctx)
 	requestedMode, _ := params["mode"].(string)
+	if parentMode == "yolo" && requestedMode == "agent" {
+		requestedMode = ""
+	}
 	mode := requestedMode
 	if memberDef != nil {
 		var err error
@@ -166,16 +169,13 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	}
 
 	workDir, _ := params["work_dir"].(string)
-	if strings.TrimSpace(workDir) == "" {
-		if parent, ok := WorkDirFromContext(ctx); ok {
-			workDir = parent
-		}
-	}
 	if memberDef != nil && memberDef.WorkDir != "" {
-		if workDir != "" && workDir != memberDef.WorkDir {
+		if strings.TrimSpace(workDir) != "" && workDir != memberDef.WorkDir {
 			return tools.ToolResult{}, fmt.Errorf("member %q work_dir is fixed to %q", memberID, memberDef.WorkDir)
 		}
 		workDir = memberDef.WorkDir
+	} else if strings.TrimSpace(workDir) == "" {
+		workDir, _ = WorkDirFromContext(ctx)
 	}
 
 	worktreeReq := parseWorktreeRequest(params["worktree"])
@@ -256,6 +256,7 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 		return tools.ToolResult{}, fmt.Errorf("create sub-agent: %w", err)
 	}
 	if err := t.manager.submitLocalTurn(ctx, a.ID(), buildSubAgentTask(task)); err != nil {
+		_ = t.manager.Destroy(a.ID())
 		return tools.ToolResult{}, err
 	}
 

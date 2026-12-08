@@ -62,6 +62,8 @@ func (a *App) handleBtwCommand(cmd string) tea.Cmd {
 	var snapshot []provider.Message
 	if a.agent != nil {
 		snapshot = a.btwTruncateHistory(a.agent.GetMessages())
+	} else if a.session != nil {
+		snapshot = a.btwTruncateHistory(a.session.GetMessages())
 	}
 
 	// Build a read-only registry sharing the main workdir/sandbox.

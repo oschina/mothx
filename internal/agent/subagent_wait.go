@@ -112,11 +112,13 @@ func (t *SubAgentWaitTool) waitForHandle(ctx context.Context, handle string, tim
 	defer timer.Stop()
 	ticker := time.NewTicker(subAgentWaitPollInterval)
 	defer ticker.Stop()
+	child, _ := t.manager.Get(id)
+	questions, _ := child.(interface{ pendingQuestionID() string })
 	for {
-		for _, item := range t.manager.Mailbox.PendingSummary() {
-			if item.Handle == handle && item.Kind == MemberItemQuestion {
+		if questions != nil {
+			if questionID := questions.pendingQuestionID(); questionID != "" {
 				status.State = MemberStatusQuestion
-				return newSubAgentHandleWaitResult("Sub-agent needs an answer.", false, status, item.QuestionID), nil
+				return newSubAgentHandleWaitResult("Sub-agent needs an answer.", false, status, questionID), nil
 			}
 		}
 		select {

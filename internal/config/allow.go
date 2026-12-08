@@ -252,6 +252,26 @@ func (c *AllowConfig) MatchEditPath(path string) bool {
 	return false
 }
 
+// UpdateProject stages a change and publishes it to readers after persistence.
+func (c *AllowConfig) UpdateProject(change func(*AllowConfig) bool) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	draft := &AllowConfig{
+		AutoEdit: c.AutoEdit, projectAutoEditSet: c.projectAutoEditSet,
+		EditPaths: append([]string(nil), c.EditPaths...),
+		BashCommands: append([]string(nil), c.BashCommands...), BashPrefixes: append([]string(nil), c.BashPrefixes...),
+	}
+	if !change(draft) {
+		return false, nil
+	}
+	if err := draft.SaveProject(); err != nil {
+		return false, err
+	}
+	c.AutoEdit, c.projectAutoEditSet = draft.AutoEdit, draft.projectAutoEditSet
+	c.EditPaths, c.BashCommands, c.BashPrefixes = draft.EditPaths, draft.BashCommands, draft.BashPrefixes
+	return true, nil
+}
+
 // SaveProject persists the project config. The project autoEdit key is written
 // only when it was explicitly set at project scope; inherited global state is
 // never copied into .mothx/allow.json as a side effect of editing path rules.

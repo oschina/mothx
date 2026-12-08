@@ -48,3 +48,17 @@ func TestEnvDialogCorruptFileDisablesSave(t *testing.T) {
 		t.Fatalf("corrupt file was not moved aside: %v", err)
 	}
 }
+
+func TestEnvCommandsPreserveValueAndValidateArity(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	a := &App{}
+	a.handleCommand("/env set EXAMPLE two  words")
+	a.handleCommand("/env clear extra")
+	if got := config.LoadEnv().Vars["EXAMPLE"]; got != "two  words" {
+		t.Fatalf("EXAMPLE = %q", got)
+	}
+	a.handleCommand("/env unset EXAMPLE")
+	if _, ok := config.LoadEnv().Vars["EXAMPLE"]; ok {
+		t.Fatal("EXAMPLE still set")
+	}
+}

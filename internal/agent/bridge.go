@@ -817,6 +817,19 @@ func (a *AgentAdapter) HandleQuestionResponse(questionID string, answer string) 
 	a.inner.HandleQuestionResponse(questionID, answer)
 }
 
+// pendingQuestionID reads the same outstanding requests used for answer delivery.
+func (a *AgentAdapter) pendingQuestionID() string {
+	a.inner.questionMu.Lock()
+	defer a.inner.questionMu.Unlock()
+	var first string
+	for id := range a.inner.pendingQuestions {
+		if first == "" || id < first {
+			first = id
+		}
+	}
+	return first
+}
+
 // DeliverQuestionAnswer exposes the atomic answer delivery to callers that
 // answer on another agent's behalf; it is intentionally not part of the public
 // QuestionHandler interface so existing implementers keep compiling.

@@ -787,7 +787,10 @@ func (a *App) LoadHistoryMessages() {
 				}
 			}
 			if textContent != "" {
-				a.messages = append(a.messages, assistantStyle.Render(a.translator.Text(i18n.MsgAssistantPrefix)+textContent))
+				idx := len(a.messages)
+				a.messages = append(a.messages, "")
+				a.assistantRaw[idx] = textContent
+				a.assistantDirty[idx] = true
 			}
 		}
 	}

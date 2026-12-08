@@ -1921,6 +1921,62 @@ func TestESMRoleModeSimplifiesApproval(t *testing.T) {
 	}
 }
 
+func TestSessionCommandsProtectCurrentSessionByPrefix(t *testing.T) {
+	cwd := t.TempDir()
+	sess := session.New(cwd, filepath.Join(cwd, "sessions"))
+	if err := sess.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.AppendMessage(provider.NewUserMessage("existing history")); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{session: sess}
+	id := sess.GetHeader().ID
+	prefix := id[:len(id)-1]
+	for _, tc := range []struct {
+		command string
+		want    i18n.MessageID
+	}{
+		{"set", i18n.MsgSessionsAlreadyCurrent},
+		{"del", i18n.MsgSessionsCannotDeleteCurrent},
+	} {
+		app.handleCommand("/sessions " + tc.command + " " + prefix)
+		got := strings.Join(app.messages, "\n")
+		if !strings.Contains(stripANSI(got), app.translator.Text(tc.want)) || app.session != sess {
+			t.Fatalf("%s current session by prefix: %q", tc.command, got)
+		}
+	}
+	if _, err := session.OpenByID(cwd, sess.GetSessionDir(), id); err != nil {
+		t.Fatalf("current session unavailable: %v", err)
+	}
+}
+
+func TestLoadHistoryMessagesRendersAssistantMarkdown(t *testing.T) {
+	tmp := t.TempDir()
+	sess := session.New(tmp, filepath.Join(tmp, "sessions"))
+	if err := sess.Init(); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []provider.Message{
+		{Role: "assistant", Content: "```go\nfirst()\n```"},
+		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "```go\nsecond()\n```"}}),
+	} {
+		if _, err := sess.AppendMessage(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := &App{session: sess, width: 80}
+	app.resetTranscriptState()
+	app.configureMarkdownRenderer()
+	app.LoadHistoryMessages()
+	for idx, want := range []string{"first()", "second()"} {
+		got := stripANSI(app.renderMessageAt(idx))
+		if !strings.Contains(got, want) || strings.Contains(got, "```") {
+			t.Fatalf("restored message %d = %q, want rendered code containing %q", idx, got, want)
+		}
+	}
+}
+
 func TestLoadHistoryMessagesSkipsSystemInjectedUserMessages(t *testing.T) {
 	tmp := t.TempDir()
 	sessionDir := filepath.Join(tmp, "sessions")

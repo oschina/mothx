@@ -567,3 +567,11 @@ TUI `activateSession` 改调该 API，`recoverTUIOrphanedDecisions` 删除；Run
 - 七轮哲学核对（2026-12-03）：对照 AGENTS.md 核实 one core/one runtime、thin adapters、one owner、no compatibility bypasses、coordinated shutdown 等不变量；补 A2A/R5 迁移桥接 owner/removal、R2 main 进程生命周期归属、R3 Runtime runner 归属、R1 mutation lease 非授权说明，以及 cmd/config 测试。
 - 实施回写（2026-12-03）：15 项已全部落地。统一入口：`/systeminit`、`/compact`、ESM 续跑均经 `submitAgentOperation` 走 SubmissionCoordinator+admission，系统操作与 compaction 一样不新建 Run 行（避免污染 Run 历史/统计），Serve/channels compaction 持执行租约。决策：`DecisionService.RegisterWithPersist` 落地并迁移 TUI/channels/ESM worker；Serve 因 approvalMu 自死锁约束采用“注册/持久化失败即解阻塞”的适配，未引入 persist hook；共享 `RehydrateSessionDecisions` 落地，ACP 通过 `WithWriteLease` 钩子保留 mutation lease 且仅在确有写入时获取（修复了无决策会话被误恢复的回归）。/reload：`finalizeForShutdown` 有界等待 + main 持有超时后的关库/reexec 决策。回放：新增 `session.GetRunMessages`（EventRecord.RunID）；重叠 Run 用例因 `session_runs.session_id` UNIQUE 不可构造，RunID 过滤由 session 层测试覆盖。R5 补充：`BuildDecisionEvent` 的事件 ID 每次写入新生成，DAO UNIQUE 无法承担去重，重复由 DecisionService 查重与回滚阻止，因此未新增 DAO conflict 语义。
 - 验证（2026-12-03）：`go test` 全绿——internal/tui、agentruntime、acp、serve、session、dao、config、cmd/mothx、architecture（新测试文件按既有模式补文档化 allowlist 条目）。双语 changelog 已更新（Unreleased）。
+
+## 2026-12-08 追加审查与修复
+
+- TUI 恢复会话时按 Markdown 渲染历史回复，可立即使用 `/btw` 追问或用 `/compact` 压缩历史。`/sessions set` 和 `del` 按解析后的完整 ID 保护当前会话，帮助和补全已列出 `fork`。
+- `/allowautoedit` 和 `/alloweditpath` 在保存成功后才更新生效权限，`/allowautoedit` 会拒绝无效作用域。`/cron run` 调用调度器立即执行。`/env list` 打开变量列表，`set`、`unset` 和 `clear` 可直接修改配置。
+- `subagent_spawn` 在 yolo 父代理下收到 agent 模式请求时继承 yolo，专家成员声明的能力上限仍然生效。省略工作目录时优先采用成员固定目录。首轮提交失败会释放子代理名额，`subagent_wait(handle)` 在通知已读后仍可返回待回答的问题。
+
+已补充历史 Markdown、会话 ID 前缀保护、子代理调度、权限保存失败及环境变量参数的回归用例。当前环境缺少 Go 工具链，本轮用例尚未运行。

@@ -26,7 +26,7 @@ var commandSpecs = []CommandSpec{
 	{Name: "/paste-image", Value: "/paste-image", Usage: "/paste-image", Description: i18n.MsgCommandPasteImageDescription},
 	{Name: "/clear", Value: "/clear", Usage: "/clear", Description: i18n.MsgCommandClearDescription},
 	{Name: "/compact", Value: "/compact", Usage: "/compact", Description: i18n.MsgCommandCompactDescription},
-	{Name: "/sessions", Value: "/sessions", Usage: "/sessions [ls|set <id>|clear|del <id>]", Description: i18n.MsgCommandSessionsDescription},
+	{Name: "/sessions", Value: "/sessions", Usage: "/sessions [ls|set <id>|clear|del <id>|fork]", Description: i18n.MsgCommandSessionsDescription},
 	{Name: "/expert", Value: "/expert ", Usage: "/expert [list|show <id>|bind <id>|unbind|switch <id>]", Description: i18n.MsgCommandExpertDescription},
 	{Name: "/mcpmgr", Value: "/mcpmgr ", Usage: "/mcpmgr [project|global]", Description: i18n.MsgCommandMCPMgrDescription},
 	{Name: "/browser", Value: "/browser ", Usage: "/browser [on|off|status]", Description: i18n.MsgCommandBrowserDescription},

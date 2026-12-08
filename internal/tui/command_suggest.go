@@ -142,7 +142,7 @@ func commandArgumentSuggestionItems(value string) []suggest.Item {
 		}
 	case "/sessions":
 		if argIndex == 1 {
-			return commandArgumentItems(cmd, []string{"ls", "set", "clear", "del"})
+			return commandArgumentItems(cmd, []string{"ls", "set", "clear", "del", "fork"})
 		}
 	case "/expert":
 		if argIndex == 1 {

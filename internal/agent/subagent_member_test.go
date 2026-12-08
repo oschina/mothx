@@ -263,6 +263,12 @@ func TestSubAgentSpawnToolMemberCannotEscalateModeOrWorkDir(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "work_dir is fixed") {
 		t.Fatalf("work_dir escalation error = %v", err)
 	}
+	ctx = ContextWithWorkDir(ctx, t.TempDir())
+	result, err := tool.Execute(ctx, map[string]any{"task": "review", "member": "engineer"})
+	if err != nil {
+		t.Fatalf("spawn with member directory: %v", err)
+	}
+	waitForManagedAgentToStop(t, mgr, agentpkg.AgentID(spawnHandleFromResult(t, result.Text)))
 }
 
 func TestSubAgentSpawnToolMemberModeIsClampedByPlanParent(t *testing.T) {

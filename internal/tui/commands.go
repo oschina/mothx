@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -297,12 +298,13 @@ func (a *App) handleAllowEditPathCommand(parts []string) {
 			return
 		}
 		glob := strings.Join(parts[2:], " ")
-		if !a.allow.AddEditPath(glob) {
-			a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathAlready, glob))
+		changed, err := a.allow.UpdateProject(func(draft *config.AllowConfig) bool { return draft.AddEditPath(glob) })
+		if err != nil {
+			a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
 			return
 		}
-		if err := a.allow.SaveProject(); err != nil {
-			a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
+		if !changed {
+			a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathAlready, glob))
 			return
 		}
 		a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathSaved, a.translator.Text(i18n.MsgAllowEditPathAdded), glob))
@@ -312,18 +314,22 @@ func (a *App) handleAllowEditPathCommand(parts []string) {
 			return
 		}
 		glob := strings.Join(parts[2:], " ")
-		if !a.allow.RemoveEditPath(glob) {
-			a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathNotFound, glob))
+		changed, err := a.allow.UpdateProject(func(draft *config.AllowConfig) bool { return draft.RemoveEditPath(glob) })
+		if err != nil {
+			a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
 			return
 		}
-		if err := a.allow.SaveProject(); err != nil {
-			a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
+		if !changed {
+			a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathNotFound, glob))
 			return
 		}
 		a.addCommandStatus(a.translator.Text(i18n.MsgAllowEditPathSaved, a.translator.Text(i18n.MsgAllowEditPathRemoved), glob))
 	case "clear":
-		a.allow.ClearEditPaths()
-		if err := a.allow.SaveProject(); err != nil {
+		_, err := a.allow.UpdateProject(func(draft *config.AllowConfig) bool {
+			draft.ClearEditPaths()
+			return true
+		})
+		if err != nil {
 			a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
 			return
 		}
@@ -349,11 +355,10 @@ func (a *App) handleAllowAutoEditCommand(parts []string) {
 		a.addCommandStatus(commandUsage(a.translator, "/allowautoedit [on|off] [global]"))
 		return
 	}
-	globalScope := false
-	for _, p := range parts[2:] {
-		if p == "global" {
-			globalScope = true
-		}
+	globalScope := len(parts) == 3 && parts[2] == "global"
+	if len(parts) > 2 && !globalScope {
+		a.addCommandError(commandUsage(a.translator, "/allowautoedit [on|off] [global]"))
+		return
 	}
 	var enable bool
 	switch parts[1] {
@@ -370,11 +375,15 @@ func (a *App) handleAllowAutoEditCommand(parts []string) {
 	effective := enable
 	if globalScope {
 		scope = "global"
-		effective = a.allow.SetGlobalAutoEdit(enable)
 		err = a.allow.SaveGlobalAutoEditValue(enable)
+		if err == nil {
+			effective = a.allow.SetGlobalAutoEdit(enable)
+		}
 	} else {
-		a.allow.SetProjectAutoEdit(enable)
-		err = a.allow.SaveProject()
+		_, err = a.allow.UpdateProject(func(draft *config.AllowConfig) bool {
+			draft.SetProjectAutoEdit(enable)
+			return true
+		})
 	}
 	if err != nil {
 		a.addCommandError(a.translator.Text(i18n.MsgAllowEditPathSaveFailed, err))
@@ -521,22 +530,15 @@ func (a *App) handleCronCommand(parts []string) {
 			a.addCommandStatus(commandUsage(a.translator, "/cron run <id>"))
 			return
 		}
-		job, err := a.cronStore.Get(parts[2])
-		if err != nil {
-			a.addCommandError(fmt.Sprintf("%v", err))
-			return
-		}
 		if a.scheduler == nil {
 			a.addCommandError(a.translator.Text(i18n.MsgCronSchedulerUnavailable))
 			return
 		}
-		// Trigger immediate run by resetting LastRun
-		job.LastRun = time.Time{}
-		if err := a.cronStore.Update(*job); err != nil {
-			a.addCommandError(fmt.Sprintf("update cron %s: %v", job.ID, err))
+		if err := a.scheduler.RunNow(parts[2]); err != nil {
+			a.addCommandError(err.Error())
 			return
 		}
-		a.addCommandStatus(a.translator.Text(i18n.MsgCronTriggered, job.ID))
+		a.addCommandStatus(a.translator.Text(i18n.MsgCronTriggered, parts[2]))
 	default:
 		a.addCommandError(a.translator.Text(i18n.MsgCronUnknownCommand, parts[1]))
 	}
@@ -816,7 +818,7 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 	case "/skillmgr", "/skills":
 		a.openSkillMgr()
 	case "/env":
-		a.handleEnvCommand(parts)
+		a.handleEnvCommand(cmd, parts)
 	case "/skillhub":
 		return a.handleSkillHubCommand(parts)
 	case "/esm":
@@ -832,9 +834,17 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 	case "/compact":
 		if a.isThinking {
 			a.addCommandError(a.translator.Text(i18n.MsgCompactRunning))
-		} else if a.agent == nil {
-			a.addCommandError(a.translator.Text(i18n.MsgCommandNothingToCompact))
 		} else {
+			if a.agent == nil {
+				if a.session == nil || len(a.session.GetMessages()) == 0 {
+					a.addCommandError(a.translator.Text(i18n.MsgCommandNothingToCompact))
+					return nil
+				}
+				a.ensureAgent()
+				if a.agent == nil {
+					return nil
+				}
+			}
 			return a.startManualCompaction()
 		}
 	case "/clear":
@@ -928,8 +938,36 @@ func (a *App) handleTUILangCommand(parts []string) {
 	}
 }
 
-func (a *App) handleEnvCommand(parts []string) {
-	a.openEnvDialog()
+func (a *App) handleEnvCommand(cmd string, parts []string) {
+	if len(parts) == 1 || (len(parts) == 2 && parts[1] == "list") {
+		a.openEnvDialog()
+		return
+	}
+	env, err := config.LoadEnvWithError()
+	if err != nil {
+		a.addCommandError(a.translator.Text(i18n.MsgEnvDialogLoadFailed, err))
+		return
+	}
+	switch {
+	case parts[1] == "set" && len(parts) >= 4:
+		value := strings.TrimLeftFunc(cmd, unicode.IsSpace)
+		for _, token := range parts[:3] {
+			value = strings.TrimLeftFunc(strings.TrimPrefix(value, token), unicode.IsSpace)
+		}
+		err = env.Set(parts[2], value)
+	case parts[1] == "unset" && len(parts) == 3:
+		err = env.Unset(parts[2])
+	case parts[1] == "clear" && len(parts) == 2:
+		err = env.Clear()
+	default:
+		a.addCommandError(commandUsage(a.translator, "/env [list|set KEY VALUE|unset KEY|clear]"))
+		return
+	}
+	if err != nil {
+		a.addCommandError(a.translator.Text(i18n.MsgEnvDialogSaveFailed, err))
+		return
+	}
+	a.addCommandStatus(a.translator.Text(i18n.MsgEnvDialogDone))
 }
 
 // activateSkill loads a skill into the session's active set.
