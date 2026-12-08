@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"github.com/oschina/mothx/native/internal/feature/mcp"
 	"github.com/oschina/mothx/native/internal/feature/skills"
@@ -257,7 +257,9 @@ func (a *nativeApp) jumpToDigestTurn(userID string) bool {
 	}
 	for index, m := range a.messages {
 		if m != nil && m.ID == userID && m.Kind == messageUser {
-			a.list.ScrollTo(index, ui.Start)
+			if a.list != nil {
+				a.list.ScrollTo(index, s.Start)
+			}
 			return true
 		}
 	}

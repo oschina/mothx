@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/experts"
 )
 
@@ -101,10 +99,10 @@ func (a *nativeApp) removeExpertMember(i int) { a.experts.RemoveMember(i) }
 func (a *nativeApp) addExpertAgent()          { a.experts.AddAgent() }
 func (a *nativeApp) removeExpertAgent(i int)  { a.experts.RemoveAgent(i) }
 func (a *nativeApp) startNewExpert()          { a.experts.StartNew(a) }
-func (a *nativeApp) settingsExpertsPane(c *ui.Context, p palette) {
-	a.experts.View(a, c, p)
+func (a *nativeApp) settingsExpertsPane(p palette) {
+	a.experts.View(a, p)
 }
 
-func (a *nativeApp) settingsExpertsDialogs(c *ui.Context, p palette) {
-	a.experts.Dialogs(a, c, p)
+func (a *nativeApp) settingsExpertsDialogs(p palette) {
+	a.experts.Dialogs(a, p)
 }

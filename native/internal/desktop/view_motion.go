@@ -3,6 +3,7 @@ package desktop
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,7 +14,7 @@ import (
 const (
 	// nativeSurfaceSlide is how far, in DIPs, a surface starts from when it
 	// enters: the outgoing one leaves as far the other way.
-	nativeSurfaceSlide float32 = 34
+	nativeSurfaceSlide float32 = 8
 )
 
 var (
@@ -31,28 +32,15 @@ var (
 		Duration: 180 * time.Millisecond,
 		Ease:     ui.EaseInOut,
 	}
-	nativeSidebarContentTransition = ui.ElementTransition{
-		Animation: &nativeSidebarContentAnimation,
-		Enter:     &ui.Motion{Opacity: 0},
-		Exit:      &ui.Motion{Opacity: 0},
-	}
+	nativeSidebarContentTransition = s.Of(
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: nativeSidebarContentAnimation, Opacity: true}),
+	)
 	// nativeSurfaceAnimation is the curve of a surface entering and leaving.
 	nativeSurfaceAnimation = ui.Animation{
-		Duration: 260 * time.Millisecond,
-		Ease:     ui.EaseInOut,
-	}
-	// nativeSurfaceTransition carries the shared surface transition. The page
-	// fills the space left of the sidebar, so its position and width change on
-	// every frame of a sidebar spring; animating those here would make the
-	// workspace chase the sidebar instead of following it, and a queued toggle
-	// would appear to wait for the previous motion. Colors is set only to
-	// select properties explicitly — MyGo animates all of them when none is
-	// chosen — and the page itself paints no colors. surfaceHost fills Enter
-	// and Exit each frame: Enter moves and fades the surface in, and Exit keeps
-	// a copy of the outgoing page alive so it leaves instead of vanishing.
-	nativeSurfaceTransition = ui.ElementTransition{
-		Animation: &nativeSurfaceAnimation,
-		Colors:    true,
+		Duration: 200 * time.Millisecond,
+		Ease:     ui.EaseOut,
 	}
 )
 
@@ -153,73 +141,58 @@ func (a *nativeApp) syncSurfaceTransition() {
 // sidebarHost animates the shell's sidebar column. The expanded sidebar and
 // the rail are separate keyed children: one enters as the other leaves, while
 // the column width springs between 220 and 52 DIPs.
-func (a *nativeApp) sidebarHost(c *ui.Context, p palette) {
+func (a *nativeApp) sidebarHost(p palette) {
 	target := float32(nativeSidebarRailWidth)
 	if a.sidebar {
 		target = nativeSidebarWidth
 	}
-	host := ui.Column(c).Key("shell-sidebar").FillHeight().ClipX().
-		Background(p.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border)
-	host.Width(host.AnimateTo("width", target, nativeSidebarAnimation))
+	host := ui.Column().Key("shell-sidebar").Style(s.Height(s.Fill), s.Overflow(s.ClipX), s.Background(p.Sidebar), s.BorderColor(p.T.Border), s.BorderWidth(0, 1, 0, 0))
+	host.Style(s.Width(target))
 	host.Children(func() {
 		if a.sidebar {
-			full := ui.Column(c).Key("shell-sidebar-expanded").
-				Absolute().Left(0).Top(0).Bottom(0).Width(nativeSidebarWidth)
-			full.Transition(nativeSidebarContentTransition)
-			full.Children(func() { a.sidebarView(c, p) })
+			full := ui.Column().Key("shell-sidebar-expanded").
+				Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(nativeSidebarWidth))
+			full.Style(nativeSidebarContentTransition)
+			full.Children(func() { a.sidebarView(p) })
 			return
 		}
-		rail := ui.Column(c).Key("shell-sidebar-rail").
-			Absolute().Left(0).Top(0).Bottom(0).Width(nativeSidebarRailWidth)
-		rail.Transition(nativeSidebarContentTransition)
-		rail.Children(func() { a.sidebarRail(c, p) })
+		rail := ui.Column().Key("shell-sidebar-rail").
+			Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(nativeSidebarRailWidth))
+		rail.Style(nativeSidebarContentTransition)
+		rail.Children(func() { a.sidebarRail(p) })
 	})
 }
 
-// surfaceHost projects the active surface inside a clipped, direction-aware
-// transition. The new surface enters from the side of the list the user came
-// from and the outgoing copy leaves the other way; both fade, so a change
-// without a relative position still reads as a soft cut.
-func (a *nativeApp) surfaceHost(c *ui.Context, p palette) {
+// Keep incoming content visible from the first frame, including rapid switches.
+func (a *nativeApp) surfaceHost(p palette, progress *ui.Animated) {
 	dir := float32(a.surfaceDir)
-	enter := &ui.Motion{Opacity: 0}
-	exit := ui.Motion{Opacity: 0}
-	if dir != 0 {
-		enter.Y = nativeSurfaceSlide * dir
-		exit.Y = -nativeSurfaceSlide * dir
-	}
-	host := ui.Column(c).Key("shell-surface").Grow(1).FillHeight().ClipY()
-	host.ChildExit(exit)
+	host := ui.Column().Key("shell-surface").Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.ClipY))
 	host.Children(func() {
-		transition := nativeSurfaceTransition
-		transition.Enter = enter
-		// The page itself must carry Exit for MyGo to keep a copy of it
-		// going: ChildExit only overrides where that copy goes once one
-		// exists, so without this the old surface is dropped in place.
-		transition.Exit = &exit
-		page := ui.Column(c).Key(a.surfaceKey).Absolute().Fill()
-		page.Transition(transition)
-		page.Children(func() { a.renderSurface(c, p) })
+		page := ui.Column().Key(a.surfaceKey).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
+			t := progress.Get()
+			return s.Of(s.Opacity(0.92+0.08*t), s.Y(nativeSurfaceSlide*dir*(1-t)))
+		}))
+		page.Children(func() { a.renderSurface(p) })
 	})
 }
 
 // renderSurface dispatches the active page. The branch order must match
 // surfaceName.
-func (a *nativeApp) renderSurface(c *ui.Context, p palette) {
+func (a *nativeApp) renderSurface(p palette) {
 	switch {
 	case a.settingsOpen:
-		a.settingsPage(c, p)
+		a.settingsPage(p)
 	case a.historyOpen:
-		a.historyView(c, p)
+		a.historyView(p)
 	case a.page == "home":
-		a.homePage(c, p)
+		a.homePage(p)
 	case a.page == "skills":
-		a.skillsPage(c, p)
+		a.skillsPage(p)
 	case a.page == "automation":
-		a.automationPage(c, p)
+		a.automationPage(p)
 	case a.page == "library":
-		a.libraryPage(c, p)
+		a.libraryPage(p)
 	default:
-		a.mainView(c, p)
+		a.mainView(p)
 	}
 }

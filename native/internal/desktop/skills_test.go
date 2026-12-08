@@ -110,6 +110,7 @@ func TestSkillsPanelHeadlessRendersListStatesAndActions(t *testing.T) {
 
 	a.skills.Loading = true
 	a.skills.Loaded = false
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "正在读取技能列表…") {
 		t.Fatalf("skills loading state missing: %q", tt.Texts())
@@ -118,6 +119,7 @@ func TestSkillsPanelHeadlessRendersListStatesAndActions(t *testing.T) {
 	a.skills.Loading = false
 	a.skills.Err = "读取技能列表失败：boom"
 	a.skills.Loaded = false
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"技能管理不可用", "读取技能列表失败：boom", "重试"} {
 		if !textPresent(tt, want) {

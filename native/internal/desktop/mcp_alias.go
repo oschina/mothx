@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/mcp"
 )
 
@@ -37,14 +35,14 @@ func (a *nativeApp) mcpCapable() bool { return a.mcp.Capable(a) }
 func (a *nativeApp) mcpPanelCurrent(seq, reloadSeq int64) bool {
 	return a.mcp.Current(a, seq, reloadSeq)
 }
-func (a *nativeApp) invalidateMCPPanel()                         { a.mcp.Invalidate() }
-func (a *nativeApp) startMCPPanelLoad()                          { a.mcp.StartLoad(a) }
-func (a *nativeApp) mcpScopeParams() (map[string]any, error)     { return a.mcp.ScopeParams(a) }
-func (a *nativeApp) openMCPNewDraft()                            { a.mcp.OpenNewDraft() }
-func (a *nativeApp) openMCPEditDraft(index int)                  { a.mcp.OpenEditDraft(index) }
-func (a *nativeApp) closeMCPEditor()                             { a.mcp.CloseEditor() }
-func (a *nativeApp) saveMCPDraft()                               { a.mcp.Save(a) }
-func (a *nativeApp) requestDeleteMCP(index int)                  { a.mcp.RequestDelete(index) }
-func (a *nativeApp) confirmDeleteMCP()                           { a.mcp.ConfirmDelete(a) }
-func (a *nativeApp) settingsMCPPane(c *ui.Context, p palette)    { a.mcp.View(a, c, p) }
-func (a *nativeApp) settingsMCPDialogs(c *ui.Context, p palette) { a.mcp.Dialogs(a, c, p) }
+func (a *nativeApp) invalidateMCPPanel()                     { a.mcp.Invalidate() }
+func (a *nativeApp) startMCPPanelLoad()                      { a.mcp.StartLoad(a) }
+func (a *nativeApp) mcpScopeParams() (map[string]any, error) { return a.mcp.ScopeParams(a) }
+func (a *nativeApp) openMCPNewDraft()                        { a.mcp.OpenNewDraft() }
+func (a *nativeApp) openMCPEditDraft(index int)              { a.mcp.OpenEditDraft(index) }
+func (a *nativeApp) closeMCPEditor()                         { a.mcp.CloseEditor() }
+func (a *nativeApp) saveMCPDraft()                           { a.mcp.Save(a) }
+func (a *nativeApp) requestDeleteMCP(index int)              { a.mcp.RequestDelete(index) }
+func (a *nativeApp) confirmDeleteMCP()                       { a.mcp.ConfirmDelete(a) }
+func (a *nativeApp) settingsMCPPane(p palette)               { a.mcp.View(a, p) }
+func (a *nativeApp) settingsMCPDialogs(p palette)            { a.mcp.Dialogs(a, p) }

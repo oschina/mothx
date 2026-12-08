@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // The task monitor's summary ("会话信息") and digest ("对话摘要") cards pin their
@@ -20,10 +21,12 @@ func hoverTaskMonitorDigest(t *testing.T, tt *ui.Tester) {
 	if !ok {
 		t.Fatalf("digest card missing: %q", tt.Texts())
 	}
-	tt.Move(digest.X+digest.W/2, digest.Y+10)
+	tt.MoveTo(ui.Point{X: digest.X + digest.W/2, Y: digest.Y + 10})
 	tt.Advance(800 * time.Millisecond)
+	repaintAll()
 	tt.Frame()
 	tt.Advance(800 * time.Millisecond)
+	repaintAll()
 	tt.Frame()
 }
 
@@ -31,10 +34,13 @@ func hoverTaskMonitorDigest(t *testing.T, tt *ui.Tester) {
 // unique label matches (the transcript would otherwise shadow them).
 func taskMonitorOnly(t *testing.T, a *nativeApp) *ui.Tester {
 	t.Helper()
-	return ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.taskMonitorView(c, p)
-	}, int(nativeTaskMonitorWidth), 760)
+	return ui.NewTester(func() {
+		ui.Dynamic(func() {
+			kit.RepaintSignal().Get()
+			p := a.applyTheme()
+			a.taskMonitorView(p)
+		})
+	}, float32(nativeTaskMonitorWidth), 760)
 }
 
 func TestDigestCardHeightMatchesContent(t *testing.T) {
@@ -203,6 +209,7 @@ func TestTaskMonitorDigestRailStaysClearOfDock(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.Advance(time.Second)
+	repaintAll()
 	tt.Frame()
 	right, ok := pipRight(tt)
 	if !ok {
@@ -214,8 +221,10 @@ func TestTaskMonitorDigestRailStaysClearOfDock(t *testing.T) {
 
 	// With the dock closed the rail hugs the window edge again.
 	a.taskMonitor = false
+	repaintAll()
 	tt.Frame()
 	tt.Advance(time.Second)
+	repaintAll()
 	tt.Frame()
 	right, ok = pipRight(tt)
 	if !ok {
@@ -223,5 +232,21 @@ func TestTaskMonitorDigestRailStaysClearOfDock(t *testing.T) {
 	}
 	if right < 1150 {
 		t.Fatalf("pip rail no longer hugs the window edge: right=%.1f", right)
+	}
+}
+
+func TestDigestPipHoverShowsQuestionPreview(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	a.messages = []*chatMessage{{ID: "question", Kind: messageUser, Text: "Preview this question", Done: true}}
+	tt := ui.NewTester(func() { a.digestFloatingPanel(a.applyTheme()) }, 1180, 760)
+	if err := tt.Hover("Preview this question"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(T("点击跳转到该轮")) {
+		t.Fatal("hover did not show the question preview")
+	}
+	tt.MoveTo(ui.Point{})
+	if tt.HasText(T("点击跳转到该轮")) {
+		t.Fatal("preview stayed open after pointer left")
 	}
 }

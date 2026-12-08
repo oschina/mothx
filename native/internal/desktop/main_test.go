@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 func testApp() *nativeApp {
@@ -23,6 +24,8 @@ func testApp() *nativeApp {
 	a.taskMonitor = false
 	return a
 }
+
+func repaintAll() { kit.Repaint() }
 
 func TestUpdateReducerAggregatesChunks(t *testing.T) {
 	a := testApp()
@@ -335,7 +338,7 @@ func TestLinuxTitleBarClearsResizeStrip(t *testing.T) {
 	a := testApp()
 	a.dark = true
 	const width, height = 1180, 760
-	tester := ui.NewTester(a.view, width, height)
+	tester := ui.NewTester(a.view, float32(width), float32(height))
 
 	close, ok := tester.Find("关闭窗口")
 	if !ok {
@@ -674,18 +677,21 @@ func TestSettingsLocalPagesAreReal(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 
 	a.setSettingsTab("appearance")
+	repaintAll()
 	tt.Frame()
 	if !tt.HasText("主题") || !tt.HasText("深色") || !tt.HasText("浅色") {
 		t.Fatalf("appearance page missing theme controls: %q", tt.Texts())
 	}
 
 	a.setSettingsTab("runtime")
+	repaintAll()
 	tt.Frame()
 	if !tt.HasText("解析的运行时") || !tt.HasText("解析来源") {
 		t.Fatalf("runtime page missing launch-time state: %q", tt.Texts())
 	}
 
 	a.setSettingsTab("about")
+	repaintAll()
 	tt.Frame()
 	if !tt.HasText("关于与致谢") || !tt.HasText(a.version()) {
 		t.Fatalf("about page missing version or connection info: %q", tt.Texts())
@@ -905,5 +911,31 @@ func TestReplacedClientQueuedSessionNotifications(t *testing.T) {
 	q.drain()
 	if !a.running || a.currentTitle == "old" {
 		t.Fatal("old notifications changed the active session")
+	}
+}
+
+func TestDispatchedSessionUpdatesReachMountedChat(t *testing.T) {
+	a := testApp()
+	a.post = func(fn func()) { fn() }
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	session := listedSession{SessionID: "async-session", Title: "Async session title"}
+	a.dispatch(func() { a.sessionsLoaded = true; a.sessions = []listedSession{session} })
+	tt.Frame()
+	if !tt.HasText(session.Title) {
+		t.Fatal("catalog response did not refresh the sidebar")
+	}
+	a.selectSession(session)
+	a.historyOpen = true
+	a.selectSession(session)
+	if a.surfaceName() != "chat" {
+		t.Fatal("selecting the active session did not leave history")
+	}
+	a.dispatch(func() {
+		a.messages = []*chatMessage{{ID: "reply", Kind: messageAssistant, Text: "Loaded transcript reply", Done: true}}
+	})
+	tt.Frame()
+	if !tt.HasText("Loaded transcript reply") {
+		t.Fatal("transcript response did not refresh the chat")
 	}
 }

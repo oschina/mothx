@@ -24,6 +24,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/oschina/mothx/native/internal/kit"
 )
 
 // This file owns the composition shell's shared state and app-level lifecycle
@@ -138,7 +139,9 @@ type nativeApp struct {
 	// history is replayed through the live reducer.
 	replayingHistory bool
 	localMessageSeq  int
-	list             ui.ListState
+	list             *ui.ListElement[*chatMessage, string]
+	settingsScroll   *ui.ScrollState
+	tmDigestHover    bool
 	md               markdown.Options
 
 	running            bool
@@ -231,11 +234,6 @@ type nativeApp struct {
 
 	toasts   []toastItem
 	toastSeq int64
-
-	// services is the current window service handle, refreshed on every frame.
-	// It only provides UI-thread clipboard/file-dialog access; it is never a
-	// session or artifact authority.
-	services ui.Services
 
 	diagnosticsFilter string
 
@@ -335,8 +333,7 @@ func newNativeApp() *nativeApp {
 		subagentRosters:  make(map[string][]subagentInfoView),
 	}
 	a.md = markdown.Options{WrapCode: true}
-	a.list.FollowEnd = true
-	a.list.FollowAnimation = &ui.Smooth
+
 	a.transcriptOlderArmed = true
 	// Both management panels notify the dock after a successful write so its
 	// cached skill/MCP snapshot never outlives the configuration it describes.
@@ -348,14 +345,20 @@ func newNativeApp() *nativeApp {
 // dispatch runs fn on the UI thread. Without a window or a test hook there is
 // no UI thread to run it on, so the work is dropped: headless tests that only
 // exercise synchronous reducers rely on that.
+func (a *nativeApp) repaint() { kit.Repaint() }
+
 func (a *nativeApp) dispatch(fn func()) {
+	apply := func() {
+		fn()
+		a.repaint()
+	}
 	switch {
 	case a.post != nil:
-		a.post(fn)
+		a.post(apply)
 	case a.win == nil:
 		return
 	default:
-		a.win.Update(fn)
+		a.win.Update(apply)
 	}
 }
 

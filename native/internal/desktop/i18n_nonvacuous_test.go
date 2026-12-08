@@ -30,6 +30,7 @@ func TestEnglishProviderFallbackRowsHaveNoUntranslatedChinese(t *testing.T) {
 	}}}
 	a.ensureSettingsTabVisible()
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "provider fallback rows", tt.Texts())
 	if !textPresent(tt, "No API key configured · https://api.example · 3 models") {
 		t.Fatalf("localized fallback description missing: %q", tt.Texts())
@@ -62,6 +63,7 @@ func TestEnglishSkillHubMetadataHasNoUntranslatedChinese(t *testing.T) {
 		Tags: []string{"review"}, Downloads: 1200, Version: "1.0",
 	}}
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "skillhub metadata", tt.Texts())
 	if !textPresent(tt, "Author Alice") {
 		t.Fatalf("localized author metadata missing: %q", tt.Texts())
@@ -124,6 +126,7 @@ func TestEnglishKnowledgeSourcesAndEmptyStatesHaveNoUntranslatedChinese(t *testi
 	}
 	a.ensureSettingsTabVisible()
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "knowledge sources and empty states", tt.Texts())
 	for _, want := range []string{
 		"Disabled",
@@ -156,6 +159,7 @@ func TestEnglishInFlightStatusesHaveNoUntranslatedChinese(t *testing.T) {
 		a.skills.Status = skillToggleStatus("review", true)
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "skills in-flight", tt.Texts())
 		if !textPresent(tt, "Enabling skill review…") {
 			t.Fatalf("localized skill status missing: %q", tt.Texts())
@@ -179,6 +183,7 @@ func TestEnglishInFlightStatusesHaveNoUntranslatedChinese(t *testing.T) {
 		a.cron.TogglingID = "job-1"
 		a.cron.Status = cronToggleStatus("Daily sync", false)
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "cron in-flight", tt.Texts())
 		if !textPresent(tt, `Resuming cron job "Daily sync"…`) {
 			t.Fatalf("localized cron status missing: %q", tt.Texts())
@@ -207,6 +212,7 @@ func TestEnglishInFlightStatusesHaveNoUntranslatedChinese(t *testing.T) {
 		a.skillhub.ResultsLoaded = true
 		a.skillhub.CatalogStatus = skillHubInstallStatus("review", false, false, true, 2)
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "skillhub in-flight", tt.Texts())
 		if !textPresent(tt, "Skill review installed and activated in this session; 2 warnings") {
 			t.Fatalf("localized skillhub status missing: %q", tt.Texts())
@@ -224,6 +230,7 @@ func TestEnglishComposerEmbeddedAttachmentHasNoUntranslatedChinese(t *testing.T)
 		Name: "photo.png", MimeType: "image/png", Size: 2048, Embedded: true,
 	}}
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "embedded attachment chip", tt.Texts())
 	if !textPresent(tt, "photo.png (embedded)") {
 		t.Fatalf("localized embedded attachment label missing: %q", tt.Texts())
@@ -245,6 +252,7 @@ func TestEnglishRuntimeBinarySourceHasNoUntranslatedChinese(t *testing.T) {
 	a.settingsTab = "runtime"
 	a.ensureSettingsTabVisible()
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "runtime binary source", tt.Texts())
 	if !textPresent(tt, "Native settings") {
 		t.Fatalf("localized persisted-source label missing: %q", tt.Texts())
@@ -294,6 +302,7 @@ func TestEnglishTranscriptPagingHasNoUntranslatedChinese(t *testing.T) {
 		NextCursor: "older-1",
 	}, false)
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "transcript paging", tt.Texts())
 	// Scrolling to the top is the request for older messages; the idle
 	// transcript has no manual control.
@@ -328,6 +337,7 @@ func TestEnglishDoctorCheckFallbackHasNoUntranslatedChinese(t *testing.T) {
 	}
 	a.ensureSettingsTabVisible()
 	tt := ui.NewTester(a.view, 1180, 1000)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "doctor check fallback", tt.Texts())
 	if !textPresent(tt, "Check · OK") {
 		t.Fatalf("localized doctor fallback title missing: %q", tt.Texts())
@@ -346,6 +356,7 @@ func TestEnglishEmptyProjectHistoryHasNoUntranslatedChinese(t *testing.T) {
 	a.sessionsLoaded = true
 	a.projectsLoaded = true
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "empty project history", tt.Texts())
 	if !textPresent(tt, "No sessions in this project") {
 		t.Fatalf("localized empty-project state missing: %q", tt.Texts())
@@ -367,6 +378,7 @@ func TestEnglishPageCapabilityGapsHaveNoUntranslatedChinese(t *testing.T) {
 		SetLocale("en")
 		a.page = tc.page
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "capability gap "+tc.page, tt.Texts())
 		if !textPresent(tt, tc.want) {
 			t.Fatalf("%s gap title %q missing: %q", tc.page, tc.want, tt.Texts())
@@ -454,14 +466,15 @@ func TestEnglishCapabilityFallbackNamesHaveNoUntranslatedChinese(t *testing.T) {
 		{ID: "web_search", Name: "", CurrentValue: "false"},
 	}
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	if err := tt.Click("Capabilities"); err != nil {
 		t.Fatalf("open capabilities menu: %v", err)
 	}
 	assertNoChineseUI(t, "capability fallback labels", tt.Texts())
-	menu := strings.Join(tt.Menu(), "|")
+	texts := strings.Join(tt.Texts(), "|")
 	for _, want := range []string{"Sandbox", "Browser", "Web search"} {
-		if !strings.Contains(menu, want) {
-			t.Fatalf("localized capability %q missing from menu %q", want, menu)
+		if !strings.Contains(texts, want) {
+			t.Fatalf("localized capability %q missing from menu %q", want, texts)
 		}
 	}
 }
@@ -487,6 +500,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.cron.EditorOpen = true
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "cron editor", tt.Texts())
 	})
 
@@ -497,6 +511,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.mcp.Draft = mcpEmptyDraft()
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "mcp editor", tt.Texts())
 	})
 
@@ -507,6 +522,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.knowledge.Creating = true
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 1200)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "knowledge create", tt.Texts())
 	})
 
@@ -517,6 +533,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.providers.Draft = &providerDraft{ID: "moark", API: "openai-chat", BaseURL: "https://api.example"}
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 1000)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "provider editor", tt.Texts())
 	})
 
@@ -526,6 +543,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.experts.Draft = &expertDraft{IsNew: true, Kind: "agent", Scope: expertScopeGlobal, Name: "team"}
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 1000)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "expert editor", tt.Texts())
 	})
 
@@ -538,6 +556,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.worktree.ConfirmKind = worktreeConfirmRemove
 		a.worktree.ConfirmTree = worktreeView{ID: "wt1", Name: "Alpha", Directory: "/work/alpha"}
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "worktree confirm", tt.Texts())
 	})
 
@@ -548,6 +567,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.cron.PendingDeleteID = "job-1"
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "cron delete", tt.Texts())
 	})
 
@@ -558,6 +578,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.mcp.PendingDeleteIndex = 0
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "mcp delete", tt.Texts())
 	})
 
@@ -570,6 +591,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.knowledge.PendingDeleteName = "Docs"
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "knowledge delete", tt.Texts())
 	})
 
@@ -580,6 +602,7 @@ func TestEnglishSettingsDialogsAndEditorsHaveNoUntranslatedChinese(t *testing.T)
 		a.experts.PendingDeleteName = "team"
 		a.ensureSettingsTabVisible()
 		tt := ui.NewTester(a.view, 1180, 950)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "expert delete", tt.Texts())
 	})
 }
@@ -609,6 +632,7 @@ func TestEnglishPopulatedTranscriptAndStatusLineHaveNoUntranslatedChinese(t *tes
 	a.transcriptNextCursor = "older"
 	a.showToast("已粘贴剪贴板图片")
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "populated transcript", tt.Texts())
 }
 
@@ -635,6 +659,7 @@ func TestEnglishTranscriptSystemMessagesHaveNoUntranslatedChinese(t *testing.T) 
 			t.Fatalf("disconnected send messages = %+v", a.messages)
 		}
 		tt := ui.NewTester(a.view, 1180, 760)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "disconnected send transcript", tt.Texts())
 		if !textPresent(tt, "Not connected to MothX ACP.") {
 			t.Fatalf("localized disconnected notice missing: %q", tt.Texts())
@@ -649,6 +674,7 @@ func TestEnglishTranscriptSystemMessagesHaveNoUntranslatedChinese(t *testing.T) 
 		// appendRunFinished is the production path used after session/prompt.
 		a.appendRunFinished("max_tokens")
 		tt := ui.NewTester(a.view, 1180, 760)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "run finished transcript", tt.Texts())
 		if !textPresent(tt, "Run finished: max_tokens") {
 			t.Fatalf("localized run-finished line missing: %q", tt.Texts())
@@ -668,6 +694,7 @@ func TestEnglishPopulatedSidebarAndPanelsHaveNoUntranslatedChinese(t *testing.T)
 	)
 	a.transcriptNextCursor = ""
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "sidebar", tt.Texts())
 
 	a.worktree.Open = true
@@ -686,6 +713,7 @@ func TestEnglishHomePresetsHaveNoUntranslatedChinese(t *testing.T) {
 		a.themeSet = true
 		a.home.preset = preset
 		tt := ui.NewTester(a.view, 1180, 900)
+		tt.SetSystemMenus(true)
 		assertNoChineseUI(t, "home preset "+preset, tt.Texts())
 	}
 }

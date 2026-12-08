@@ -217,7 +217,7 @@ func TestComposerTakesDroppedFiles(t *testing.T) {
 	if !ok {
 		t.Fatal("composer attachment button not rendered")
 	}
-	if taken := tt.DropFiles(rect.X+rect.W/2, rect.Y+rect.H/2, file); !taken {
+	if taken := tt.DropFiles(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, file); !taken {
 		t.Fatal("the composer did not take the dropped file")
 	}
 	if len(a.attachments) != 1 || a.attachments[0].Name != "dropped.txt" {

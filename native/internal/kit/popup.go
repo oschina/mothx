@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,14 +52,21 @@ var (
 // spring that settles it down from larger than its place, and a short direct
 // shrink as it closes. Callers may adjust the returned Enter/Exit poses (for
 // example to add a small offset) before passing it to Transition.
-func PopupTransition() ui.ElementTransition {
-	return ui.ElementTransition{
-		Animation:    &popupOpenAnimation,
-		ExitDuration: popupCloseDuration,
-		ExitEase:     ui.EaseIn,
-		Enter:        &ui.Motion{Opacity: 0, Scale: popupEnterScale},
-		Exit:         &ui.Motion{Opacity: 0, Scale: popupExitScale},
-	}
+func PopupTransition() s.Attr {
+	return s.Of(
+		s.Enter(s.Opacity(0), s.Scale(popupEnterScale)),
+		s.Exit(s.Opacity(0), s.Scale(popupExitScale)),
+		ui.Animate(&ui.Transition{
+			Animation:    popupOpenAnimation,
+			Opacity:      true,
+			Position:     true,
+			Size:         true,
+			Colors:       true,
+			Shadow:       true,
+			ExitDuration: popupCloseDuration,
+			ExitEase:     ui.EaseIn,
+		}),
+	)
 }
 
 // Backdrop is a ui.Material that blurs what is painted under an element and
@@ -69,7 +77,7 @@ type Backdrop struct {
 	Radius float32
 	// Tint colors the blurred surface. Its alpha keeps the text legible
 	// over whatever is behind it.
-	Tint ui.Color
+	Tint s.Color
 }
 
 // PaintMaterial paints the backdrop filter over box, rounded by radii.
@@ -88,9 +96,9 @@ func (b Backdrop) String() string {
 // PopupSurface is the backdrop-filter fill of a floating surface. An opaque
 // tint is made translucent by popupSurfaceAlpha; an already translucent tint
 // is kept, and no tint falls back to the theme background.
-func PopupSurface(c *ui.Context, tint ui.Color) ui.Material {
+func PopupSurface(tint s.Color) ui.Material {
 	if tint.A == 0 {
-		tint = c.Theme().Background
+		tint = s.Palette.Background
 	}
 	if tint.A >= 255 {
 		tint = tint.Alpha(popupSurfaceAlpha)
@@ -102,47 +110,31 @@ func PopupSurface(c *ui.Context, tint ui.Color) ui.Material {
 // floating surface: a backdrop filter, the shared popup motion, and an origin
 // on the anchor it unfolded from. Every menu panel and submenu panel goes
 // through it.
-func MenuPanel(c *ui.Context) func(panel ui.Element) {
+func MenuPanelAttr() s.Attr { return PopupTransition() }
+
+func MenuPanel() func(panel ui.Element) {
 	return func(panel ui.Element) {
-		panel.Material(PopupSurface(c, ui.Color{}))
-		panel.AttachedOrigin()
-		panel.Transition(PopupTransition())
+		panel.Material(PopupSurface(s.Color{}))
+		panel.Style(PopupTransition())
 	}
 }
 
-// Dialog is DialogBase with the shared floating-surface motion and backdrop
-// filter: the panel enters oversized on the spring and shrinks directly as it
-// closes, while it is filled with a blurred, tinted surface instead of an
-// opaque background. key gives the dialog's layers a stable transition
-// identity when several dialogs share one overlay.
-//
-// The dimming scrim is a separate full-window layer under the scaling backdrop,
-// so it fades in place while the panel scales. DialogBase still owns the focus
-// scope, Escape and backdrop-press dismissal, and the returned panel's
-// Dismissed report.
-func Dialog(c *ui.Context, key string, open *bool, fn func(backdrop, panel ui.Element)) ui.Element {
-	if *open {
-		ui.Overlay(c, func() {
-			veil := ui.Box(c).Key("popup-veil:" + key).
-				Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Background(ui.RGBA(0, 0, 0, dialogVeilAlpha)).PassThrough()
-			fade := PopupTransition()
-			// The scrim only fades; scaling it would reveal the window's edges.
-			fade.Enter.Scale, fade.Exit.Scale = 0, 0
-			veil.Transition(fade)
-		})
-		// The backdrop is the first element DialogBase builds; key it so its
-		// transition survives other overlays opening and closing beside it.
-		// Setting a key while closed would leak it to the next element built.
-		c.Key("popup-dialog:" + key)
-	}
-	return ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.TransformOrigin(0.5, 0.5)
-		backdrop.Transition(PopupTransition())
+// Dialog applies the shared surface style and forwards Escape and backdrop
+// dismissal to the owner so it can clear its dialog state.
+func Dialog(key string, open *bool, onDismiss func(), fn func(backdrop, panel ui.Element)) {
+	sig := ui.NewSignal(*open)
+	ui.Watch(sig.Get, func(value, previous bool) {
+		if previous && !value {
+			*open = false
+			onDismiss()
+			Repaint()
+		}
+	})
+	ui.DialogBase(sig, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Origin(0.5, 0.5), PopupTransition())
+		panel.Key(key)
 		fn(backdrop, panel)
-		// The scrim layer above carries the dimming; keep the scaling backdrop
-		// transparent so only the panel is seen to shrink.
-		backdrop.Background(ui.Color{})
-		panel.Material(PopupSurface(c, ui.Color{}))
+		backdrop.Style(s.Background(s.Color{}))
+		panel.Material(PopupSurface(s.Color{}))
 	})
 }

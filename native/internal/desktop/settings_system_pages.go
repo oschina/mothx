@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -15,11 +16,11 @@ import (
 // 参考语言行列表 + 品牌 Hero（conic 渐变环），与旧版纯文本堆叠完全不同。
 
 // settingsStatCard 是系统页的状态读数卡：大号读数 + 小标签，悬停浮起。
-func settingsStatCard(c *ui.Context, p palette, label, value string, accent ui.Color) {
-	card := ui.Column(c).Grow(1).Padding(12, 14).Radius(12).Background(p.T.Surface).Border(1, p.T.Border).Gap(2)
+func settingsStatCard(p palette, label, value string, accent s.Color) {
+	card := ui.Column().Style(s.Grow(1), s.Padding(12, 14), s.Radius(12), s.Background(p.T.Surface), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Gap(2))
 	card.Children(func() {
-		ui.Text(c, value).FontSize(15).FontWeight(750).TextColor(accent).SingleLine()
-		ui.Text(c, T(label)).FontSize(10).FontWeight(600).TextColor(p.T.TextMuted).SingleLine()
+		ui.Text(value).Style(s.FontSize(15), s.FontWeight(750), s.TextColor(accent), s.SingleLine(true))
+		ui.Text(T(label)).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 	})
 }
 
@@ -30,7 +31,7 @@ func (a *nativeApp) runtimeVersionLabel() string {
 	return "mothx " + a.runtimeVersion
 }
 
-func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
+func (a *nativeApp) settingsRuntimePane(p palette) {
 	bin, origin := resolveMothxBinarySource()
 	connColor, connBg := p.T.Success, p.OkBg
 	switch a.conn {
@@ -42,125 +43,145 @@ func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
 		connColor, connBg = p.T.TextMuted, p.Chip
 	}
 	// 状态仪表行：连接状态主卡（按状态着色）+ 运行/构建/协议三张读数卡。
-	ui.Row(c).Gap(10).Children(func() {
-		status := ui.Column(c).Grow(1.35).Padding(12, 14).Radius(12).Background(connBg).Border(1, p.T.Border).Gap(3)
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		status := ui.Column().Style(s.Grow(1.35), s.Padding(12, 14), s.Radius(12), s.Background(connBg), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Gap(3))
 		status.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Box(c).Size(8, 8).Radius(4).Background(connColor)
-				ui.Text(c, T("连接状态")).FontSize(10).FontWeight(600).TextColor(p.T.TextMuted)
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(connColor))
+				ui.Text(T("连接状态")).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(p.T.TextMuted))
 			})
-			ui.Text(c, T(a.connectionLabel())).FontSize(15).FontWeight(750).TextColor(connColor).SingleLine()
+			ui.Text(T(a.connectionLabel())).Style(s.FontSize(15), s.FontWeight(750), s.TextColor(connColor), s.SingleLine(true))
 		})
-		settingsStatCard(c, p, "运行版本", a.runtimeVersionLabel(), p.T.Text)
-		settingsStatCard(c, p, "构建版本", a.version(), p.T.Text)
-		settingsStatCard(c, p, "ACP 协议", "ACP v1", p.T.Accent)
+		settingsStatCard(p, "运行版本", a.runtimeVersionLabel(), p.T.Text)
+		settingsStatCard(p, "构建版本", a.version(), p.T.Text)
+		settingsStatCard(p, "ACP 协议", "ACP v1", p.T.Accent)
 	})
 	// 解析的运行时：参考行列表，操作收进行尾胶囊。
-	a.settingsCard(c, p, "解析的运行时", "优先级：--mothx-bin > Native 持久化选择 > MOTHX_BIN > PATH > 仓库 bin/；更改后重连 ACP。", func() {
+	a.settingsCard(p, "解析的运行时", "优先级：--mothx-bin > Native 持久化选择 > MOTHX_BIN > PATH > 仓库 bin/；更改后重连 ACP。", func() {
 		rows := []func(){
 			func() {
-				settingRow(c, p, iconServer, "可执行文件", bin, func() {
-					ui.Row(c).Gap(6).Children(func() {
-						choose := kit.PillButtonE(c, p, "runtime-binary-choose", "选择 mothx 二进制…")
+				settingRow(p, iconServer, "可执行文件", bin, func() {
+					ui.Row().Style(s.Gap(6)).Children(func() {
+						choose := kit.PillButtonE(p, "runtime-binary-choose", "选择 mothx 二进制…")
 						choose.Label(T("选择 mothx 二进制…"))
 						choose.Disabled(a.conn == connStarting)
-						if choose.Clicked() && a.conn != connStarting {
-							a.chooseRuntimeBinary()
-						}
+						choose.OnClick(func() {
+							if a.conn != connStarting {
+								a.chooseRuntimeBinary()
+
+							}
+
+							a.repaint()
+						})
 						if getRuntimeBinaryPreference() != "" {
-							clear := kit.SmallPillButtonE(c, p, "runtime-binary-clear", "清除选择", true)
+							clear := kit.SmallPillButtonE(p, "runtime-binary-clear", "清除选择", true)
 							clear.Label(T("清除选择"))
 							clear.Disabled(a.conn == connStarting)
-							if clear.Clicked() && a.conn != connStarting {
-								a.binaryRollbackPending = false
-								a.binaryRollbackPrevious = ""
-								setRuntimeBinaryPreference("", true)
-								addDiagnostic("info", "runtime binary preference cleared")
-								a.reconnectACP()
-							}
+							clear.OnClick(func() {
+								if a.conn != connStarting {
+									a.binaryRollbackPending = false
+									a.binaryRollbackPrevious = ""
+									setRuntimeBinaryPreference("", true)
+									addDiagnostic("info", "runtime binary preference cleared")
+									a.reconnectACP()
+
+								}
+
+								a.repaint()
+							})
 						}
 					})
 				})
 			},
 			func() {
-				settingRow(c, p, iconBranch, "解析来源", "", func() {
-					badge(c, p, runtimeSourceLabel(origin))
+				settingRow(p, iconBranch, "解析来源", "", func() {
+					badge(p, runtimeSourceLabel(origin))
 				})
 			},
 		}
 		if preference := getRuntimeBinaryPreference(); preference != "" {
 			rows = append(rows, func() {
-				settingRow(c, p, iconPin, "持久化选择", preference, nil)
+				settingRow(p, iconPin, "持久化选择", preference, nil)
 			})
 		}
 		if pathBin, err := exec.LookPath("mothx"); err == nil {
 			rows = append(rows, func() {
-				settingRow(c, p, iconGlobe, "PATH 中的 mothx", pathBin, nil)
+				settingRow(p, iconGlobe, "PATH 中的 mothx", pathBin, nil)
 			})
 		}
 		if envBin := os.Getenv("MOTHX_BIN"); envBin != "" {
 			rows = append(rows, func() {
-				settingRow(c, p, iconTerminal, "MOTHX_BIN", envBin, nil)
+				settingRow(p, iconTerminal, "MOTHX_BIN", envBin, nil)
 			})
 		}
 		if launchBinaryOverride != "" {
 			rows = append(rows, func() {
-				settingRow(c, p, iconZap, "启动参数 --mothx-bin", launchBinaryOverride, nil)
+				settingRow(p, iconZap, "启动参数 --mothx-bin", launchBinaryOverride, nil)
 			})
 		}
-		groupRows(c, p, rows...)
+		groupRows(p, rows...)
 	})
 	// 连接：状态胶囊 + 行尾重连按钮。
-	a.settingsCard(c, p, "连接", "ACP 子进程状态。重启会关闭当前会话运行时；会话历史仍由 Runtime 持有。", func() {
-		groupRows(c, p,
+	a.settingsCard(p, "连接", "ACP 子进程状态。重启会关闭当前会话运行时；会话历史仍由 Runtime 持有。", func() {
+		groupRows(p,
 			func() {
-				settingRow(c, p, iconZap, "连接状态", "", func() {
-					statusPill(c, p, a.connectionLabel())
+				settingRow(p, iconZap, "连接状态", "", func() {
+					statusPill(p, a.connectionLabel())
 				})
 			},
 			func() {
-				settingRow(c, p, iconRefresh, "会话运行时", "", func() {
+				settingRow(p, iconRefresh, "会话运行时", "", func() {
 					label := "重启连接"
 					if a.conn == connFailed || a.conn == connIdle {
 						label = "重试连接"
 					}
-					btn := kit.PillButtonE(c, p, "runtime-reconnect", label)
+					btn := kit.PillButtonE(p, "runtime-reconnect", label)
 					btn.Label(T(label))
 					btn.Disabled(a.conn == connStarting)
-					if btn.Clicked() && a.conn != connStarting {
-						a.reconnectACP()
-					}
+					btn.OnClick(func() {
+						if a.conn != connStarting {
+							a.reconnectACP()
+
+						}
+
+						a.repaint()
+					})
 				})
 			},
 		)
 		if a.connErr != "" {
-			ui.Text(c, T(a.connErr)).FontSize(10.5).TextColor(p.T.Danger).Selectable().Padding(0, 14, 12, 14)
+			ui.Text(T(a.connErr)).Style(s.FontSize(10.5), s.TextColor(p.T.Danger), s.Padding(0, 14, 12, 14)).Selectable()
 		}
 	})
 	// 诊断：动作行 + 检查结果行列表（状态点 + 标题/详情/修复）。
-	a.settingsCard(c, p, "诊断", "通过共享 Runtime 的 mothx/doctor 检查配置、Provider、沙箱与会话数据库。", func() {
-		ui.Row(c).Padding(12, 14, 4, 14).AlignItems(ui.Center).Gap(8).Children(func() {
-			run := kit.DarkButtonE(c, p, "runtime-doctor", "运行诊断")
+	a.settingsCard(p, "诊断", "通过共享 Runtime 的 mothx/doctor 检查配置、Provider、沙箱与会话数据库。", func() {
+		ui.Row().Style(s.Padding(12, 14, 4, 14), s.Align(s.Center), s.Gap(8)).Children(func() {
+			run := kit.DarkButtonE(p, "runtime-doctor", "运行诊断")
 			run.Label(T("运行 mothx/doctor 诊断"))
 			run.Disabled(!a.doctorCapable() || a.runtime.DoctorLoading)
-			if run.Clicked() && a.doctorCapable() && !a.runtime.DoctorLoading {
-				a.runDoctor()
-			}
+			run.OnClick(func() {
+				if a.doctorCapable() && !a.runtime.DoctorLoading {
+					a.runDoctor()
+
+				}
+
+				a.repaint()
+			})
 			if !a.doctorCapable() {
-				ui.Text(c, T("当前运行时未公开 doctor 能力。")).FontSize(10.5).TextColor(p.T.TextMuted).Grow(1)
+				ui.Text(T("当前运行时未公开 doctor 能力。")).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Grow(1))
 			} else if a.runtime.DoctorStatus != "" {
-				ui.Text(c, T(a.runtime.DoctorStatus)).FontSize(10.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+				ui.Text(T(a.runtime.DoctorStatus)).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.Grow(1))
 			}
 		})
 		if a.runtime.DoctorErr != "" {
-			ui.Text(c, T(a.runtime.DoctorErr)).FontSize(10.5).TextColor(p.T.Danger).Selectable().Padding(0, 14, 8, 14)
+			ui.Text(T(a.runtime.DoctorErr)).Style(s.FontSize(10.5), s.TextColor(p.T.Danger), s.Padding(0, 14, 8, 14)).Selectable()
 		}
 		if a.runtime.Doctor != nil {
-			ui.Column(c).Padding(0, 0, 6, 0).Children(func() {
+			ui.Column().Style(s.Padding(0, 0, 6, 0)).Children(func() {
 				for idx, check := range a.runtime.Doctor.Checks {
 					idx, check := idx, check
 					if idx > 0 {
-						kit.Rule(c, p)
+						kit.Rule(p)
 					}
 					color := p.T.TextMuted
 					switch strings.ToLower(strings.TrimSpace(check.Status)) {
@@ -171,9 +192,9 @@ func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
 					case "error", "fail", "failed":
 						color = p.T.Danger
 					}
-					ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Start).Children(func() {
-						ui.Box(c).Size(8, 8).Radius(4).Background(color).Margin(5, 0, 0, 0)
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Align(s.Start)).Children(func() {
+						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(color), s.Margin(5, 0, 0, 0))
+						ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 							title := check.Title
 							if title == "" {
 								title = check.ID
@@ -181,41 +202,40 @@ func (a *nativeApp) settingsRuntimePane(c *ui.Context, p palette) {
 							if title == "" {
 								title = T("检查")
 							}
-							ui.Text(c, fmt.Sprintf("%s · %s", title, T(doctorStatusLabel(check.Status)))).
-								FontSize(12).FontWeight(650).TextColor(p.T.Text)
+							ui.Textf("%s · %s", title, T(doctorStatusLabel(check.Status))).
+								Style(s.FontSize(12), s.FontWeight(650), s.TextColor(p.T.Text))
 							if check.Detail != "" {
-								ui.Text(c, check.Detail).FontSize(10.5).TextColor(p.T.TextMuted).LineHeight(1.35)
+								ui.Text(check.Detail).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.LineHeight(1.35))
 							}
 							if check.Fix != "" {
-								ui.Text(c, T("修复：")+check.Fix).FontSize(10.5).TextColor(p.T.Accent).LineHeight(1.35)
+								ui.Text(T("修复：")+check.Fix).Style(s.FontSize(10.5), s.TextColor(p.T.Accent), s.LineHeight(1.35))
 							}
 						})
 					})
 				}
 			})
 		} else if a.doctorCapable() && a.runtime.DoctorStatus == "" {
-			ui.Text(c, T("尚未运行诊断。")).FontSize(10.5).TextColor(p.T.TextMuted).Padding(0, 14, 12, 14)
+			ui.Text(T("尚未运行诊断。")).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(0, 14, 12, 14))
 		}
 	})
 	// ACP 日志：等宽文本块。
-	a.settingsCard(c, p, "ACP 日志", "最近捕获的 ACP stderr；仅保存在当前窗口内存中。", func() {
-		ui.Column(c).Padding(12, 14).Children(func() {
+	a.settingsCard(p, "ACP 日志", "最近捕获的 ACP stderr；仅保存在当前窗口内存中。", func() {
+		ui.Column().Style(s.Padding(12, 14)).Children(func() {
 			if len(a.stderr) == 0 {
-				ui.Text(c, T("没有捕获到 stderr。")).FontSize(10.5).TextColor(p.T.TextMuted)
+				ui.Text(T("没有捕获到 stderr。")).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted))
 				return
 			}
-			ui.Text(c, strings.Join(a.stderr, "\n")).Font("monospace").FontSize(9.5).
-				TextColor(p.T.TextMuted).LineHeight(1.35).Selectable()
+			ui.Text(strings.Join(a.stderr, "\n")).Style(s.Font("monospace"), s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.LineHeight(1.35)).Selectable()
 		})
 	})
-	a.settingsCard(c, p, "主进程诊断日志", "Native shell 的连接、请求与错误生命周期；可过滤和清空。", func() {
-		ui.Column(c).Padding(12, 14).Children(func() {
-			a.diagnosticLogView(c, p)
+	a.settingsCard(p, "主进程诊断日志", "Native shell 的连接、请求与错误生命周期；可过滤和清空。", func() {
+		ui.Column().Style(s.Padding(12, 14)).Children(func() {
+			a.diagnosticLogView(p)
 		})
 	})
 }
 
-func (a *nativeApp) settingsAboutPane(c *ui.Context, p palette) {
+func (a *nativeApp) settingsAboutPane(p palette) {
 	featureCount := 0
 	for _, enabled := range a.featureSnapshot() {
 		if enabled {
@@ -223,54 +243,52 @@ func (a *nativeApp) settingsAboutPane(c *ui.Context, p palette) {
 		}
 	}
 	// 品牌 Hero：旧版扁平卡（Surface + 发丝边框），品牌蛾标直接居中，无渐变/光环。
-	hero := ui.Column(c).Padding(22, 16).Radius(14).Background(p.T.Surface).Border(1, p.T.Border).AlignItems(ui.Center).Gap(6)
+	hero := ui.Column().Style(s.Padding(22, 16), s.Radius(14), s.Background(p.T.Surface), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Align(s.Center), s.Gap(6))
 	hero.Children(func() {
-		orb := ui.Box(c).Size(66, 66).Radius(33).Background(p.Chip).
-			Justify(ui.Center).AlignItems(ui.Center)
+		orb := ui.Box().Style(s.Width(66), s.Height(66), s.Radius(33), s.Background(p.Chip), s.Justify(s.Center), s.Align(s.Center))
 		orb.Children(func() {
-			mothxLogoView(c, 38)
+			mothxLogoView(38)
 		})
-		ui.Text(c, "MothX").FontSize(20).FontWeight(750).TextColor(p.T.Text)
-		ui.Text(c, "Make OSCHINA Tokens Harness eXecution").FontSize(10.5).LetterSpacing(0.3).
-			TextColor(p.T.TextMuted)
-		ui.Row(c).Gap(6).Children(func() {
-			aboutChip(c, p, fmt.Sprintf("Native v%s", a.version()), p.T.Accent)
-			aboutChip(c, p, a.runtimeVersionLabel(), p.T.Success)
-			aboutChip(c, p, runtime.GOOS+"/"+runtime.GOARCH, p.T.TextMuted)
+		ui.Text("MothX").Style(s.FontSize(20), s.FontWeight(750), s.TextColor(p.T.Text))
+		ui.Text("Make OSCHINA Tokens Harness eXecution").Style(s.FontSize(10.5), s.LetterSpacing(0.3), s.TextColor(p.T.TextMuted))
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			aboutChip(p, fmt.Sprintf("Native v%s", a.version()), p.T.Accent)
+			aboutChip(p, a.runtimeVersionLabel(), p.T.Success)
+			aboutChip(p, runtime.GOOS+"/"+runtime.GOARCH, p.T.TextMuted)
 		})
 	})
 	// 读数卡：能力数 / 连接状态 / 平台。
-	ui.Row(c).Gap(10).Children(func() {
-		settingsStatCard(c, p, "可用能力数", fmt.Sprintf("%d", featureCount), p.T.Text)
-		settingsStatCard(c, p, "ACP 状态", a.connectionLabel(), p.T.Accent)
-		settingsStatCard(c, p, "平台", runtime.GOOS+"/"+runtime.GOARCH, p.T.Text)
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		settingsStatCard(p, "可用能力数", fmt.Sprintf("%d", featureCount), p.T.Text)
+		settingsStatCard(p, "ACP 状态", a.connectionLabel(), p.T.Accent)
+		settingsStatCard(p, "平台", runtime.GOOS+"/"+runtime.GOARCH, p.T.Text)
 	})
 	bin, origin := resolveMothxBinarySource()
-	a.settingsCard(c, p, "关于与致谢", "版本、平台与运行时来源；MothX 由 OSCHINA 社区构建。", func() {
-		groupRows(c, p,
+	a.settingsCard(p, "关于与致谢", "版本、平台与运行时来源；MothX 由 OSCHINA 社区构建。", func() {
+		groupRows(p,
 			func() {
-				settingRow(c, p, iconSpark, "MothX 版本", a.version(), func() {
-					badge(c, p, "Native")
+				settingRow(p, iconSpark, "MothX 版本", a.version(), func() {
+					badge(p, "Native")
 				})
 			},
 			func() {
-				settingRow(c, p, iconServer, "运行时二进制", bin, nil)
+				settingRow(p, iconServer, "运行时二进制", bin, nil)
 			},
 			func() {
-				settingRow(c, p, iconBranch, "运行时来源", "", func() {
-					badge(c, p, runtimeSourceLabel(origin))
+				settingRow(p, iconBranch, "运行时来源", "", func() {
+					badge(p, runtimeSourceLabel(origin))
 				})
 			},
 			func() {
-				settingRow(c, p, iconGlobe, "平台", runtime.GOOS+"/"+runtime.GOARCH, nil)
+				settingRow(p, iconGlobe, "平台", runtime.GOOS+"/"+runtime.GOARCH, nil)
 			},
 		)
 	})
 }
 
 // aboutChip 是 Hero 下方的小信息胶囊。
-func aboutChip(c *ui.Context, p palette, text string, color ui.Color) {
-	ui.Box(c).Padding(2, 8).Radius(999).Background(p.Chip).Border(1, p.T.Border).Children(func() {
-		ui.Text(c, text).FontSize(9).FontWeight(600).TextColor(color).SingleLine()
+func aboutChip(p palette, text string, color s.Color) {
+	ui.Box().Style(s.Padding(2, 8), s.Radius(999), s.Background(p.Chip), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
+		ui.Text(text).Style(s.FontSize(9), s.FontWeight(600), s.TextColor(color), s.SingleLine(true))
 	})
 }

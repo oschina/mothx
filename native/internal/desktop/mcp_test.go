@@ -298,6 +298,7 @@ func TestMCPEditorDialogRendersTransportFields(t *testing.T) {
 	}
 
 	a.mcp.Draft.Type = "sse"
+	repaintAll()
 	tt.Frame()
 	for _, text := range []string{"URL", "消息 URL"} {
 		if !textPresent(tt, text) {
@@ -310,6 +311,7 @@ func TestMCPEditorDialogRendersTransportFields(t *testing.T) {
 
 	a.closeMCPEditor()
 	a.openMCPEditDraft(1)
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "编辑 MCP 服务器") {
 		t.Fatalf("edit dialog missing title: %q", tt.Texts())

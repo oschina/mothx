@@ -193,15 +193,18 @@ func (a *nativeApp) applyWorkspaceChoice(path string) {
 }
 
 func (a *nativeApp) selectSession(s listedSession) {
-	if a.currentSession == s.SessionID {
-		return
-	}
 	if a.settingsOpen {
 		a.closeSettings()
 	}
+	if a.historyOpen {
+		a.closeHistory()
+	}
+	a.page = ""
+	if a.currentSession == s.SessionID {
+		return
+	}
 	a.invalidateSubagentPanel()
 	a.closeArtifactPreview()
-	a.page = ""
 	features := a.featureSnapshot()
 	if a.transcriptPagingEnabled() || features["sessionHistoryPaging"] {
 		a.selectSessionState(s.SessionID)

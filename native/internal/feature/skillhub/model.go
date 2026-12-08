@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 
 	"github.com/oschina/mothx/native/internal/acp"
@@ -283,7 +282,7 @@ type Host interface {
 	Page() string
 	CurrentSession() string
 	StartNewTask()
-	SkillIconElement(c *ui.Context, pal kit.Palette, skill Skill, size float32)
+	SkillIconElement(pal kit.Palette, skill Skill, size float32)
 }
 
 type Panel struct {

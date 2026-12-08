@@ -3,6 +3,7 @@ package desktop
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,112 +11,107 @@ import (
 // panel anchors just below it.
 const nativeChatHeaderHeight float32 = 46
 
-func (a *nativeApp) mainView(c *ui.Context, p palette) {
+func (a *nativeApp) mainView(p palette) {
 	// The home-scope background covers the whole home body — the empty state
 	// and the composer — not just the prompt area, so the input box sits on
 	// the image exactly like it does over the app-wide background. The layers
 	// stay in the tree whenever an image is configured (invisible while
 	// inactive) so the header/composer keep their structural identity.
 	homeBG := a.homeBackgroundActive() && len(a.messages) == 0
-	var veil ui.Color
+	var veil s.Color
 	body := p
 	if homeBG {
 		veil = p.T.Background.Alpha(a.homeVeilAlpha())
 		body = p.Veiled()
 	}
-	ui.Column(c).Grow(1).FillHeight().Children(func() {
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 		if a.home.backgroundImage != nil {
-			a.backgroundLayer(c, veil, homeBG, nativeChatHeaderHeight)
+			a.backgroundLayer(veil, homeBG, nativeChatHeaderHeight)
 		}
-		a.header(c, p)
+		a.header(p)
 		if len(a.messages) == 0 {
-			a.emptyState(c, body)
+			a.emptyState(body)
 		} else {
-			a.transcript(c, p)
+			a.transcript(p)
 		}
-		a.composer(c, body)
+		a.composer(body)
 	})
-	a.planFloatingPanel(c, p)
-	a.digestFloatingPanel(c, p)
+	a.planFloatingPanel(p)
+	a.digestFloatingPanel(p)
 }
 
-func (a *nativeApp) header(c *ui.Context, p palette) {
-	ui.Row(c).Height(nativeChatHeaderHeight).Padding(0, 16, 0, 16).AlignItems(ui.Center).Gap(10).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.T.Border).Background(p.T.Background).Children(func() {
+func (a *nativeApp) header(p palette) {
+	ui.Row().Style(s.Height(nativeChatHeaderHeight), s.Padding(0, 16, 0, 16), s.Align(s.Center), s.Gap(10), s.BorderColor(p.T.Border), s.Background(p.T.Background), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		if label := a.currentSessionStatusLabel(); label != "" {
-			statusPill(c, p, label)
+			statusPill(p, label)
 		}
-		ui.Column(c).Gap(1).Children(func() {
-			ui.Text(c, a.sessionTitle()).FontSize(12.5).FontWeight(600).SingleLine().MaxWidth(520)
+		ui.Column().Style(s.Gap(1)).Children(func() {
+			ui.Text(a.sessionTitle()).Style(s.FontSize(12.5), s.FontWeight(600), s.SingleLine(true), s.MaxWidth(520))
 			if a.currentSession != "" {
-				ui.Text(c, a.workspaceName()).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine()
+				ui.Text(a.workspaceName()).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if plan := a.activePlanMessage(); plan != nil {
-			a.planSummaryButton(c, p, plan)
+			a.planSummaryButton(p, plan)
 		}
 		if a.worktreeCapable() && a.worktreeBaseDir() != "" {
-			iconButton(c, p, iconBranch, "隔离工作树", 15, a.openWorktreePanel)
+			iconButton(p, iconBranch, "隔离工作树", 15, a.openWorktreePanel)
 		}
 		if a.subagentCapable() && a.currentSession != "" && a.loadingSession == "" {
-			a.subagentSummaryButton(c, p)
+			a.subagentSummaryButton(p)
 		}
 		if a.mcpCapable() && a.currentSession != "" && a.loadingSession == "" {
-			iconButton(c, p, iconServer, "项目 MCP", 15, a.openProjectMCPPanel)
+			iconButton(p, iconServer, "项目 MCP", 15, a.openProjectMCPPanel)
 		}
 		if a.currentSession != "" {
 			if session, ok := a.sessionByID(a.currentSession); ok {
-				a.sessionMenu(c, p, session, "header")
+				a.sessionMenu(p, session, "header")
 			}
 		}
 	})
 }
 
-func (a *nativeApp) emptyState(c *ui.Context, p palette) {
-	ui.Column(c).Grow(1).FillHeight().Children(func() {
-		ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
+func (a *nativeApp) emptyState(p palette) {
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
 			if a.conn == connFailed {
-				a.connectionError(c, p)
+				a.connectionError(p)
 				return
 			}
 			if a.home.logoVisible {
 				if a.home.logoImage != nil {
-					ui.Image(c, a.home.logoImage).Size(58, 58).Radius(14).Fit(ui.Contain)
+					ui.Image(func() ui.ImageSource { return a.home.logoImage }).Fit(ui.Contain).Style(s.Width(58), s.Height(58), s.Radius(14))
 				} else {
-					mothxLogoView(c, 58)
+					mothxLogoView(58)
 				}
 			}
-			ui.Row(c).AlignItems(ui.Center).Gap(9).Margin(10, 0, 0, 0).Children(func() {
-				ui.Text(c, "MothX").FontSize(26).FontWeight(650)
-				ui.Text(c, T(" : Make OSCHINA Tokens Harness eXecution")).FontSize(14).
-					FontWeight(500).TextColor(p.T.TextMuted)
+			ui.Row().Style(s.Align(s.Center), s.Gap(9), s.Margin(10, 0, 0, 0)).Children(func() {
+				ui.Text("MothX").Style(s.FontSize(26), s.FontWeight(650))
+				ui.Text(T(" : Make OSCHINA Tokens Harness eXecution")).Style(s.FontSize(14), s.FontWeight(500), s.TextColor(p.T.TextMuted))
 			})
-			ui.Text(c, T(nativeChineseSlogan)).FontSize(12.5).
-				LetterSpacing(0.2).TextColor(p.T.TextMuted).Margin(4, 0, 0, 0)
+			ui.Text(T(nativeChineseSlogan)).Style(s.FontSize(12.5), s.LetterSpacing(0.2), s.TextColor(p.T.TextMuted), s.Margin(4, 0, 0, 0))
 			if slogan := a.homeConnectionSlogan(); slogan != "" {
-				ui.Text(c, slogan).FontSize(11.5).TextColor(p.T.TextMuted).Margin(2, 0, 0, 0)
+				ui.Text(slogan).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted), s.Margin(2, 0, 0, 0))
 			}
-			a.homePresetTabs(c, p)
+			a.homePresetTabs(p)
 			preset := homePresetByID(a.home.preset)
 			locale := CurrentLocale()
-			ui.Text(c, T(preset.sub(locale))).FontSize(11.5).
-				FontWeight(600).TextColor(p.T.Text).Margin(10, 0, 0, 0)
-			ui.Text(c, T(preset.desc(locale))).FontSize(10.5).
-				TextColor(p.T.TextMuted).MaxWidth(620).LineHeight(1.4).Margin(2, 0, 0, 0)
-			a.homePresetPrompts(c, p, preset)
+			ui.Text(T(preset.sub(locale))).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.T.Text), s.Margin(10, 0, 0, 0))
+			ui.Text(T(preset.desc(locale))).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.MaxWidth(620), s.LineHeight(1.4), s.Margin(2, 0, 0, 0))
+			a.homePresetPrompts(p, preset)
 			if a.workspaceName() != "" {
-				ui.Row(c).AlignItems(ui.Center).Gap(5).Margin(12, 0, 0, 0).Children(func() {
-					ui.Icon(c, iconFolder).FontSize(12).TextColor(p.T.TextMuted)
-					ui.Text(c, a.workspaceName()).FontSize(10.5).TextColor(p.T.TextMuted)
+				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Margin(12, 0, 0, 0)).Children(func() {
+					ui.Icon(iconFolder).Style(s.FontSize(12), s.TextColor(p.T.TextMuted))
+					ui.Text(a.workspaceName()).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted))
 				})
 			}
 		})
 	})
 }
 
-func (a *nativeApp) homePresetTabs(c *ui.Context, p palette) {
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).Gap(8).Margin(12, 0, 0, 0).Children(func() {
+func (a *nativeApp) homePresetTabs(p palette) {
+	ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Margin(12, 0, 0, 0)).Children(func() {
 		for _, preset := range []struct{ ID, Label string }{
 			{"working", "办公"},
 			{"coding", "代码"},
@@ -123,36 +119,37 @@ func (a *nativeApp) homePresetTabs(c *ui.Context, p palette) {
 		} {
 			preset := preset
 			active := a.home.preset == preset.ID
-			b := ui.ButtonBase(c.Key("home-preset:"+preset.ID)).Height(32).Padding(0, 18).Radius(15).
-				AlignItems(ui.Center).Justify(ui.Center).Border(1, p.T.Border).Background(p.Chip)
+			b := ui.ButtonBase().Key("home-preset:"+preset.ID).Style(s.Height(32), s.Padding(0, 18), s.Radius(15), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Background(p.Chip))
 			if active {
-				b.Background(p.Active).Border(1, p.T.Accent)
-			} else if b.Hovered() {
-				b.Background(p.Hover)
+				b.Style(s.Background(p.Active)).Style(s.BorderWidth(1), s.BorderColor(p.T.Accent))
+			} else {
+				b.Style(s.Hover(s.Background(p.Hover)))
 			}
 			b.Children(func() {
 				color := p.T.Text
 				if active {
 					color = p.T.Accent
 				}
-				ui.Text(c, T(preset.Label)).FontSize(12).FontWeight(550).TextColor(color)
+				ui.Text(T(preset.Label)).Style(s.FontSize(12), s.FontWeight(550), s.TextColor(color))
 			})
 			b.Label(T(preset.Label))
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.home.preset = preset.ID
 				a.saveNativePreferences()
-			}
+
+				a.repaint()
+			})
 		}
 	})
 }
 
-func (a *nativeApp) homePresetPrompts(c *ui.Context, p palette, preset homePreset) {
+func (a *nativeApp) homePresetPrompts(p palette, preset homePreset) {
 	locale := CurrentLocale()
 	labels := preset.quick(locale)
 	tags := preset.tags(locale)
 	prompts := preset.prompts(locale)
 	protocol := executionProtocol(locale)
-	ui.Row(c).Wrap().Gap(8).MaxWidth(640).Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(8), s.MaxWidth(640), s.Justify(s.Center), s.Margin(14, 0, 0, 0)).Children(func() {
 		for i, label := range labels {
 			i, label := i, label
 			tag := ""
@@ -163,22 +160,20 @@ func (a *nativeApp) homePresetPrompts(c *ui.Context, p palette, preset homePrese
 			if i < len(prompts) {
 				prompt = prompts[i] + protocol
 			}
-			b := ui.ButtonBase(c.Key("home-prompt:"+preset.ID+":"+label)).Width(206).Padding(8, 11).Radius(10).
-				Justify(ui.Start).Border(1, p.T.Border).Background(p.Chip)
-			if b.Hovered() {
-				b.Background(p.Hover).Border(1, p.T.Accent)
-			}
+			b := ui.ButtonBase().Key("home-prompt:"+preset.ID+":"+label).Style(s.Width(206), s.Padding(8, 11), s.Radius(10), s.Justify(s.Start), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Background(p.Chip))
+			b.Style(s.Hover(s.Background(p.Hover)), s.BorderWidth(1), s.BorderColor(p.T.Accent))
 			b.Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, strings.ToUpper(tag)).FontSize(8.5).FontWeight(650).
-						LetterSpacing(0.5).TextColor(p.T.TextMuted)
-					ui.Text(c, T(label)).FontSize(11).FontWeight(500).TextColor(p.T.Text).SingleLine()
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.Text(strings.ToUpper(tag)).Style(s.FontSize(8.5), s.FontWeight(650), s.LetterSpacing(0.5), s.TextColor(p.T.TextMuted))
+					ui.Text(T(label)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(p.T.Text), s.SingleLine(true))
 				})
 			})
 			b.Label(label)
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.insertComposerText(prompt)
-			}
+
+				a.repaint()
+			})
 		}
 	})
 }
@@ -203,33 +198,35 @@ func (a *nativeApp) homeConnectionSlogan() string {
 	}
 }
 
-func (a *nativeApp) connectionError(c *ui.Context, p palette) {
-	ui.Column(c).Width(460).Padding(18).Radius(14).Background(p.ErrorBg).
-		Border(1, ui.RGBA(255, 107, 107, 0.28)).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, iconAlert).FontSize(18).TextColor(p.T.Danger)
-			ui.Text(c, T("未连接到 MothX ACP")).FontSize(14).FontWeight(650)
+func (a *nativeApp) connectionError(p palette) {
+	ui.Column().Style(s.Width(460), s.Padding(18), s.Radius(14), s.Background(p.ErrorBg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 107, 107, 0.28)), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(iconAlert).Style(s.FontSize(18), s.TextColor(p.T.Danger))
+			ui.Text(T("未连接到 MothX ACP")).Style(s.FontSize(14), s.FontWeight(650))
 		})
 		if a.connErr != "" {
-			ui.Text(c, T(a.connErr)).FontSize(11.5).TextColor(p.T.TextMuted).Selectable()
+			ui.Text(T(a.connErr)).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted)).Selectable()
 		}
 		if a.connFix != "" {
-			ui.Text(c, T("修复：")+a.connFix).FontSize(11).TextColor(p.T.Accent).LineHeight(1.4).Selectable()
+			ui.Text(T("修复：")+a.connFix).Style(s.FontSize(11), s.TextColor(p.T.Accent), s.LineHeight(1.4)).Selectable()
 		}
 		if len(a.stderr) > 0 {
-			ui.Text(c, strings.Join(a.stderr, "\n")).Font("monospace").FontSize(9.5).
-				TextColor(p.T.TextMuted).MaxLines(5).Selectable()
+			ui.Text(strings.Join(a.stderr, "\n")).Style(s.Font("monospace"), s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.MaxLines(5)).Selectable()
 		}
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			retry := ui.PrimaryButton(c.Key("retry-connection"), T("重试连接"))
-			if retry.Clicked() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			retry := ui.PrimaryButton(T("重试连接")).Key("retry-connection")
+			retry.OnClick(func() {
 				go a.connect()
-			}
-			openSettings := ui.Button(c.Key("connection-open-settings"), T("打开设置"))
+
+				a.repaint()
+			})
+			openSettings := ui.Button(T("打开设置")).Key("connection-open-settings")
 			openSettings.Label(T("打开设置"))
-			if openSettings.Clicked() {
+			openSettings.OnClick(func() {
 				a.openSettings()
-			}
+
+				a.repaint()
+			})
 		})
 	})
 }

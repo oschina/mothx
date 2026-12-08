@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -297,10 +298,10 @@ func TestKnowledgeFeatureGatesHideOptionalProjections(t *testing.T) {
 	unsupported := testApp()
 	unsupported.themeSet = true
 	unsupported.setFeatures(map[string]bool{})
-	tt = ui.NewTester(func(c *ui.Context) {
-		p := unsupported.applyTheme(c)
-		ui.Column(c).Padding(16).Children(func() {
-			unsupported.settingsKnowledgePane(c, p)
+	tt = ui.NewTester(func() {
+		p := unsupported.applyTheme()
+		ui.Column().Style(s.Padding(16)).Children(func() {
+			unsupported.settingsKnowledgePane(p)
 		})
 	}, 860, 760)
 	if !tt.HasText("当前运行时未公开知识库管理能力。") {
@@ -314,6 +315,7 @@ func TestKnowledgeNewDraftRendersInline(t *testing.T) {
 	if err := tt.Click("新建知识库"); err != nil {
 		t.Fatalf("click new knowledge base: %v", err)
 	}
+	repaintAll()
 	tt.Frame()
 	if !a.knowledge.Creating {
 		t.Fatal("new knowledge draft was not opened")

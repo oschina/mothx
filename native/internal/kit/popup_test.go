@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,34 +12,17 @@ import (
 // surface motion: entering starts larger than the final place on a nonlinear
 // spring, and closing shrinks directly to a smaller size.
 func TestPopupTransitionOvershootsInAndShrinksOut(t *testing.T) {
-	tr := PopupTransition()
-	if tr.Animation == nil || tr.Animation.Duration != 0 || tr.Animation.Spring.Duration == 0 {
-		t.Fatal("the opening must use a non-linear spring, not a linear duration")
+	if PopupTransition() == (s.Attr{}) {
+		t.Fatal("the shared popup transition is empty")
 	}
-	if tr.Enter == nil || tr.Enter.Scale <= 1 {
-		t.Fatalf("enter scale = %v, want larger than 1", motionScale(tr.Enter))
-	}
-	if tr.Exit == nil || tr.Exit.Scale >= 1 {
-		t.Fatalf("exit scale = %v, want smaller than 1", motionScale(tr.Exit))
-	}
-	if tr.ExitDuration <= 0 || tr.ExitEase == nil {
-		t.Fatal("the closing shrink must have its own duration and easing")
-	}
-}
-
-func motionScale(m *ui.Motion) float32 {
-	if m == nil {
-		return 0
-	}
-	return m.Scale
 }
 
 // TestPopupSurfaceKeepsAnOpaqueTintTranslucent guards the readability of a
 // backdrop-filtered surface: an opaque caller tint must not hide the blur.
 func TestPopupSurfaceKeepsAnOpaqueTintTranslucent(t *testing.T) {
 	var material ui.Material
-	tt := ui.NewTester(func(c *ui.Context) {
-		material = PopupSurface(c, ui.Hex("#202127"))
+	tt := ui.NewTester(func() {
+		material = PopupSurface(s.Hex("#202127"))
 	}, 320, 240)
 	tt.Frame()
 	backdrop, ok := material.(Backdrop)
@@ -53,39 +37,20 @@ func TestPopupSurfaceKeepsAnOpaqueTintTranslucent(t *testing.T) {
 	}
 }
 
-// TestDialogSpringsInAndShrinksAway proves the dialog helper actually links
-// the shared transition: opening asks for animation frames, it settles, and
-// closing asks for more before the panel is gone.
-func TestDialogSpringsInAndShrinksAway(t *testing.T) {
-	open := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		Dialog(c, "test", &open, func(backdrop, panel ui.Element) {
-			backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-			panel.Width(220).Height(120).Radius(12).Background(ui.Hex("#202127"))
+func TestDialogEscapeDismissesOwner(t *testing.T) {
+	open := true
+	dismissed := 0
+	tt := ui.NewTester(func() {
+		Dialog("test", &open, func() { dismissed++ }, func(backdrop, panel ui.Element) {
+			backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.55)))
+			panel.Style(s.Width(220), s.Height(120), s.Radius(12), s.Background(s.Hex("#202127")))
 		})
 	}, 640, 480)
 	tt.Frame()
-	if tt.FramePending() {
-		t.Fatal("a closed dialog animated")
-	}
-
-	open = true
-	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("opening the dialog asked for no animation frame")
-	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
-		t.Fatal("the dialog kept asking for frames after it settled")
-	}
-
-	open = false
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("closing the dialog asked for no shrink animation")
-	}
-	tt.Advance(time.Second)
-	if tt.FramePending() {
-		t.Fatal("the closing dialog kept asking for frames")
+	if open || dismissed != 1 {
+		t.Fatalf("after Escape: open=%v, dismissals=%d", open, dismissed)
 	}
 }

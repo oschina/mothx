@@ -87,18 +87,18 @@ func TestTaskMonitorCatalogNotConnectedIsExplicit(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.taskMonitorCatalogs.SkillsErr = "尚未连接到 MothX ACP。"
 	a.taskMonitorCatalogs.GlobalMCPErr = "尚未连接到 MothX ACP。"
-	tt := ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.taskMonitorView(c, p)
+	tt := ui.NewTester(func() {
+		p := a.applyTheme()
+		a.taskMonitorView(p)
 	}, 320, 760)
 	if !textPresent(tt, "尚未连接到 MothX ACP。") {
 		t.Fatalf("not-connected state missing: %q", tt.Texts())
 	}
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt = ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.taskMonitorView(c, p)
+	tt = ui.NewTester(func() {
+		p := a.applyTheme()
+		a.taskMonitorView(p)
 	}, 320, 760)
 	if !textPresent(tt, "Not connected to MothX ACP.") {
 		t.Fatalf("English not-connected state missing: %q", tt.Texts())
@@ -178,6 +178,7 @@ func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
 	if err := tt.Click("隐藏任务监控"); err != nil {
 		t.Fatalf("hide dock: %v", err)
 	}
+	repaintAll()
 	tt.Frame()
 	if a.taskMonitor {
 		t.Fatal("toggle did not close the dock")
@@ -197,6 +198,7 @@ func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
 	if err := tt.Click("任务监控"); err != nil {
 		t.Fatalf("reopen dock from title bar: %v", err)
 	}
+	repaintAll()
 	tt.Frame()
 	if !a.taskMonitor || !textPresent(tt, "环境信息") {
 		t.Fatalf("title bar toggle did not reopen the dock: %q", tt.Texts())
@@ -218,6 +220,7 @@ func TestSettingsAppearanceLivePreviewRepaintsOnThemeChoice(t *testing.T) {
 	if err := tt.Click("深色"); err != nil {
 		t.Fatalf("choose dark theme: %v", err)
 	}
+	repaintAll()
 	tt.Frame()
 	if !a.dark {
 		t.Fatal("theme choice did not repaint the shell")
@@ -235,9 +238,9 @@ func TestSettingsAppearanceEnglishHasNoChinese(t *testing.T) {
 	a.settingsTab = "appearance"
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.settingsPage(c, p)
+	tt := ui.NewTester(func() {
+		p := a.applyTheme()
+		a.settingsPage(p)
 	}, 1180, 760)
 	assertNoChineseUI(t, "settings appearance", tt.Texts())
 }
@@ -246,9 +249,9 @@ func TestTaskMonitorEnglishHasNoChinese(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.taskMonitorView(c, p)
+	tt := ui.NewTester(func() {
+		p := a.applyTheme()
+		a.taskMonitorView(p)
 	}, 320, 760)
 	assertNoChineseUI(t, "task monitor", tt.Texts())
 	for _, want := range []string{"Task Monitor", "Environment", "Sub-agents", "Background processes", "Skills & MCP", "Artifact"} {

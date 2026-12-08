@@ -1,60 +1,65 @@
 package desktop
 
 import (
+	"github.com/oschina/mothx/native/internal/kit"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *nativeApp) composer(c *ui.Context, p palette) {
-	ui.Column(c).Padding(0, 24, 16, 24).Children(func() {
-		ui.Column(c).MaxWidth(820).WidthPercent(100).Margin(0, ui.Auto).Gap(7).Children(func() {
+func (a *nativeApp) composer(p palette) {
+	ui.Column().Style(s.Padding(0, 24, 16, 24)).Children(func() {
+		ui.Column().Style(s.MaxWidth(820), s.Width(s.Percent(100)), s.Margin(0, s.AutoMargin), s.Gap(7)).Children(func() {
 			if len(a.attachments) > 0 {
-				ui.Row(c).Wrap().Gap(6).Children(func() {
+				ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 					for i, f := range a.attachments {
 						i, f := i, f
-						ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(4, 8).Radius(7).
-							Background(p.Chip).Border(1, p.T.Border).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(4, 8), s.Radius(7), s.Background(p.Chip), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
 							if f.Preview != nil {
-								ui.Image(c, f.Preview).Size(30, 30).Fit(ui.Cover).Radius(5)
+								ui.Image(func() ui.ImageSource { return f.Preview }).Fit(ui.Cover).Style(s.Width(30), s.Height(30), s.Radius(5))
 							} else {
-								ui.Icon(c, iconPaperclip).FontSize(11).TextColor(p.T.TextMuted)
+								ui.Icon(iconPaperclip).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 							}
-							ui.Column(c).Gap(1).Children(func() {
+							ui.Column().Style(s.Gap(1)).Children(func() {
 								label := f.Name
 								if f.Embedded {
 									label += T("（内嵌）")
 								}
-								ui.Text(c, label).FontSize(10.5).TextColor(p.T.Text).SingleLine().MaxWidth(180)
+								ui.Text(label).Style(s.FontSize(10.5), s.TextColor(p.T.Text), s.SingleLine(true), s.MaxWidth(180))
 								details := attachmentDetailLabel(f)
 								if details != "" {
-									ui.Text(c, details).FontSize(8.5).TextColor(p.T.TextMuted).SingleLine()
+									ui.Text(details).Style(s.FontSize(8.5), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 								}
 							})
-							iconButton(c, p, iconX, "移除附件", 10, func() { a.removeAttachment(i) })
+							iconButton(p, iconX, "移除附件", 10, func() { a.removeAttachment(i) })
 						})
 					}
 				})
 			}
-			box := ui.Column(c).Padding(10, 10, 8, 10).Radius(15).Background(p.Composer).
-				Border(1, p.T.Border).Gap(2)
+			box := ui.Column().Style(s.Padding(10, 10, 8, 10), s.Radius(15), s.Background(p.Composer), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Gap(2))
 			if !a.dark {
-				box.Shadow(0, 6, 22, 0, ui.RGBA(20, 24, 40, 0.06))
+				box.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 22, Spread: 0, Color: s.RGBA(20, 24, 40, 0.06)}))
 			}
 			// The composer is the primary drop target for files dragged from
 			// another application. Highlighting it while the pointer is over it
 			// keeps the intake discoverable; files dropped elsewhere in the
 			// window are taken by the window's OnFileDrop listener.
-			dropHover := box.FileDragOver()
-			if dropHover {
-				box.Border(1, p.T.Accent).Background(p.Active)
-			}
+			box.OnFileDragOver(func(over bool) {
+				a.repaint()
+			})
 			box.Children(func() {
-				if files := box.DroppedFiles(); len(files) > 0 {
-					a.addAttachmentPaths(files)
-				}
-				in := ui.TextAreaBase(c.Key("composer"), &a.draft).Placeholder(T("描述你想要构建的内容，/ 调用指令，@ 文件或对话")).
-					FontSize(12.8).LineHeight(1.45).Lines(1, 8).Padding(2, 4)
+				box.OnFileDrop(func(files []string) {
+					if len(files) > 0 {
+						a.addAttachmentPaths(files)
+						a.repaint()
+					}
+				})
+				draftReady := ui.NewSignal(strings.TrimSpace(a.draft) != "")
+				in := kit.StringArea(&a.draft)
+				in.OnChange(func() { draftReady.Set(strings.TrimSpace(a.draft) != "") })
+				in.Placeholder(T("描述你想要构建的内容，/ 调用指令，@ 文件或对话"))
+				in.Lines(1, 8)
 				in.OnPaste(func(text string) bool {
 					if strings.TrimSpace(text) != "" {
 						return false
@@ -70,39 +75,47 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 						if a.running {
 							return true
 						}
-						k.SetText("")
-						a.draft = text
+						a.draft = k.Text()
 						a.send()
+						if a.draft == "" {
+							k.SetText("")
+						}
+						a.repaint()
 						return true
 					}
 					return false
 				})
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(2, 0, 0, 0).Children(func() {
-					a.attachmentMenu(c, p)
-					a.capabilitiesMenu(c, p)
-					a.modeMenu(c, p)
+				ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(2, 0, 0, 0)).Children(func() {
+					a.attachmentMenu(p)
+					a.capabilitiesMenu(p)
+					a.modeMenu(p)
 					// The workspace picker projects the shell's recent-directory
 					// history (Desktop's desktop-store convenience) plus the native
 					// picker. Selection semantics stay in applyWorkspaceChoice.
-					workspaceBtn := ui.PopoverMenuButton(c.Key("workspace-picker"), a.workspaceLabel(), func(m *ui.Menu) {
-						if m.Item(T("选择目录") + "…").ID("workspace:choose").Chosen() {
+					workspaceBtn := ui.PopoverMenuButton(a.workspaceLabel(), func(m *ui.Menu) {
+						m.Item(T("选择目录") + "…").ID("workspace:choose").OnClick(func() {
 							a.chooseWorkspace()
-						}
+
+							a.repaint()
+						})
 						if len(a.recentWorkspaces) > 0 {
 							m.Separator()
 							for _, entry := range a.recentWorkspaces {
 								entry := entry
-								if m.Item(entry).ID("workspace:recent:" + entry).Chosen() {
+								m.Item(entry).ID("workspace:recent:" + entry).OnClick(func() {
 									a.applyWorkspaceChoice(entry)
-								}
+
+									a.repaint()
+								})
 							}
 						}
-					}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.creatingSession)
+					}, composerMenuOptions()...).Key("workspace-picker").
+						Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.creatingSession)
 					workspaceBtn.Tooltip(T("已打开会话时修改会话工作目录；否则选择下一个新会话目录"))
-					ui.Spacer(c)
-					a.expertMenu(c, p)
-					a.modelMenu(c, p)
-					a.sendButton(c, p)
+					ui.Spacer()
+					a.expertMenu(p)
+					a.modelMenu(p)
+					ui.DynamicOn(draftReady.Get, func(ready bool) { a.sendButton(p, ready) })
 				})
 			})
 			cacheLabel, cacheDetail := a.usageCacheSummary()
@@ -111,16 +124,14 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 			// The footer keeps the hint and the usage summary on one line: run
 			// status wins, a fresh empty new session shows the send hint, and the
 			// right side carries tokens, prompt cache, and current output speed.
-			ui.Row(c).AlignItems(ui.Center).Padding(0, 3).Children(func() {
-				if dropHover {
-					ui.Text(c, T("松开以添加附件")).FontSize(9.8).TextColor(p.T.Accent).SingleLine().Grow(1)
-				} else if hint := a.composerStatusHint(); hint != "" {
-					ui.Text(c, T(hint)).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine().Grow(1)
+			ui.Row().Style(s.Align(s.Center), s.Padding(0, 3)).Children(func() {
+				if hint := a.composerStatusHint(); hint != "" {
+					ui.Text(T(hint)).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.Grow(1))
 				} else {
-					ui.Spacer(c)
+					ui.Spacer()
 				}
 				if hasTokens {
-					tokens := ui.Textf(c, "%s tokens", humanCount(a.usageUsed)).FontSize(9.5).TextColor(p.T.TextMuted)
+					tokens := ui.Textf("%s tokens", humanCount(a.usageUsed)).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
 					// The header used to spell out the context limit and price; they now
 					// live on the compact usage text instead of taking permanent room.
 					if detail := a.usageLabel(); detail != "" {
@@ -129,18 +140,18 @@ func (a *nativeApp) composer(c *ui.Context, p palette) {
 				}
 				if cacheLabel != "" {
 					if hasTokens {
-						ui.Text(c, "·").FontSize(9.5).TextColor(p.T.TextMuted).Margin(0, 4, 0, 4)
+						ui.Text("·").Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.Margin(0, 4, 0, 4))
 					}
-					cache := ui.Text(c, cacheLabel).FontSize(9.5).TextColor(p.T.TextMuted)
+					cache := ui.Text(cacheLabel).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
 					if cacheDetail != "" {
 						cache.Tooltip(cacheDetail)
 					}
 				}
 				if speedLabel != "" {
 					if hasTokens || cacheLabel != "" {
-						ui.Text(c, "·").FontSize(9.5).TextColor(p.T.TextMuted).Margin(0, 4, 0, 4)
+						ui.Text("·").Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.Margin(0, 4, 0, 4))
 					}
-					ui.Text(c, speedLabel).FontSize(9.5).TextColor(p.T.TextMuted)
+					ui.Text(speedLabel).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
 				}
 			})
 		})
@@ -165,33 +176,34 @@ func (a *nativeApp) composerStatusHint() string {
 	return "Enter 发送 · Shift + Enter 换行"
 }
 
-func (a *nativeApp) sendButton(c *ui.Context, p palette) {
+func (a *nativeApp) sendButton(p palette, ready bool) {
 	if a.running {
-		b := ui.ButtonBase(c.Key("stop")).Size(30, 30).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
-			Background(p.T.Text)
-		if b.Hovered() {
-			b.Background(p.T.TextMuted)
-		}
+		b := ui.ButtonBase().Key("stop").Style(s.Width(30), s.Height(30), s.Radius(999), s.Justify(s.Center), s.Align(s.Center), s.Background(p.T.Text))
+		b.Style(s.Hover(s.Background(p.T.TextMuted)))
 		b.Children(func() {
-			ui.Icon(c, iconStop).FontSize(13).TextColor(p.T.Background)
+			ui.Icon(iconStop).Style(s.FontSize(13), s.TextColor(p.T.Background))
 		})
 		b.Label(T("停止")).Tooltip(T("停止生成"))
-		if b.Clicked() {
+		b.OnClick(func() {
 			a.stop()
-		}
+
+			a.repaint()
+		})
 		return
 	}
-	empty := (strings.TrimSpace(a.draft) == "" && len(a.attachments) == 0) || a.conn != connReady
-	b := ui.ButtonBase(c.Key("send")).Size(30, 30).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
-		Background(p.T.Accent).Disabled(empty)
-	if b.Hovered() && !empty {
-		b.Background(p.T.AccentHover)
-	}
+	empty := (!ready && len(a.attachments) == 0) || a.conn != connReady
+	b := ui.ButtonBase().Key("send").Style(s.Width(30), s.Height(30), s.Radius(999), s.Justify(s.Center), s.Align(s.Center), s.Background(p.T.Accent)).Disabled(empty)
+	b.Style(s.Hover(s.Background(p.T.AccentHover)))
 	b.Children(func() {
-		ui.Icon(c, iconArrowUp).FontSize(15).TextColor(p.T.AccentText)
+		ui.Icon(iconArrowUp).Style(s.FontSize(15), s.TextColor(p.T.AccentText))
 	})
 	b.Label(T("发送")).Tooltip(T("发送消息"))
-	if b.Clicked() && !empty {
-		a.send()
-	}
+	b.OnClick(func() {
+		if !empty {
+			a.send()
+
+		}
+
+		a.repaint()
+	})
 }

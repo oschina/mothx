@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/serve"
 )
 
@@ -49,6 +47,6 @@ func (a *nativeApp) saveServeSettings() {
 	a.serve.Save(a)
 }
 
-func (a *nativeApp) settingsServePane(c *ui.Context, p palette) {
-	a.serve.View(a, c, p)
+func (a *nativeApp) settingsServePane(p palette) {
+	a.serve.View(a, p)
 }

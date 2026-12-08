@@ -148,7 +148,7 @@ func TestArtifactPreviewImageFitsWindow(t *testing.T) {
 			a.previewMediaType = "image/png"
 			a.previewImage = reviewImage(t, tc.w, tc.h, color.RGBA{40, 120, 200, 255})
 
-			tt := ui.NewTester(a.view, tc.windowW, tc.windowH)
+			tt := ui.NewTester(a.view, float32(tc.windowW), float32(tc.windowH))
 			rect, ok := tt.Find("图片")
 			if !ok {
 				t.Fatalf("artifact preview image was not rendered: %q", tt.Texts())

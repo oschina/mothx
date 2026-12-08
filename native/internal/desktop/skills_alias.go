@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/skills"
 )
 
@@ -52,6 +50,6 @@ func (a *nativeApp) toggleSkill(index int) {
 	a.skills.Toggle(a, index)
 }
 
-func (a *nativeApp) settingsSkillsPane(c *ui.Context, p palette) {
-	a.skills.View(a, c, p)
+func (a *nativeApp) settingsSkillsPane(p palette) {
+	a.skills.View(a, p)
 }

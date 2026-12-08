@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -56,7 +57,7 @@ func (a *nativeApp) copyTranscript() {
 		a.showToast(T("当前会话还没有可复制的转录"))
 		return
 	}
-	a.services.WriteClipboard(text)
+	ui.Current().WriteClipboard(text)
 	a.showToast(T("已复制完整转录"))
 }
 

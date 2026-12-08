@@ -114,21 +114,12 @@ func TestSessionMenuExposesTranscriptCopyAndExport(t *testing.T) {
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "hello", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0]}
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	if err := tt.Click("会话操作"); err != nil {
 		t.Fatalf("open session menu: %v", err)
 	}
-	menu := tt.Menu()
-	foundCopy, foundExport := false, false
-	for _, item := range menu {
-		if item == "复制完整转录" {
-			foundCopy = true
-		}
-		if item == "导出转录…" {
-			foundExport = true
-		}
-	}
-	if !foundCopy || !foundExport {
-		t.Fatalf("session menu transcript actions = %v", menu)
+	if !textPresent(tt, "复制完整转录") || !textPresent(tt, "导出转录…") {
+		t.Fatalf("session menu transcript actions = %q", tt.Texts())
 	}
 }
 

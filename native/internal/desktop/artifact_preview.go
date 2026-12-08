@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -125,35 +126,38 @@ func (a *nativeApp) saveArtifactPreview() {
 	}()
 }
 
-func (a *nativeApp) artifactPreviewDialog(c *ui.Context, p palette) {
+func (a *nativeApp) artifactPreviewDialog(p palette) {
+	c := ui.Current()
 	if !a.previewOpen {
 		return
 	}
-	dialog := kit.Dialog(c, "artifact-preview", &a.previewOpen, func(backdrop, dialog ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.65))
-		dialog.Width(760).MaxWidthPercent(94).Padding(16).Radius(14).
-			Background(p.T.Background).Border(1, p.T.Border).Gap(10)
+	kit.Dialog("artifact-preview", &a.previewOpen, a.closeArtifactPreview, func(backdrop, dialog ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.65)))
+		dialog.Style(s.Width(760), s.MaxWidth(s.Percent(94)), s.Padding(16), s.Radius(14), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Gap(10))
 		dialog.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconFile).FontSize(16).TextColor(p.T.Accent)
-				ui.Text(c, a.previewTitle).FontSize(13).FontWeight(650).TextColor(p.T.Text).Grow(1).SingleLine()
-				if ui.Button(c.Key("artifact-close"), T("关闭")).Clicked() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(iconFile).Style(s.FontSize(16), s.TextColor(p.T.Accent))
+				ui.Text(a.previewTitle).Style(s.FontSize(13), s.FontWeight(650), s.TextColor(p.T.Text), s.Grow(1), s.SingleLine(true))
+				ui.Button(T("关闭")).Key("artifact-close").OnClick(func() {
 					a.closeArtifactPreview()
-				}
+
+					a.repaint()
+				})
 			})
 			if a.previewLoading {
-				ui.Text(c, T("正在获取制品…")).FontSize(11.5).TextColor(p.T.TextMuted)
+				ui.Text(T("正在获取制品…")).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted))
 				return
 			}
 			if a.previewErr != "" {
-				ui.Text(c, T(a.previewErr)).FontSize(11.5).TextColor(p.T.Danger).Selectable()
+				ui.Text(T(a.previewErr)).Style(s.FontSize(11.5), s.TextColor(p.T.Danger)).Selectable()
 				return
 			}
 			if a.previewImage != nil {
 				if w, h := ui.ImageSize(a.previewImage); w > 0 && h > 0 {
 					maxW := float32(680)
 					maxH := float32(560)
-					if cw, ch := c.Size(); cw > 0 && ch > 0 {
+					if size := c.Size().Peek(); size.Width > 0 && size.Height > 0 {
+						cw, ch := size.Width, size.Height
 						// Keep the picture inside the 760-DIP dialog and its window,
 						// leaving room for the title row and dialog padding.
 						if limit := cw*0.94 - 32; limit < maxW {
@@ -164,23 +168,21 @@ func (a *nativeApp) artifactPreviewDialog(c *ui.Context, p palette) {
 						}
 					}
 					displayW, displayH := boundedImageSize(w, h, maxW, maxH)
-					ui.Row(c).Justify(ui.Center).Children(func() {
-						ui.Image(c, a.previewImage).Size(displayW, displayH).Fit(ui.Contain).
-							Radius(10).Label(T("图片"))
+					ui.Row().Style(s.Justify(s.Center)).Children(func() {
+						ui.Image(func() ui.ImageSource { return a.previewImage }).Fit(ui.Contain).Style(s.Width(displayW), s.Height(displayH), s.Radius(10)).Label(T("图片"))
 					})
 				}
 				return
 			}
 			if len(a.previewData) > 0 {
-				ui.Text(c, T("该附件类型不支持 Native 预览，可保存到本地。")).
-					FontSize(11.5).TextColor(p.T.TextMuted)
-				if ui.PrimaryButton(c.Key("artifact-save"), T("保存附件…")).Clicked() {
+				ui.Text(T("该附件类型不支持 Native 预览，可保存到本地。")).
+					Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted))
+				ui.PrimaryButton(T("保存附件…")).Key("artifact-save").OnClick(func() {
 					a.saveArtifactPreview()
-				}
+
+					a.repaint()
+				})
 			}
 		})
 	})
-	if dialog.Dismissed() {
-		a.closeArtifactPreview()
-	}
 }

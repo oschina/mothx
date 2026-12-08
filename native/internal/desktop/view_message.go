@@ -4,19 +4,19 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
 // chatAvatar 是对话头像的扁平版本：纯色圆角方牌 + 细边框，无渐变、无投影。
 // 用户为强调色底"我"标，AI 为画布底品牌蛾标牌。
-func chatAvatar(c *ui.Context, p palette, role string) {
-	avatar := ui.Box(c).Width(30).Height(30).Radius(10).
-		Justify(ui.Center).AlignItems(ui.Center).Padding(3)
+func chatAvatar(p palette, role string) {
+	avatar := ui.Box().Style(s.Width(30), s.Height(30), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Padding(3))
 	if role == "user" {
-		avatar.Background(p.T.Accent)
+		avatar.Style(s.Background(p.T.Accent))
 		avatar.Children(func() {
-			ui.Text(c, T("我")).FontSize(11).FontWeight(800).TextColor(p.T.AccentText)
+			ui.Text(T("我")).Style(s.FontSize(11), s.FontWeight(800), s.TextColor(p.T.AccentText))
 		})
 		return
 	}
@@ -24,66 +24,65 @@ func chatAvatar(c *ui.Context, p palette, role string) {
 	if p.Dark {
 		plateBg = p.T.Surface
 	}
-	avatar.Background(plateBg)
-	avatar.Border(1, p.T.Border)
+	avatar.Style(s.Background(plateBg))
+	avatar.Style(s.BorderWidth(1), s.BorderColor(p.T.Border))
 	avatar.Children(func() {
-		mothxLogoView(c, 14)
+		mothxLogoView(14)
 	})
 }
 
-func (a *nativeApp) messageRow(c *ui.Context, p palette, m *chatMessage) {
+func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 	switch m.Kind {
 	case messageUser:
 		// 双方消息收进居中的对话走廊（左右留边界），并按侧分隔：我的消息靠
 		// 右（气泡在右、头像在最右），AI 消息在左侧（头像在左）。
-		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(760).Margin(0, ui.Auto).Children(func() {
-			ui.Row(c).Justify(ui.End).AlignItems(ui.Start).Gap(8).Children(func() {
-				ui.Column(c).MaxWidthPercent(78).MaxWidth(560).Padding(9, 13).Radius(13).
-					Background(p.Bubble).Children(func() {
-					ui.Text(c, m.Text).FontSize(12.8).LineHeight(1.5).Selectable()
-					a.renderChatImages(c, p, m.Images, a.userImageMaxWidth(c))
+		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(760), s.Margin(0, s.AutoMargin)).Children(func() {
+			ui.Row().Style(s.Justify(s.End), s.Align(s.Start), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.MaxWidth(560), s.Padding(9, 13), s.Radius(13), s.Background(p.Bubble)).Children(func() {
+					ui.Text(m.Text).Style(s.FontSize(12.8), s.LineHeight(1.5)).Selectable()
+					a.renderChatImages(p, m.Images, a.userImageMaxWidth())
 				})
-				chatAvatar(c, p, "user")
+				chatAvatar(p, "user")
 			})
 		})
 	case messageAssistant:
-		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(760).Margin(0, ui.Auto).Gap(4).Children(func() {
+		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(760), s.Margin(0, s.AutoMargin), s.Gap(4)).Children(func() {
 			// 助手消息同样居中：头像 + AI 芯片 + 当前模型名，与用户头像位对齐。
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				chatAvatar(c, p, "assistant")
-				ui.Box(c).Padding(1, 6).Radius(5).Background(p.OkBg).Children(func() {
-					ui.Text(c, "AI").FontSize(8.5).FontWeight(700).TextColor(p.T.Success)
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				chatAvatar(p, "assistant")
+				ui.Box().Style(s.Padding(1, 6), s.Radius(5), s.Background(p.OkBg)).Children(func() {
+					ui.Text("AI").Style(s.FontSize(8.5), s.FontWeight(700), s.TextColor(p.T.Success))
 				})
 				if a.modelLabel != "" {
-					ui.Text(c, a.modelLabel).FontSize(9).TextColor(p.T.TextMuted).SingleLine()
+					ui.Text(a.modelLabel).Style(s.FontSize(9), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 				}
 			})
 			if m.Text != "" {
 				if m.Done {
-					markdown.View(c, m.Text, &a.md)
+					markdown.View(m.Text, &a.md)
 				} else {
-					markdown.Stream(c, m.Text, &a.md)
+					markdown.Stream(m.Text, m.Done, &a.md)
 				}
 			} else if len(m.Images) == 0 && !m.Done {
-				ui.Text(c, T("正在生成…")).FontSize(12).TextColor(p.T.TextMuted)
+				ui.Text(T("正在生成…")).Style(s.FontSize(12), s.TextColor(p.T.TextMuted))
 			}
 			// Assistant content can carry inline image blocks too; project them
 			// below the text instead of leaving the decoded content invisible.
-			a.renderChatImages(c, p, m.Images, a.assistantImageMaxWidth(c, 520, 0))
+			a.renderChatImages(p, m.Images, a.assistantImageMaxWidth(520, 0))
 			if m.Done && m.Text != "" {
-				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-					copyButton(c, p, m.Text)
+				ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+					copyButton(p, m.Text)
 				})
 			}
 		})
 	case messageThought:
-		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(780).Margin(0, ui.Auto).Gap(3).Children(func() {
-			b := ui.ButtonBase(c.Key("thought:"+m.ID)).Padding(1, 0).Radius(6).AlignItems(ui.Center).Justify(ui.Start).Gap(5)
+		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(780), s.Margin(0, s.AutoMargin), s.Gap(3)).Children(func() {
+			b := ui.ButtonBase().Key("thought:"+m.ID).Style(s.Padding(1, 0), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Gap(5))
 			b.Children(func() {
 				if m.Collapsed {
-					ui.Icon(c, iconChevronRight).FontSize(11).TextColor(p.T.TextMuted)
+					ui.Icon(iconChevronRight).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				} else {
-					ui.Icon(c, iconChevronDown).FontSize(11).TextColor(p.T.TextMuted)
+					ui.Icon(iconChevronDown).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				}
 				label := T("已思考")
 				if !m.Done {
@@ -91,47 +90,45 @@ func (a *nativeApp) messageRow(c *ui.Context, p palette, m *chatMessage) {
 				} else if m.ThoughtDuration > 0 {
 					label = fmt.Sprintf("%s · %s", label, formatThoughtDuration(m.ThoughtDuration))
 				}
-				ui.Text(c, label).FontSize(11.5).TextColor(p.T.TextMuted)
+				ui.Text(label).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted))
 			})
 			b.Label(T("已思考"))
-			if b.Clicked() {
+			b.OnClick(func() {
 				m.Collapsed = !m.Collapsed
-			}
+
+				a.repaint()
+			})
 			// Desktop previews the tail of the thought that is still streaming
 			// even while collapsed, so reasoning progress stays visible without
 			// expanding the full block. Completed thoughts stay compact.
 			if m.Collapsed && !m.Done && m.Text != "" {
-				ui.Text(c, thoughtPreview(m.Text)).FontSize(10.5).TextColor(p.T.TextMuted).
-					SingleLine().LineHeight(1.3)
+				ui.Text(thoughtPreview(m.Text)).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.LineHeight(1.3))
 			}
 			if !m.Collapsed {
-				ui.Column(c).Padding(9, 12).Radius(10).Background(p.Thought).
-					Border(1, p.T.Border).Children(func() {
-					ui.Text(c, m.Text).FontSize(11.5).LineHeight(1.5).
-						TextColor(p.T.TextMuted).Selectable()
+				ui.Column().Style(s.Padding(9, 12), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
+					ui.Text(m.Text).Style(s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(p.T.TextMuted)).Selectable()
 				})
 			}
 		})
 	case messageTool:
-		a.toolCard(c, p, m)
+		a.toolCard(p, m)
 	case messagePlan:
-		a.planCard(c, p, m)
+		a.planCard(p, m)
 	case messageArtifact:
-		b := ui.ButtonBase(c.Key("artifact:"+m.ID)).WidthPercent(100).AlignItems(ui.Center).Gap(8).
-			Padding(9, 12).Radius(10).Background(p.Thought).Border(1, p.T.Border)
+		b := ui.ButtonBase().Key("artifact:"+m.ID).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(8), s.Padding(9, 12), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border))
 		b.Children(func() {
 			icon := iconFile
 			if m.ArtifactKind == "image" {
 				icon = iconImage
 			}
-			ui.Icon(c, icon).FontSize(16).TextColor(p.T.Accent)
-			ui.Column(c).Gap(1).Grow(1).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(16), s.TextColor(p.T.Accent))
+			ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
 				label := T("制品")
 				if m.ArtifactFromToolCall {
 					label = T("制品（来自 publish_artifact 工具调用）")
 				}
-				ui.Text(c, label).FontSize(10).TextColor(p.T.TextMuted)
-				ui.Text(c, m.Filename).FontSize(12).FontWeight(550).SingleLine()
+				ui.Text(label).Style(s.FontSize(10), s.TextColor(p.T.TextMuted))
+				ui.Text(m.Filename).Style(s.FontSize(12), s.FontWeight(550), s.SingleLine(true))
 				meta := []string{}
 				if m.ArtifactKind != "" {
 					meta = append(meta, m.ArtifactKind)
@@ -143,44 +140,43 @@ func (a *nativeApp) messageRow(c *ui.Context, p palette, m *chatMessage) {
 					meta = append(meta, humanBytes(int64(m.ArtifactSize)))
 				}
 				if len(meta) > 0 {
-					ui.Text(c, strings.Join(meta, " · ")).FontSize(9.5).TextColor(p.T.TextMuted).SingleLine()
+					ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 				}
 			})
-			ui.Icon(c, iconChevronRight).FontSize(12).TextColor(p.T.TextMuted)
+			ui.Icon(iconChevronRight).Style(s.FontSize(12), s.TextColor(p.T.TextMuted))
 		})
 		b.Label(T("打开制品 " + m.Filename))
-		if b.Clicked() {
+		b.OnClick(func() {
 			a.openArtifactMessage(m)
-		}
+
+			a.repaint()
+		})
 	case messageDecision:
-		a.decisionCard(c, p, m)
+		a.decisionCard(p, m)
 	case messageSubagent:
-		a.subagentCard(c, p, m)
+		a.subagentCard(p, m)
 	case messageStatus:
-		ui.Row(c).Key(m.ID).AlignItems(ui.Center).Gap(6).Margin(0, ui.Auto).Children(func() {
+		ui.Row().Key(m.ID).Style(s.Align(s.Center), s.Gap(6), s.Margin(0, s.AutoMargin)).Children(func() {
 			color := p.T.TextMuted
 			if !m.Done {
 				color = p.T.Accent
 			}
-			ui.Box(c).Size(5, 5).Radius(3).Background(color)
-			ui.Text(c, T(m.Text)).FontSize(10.5).TextColor(color).SingleLine()
+			ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(color))
+			ui.Text(T(m.Text)).Style(s.FontSize(10.5), s.TextColor(color), s.SingleLine(true))
 		})
 	case messageError:
-		ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(780).Margin(0, ui.Auto).
-			Radius(10).Background(p.ErrorBg).Border(1, ui.RGBA(255, 107, 107, 0.30)).
-			Padding(10, 12).Gap(7).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
-				ui.Icon(c, iconAlert).FontSize(14).TextColor(p.T.Danger)
-				ui.Text(c, T("运行失败")).FontSize(11.5).FontWeight(650).TextColor(p.T.Danger).Grow(1)
+		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(780), s.Margin(0, s.AutoMargin), s.Radius(10), s.Background(p.ErrorBg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 107, 107, 0.30)), s.Padding(10, 12), s.Gap(7)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
+				ui.Icon(iconAlert).Style(s.FontSize(14), s.TextColor(p.T.Danger))
+				ui.Text(T("运行失败")).Style(s.FontSize(11.5), s.FontWeight(650), s.TextColor(p.T.Danger), s.Grow(1))
 				if m.ErrorCode != "" {
-					badge(c, p, m.ErrorCode)
+					badge(p, m.ErrorCode)
 				}
 				if m.ErrorRetryable {
-					badge(c, p, "可重试")
+					badge(p, "可重试")
 				}
 			})
-			ui.Text(c, T(m.Text)).FontSize(10.5).LineHeight(1.4).
-				TextColor(p.T.Text).Selectable()
+			ui.Text(T(m.Text)).Style(s.FontSize(10.5), s.LineHeight(1.4), s.TextColor(p.T.Text)).Selectable()
 		})
 	default:
 		color := p.T.TextMuted
@@ -191,72 +187,70 @@ func (a *nativeApp) messageRow(c *ui.Context, p palette, m *chatMessage) {
 		// translated here so locale switches also apply to history already stored
 		// in a.messages (for example the disconnected notice and the run-finished
 		// stop-reason line).
-		ui.Text(c.Key(m.ID), T(m.Text)).FontSize(11).TextColor(color).
-			Margin(0, ui.Auto).Selectable()
+		ui.Text(T(m.Text)).Key(m.ID).Style(s.FontSize(11), s.TextColor(color), s.Margin(0, s.AutoMargin)).Selectable()
 	}
 }
 
-func (a *nativeApp) toolCard(c *ui.Context, p palette, m *chatMessage) {
+func (a *nativeApp) toolCard(p palette, m *chatMessage) {
 	status := m.ToolStatus
 	if status == "" {
 		status = "pending"
 	}
-	ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(780).Margin(0, ui.Auto).Radius(10).Background(p.Thought).
-		Border(1, p.T.Border).Children(func() {
-		b := ui.ButtonBase(c.Key("tool:"+m.ToolID)).Padding(8, 10).Gap(8).AlignItems(ui.Center)
+	ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(780), s.Margin(0, s.AutoMargin), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
+		b := ui.ButtonBase().Key("tool:"+m.ToolID).Style(s.Padding(8, 10), s.Gap(8), s.Align(s.Center))
 		b.Children(func() {
 			icon := iconWrench
 			if m.ToolKind == "execute" {
 				icon = iconTerminal
 			}
-			ui.Icon(c, icon).FontSize(14).TextColor(p.T.TextMuted)
-			ui.Text(c, m.ToolTitle).FontSize(11.5).TextColor(p.T.Text).SingleLine().Grow(1)
-			statusPill(c, p, status)
+			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(p.T.TextMuted))
+			ui.Text(m.ToolTitle).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.SingleLine(true), s.Grow(1))
+			statusPill(p, status)
 			if m.ToolText != "" {
 				if m.ToolExpanded {
-					ui.Icon(c, iconChevronDown).FontSize(11).TextColor(p.T.TextMuted)
+					ui.Icon(iconChevronDown).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				} else {
-					ui.Icon(c, iconChevronRight).FontSize(11).TextColor(p.T.TextMuted)
+					ui.Icon(iconChevronRight).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				}
 			}
 		})
 		b.Label(m.ToolTitle)
-		if b.Clicked() && m.ToolText != "" {
-			m.ToolExpanded = !m.ToolExpanded
-		}
+		b.OnClick(func() {
+			if m.ToolText != "" {
+				m.ToolExpanded = !m.ToolExpanded
+
+			}
+
+			a.repaint()
+		})
 		if m.ToolExpanded {
 			if input := prettyToolInput(m.ToolInput); input != "" {
-				ui.Box(c).Height(1).Background(p.T.Border)
-				ui.Text(c, T("输入")).FontSize(9.5).FontWeight(600).TextColor(p.T.TextMuted).Padding(8, 10, 0, 10)
-				ui.Text(c, input).Font("monospace").FontSize(10).LineHeight(1.4).
-					TextColor(p.T.TextMuted).Padding(4, 10, 8, 10).Selectable()
+				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
+				ui.Text(T("输入")).Style(s.FontSize(9.5), s.FontWeight(600), s.TextColor(p.T.TextMuted), s.Padding(8, 10, 0, 10))
+				ui.Text(input).Style(s.Font("monospace"), s.FontSize(10), s.LineHeight(1.4), s.TextColor(p.T.TextMuted), s.Padding(4, 10, 8, 10)).Selectable()
 			}
 			if m.ToolText != "" {
-				ui.Box(c).Height(1).Background(p.T.Border)
+				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
 				if len(m.ToolText) > 1600 {
-					ui.Scroll(c).Height(240).Padding(9, 10).Children(func() {
-						ui.Text(c, truncate(m.ToolText, 20000)).Font("monospace").FontSize(10).LineHeight(1.4).
-							TextColor(p.T.TextMuted).Selectable()
+					ui.ScrollView().Style(s.Height(240), s.Padding(9, 10)).Children(func() {
+						ui.Text(truncate(m.ToolText, 20000)).Style(s.Font("monospace"), s.FontSize(10), s.LineHeight(1.4), s.TextColor(p.T.TextMuted)).Selectable()
 					})
 				} else {
-					ui.Text(c, truncate(m.ToolText, 12000)).Font("monospace").FontSize(10).LineHeight(1.4).
-						TextColor(p.T.TextMuted).Padding(9, 10).Selectable()
+					ui.Text(truncate(m.ToolText, 12000)).Style(s.Font("monospace"), s.FontSize(10), s.LineHeight(1.4), s.TextColor(p.T.TextMuted), s.Padding(9, 10)).Selectable()
 				}
 			}
 			for _, diff := range m.ToolDiffs {
-				ui.Box(c).Height(1).Background(p.T.Border)
-				ui.Text(c, toolDiffText(diff)).Font("monospace").FontSize(10).LineHeight(1.4).
-					TextColor(p.T.TextMuted).Padding(9, 10).Selectable()
+				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
+				ui.Text(toolDiffText(diff)).Style(s.Font("monospace"), s.FontSize(10), s.LineHeight(1.4), s.TextColor(p.T.TextMuted), s.Padding(9, 10)).Selectable()
 			}
 			if len(m.ToolLocations) > 0 {
-				ui.Box(c).Height(1).Background(p.T.Border)
-				ui.Text(c, strings.Join(m.ToolLocations, "\n")).Font("monospace").FontSize(9.5).
-					TextColor(p.T.TextMuted).Padding(6, 10).Selectable()
+				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
+				ui.Text(strings.Join(m.ToolLocations, "\n")).Style(s.Font("monospace"), s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.Padding(6, 10)).Selectable()
 			}
 			if len(m.ToolImages) > 0 {
-				ui.Box(c).Height(1).Background(p.T.Border)
-				ui.Column(c).Padding(8, 10).Children(func() {
-					a.renderChatImages(c, p, m.ToolImages, a.assistantImageMaxWidth(c, 520, 20))
+				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
+				ui.Column().Style(s.Padding(8, 10)).Children(func() {
+					a.renderChatImages(p, m.ToolImages, a.assistantImageMaxWidth(520, 20))
 				})
 			}
 		}
@@ -266,27 +260,26 @@ func (a *nativeApp) toolCard(c *ui.Context, p palette, m *chatMessage) {
 // planStepMarker mirrors Desktop's plan step indicator: a filled check for a
 // completed step, an accent ring with a dot while running, a danger ring for a
 // failed step, and a neutral empty ring otherwise.
-func (a *nativeApp) planCard(c *ui.Context, p palette, m *chatMessage) {
-	ui.Column(c).Key(m.ID).WidthPercent(100).MaxWidth(780).Margin(0, ui.Auto).Radius(10).Background(p.Thought).
-		Border(1, p.T.Border).Padding(10, 12).Gap(6).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Icon(c, iconSpark).FontSize(13).TextColor(p.T.Accent)
+func (a *nativeApp) planCard(p palette, m *chatMessage) {
+	ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(780), s.Margin(0, s.AutoMargin), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Padding(10, 12), s.Gap(6)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Icon(iconSpark).Style(s.FontSize(13), s.TextColor(p.T.Accent))
 			label := m.PlanTitle
 			if label == "" {
 				label = Tf("执行计划 · %d 步", len(m.Plan))
 			}
-			ui.Text(c, label).FontSize(11).FontWeight(650).TextColor(p.T.TextMuted)
+			ui.Text(label).Style(s.FontSize(11), s.FontWeight(650), s.TextColor(p.T.TextMuted))
 		})
 		if m.PlanNote != "" {
-			ui.Text(c, m.PlanNote).FontSize(10.5).TextColor(p.T.TextMuted).LineHeight(1.35)
+			ui.Text(m.PlanNote).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.LineHeight(1.35))
 		}
 		for _, entry := range m.Plan {
 			entry := entry
-			ui.Row(c).AlignItems(ui.Start).Gap(7).Children(func() {
-				planStepMarker(c, p, entry.Status)
-				t := ui.Text(c, entry.Content).FontSize(11.5).TextColor(p.T.Text).Grow(1)
+			ui.Row().Style(s.Align(s.Start), s.Gap(7)).Children(func() {
+				planStepMarker(p, entry.Status)
+				t := ui.Text(entry.Content).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.Grow(1))
 				if entry.Status == "completed" {
-					t.Strikethrough().TextColor(p.T.TextMuted)
+					t.Style(s.Strikethrough(true)).Style(s.TextColor(p.T.TextMuted))
 				}
 			})
 		}
@@ -316,24 +309,22 @@ func boundedImageSize(w, h, maxW, maxH float32) (displayW, displayH float32) {
 
 // renderChatImages projects bounded inline images carried by canonical content.
 // No path scanning or artifact inference happens here.
-func (a *nativeApp) renderChatImages(c *ui.Context, p palette, images []chatImage, maxWidth float32) {
+func (a *nativeApp) renderChatImages(p palette, images []chatImage, maxWidth float32) {
 	if len(images) == 0 {
 		return
 	}
-	ui.Row(c).Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(6), s.Margin(6, 0, 0, 0)).Children(func() {
 		for _, image := range images {
 			if image.Image == nil {
 				continue
 			}
 			w, h := ui.ImageSize(image.Image)
 			if w <= 0 || h <= 0 {
-				ui.Image(c, image.Image).Size(maxWidth, 220).Fit(ui.Cover).Radius(8).
-					Border(1, p.T.Border)
+				ui.Image(func() ui.ImageSource { return image.Image }).Fit(ui.Cover).Style(s.Width(maxWidth), s.Height(220), s.Radius(8), s.BorderWidth(1), s.BorderColor(p.T.Border))
 				continue
 			}
 			displayW, displayH := boundedImageSize(w, h, maxWidth, chatImageMaxHeight)
-			ui.Image(c, image.Image).Size(displayW, displayH).Fit(ui.Contain).Radius(8).
-				Border(1, p.T.Border).Label(T("图片"))
+			ui.Image(func() ui.ImageSource { return image.Image }).Fit(ui.Contain).Style(s.Width(displayW), s.Height(displayH), s.Radius(8), s.BorderWidth(1), s.BorderColor(p.T.Border)).Label(T("图片"))
 		}
 	})
 }
@@ -345,8 +336,9 @@ func (a *nativeApp) renderChatImages(c *ui.Context, p palette, images []chatImag
 // a virtualized List measures a row before its siblings settle, and a
 // percentage width plus AspectRatio can cache a squashed image height from that
 // probe pass.
-func (a *nativeApp) transcriptContentWidth(c *ui.Context) float32 {
-	width, _ := c.Size()
+func (a *nativeApp) transcriptContentWidth() float32 {
+	c := ui.Current()
+	width := c.Size().Peek().Width
 	if a.sidebar {
 		width -= nativeSidebarWidth
 	} else {
@@ -360,15 +352,15 @@ func (a *nativeApp) transcriptContentWidth(c *ui.Context) float32 {
 	return width
 }
 
-func (a *nativeApp) userImageMaxWidth(c *ui.Context) float32 {
+func (a *nativeApp) userImageMaxWidth() float32 {
 	// The user bubble is at most 78% of the row (and 560 DIP), with 13 DIP
 	// padding on either side.
-	width := min(a.transcriptContentWidth(c)*0.78, 560) - 26
+	width := min(a.transcriptContentWidth()*0.78, 560) - 26
 	return clampWidth(width, 80, 360)
 }
 
-func (a *nativeApp) assistantImageMaxWidth(c *ui.Context, requested, inset float32) float32 {
-	avail := min(a.transcriptContentWidth(c), 780) - inset
+func (a *nativeApp) assistantImageMaxWidth(requested, inset float32) float32 {
+	avail := min(a.transcriptContentWidth(), 780) - inset
 	return clampWidth(min(avail, requested), 80, 0)
 }
 

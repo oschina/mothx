@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/i18n"
 	"github.com/oschina/mothx/native/internal/icons"
@@ -15,20 +16,101 @@ import (
 // shell.
 type Palette struct {
 	T        *ui.Theme
-	Sidebar  ui.Color
-	Bubble   ui.Color
-	Hover    ui.Color
-	Composer ui.Color
-	Chip     ui.Color
-	Thought  ui.Color
-	Active   ui.Color
-	ErrorBg  ui.Color
-	WarnBg   ui.Color
-	OkBg     ui.Color
+	Sidebar  style.Color
+	Bubble   style.Color
+	Hover    style.Color
+	Composer style.Color
+	Chip     style.Color
+	Thought  style.Color
+	Active   style.Color
+	ErrorBg  style.Color
+	WarnBg   style.Color
+	OkBg     style.Color
 	// Dark 让共享组件在深浅主题下选择不同的层次关系（如设置卡片的浮起方向）。
 	Dark bool
 	// Canvas 是设置工作区的画布底色：比卡片低一档，保证白色卡片与背景可分辨。
-	Canvas ui.Color
+	Canvas style.Color
+}
+
+// repaint is bumped by every handler that changes app state. The root view
+// watches it and rebuilds the shell, reproducing the pre-1.0 immediate pass
+// while elements keep their own mounted state between unrelated events.
+var repaint = ui.NewSignal(0)
+
+// Repaint asks the root view to build again after an event changed state.
+func Repaint() { repaint.Set(repaint.Get() + 1) }
+
+// RepaintSignal is the root view's dependency on Repaint.
+func RepaintSignal() *ui.Signal[int] { return repaint }
+
+func StringInput(p *string) *ui.TextInputElement {
+	sig := ui.NewSignal(*p)
+	t := ui.TextInput(sig)
+	t.OnChange(func() { *p = sig.Get() })
+	return t
+}
+
+func StringArea(p *string) *ui.TextAreaElement {
+	sig := ui.NewSignal(*p)
+	t := ui.TextArea(sig)
+	t.OnChange(func() { *p = sig.Get() })
+	return t
+}
+
+func BoolCheckbox(p *bool, label string) ui.Element {
+	sig := ui.NewSignal(*p)
+	return ui.Checkbox(sig, label).OnChange(func() {
+		*p = sig.Get()
+		Repaint()
+	})
+}
+
+func BoolSwitch(p *bool, label string) ui.Element {
+	sig := ui.NewSignal(*p)
+	return ui.Switch(sig, label).OnChange(func() {
+		*p = sig.Get()
+		Repaint()
+	})
+}
+
+func StringSelect(p *string, options []string) ui.Element {
+	sig := ui.NewSignal(*p)
+	return ui.Select(sig, options).OnChange(func() {
+		*p = sig.Get()
+		Repaint()
+	})
+}
+
+func StringCombobox(p *string, options []string) *ui.TextInputElement {
+	sig := ui.NewSignal(*p)
+	t := ui.Combobox(sig, options)
+	t.OnChange(func() { *p = sig.Get() })
+	return t
+}
+
+func IntTabs(p *int, labels ...string) *ui.ChoiceElement {
+	sig := ui.NewSignal(*p)
+	t := ui.Tabs(sig, labels...)
+	t.OnChange(func() {
+		*p = sig.Get()
+		Repaint()
+	})
+	return t
+}
+
+func IntSegmented(p *int, labels ...string) *ui.ChoiceElement {
+	sig := ui.NewSignal(*p)
+	t := ui.Segmented(sig, labels...)
+	t.OnChange(func() {
+		*p = sig.Get()
+		Repaint()
+	})
+	return t
+}
+
+func FloatSlider(p *float64, lo, hi float64) ui.Element {
+	sig := ui.NewSignal(*p)
+	return ui.Slider(sig, lo, hi).OnChange(func() { *p = sig.Get() })
 }
 
 // Veiled projects the translucent chrome surfaces Desktop uses over an app-wide
@@ -46,31 +128,27 @@ func (p Palette) Veiled() Palette {
 }
 
 // IconButton renders one compact icon action.
-func IconButton(c *ui.Context, p Palette, icon *ui.SVG, label string, size float32, action func()) bool {
-	b := ui.ButtonBase(c).Size(28, 28).Radius(7).Justify(ui.Center).AlignItems(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+func IconButton(p Palette, icon *ui.SVG, label string, size float32, action func()) {
+	b := ui.ButtonBase().Style(style.Width(28), style.Height(28), style.Radius(7), style.Justify(style.Center), style.Align(style.Center), style.Hover(style.Background(p.Hover)))
 	b.Children(func() {
-		ui.Icon(c, icon).FontSize(size).TextColor(p.T.TextMuted)
+		ui.Icon(icon).Style(style.FontSize(size), style.TextColor(p.T.TextMuted))
 	})
 	b.Label(i18n.T(label)).Tooltip(i18n.T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-		return true
-	}
-	return false
+		Repaint()
+	})
 }
 
 // Badge renders one compact metadata pill.
-func Badge(c *ui.Context, p Palette, text string) {
-	ui.Box(c).Padding(2, 6).Radius(4).Border(1, p.T.Border).Children(func() {
-		ui.Text(c, i18n.T(text)).FontSize(8).FontWeight(700).LetterSpacing(0.7).TextColor(p.T.TextMuted)
+func Badge(p Palette, text string) {
+	ui.Box().Style(style.Padding(2, 6), style.Radius(4), style.BorderWidth(1), style.BorderColor(p.T.Border)).Children(func() {
+		ui.Text(i18n.T(text)).Style(style.FontSize(8), style.FontWeight(700), style.LetterSpacing(0.7), style.TextColor(p.T.TextMuted))
 	})
 }
 
 // StatusPill renders the canonical status vocabulary shared by every panel.
-func StatusPill(c *ui.Context, p Palette, status string) {
+func StatusPill(p Palette, status string) {
 	label := status
 	color := p.T.TextMuted
 	bg := p.Chip
@@ -110,169 +188,175 @@ func StatusPill(c *ui.Context, p Palette, status string) {
 	default:
 		label = i18n.T(label)
 	}
-	ui.Box(c).Padding(1, 6).Radius(999).Background(bg).Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(9).TextColor(color)
+	ui.Box().Style(style.Padding(1, 6), style.Radius(999), style.Background(bg)).Children(func() {
+		ui.Text(i18n.T(label)).Style(style.FontSize(9), style.TextColor(color))
 	})
 }
 
 // PageHeader renders the shared page title block.
-func PageHeader(c *ui.Context, p Palette, title, subtitle string) {
-	ui.Column(c).Margin(0, 0, 20, 0).Gap(4).Children(func() {
-		ui.Text(c, i18n.T(title)).FontSize(19).FontWeight(700).TextColor(p.T.Text)
-		ui.Text(c, i18n.T(subtitle)).FontSize(12.5).TextColor(p.T.TextMuted).LineHeight(1.4)
+func PageHeader(p Palette, title, subtitle string) {
+	ui.Column().Style(style.Margin(0, 0, 20, 0), style.Gap(4)).Children(func() {
+		ui.Text(i18n.T(title)).Style(style.FontSize(19), style.FontWeight(700), style.TextColor(p.T.Text))
+		ui.Text(i18n.T(subtitle)).Style(style.FontSize(12.5), style.TextColor(p.T.TextMuted), style.LineHeight(1.4))
 	})
 }
 
 // PageContent is Desktop's PageInner: a centered column with fixed page
 // padding. Pages keep their title and action rows inside it.
-func PageContent(c *ui.Context, maxWidth float32, children func()) {
-	ui.Column(c).MaxWidth(maxWidth).WidthPercent(94).Margin(0, ui.Auto).
-		Padding(24, 0, 48, 0).Gap(14).Children(children)
+func PageContent(maxWidth float32, children func()) {
+	ui.Column().Style(style.MaxWidth(maxWidth), style.Width(style.Percent(94)), style.Margin(0, style.AutoMargin), style.Padding(24, 0, 48, 0), style.Gap(14)).Children(children)
 }
 
 // SettingsCard renders the shared settings card shell. It now follows the
 // reference group-card language (title/description outside the card, white
 // raised card body) so every feature settings pane upgrades uniformly; use
 // GroupCard + SettingRow when the body is a row list instead of a form.
-func SettingsCard(c *ui.Context, p Palette, title, desc string, body func()) {
-	GroupCard(c, p, title, desc, func() {
-		ui.Column(c).Padding(12, 14).Gap(10).Children(body)
+func SettingsCard(p Palette, title, desc string, body func()) {
+	GroupCard(p, title, desc, func() {
+		ui.Column().Style(style.Padding(12, 14), style.Gap(10)).Children(body)
 	})
 }
 
-func SettingsTextInput(c *ui.Context, p Palette, key, label string, value *string) {
-	SettingsTextInputWidth(c, p, key, label, value, 0)
+func SettingsTextInput(p Palette, key, label string, value *string) {
+	SettingsTextInputWidth(p, key, label, value, 0)
 }
 
 // SettingsTextInputWidth 是限宽变体：width>0 时字段列（标签+输入框）收窄到该
 // 宽度，数值/短参数不再撑满整行；width<=0 等同默认全宽。
-func SettingsTextInputWidth(c *ui.Context, p Palette, key, label string, value *string, width float32) {
-	column := ui.Column(c).Gap(3)
+func SettingsTextInputWidth(p Palette, key, label string, value *string, width float32) {
+	column := ui.Column().Style(style.Gap(3))
 	if width > 0 {
-		column.Width(width)
+		column.Style(style.Width(width))
 	}
 	column.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-		ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(p.T.Background).Radius(8).Border(1, p.T.Border)
+		ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
+		StringInput(value).Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	})
 }
 
-func SettingsTextArea(c *ui.Context, p Palette, key, label string, value *string, lines int) {
-	ui.Column(c).Gap(3).Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-		ui.TextAreaBase(c.Key(key), value).FontSize(12).Lines(lines, lines*3).
-			Padding(6, 8).Background(p.T.Background).Radius(8).Border(1, p.T.Border)
+func SettingsTextArea(p Palette, key, label string, value *string, lines int) {
+	ui.Column().Style(style.Gap(3)).Children(func() {
+		ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
+		StringArea(value).Lines(lines, lines*3).Key(key).Style(style.FontSize(12), style.Padding(6, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	})
 }
 
-func SettingsSelect(c *ui.Context, p Palette, key, label string, options []string, value *string) {
-	ui.Column(c).Gap(3).Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
-		ui.Select(c, value, options).FontSize(12).Height(32).Padding(0, 8).
-			Background(p.T.Background).Radius(8).Border(1, p.T.Border)
+func SettingsSelect(p Palette, key, label string, options []string, value *string) ui.Element {
+	var selectBox ui.Element
+	ui.Column().Style(style.Gap(3)).Children(func() {
+		ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
+		selectBox = StringSelect(value, options).Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	})
+	return selectBox
 }
 
-func SettingsTokenInput(c *ui.Context, p Palette, key, label string, value *string, configured bool, configuredText, unsetText string) {
-	SettingsTokenInputWidth(c, p, key, label, value, configured, configuredText, unsetText, 0)
+func SettingsTokenInput(p Palette, key, label string, value *string, configured bool, configuredText, unsetText string) {
+	SettingsTokenInputWidth(p, key, label, value, configured, configuredText, unsetText, 0)
 }
 
 // SettingsTokenInputWidth 是 Token 字段的限宽变体：width>0 时整列收窄。
-func SettingsTokenInputWidth(c *ui.Context, p Palette, key, label string, value *string, configured bool, configuredText, unsetText string, width float32) {
-	column := ui.Column(c).Gap(3)
+func SettingsTokenInputWidth(p Palette, key, label string, value *string, configured bool, configuredText, unsetText string, width float32) {
+	column := ui.Column().Style(style.Gap(3))
 	if width > 0 {
-		column.Width(width)
+		column.Style(style.Width(width))
 	}
 	column.Children(func() {
-		ui.Row(c).AlignItems(ui.Baseline).Gap(6).Children(func() {
-			ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
+		ui.Row().Style(style.Align(style.Baseline), style.Gap(6)).Children(func() {
+			ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
 			status := unsetText
 			if configured {
 				status = configuredText
 			}
-			ui.Text(c, "["+i18n.T(status)+"]").FontSize(9.5).TextColor(p.T.TextMuted)
+			ui.Text("["+i18n.T(status)+"]").Style(style.FontSize(9.5), style.TextColor(p.T.TextMuted))
 		})
 		// A token is masked while it is typed, like every other secret field.
-		ui.TextInput(c.Key(key), value).Password().FontSize(12).Height(32).Padding(0, 8).
-			Placeholder(i18n.T("输入新 Token…")).Background(p.T.Background).Radius(8).Border(1, p.T.Border)
+		StringInput(value).Password(true).
+			Placeholder(i18n.T("输入新 Token…")).Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	})
 }
 
 // fieldSurface 是二级面板字段控件的统一底色：与旧版输入框一致，各主题
 // 都用 p.T.Background，保持"可编辑"质感的旧词汇。
-func fieldSurface(p Palette) ui.Color {
+func fieldSurface(p Palette) style.Color {
 	return p.T.Background
 }
 
 // FieldTint 导出字段/内嵌块的统一底色，供各二级面板迁移旧样式时使用。
-func FieldTint(p Palette) ui.Color { return fieldSurface(p) }
+func FieldTint(p Palette) style.Color { return fieldSurface(p) }
 
 // SmallPillButtonE 是行内小胶囊（26 高）：与头部主按钮、分段控件形成三级
 // 尺寸节奏；danger 染红。返回 Element 以保留 Disabled/Label/Tooltip 链式。
 // 样式沿用旧版扁平按钮：细边框、悬停染底，无投影与渐变。
-func SmallPillButtonE(c *ui.Context, p Palette, key, label string, danger bool) ui.Element {
+func SmallPillButtonE(p Palette, key, label string, danger bool) ui.Element {
 	border := p.T.Border
 	text := p.T.Text
 	if danger {
 		border = p.T.Danger
 		text = p.T.Danger
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(26).Padding(0, 10).Radius(7).
-		Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
+	base := style.Of(style.Height(26), style.Padding(0, 10), style.Radius(7), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center), style.Justify(style.Center))
 	if danger {
-		b.Background(p.ErrorBg)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		base = style.Of(base, style.Background(p.ErrorBg))
+	} else {
+		base = style.Of(base, style.Hover(style.Background(p.Hover)))
 	}
+	b := ui.ButtonBase().Key(key).Style(base)
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).TextColor(text)
+		ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.TextColor(text))
 	})
 	return b.Label(i18n.T(label))
 }
 
 // FieldInput 是二级面板统一风格的文本输入控件（32 高、8 圆角、可选限宽）。
 // 返回 Element 以保留 Disabled/Placeholder/Label 等链式调用。
-func FieldInput(c *ui.Context, p Palette, key, placeholder string, value *string, width float32) ui.Element {
-	input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-		Background(fieldSurface(p)).Radius(8).Border(1, p.T.Border)
+func FieldInput(p Palette, key, placeholder string, value *string, width float32) ui.Element {
+	input := StringInput(value)
 	if placeholder != "" {
 		input.Placeholder(i18n.T(placeholder))
 	}
+	input.Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(fieldSurface(p)), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	if width > 0 {
-		input.Width(width)
+		input.Style(style.Width(width))
 	}
-	return input
+	return input.Element
 }
 
 // FieldPassword 与 FieldInput 相同，但输入内容遮罩显示。
-func FieldPassword(c *ui.Context, p Palette, key, placeholder string, value *string, width float32) ui.Element {
-	input := FieldInput(c, p, key, placeholder, value, width)
-	input.Password()
-	return input
+func FieldPassword(p Palette, key, placeholder string, value *string, width float32) ui.Element {
+	input := StringInput(value)
+	input.Password(true)
+	if placeholder != "" {
+		input.Placeholder(i18n.T(placeholder))
+	}
+	input.Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(fieldSurface(p)), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
+	if width > 0 {
+		input.Style(style.Width(width))
+	}
+	return input.Element
 }
 
 // FieldSelect 是统一风格的下拉控件；width 为 0 时占满可用宽度。
-func FieldSelect(c *ui.Context, p Palette, key string, value *string, options []string, width float32) ui.Element {
-	sel := ui.Select(c.Key(key), value, options).FontSize(12).Height(32).Padding(0, 8).
-		Background(fieldSurface(p)).Radius(8).Border(1, p.T.Border)
+func FieldSelect(p Palette, key string, value *string, options []string, width float32) ui.Element {
+	sel := StringSelect(value, options)
+	sel.Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(fieldSurface(p)), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	if width > 0 {
-		sel.Width(width)
+		sel.Style(style.Width(width))
 	}
 	return sel
 }
 
 // FieldArea 是统一风格的多行输入。lines 为初始可见行数。
-func FieldArea(c *ui.Context, p Palette, key, placeholder string, value *string, lines int) ui.Element {
-	area := ui.TextAreaBase(c.Key(key), value).FontSize(12).Lines(lines, lines*3).
-		Padding(6, 8).Background(fieldSurface(p)).Radius(8).Border(1, p.T.Border)
+func FieldArea(p Palette, key, placeholder string, value *string, lines int) ui.Element {
+	area := StringArea(value)
+	area.Lines(lines, lines*3)
 	if placeholder != "" {
 		area.Placeholder(i18n.T(placeholder))
 	}
-	return area
+	area.Key(key).Style(style.FontSize(12), style.Padding(6, 8), style.Background(fieldSurface(p)), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
+	return area.Element
 }
 
-func PlanStepMarker(c *ui.Context, p Palette, status string) {
+func PlanStepMarker(p Palette, status string) {
 	color := p.T.Border
 	switch status {
 	case "completed":
@@ -282,50 +366,48 @@ func PlanStepMarker(c *ui.Context, p Palette, status string) {
 	case "failed":
 		color = p.T.Danger
 	}
-	box := ui.Box(c).Size(15, 15).Radius(8).Border(1.5, color).
-		Justify(ui.Center).AlignItems(ui.Center).Margin(1, 0, 0, 0)
+	box := ui.Box().Style(style.Width(15), style.Height(15), style.Radius(8), style.BorderWidth(1.5), style.BorderColor(color), style.Justify(style.Center), style.Align(style.Center), style.Margin(1, 0, 0, 0))
 	switch status {
 	case "completed":
-		box.Background(color).Children(func() {
-			ui.Icon(c, icons.IconCheck).FontSize(9).TextColor(p.T.AccentText)
+		box.Style(style.Background(color)).Children(func() {
+			ui.Icon(icons.IconCheck).Style(style.FontSize(9), style.TextColor(p.T.AccentText))
 		})
 	case "in_progress", "running":
 		box.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(p.T.Accent)
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.T.Accent))
 		})
 	case "failed":
 		box.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(p.T.Danger)
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.T.Danger))
 		})
 	}
 }
 
-func PlanProgressBar(c *ui.Context, p Palette, completed, total int) {
+func PlanProgressBar(p Palette, completed, total int) {
 	percent := 0
 	if total > 0 {
 		percent = completed * 100 / total
 	}
 	const barWidth = 264
-	ui.Row(c).Height(8).WidthPercent(100).Radius(4).Background(p.Chip).Clip().Children(func() {
+	ui.Row().Style(style.Height(8), style.Width(style.Percent(100)), style.Radius(4), style.Background(p.Chip), style.Overflow(style.Clip)).Children(func() {
 		if percent > 0 {
-			ui.Box(c).Height(8).Width(float32(barWidth * percent / 100)).Radius(4).Background(p.T.Accent)
+			ui.Box().Style(style.Height(8), style.Width(float32(barWidth*percent/100)), style.Radius(4), style.Background(p.T.Accent))
 		}
 	})
 }
 
-func CopyButton(c *ui.Context, p Palette, text string) {
-	b := ui.ButtonBase(c).Padding(3, 6).Radius(6).Gap(4).AlignItems(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+func CopyButton(p Palette, text string) {
+	c := ui.Current()
+	b := ui.ButtonBase().Style(style.Padding(3, 6), style.Radius(6), style.Gap(4), style.Align(style.Center), style.Hover(style.Background(p.Hover)))
 	b.Children(func() {
-		ui.Icon(c, icons.IconFile).FontSize(11).TextColor(p.T.TextMuted)
-		ui.Text(c, i18n.T("复制")).FontSize(9.8).TextColor(p.T.TextMuted)
+		ui.Icon(icons.IconFile).Style(style.FontSize(11), style.TextColor(p.T.TextMuted))
+		ui.Text(i18n.T("复制")).Style(style.FontSize(9.8), style.TextColor(p.T.TextMuted))
 	})
 	b.Label(i18n.T("复制")).Tooltip(i18n.T("复制回复"))
-	if b.Clicked() {
-		c.Services().WriteClipboard(text)
-	}
+	b.OnClick(func() {
+		c.WriteClipboard(text)
+		Repaint()
+	})
 }
 
 // FormatThoughtDuration renders reasoning time compactly: 0.4s, 12s, or 1m 05s.
@@ -385,13 +467,12 @@ func HumanBytes(n int64) string {
 }
 
 // PageStat renders one compact page metric card.
-func PageStat(c *ui.Context, p Palette, label, value, hint string) {
-	ui.Column(c).Width(190).Padding(11, 12).Radius(10).Background(p.T.Surface).
-		Border(1, p.T.Border).Gap(3).Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(9.5).FontWeight(600).TextColor(p.T.TextMuted)
-		ui.Text(c, i18n.T(value)).FontSize(20).FontWeight(650).TextColor(p.T.Text)
+func PageStat(p Palette, label, value, hint string) {
+	ui.Column().Style(style.Width(190), style.Padding(11, 12), style.Radius(10), style.Background(p.T.Surface), style.BorderWidth(1), style.BorderColor(p.T.Border), style.Gap(3)).Children(func() {
+		ui.Text(i18n.T(label)).Style(style.FontSize(9.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
+		ui.Text(i18n.T(value)).Style(style.FontSize(20), style.FontWeight(650), style.TextColor(p.T.Text))
 		if hint != "" {
-			ui.Text(c, i18n.T(hint)).FontSize(9).TextColor(p.T.TextMuted).SingleLine()
+			ui.Text(i18n.T(hint)).Style(style.FontSize(9), style.TextColor(p.T.TextMuted), style.SingleLine(true))
 		}
 	})
 }
@@ -459,15 +540,15 @@ func TruncateOneLine(s string, n int) string {
 // GroupCard is the settings group shell: the group title and description sit
 // outside the card, and the card holds a row list. The card body follows the
 // old flat design vocabulary (p.T.Surface with a hairline border, no shadow).
-func GroupCard(c *ui.Context, p Palette, title, desc string, body func()) {
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Column(c).Gap(2).Padding(0, 2).Children(func() {
-			ui.Text(c, i18n.T(title)).FontSize(13.5).FontWeight(650).TextColor(p.T.Text)
+func GroupCard(p Palette, title, desc string, body func()) {
+	ui.Column().Style(style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Gap(2), style.Padding(0, 2)).Children(func() {
+			ui.Text(i18n.T(title)).Style(style.FontSize(13.5), style.FontWeight(650), style.TextColor(p.T.Text))
 			if desc != "" {
-				ui.Text(c, i18n.T(desc)).FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.45)
+				ui.Text(i18n.T(desc)).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
 			}
 		})
-		card := ui.Column(c).Radius(12).Background(p.T.Surface).Border(1, p.T.Border)
+		card := ui.Column().Style(style.Radius(12), style.Background(p.T.Surface), style.BorderWidth(1), style.BorderColor(p.T.Border))
 		card.Children(func() {
 			body()
 		})
@@ -476,20 +557,16 @@ func GroupCard(c *ui.Context, p Palette, title, desc string, body func()) {
 
 // SettingRow is one row inside a GroupCard: icon chip, title/description, and a
 // trailing control, mirroring the reference settings row anatomy.
-func SettingRow(c *ui.Context, p Palette, icon *ui.SVG, title, desc string, control func()) {
-	row := ui.Row(c).Padding(12, 14).Gap(12).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(p.Hover)
-	}
+func SettingRow(p Palette, icon *ui.SVG, title, desc string, control func()) {
+	row := ui.Row().Style(style.Padding(12, 14), style.Gap(12), style.Align(style.Center), style.Hover(style.Background(p.Hover)))
 	row.Children(func() {
-		ui.Box(c).Width(34).Height(34).Radius(9).Background(p.Chip).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(15).TextColor(p.T.TextMuted)
+		ui.Box().Style(style.Width(34), style.Height(34), style.Radius(9), style.Background(p.Chip), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Icon(icon).Style(style.FontSize(15), style.TextColor(p.T.TextMuted))
 		})
-		ui.Column(c).Gap(3).Grow(1).Children(func() {
-			ui.Text(c, i18n.T(title)).FontSize(12.5).FontWeight(600).TextColor(p.T.Text)
+		ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+			ui.Text(i18n.T(title)).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.T.Text))
 			if desc != "" {
-				ui.Text(c, i18n.T(desc)).FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.5)
+				ui.Text(i18n.T(desc)).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.5))
 			}
 		})
 		if control != nil {
@@ -500,15 +577,15 @@ func SettingRow(c *ui.Context, p Palette, icon *ui.SVG, title, desc string, cont
 
 // Rule is the solid hairline between two rows of a group card, matching the
 // old flat design's separator.
-func Rule(c *ui.Context, p Palette) {
-	ui.Box(c).Height(1).Margin(0, 14).Background(p.T.Border)
+func Rule(p Palette) {
+	ui.Box().Style(style.Height(1), style.Margin(0, 14), style.Background(p.T.Border))
 }
 
 // GroupRows stacks row builders with hairlines between them.
-func GroupRows(c *ui.Context, p Palette, rows ...func()) {
+func GroupRows(p Palette, rows ...func()) {
 	for i, row := range rows {
 		if i > 0 {
-			Rule(c, p)
+			Rule(p)
 		}
 		row()
 	}
@@ -516,64 +593,46 @@ func GroupRows(c *ui.Context, p Palette, rows ...func()) {
 
 // PillButton is the secondary control: the old flat bordered pill that fills
 // with the hover tone on hover.
-func PillButton(c *ui.Context, p Palette, key, label string, action func()) bool {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 12).Radius(8).
-		Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+func PillButton(p Palette, key, label string, action func()) {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 12), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.Hover)))
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(11.5).TextColor(p.T.Text)
+		ui.Text(i18n.T(label)).Style(style.FontSize(11.5), style.TextColor(p.T.Text))
 	})
 	b.Label(i18n.T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-		return true
-	}
-	return false
+		Repaint()
+	})
 }
 
 // PillButtonE mirrors PillButton for call sites that keep Element semantics
 // (Clicked, Disabled, Label chaining) inside feature panes.
-func PillButtonE(c *ui.Context, p Palette, key, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 12).Radius(8).
-		Border(1, p.T.Border).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+func PillButtonE(p Palette, key, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 12), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.Hover)))
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(11.5).TextColor(p.T.Text)
+		ui.Text(i18n.T(label)).Style(style.FontSize(11.5), style.TextColor(p.T.Text))
 	})
 	return b.Label(i18n.T(label)).Tooltip(i18n.T(label))
 }
 
 // DarkButtonE mirrors DarkButton for call sites that keep Element semantics.
-func DarkButtonE(c *ui.Context, p Palette, key, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).
-		Background(p.T.Text).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		b.Background(p.T.Text.Alpha(0.85))
-	}
+func DarkButtonE(p Palette, key, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 14), style.Radius(8), style.Background(p.T.Text), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.T.Text.Alpha(0.85))))
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(11.5).FontWeight(600).TextColor(p.T.Background)
+		ui.Text(i18n.T(label)).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.T.Background))
 	})
 	return b.Label(i18n.T(label)).Tooltip(i18n.T(label))
 }
 
 // DarkButton is the primary control: a flat ink-colored pill.
-func DarkButton(c *ui.Context, p Palette, key, label string, action func()) bool {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).
-		Background(p.T.Text).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		b.Background(p.T.Text.Alpha(0.85))
-	}
+func DarkButton(p Palette, key, label string, action func()) {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 14), style.Radius(8), style.Background(p.T.Text), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.T.Text.Alpha(0.85))))
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(11.5).FontWeight(600).TextColor(p.T.Background)
+		ui.Text(i18n.T(label)).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.T.Background))
 	})
 	b.Label(i18n.T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-		return true
-	}
-	return false
+		Repaint()
+	})
 }

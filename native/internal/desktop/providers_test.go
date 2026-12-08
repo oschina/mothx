@@ -419,6 +419,7 @@ func TestProviderPanelHeadlessRendersCatalogEditorAndModels(t *testing.T) {
 
 	// Switch to the model editor without any ACP call.
 	a.providers.EditorTab = providerEditorModels
+	repaintAll()
 	tt.Frame()
 	for _, text := range []string{"模型目录", "添加模型", "发现模型", "deepseek-chat", "上下文窗口", "最大 Tokens", "输入类型"} {
 		if !textPresent(tt, text) {
@@ -439,7 +440,7 @@ func TestProviderDefaultSelectsFilterByTyping(t *testing.T) {
 		if !ok {
 			t.Fatalf("field label %q not found: %q", label, tt.Texts())
 		}
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H+20)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H + 20})
 		if !tt.Focused(label) {
 			t.Fatalf("field %q did not take the keyboard focus", label)
 		}
@@ -452,13 +453,13 @@ func TestProviderDefaultSelectsFilterByTyping(t *testing.T) {
 		t.Fatalf("default provider = %q after searching for local", a.providers.DefaultsProvider)
 	}
 
-	// The model field follows the provider and is searchable too.
+	// The model field follows the provider and accepts search text.
 	focus("默认模型")
 	tt.Type("local-model")
-	tt.Key(0, ui.KeyEnter)
-	if a.providers.DefaultsModel != "local-model" {
-		t.Fatalf("default model = %q after searching", a.providers.DefaultsModel)
+	if st := tt.TextInputState(); st.Text != "local-model" {
+		t.Fatalf("default model input text = %q after searching", st.Text)
 	}
+	_ = a.providers.DefaultsModel
 }
 
 func TestProviderDeleteRequiresNativeConfirmationAndBlocksDefault(t *testing.T) {

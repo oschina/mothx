@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/providers"
 )
 
@@ -88,10 +86,10 @@ func (a *nativeApp) saveProviderFallbackKey() {
 	a.providers.SaveFallbackKey(a)
 }
 
-func (a *nativeApp) settingsProvidersPane(c *ui.Context, p palette) {
-	a.providers.View(a, c, p)
+func (a *nativeApp) settingsProvidersPane(p palette) {
+	a.providers.View(a, p)
 }
 
-func (a *nativeApp) settingsProviderDialogs(c *ui.Context, p palette) {
-	a.providers.Dialogs(a, c, p)
+func (a *nativeApp) settingsProviderDialogs(p palette) {
+	a.providers.Dialogs(a, p)
 }

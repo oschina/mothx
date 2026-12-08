@@ -4,6 +4,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,11 +59,11 @@ func (a *nativeApp) dismissToast(id int64) {
 	a.toasts = out
 }
 
-func (a *nativeApp) toastView(c *ui.Context, p palette) {
+func (a *nativeApp) toastView(p palette) {
 	if len(a.toasts) == 0 {
 		return
 	}
-	ui.Column(c).Absolute().Right(22).Bottom(22).Width(340).Gap(7).ZIndex(300).
+	ui.Column().Style(s.Position(s.Absolute), s.Right(22), s.Bottom(22), s.Width(340), s.Gap(7), s.ZIndex(300)).
 		HitTest(func(x, y float32, r ui.Rect) bool { return false }).Children(func() {
 		for _, toast := range a.toasts {
 			toast := toast
@@ -71,23 +72,23 @@ func (a *nativeApp) toastView(c *ui.Context, p palette) {
 			textColor := p.T.Text
 			if toast.Error {
 				bg = p.ErrorBg
-				border = ui.RGBA(255, 107, 107, 0.35)
+				border = s.RGBA(255, 107, 107, 0.35)
 				textColor = p.T.Danger
 			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(9, 11).Radius(9).
-				Background(bg).Border(1, border).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(9, 11), s.Radius(9), s.Background(bg), s.BorderWidth(1), s.BorderColor(border)).Children(func() {
 				if toast.Error {
-					ui.Icon(c, iconAlert).FontSize(13).TextColor(p.T.Danger)
+					ui.Icon(iconAlert).Style(s.FontSize(13), s.TextColor(p.T.Danger))
 				} else {
-					ui.Icon(c, iconCheck).FontSize(13).TextColor(p.T.Success)
+					ui.Icon(iconCheck).Style(s.FontSize(13), s.TextColor(p.T.Success))
 				}
-				ui.Text(c, T(toast.Text)).FontSize(11).TextColor(textColor).
-					LineHeight(1.35).Grow(1)
-				if ui.ButtonBase(c).Size(20, 20).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconX).FontSize(10).TextColor(p.T.TextMuted)
-				}).Clicked() {
+				ui.Text(T(toast.Text)).Style(s.FontSize(11), s.TextColor(textColor), s.LineHeight(1.35), s.Grow(1))
+				ui.ButtonBase().Style(s.Width(20), s.Height(20), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconX).Style(s.FontSize(10), s.TextColor(p.T.TextMuted))
+				}).OnClick(func() {
 					a.dismissToast(toast.ID)
-				}
+
+					a.repaint()
+				})
 			})
 		}
 	})

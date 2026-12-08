@@ -3,8 +3,6 @@ package desktop
 import (
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/stats"
 )
 
@@ -43,6 +41,6 @@ func (a *nativeApp) applyStatsViews(summary *stats.SummaryView, series *stats.Ti
 	a.stats.ApplyViews(summary, series)
 }
 
-func (a *nativeApp) settingsStatsPane(c *ui.Context, p palette) {
-	a.stats.View(a, c, p)
+func (a *nativeApp) settingsStatsPane(p palette) {
+	a.stats.View(a, p)
 }

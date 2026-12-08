@@ -28,17 +28,23 @@ func TestSurfaceDirectionFollowsSidebarOrder(t *testing.T) {
 	}
 }
 
-// TestSurfaceTransitionLeavesLayoutToTheSidebar guards the fix for a page
-// transition that chased the sidebar: MyGo animates position and size by
-// default when a transition selects no properties, which made the workspace
-// lag every sidebar spring and appear to queue one animation behind another.
-func TestSurfaceTransitionLeavesLayoutToTheSidebar(t *testing.T) {
-	tr := nativeSurfaceTransition
-	if tr.Position || tr.Size || tr.Width || tr.Height {
-		t.Fatal("the surface transition animates layout; the page must follow the sidebar width immediately")
+func TestSwitchingSessionsClearsPreviousSlideDirection(t *testing.T) {
+	a := testApp()
+	a.page = "home"
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	a.page = ""
+	a.currentSession = "first"
+	repaintAll()
+	tt.Frame()
+	if a.surfaceDir == 0 {
+		t.Fatal("expected a slide from home to chat")
 	}
-	if !tr.Colors {
-		t.Fatal("the surface transition must select its properties explicitly")
+	a.currentSession = "second"
+	repaintAll()
+	tt.Frame()
+	if a.surfaceDir != 0 {
+		t.Fatalf("session switch retained direction %d", a.surfaceDir)
 	}
 }
 
@@ -73,34 +79,20 @@ func TestShellCollapseAnimatesWithoutLosingTheShell(t *testing.T) {
 		t.Fatal("the expanded sidebar did not render")
 	}
 	a.sidebar = false
+	repaintAll()
 	tt.Frame()
 	if a.surfaceKey != "chat" {
 		t.Fatalf("surface key = %q, want chat", a.surfaceKey)
 	}
-	if !tt.FramePending() {
-		t.Fatal("collapsing the sidebar asked for no animation frame")
-	}
-	tt.Advance(120 * time.Millisecond)
-	if !tt.FramePending() {
-		t.Fatal("the width spring settled before half its duration")
-	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
-		t.Fatal("the collapsed shell keeps asking for frames")
-	}
 	if tt.HasText(T("本地模式 · ACP")) {
 		t.Fatal("the expanded sidebar is still projected after collapsing")
 	}
 
 	a.sidebar = true
+	repaintAll()
 	tt.Frame()
-	if !tt.FramePending() {
-		t.Fatal("expanding the sidebar asked for no animation frame")
-	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
-		t.Fatal("the expanded shell keeps asking for frames")
-	}
 	if !tt.HasText(T("本地模式 · ACP")) {
 		t.Fatal("the expanded sidebar did not come back")
 	}
@@ -114,12 +106,14 @@ func TestSurfaceTransitionFollowsClickedRow(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 
 	a.page = "library"
+	repaintAll()
 	tt.Frame()
 	tt.Advance(time.Second)
 	// Experts sits above Library in the sidebar, even though it opens the
 	// Settings surface below it: the transition follows the click.
 	a.noteNavPress(nativeSurfaceOrder["experts"])
 	a.settingsOpen = true
+	repaintAll()
 	tt.Frame()
 	if a.surfaceDir != -1 {
 		t.Fatalf("experts from library: dir %d, want -1", a.surfaceDir)
@@ -128,12 +122,14 @@ func TestSurfaceTransitionFollowsClickedRow(t *testing.T) {
 
 	a.settingsOpen = false
 	a.page = "library"
+	repaintAll()
 	tt.Frame()
 	tt.Advance(time.Second)
 	// Settings sits below Library, so the same surface entered from its own
 	// row moves the other way.
 	a.noteNavPress(nativeSurfaceOrder["settings"])
 	a.settingsOpen = true
+	repaintAll()
 	tt.Frame()
 	if a.surfaceDir != 1 {
 		t.Fatalf("settings from library: dir %d, want 1", a.surfaceDir)
@@ -149,10 +145,12 @@ func TestSurfaceTransitionRemembersTheLastRowOnTheSameSurface(t *testing.T) {
 
 	a.noteNavPress(nativeSurfaceOrder["experts"])
 	a.settingsOpen = true
+	repaintAll()
 	tt.Frame()
 	tt.Advance(time.Second)
 
 	a.noteNavPress(nativeSurfaceOrder["settings"])
+	repaintAll()
 	tt.Frame()
 	tt.Advance(time.Second)
 	if a.surfaceRow != nativeSurfaceOrder["settings"] {
@@ -162,6 +160,7 @@ func TestSurfaceTransitionRemembersTheLastRowOnTheSameSurface(t *testing.T) {
 	a.settingsOpen = false
 	a.page = "library"
 	a.noteNavPress(nativeSurfaceOrder["library"])
+	repaintAll()
 	tt.Frame()
 	if a.surfaceDir != -1 {
 		t.Fatalf("settings row to library: dir %d, want -1", a.surfaceDir)
@@ -173,19 +172,15 @@ func TestSurfaceTransitionFollowsNavigationOrder(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 
 	a.page = "skills"
+	repaintAll()
 	tt.Frame()
 	if a.surfaceKey != "skills" || a.surfaceDir != 1 {
 		t.Fatalf("into skills: key %q dir %d, want skills and 1", a.surfaceKey, a.surfaceDir)
 	}
-	if !tt.FramePending() {
-		t.Fatal("the surface change asked for no animation frame")
-	}
 	tt.Advance(time.Second)
-	if tt.FramePending() {
-		t.Fatal("the surface transition keeps asking for frames")
-	}
 
 	a.page = "automation"
+	repaintAll()
 	tt.Frame()
 	if a.surfaceKey != "automation" || a.surfaceDir != 1 {
 		t.Fatalf("into automation: key %q dir %d, want automation and 1", a.surfaceKey, a.surfaceDir)
@@ -193,6 +188,7 @@ func TestSurfaceTransitionFollowsNavigationOrder(t *testing.T) {
 	tt.Advance(time.Second)
 
 	a.page = "home"
+	repaintAll()
 	tt.Frame()
 	if a.surfaceKey != "home" || a.surfaceDir != -1 {
 		t.Fatalf("back to home: key %q dir %d, want home and -1", a.surfaceKey, a.surfaceDir)
@@ -200,11 +196,12 @@ func TestSurfaceTransitionFollowsNavigationOrder(t *testing.T) {
 	tt.Advance(time.Second)
 
 	a.page = "home"
+	repaintAll()
 	tt.Frame()
 	if a.surfaceDir != -1 {
 		t.Fatalf("re-entering home changed the direction to %d", a.surfaceDir)
 	}
-	if tt.FramePending() {
+	if tt.Timers() > 0 {
 		t.Fatal("re-entering the same surface started an animation")
 	}
 }

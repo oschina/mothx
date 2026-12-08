@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/memory"
 )
 
@@ -40,6 +38,6 @@ func (a *nativeApp) saveMemoryContent() {
 	a.memory.SaveContent(a)
 }
 
-func (a *nativeApp) settingsMemoryPane(c *ui.Context, p palette) {
-	a.memory.View(a, c, p)
+func (a *nativeApp) settingsMemoryPane(p palette) {
+	a.memory.View(a, p)
 }

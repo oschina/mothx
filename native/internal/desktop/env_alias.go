@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/env"
 )
 
@@ -29,8 +27,8 @@ func (a *nativeApp) removeEnvVariable(name string) {
 	a.env.Remove(name)
 }
 
-func (a *nativeApp) settingsEnvPane(c *ui.Context, p palette) {
-	a.env.View(a, c, p)
+func (a *nativeApp) settingsEnvPane(p palette) {
+	a.env.View(a, p)
 }
 
 func buildEnvPatchRequest(drafts map[string]*env.Draft) (map[string]any, error) {

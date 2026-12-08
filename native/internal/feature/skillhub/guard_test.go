@@ -3,7 +3,6 @@ package skillhub
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/acp"
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -38,7 +37,7 @@ func (h *fakeSkillHubHost) CurrentSession() string { return h.session }
 
 func (h *fakeSkillHubHost) StartNewTask() {}
 
-func (h *fakeSkillHubHost) SkillIconElement(*ui.Context, kit.Palette, Skill, float32) {}
+func (h *fakeSkillHubHost) SkillIconElement(kit.Palette, Skill, float32) {}
 
 func newFakeSkillHubHost() *fakeSkillHubHost {
 	return &fakeSkillHubHost{features: make(map[string]bool), panels: make(map[string]bool)}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/feature/host"
 	"github.com/oschina/mothx/native/internal/i18n"
@@ -15,55 +16,55 @@ import (
 // 变化徽章）、滑轨窗口工具栏、Tokens 构成环、渐变趋势柱与明细行列表。
 // 数据全部来自 mothx/manage/stats/*，不产生任何本地派生事实（变化百分比只是
 // 对同一窗口内数据的比例计算）。
-func (p *Panel) View(h host.Base, c *ui.Context, pal kit.Palette) {
+func (p *Panel) View(h host.Base, pal kit.Palette) {
 	if !p.Capable(h) {
-		kit.SettingsCard(c, pal, "使用统计", "当前运行时未公开使用统计能力。", func() {
-			ui.Text(c, i18n.T("需要 ACP 能力 manageStats；当前版本不会显示或调用占位图表。")).
-				FontSize(11).TextColor(pal.T.TextMuted).LineHeight(1.45)
+		kit.SettingsCard(pal, "使用统计", "当前运行时未公开使用统计能力。", func() {
+			ui.Text(i18n.T("需要 ACP 能力 manageStats；当前版本不会显示或调用占位图表。")).
+				Style(s.FontSize(11), s.TextColor(pal.T.TextMuted), s.LineHeight(1.45))
 		})
 		return
 	}
 	if p.Loading && !p.Loaded {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, icons.IconRefresh).FontSize(13).TextColor(pal.T.TextMuted)
-			ui.Text(c, i18n.T("正在读取使用统计…")).FontSize(12).TextColor(pal.T.TextMuted)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(icons.IconRefresh).Style(s.FontSize(13), s.TextColor(pal.T.TextMuted))
+			ui.Text(i18n.T("正在读取使用统计…")).Style(s.FontSize(12), s.TextColor(pal.T.TextMuted))
 		})
 		return
 	}
 	if p.Err != "" {
-		p.errCard(h, c, pal, p.Err)
+		p.errCard(h, pal, p.Err)
 		if !p.Loaded {
 			return
 		}
 	}
 	if p.Status != "" || (p.Loading && p.Loaded) {
-		p.statusBanner(c, pal)
+		p.statusBanner(pal)
 	}
-	p.kpiBand(c, pal)
-	p.toolbarCard(h, c, pal)
-	p.tokenShareCard(c, pal)
-	p.trendCard(c, pal)
-	p.detailCard(c, pal)
+	p.kpiBand(pal)
+	p.toolbarCard(h, pal)
+	p.tokenShareCard(pal)
+	p.trendCard(pal)
+	p.detailCard(pal)
 }
 
 // kpiBand 是四张 KPI 卡：运行主卡（Accent 淡染）+ 会话/Tokens/成本，卡底附
 // 迷你趋势条，副标题给出输入/输出拆分与前后半段变化。
-func (p *Panel) kpiBand(c *ui.Context, pal kit.Palette) {
+func (p *Panel) kpiBand(pal kit.Palette) {
 	summary := p.Summary
 	tokens := TokensTotal(summary.Tokens)
 	runSeries := seriesFromPoints(p.Points, func(pt PointView) float64 { return float64(pt.Runs) })
 	tokenSeries := seriesFromPoints(p.Points, func(pt PointView) float64 { return float64(pt.Tokens) })
-	ui.Row(c).Gap(10).Children(func() {
-		p.kpiCard(c, pal, "运行", fmt.Sprintf("%d", summary.Runs), p.deltaChip(pal, runSeries), runSeries, pal.T.Accent, pal.Active, 1.3)
-		p.kpiCard(c, pal, "会话", fmt.Sprintf("%d", summary.Sessions), "", nil, pal.T.Text, fieldCard(pal), 1)
-		p.kpiCard(c, pal, "Tokens", FormatTokenCount(tokens),
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		p.kpiCard(pal, "运行", fmt.Sprintf("%d", summary.Runs), p.deltaChip(pal, runSeries), runSeries, pal.T.Accent, pal.Active, 1.3)
+		p.kpiCard(pal, "会话", fmt.Sprintf("%d", summary.Sessions), "", nil, pal.T.Text, fieldCard(pal), 1)
+		p.kpiCard(pal, "Tokens", FormatTokenCount(tokens),
 			i18n.Tf("输入 %s · 输出 %s", FormatTokenCount(summary.Tokens.Input), FormatTokenCount(summary.Tokens.Output)),
 			tokenSeries, pal.T.Accent, fieldCard(pal), 1)
-		p.kpiCard(c, pal, "成本", FormatCost(summary.Cost), untilLabel(summary.Until), nil, pal.T.Text, fieldCard(pal), 1)
+		p.kpiCard(pal, "成本", FormatCost(summary.Cost), untilLabel(summary.Until), nil, pal.T.Text, fieldCard(pal), 1)
 	})
 	if summary.Cost == 0 {
-		ui.Text(c, i18n.T("当前统计 schema 不记录价格，成本恒为 0；这是 ACP 侧已记录的限制，而非本地隐藏。")).
-			FontSize(9.5).TextColor(pal.T.TextMuted).LineHeight(1.35)
+		ui.Text(i18n.T("当前统计 schema 不记录价格，成本恒为 0；这是 ACP 侧已记录的限制，而非本地隐藏。")).
+			Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.35))
 	}
 }
 
@@ -74,7 +75,7 @@ func untilLabel(until string) string {
 	return i18n.T("截至 ") + until
 }
 
-func fieldCard(pal kit.Palette) ui.Color {
+func fieldCard(pal kit.Palette) s.Color {
 	return pal.T.Surface
 }
 
@@ -102,24 +103,24 @@ func (p *Panel) deltaChip(pal kit.Palette, series []float64) string {
 	return i18n.T("较前半段") + fmt.Sprintf(" %s%.0f%%", sign, delta)
 }
 
-func (p *Panel) kpiCard(c *ui.Context, pal kit.Palette, label, value, sub string, series []float64, accent, bg ui.Color, grow float32) {
-	card := ui.Column(c).Grow(grow).Padding(12, 14).Radius(12).Background(bg).Border(1, pal.T.Border).Gap(3)
+func (p *Panel) kpiCard(pal kit.Palette, label, value, sub string, series []float64, accent, bg s.Color, grow float32) {
+	card := ui.Column().Style(s.Grow(grow), s.Padding(12, 14), s.Radius(12), s.Background(bg), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(3))
 	card.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10).FontWeight(650).TextColor(pal.T.TextMuted).SingleLine()
-		ui.Text(c, value).FontSize(21).FontWeight(800).TextColor(accent).SingleLine()
+		ui.Text(i18n.T(label)).Style(s.FontSize(10), s.FontWeight(650), s.TextColor(pal.T.TextMuted), s.SingleLine(true))
+		ui.Text(value).Style(s.FontSize(21), s.FontWeight(800), s.TextColor(accent), s.SingleLine(true))
 		if sub != "" {
-			ui.Text(c, sub).FontSize(9).TextColor(pal.T.TextMuted).SingleLine()
+			ui.Text(sub).Style(s.FontSize(9), s.TextColor(pal.T.TextMuted), s.SingleLine(true))
 		}
-		p.sparkBars(c, pal, series, accent)
+		p.sparkBars(pal, series, accent)
 	})
 }
 
 // sparkBars 是卡底的迷你趋势条：均匀采样 ≤16 个点，按高度比例绘制。
-func (p *Panel) sparkBars(c *ui.Context, pal kit.Palette, series []float64, accent ui.Color) {
-	ui.Row(c).Height(18).Gap(2).AlignItems(ui.End).Children(func() {
+func (p *Panel) sparkBars(pal kit.Palette, series []float64, accent s.Color) {
+	ui.Row().Style(s.Height(18), s.Gap(2), s.Align(s.End)).Children(func() {
 		const cells = 16
 		if len(series) == 0 {
-			ui.Box(c).Grow(1).Height(2).Background(pal.Chip).Radius(1)
+			ui.Box().Style(s.Grow(1), s.Height(2), s.Background(pal.Chip), s.Radius(1))
 			return
 		}
 		max := 0.0
@@ -129,7 +130,7 @@ func (p *Panel) sparkBars(c *ui.Context, pal kit.Palette, series []float64, acce
 			}
 		}
 		if max <= 0 {
-			ui.Box(c).Grow(1).Height(2).Background(pal.Chip).Radius(1)
+			ui.Box().Style(s.Grow(1), s.Height(2), s.Background(pal.Chip), s.Radius(1))
 			return
 		}
 		step := float64(len(series)) / cells
@@ -143,7 +144,7 @@ func (p *Panel) sparkBars(c *ui.Context, pal kit.Palette, series []float64, acce
 			if series[idx] <= 0 {
 				color = pal.Chip
 			}
-			ui.Box(c).Grow(1).Height(height).Radius(2).Background(color)
+			ui.Box().Style(s.Grow(1), s.Height(height), s.Radius(2), s.Background(color))
 		}
 	})
 }
@@ -158,63 +159,72 @@ func seriesFromPoints(points []PointView, value func(PointView) float64) []float
 
 // toolbarCard 是滑轨式窗口工具栏：分段窗口按钮 + 粒度下拉 + 刷新，卡片内一次性
 // 排布，替代旧的满行散控件。
-func (p *Panel) toolbarCard(h host.Base, c *ui.Context, pal kit.Palette) {
-	kit.GroupCard(c, pal, "统计窗口", "汇总与趋势使用同一个时间窗口；趋势按所选粒度分桶。", func() {
-		ui.Row(c).Padding(12, 14).Gap(10).AlignItems(ui.End).Children(func() {
-			ui.Row(c).Height(34).Padding(3).Radius(10).Background(pal.Chip).Gap(2).Children(func() {
+func (p *Panel) toolbarCard(h host.Base, pal kit.Palette) {
+	kit.GroupCard(pal, "统计窗口", "汇总与趋势使用同一个时间窗口；趋势按所选粒度分桶。", func() {
+		ui.Row().Style(s.Padding(12, 14), s.Gap(10), s.Align(s.End)).Children(func() {
+			ui.Row().Style(s.Height(34), s.Padding(3), s.Radius(10), s.Background(pal.Chip), s.Gap(2)).Children(func() {
 				for _, days := range []int{7, 14, 30} {
 					days := days
-					p.windowButton(h, c, pal, days)
+					p.windowButton(h, pal, days)
 				}
 			})
-			ui.Column(c).Gap(3).Width(130).Children(func() {
-				ui.Text(c, i18n.T("分桶粒度")).FontSize(10).TextColor(pal.T.TextMuted)
-				selectEl := kit.FieldSelect(c, pal, "stats-group", &p.Group, GroupOptions, 0).Height(30).FontSize(11)
-				if selectEl.Changed() && !p.Loading {
-					p.Group = NormalizeGroup(p.Group)
-					p.Reload(h)
-				}
+			ui.Column().Style(s.Gap(3), s.Width(130)).Children(func() {
+				ui.Text(i18n.T("分桶粒度")).Style(s.FontSize(10), s.TextColor(pal.T.TextMuted))
+				selectEl := kit.FieldSelect(pal, "stats-group", &p.Group, GroupOptions, 0).Style(s.Height(30)).Style(s.FontSize(11))
+				selectEl.OnChange(func() {
+					if !p.Loading {
+						p.Group = NormalizeGroup(p.Group)
+						p.Reload(h)
+						kit.Repaint()
+					}
+				})
 			})
-			refresh := kit.PillButtonE(c, pal, "stats-refresh", i18n.T("刷新"))
+			refresh := kit.PillButtonE(pal, "stats-refresh", i18n.T("刷新"))
 			refresh.Label(i18n.T("刷新使用统计"))
 			refresh.Disabled(p.Loading)
-			if refresh.Clicked() && !p.Loading {
-				p.Reload(h)
-			}
+			refresh.OnClick(func() {
+				if !p.Loading {
+					p.Reload(h)
+
+				}
+
+				kit.Repaint()
+			})
 		})
 	})
 }
 
-func (p *Panel) windowButton(h host.Base, c *ui.Context, pal kit.Palette, days int) {
+func (p *Panel) windowButton(h host.Base, pal kit.Palette, days int) {
 	label := i18n.Tf("%d 天", days)
-	b := ui.ButtonBase(c.Key(fmt.Sprintf("stats-window:%d", days))).Height(28).Padding(0, 12).
-		Radius(8).AlignItems(ui.Center).Justify(ui.Center)
+	b := ui.ButtonBase().Key(fmt.Sprintf("stats-window:%d", days)).Style(s.Height(28), s.Padding(0, 12), s.Radius(8), s.Align(s.Center), s.Justify(s.Center))
 	if p.Days == days {
-		b.Background(pal.Active).Border(1, pal.T.Accent)
-	} else if b.Hovered() {
-		b.Background(pal.Hover)
+		b.Style(s.Background(pal.Active)).Style(s.BorderWidth(1), s.BorderColor(pal.T.Accent))
+	} else {
+		b.Style(s.Hover(s.Background(pal.Hover)))
 	}
 	b.Children(func() {
 		color := pal.T.TextMuted
 		if p.Days == days {
 			color = pal.T.Accent
 		}
-		ui.Text(c, i18n.T(label)).FontSize(11).FontWeight(600).TextColor(color)
+		ui.Text(i18n.T(label)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(color))
 	})
 	b.Label(label).Tooltip(WindowLabel(days))
-	if b.Clicked() {
+	b.OnClick(func() {
 		p.SetWindow(h, days)
-	}
+
+		kit.Repaint()
+	})
 }
 
 // tokenShareCard 是 Tokens 构成环：conic 渐变的双段环 + 中心总量 + 图例行。
-func (p *Panel) tokenShareCard(c *ui.Context, pal kit.Palette) {
+func (p *Panel) tokenShareCard(pal kit.Palette) {
 	tokens := p.Summary.Tokens
 	total := TokensTotal(tokens)
-	kit.GroupCard(c, pal, "Tokens 构成", "输入与输出占比来自同一统计窗口。", func() {
+	kit.GroupCard(pal, "Tokens 构成", "输入与输出占比来自同一统计窗口。", func() {
 		if total <= 0 {
-			ui.Column(c).Padding(12, 14).Children(func() {
-				ui.Text(c, i18n.T("该窗口内没有 token 记录")).FontSize(10.5).TextColor(pal.T.TextMuted)
+			ui.Column().Style(s.Padding(12, 14)).Children(func() {
+				ui.Text(i18n.T("该窗口内没有 token 记录")).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
@@ -223,59 +233,58 @@ func (p *Panel) tokenShareCard(c *ui.Context, pal kit.Palette) {
 			inputShare = 0
 		}
 		// 渐变堆叠占比条：左列大号总量，右侧 100% 堆叠条 + 图例，稳定且直观。
-		ui.Row(c).Padding(16, 16).Gap(20).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Width(120).Children(func() {
-				ui.Text(c, FormatTokenCount(total)).FontSize(22).FontWeight(800).TextColor(pal.T.Text)
-				ui.Text(c, i18n.T("总计")).FontSize(9).TextColor(pal.T.TextMuted)
+		ui.Row().Style(s.Padding(16, 16), s.Gap(20), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Width(120)).Children(func() {
+				ui.Text(FormatTokenCount(total)).Style(s.FontSize(22), s.FontWeight(800), s.TextColor(pal.T.Text))
+				ui.Text(i18n.T("总计")).Style(s.FontSize(9), s.TextColor(pal.T.TextMuted))
 			})
-			ui.Column(c).Grow(1).Gap(8).Children(func() {
-				ui.Row(c).Height(14).Radius(7).ClipX().Children(func() {
-					inputBar := ui.Box(c).Height(14).Grow(inputShare)
-					inputBar.Background(pal.T.Accent)
-					outputBar := ui.Box(c).Height(14).Grow(1 - inputShare)
-					outputBar.Background(pal.T.Success)
+			ui.Column().Style(s.Grow(1), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Height(14), s.Radius(7), s.Overflow(s.ClipX)).Children(func() {
+					inputBar := ui.Box().Style(s.Height(14), s.Grow(inputShare))
+					inputBar.Style(s.Background(pal.T.Accent))
+					outputBar := ui.Box().Style(s.Height(14), s.Grow(1-inputShare))
+					outputBar.Style(s.Background(pal.T.Success))
 				})
-				p.shareRow(c, pal, pal.T.Accent, i18n.T("输入"), tokens.Input, total)
-				p.shareRow(c, pal, pal.T.Success, i18n.T("输出"), tokens.Output, total)
+				p.shareRow(pal, pal.T.Accent, i18n.T("输入"), tokens.Input, total)
+				p.shareRow(pal, pal.T.Success, i18n.T("输出"), tokens.Output, total)
 			})
 		})
 	})
 }
 
-func (p *Panel) shareRow(c *ui.Context, pal kit.Palette, color ui.Color, label string, value, total int64) {
+func (p *Panel) shareRow(pal kit.Palette, color s.Color, label string, value, total int64) {
 	pct := 0.0
 	if total > 0 {
 		pct = float64(value) / float64(total) * 100
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Box(c).Width(8).Height(8).Radius(4).Background(color)
-		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(pal.T.Text).Width(48)
-		ui.Text(c, FormatTokenCount(value)).FontSize(11).TextColor(pal.T.TextMuted).Grow(1)
-		ui.Text(c, fmt.Sprintf("%.0f%%", pct)).FontSize(11).FontWeight(650).TextColor(pal.T.Text)
+	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(color))
+		ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(pal.T.Text), s.Width(48))
+		ui.Text(FormatTokenCount(value)).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted), s.Grow(1))
+		ui.Textf("%.0f%%", pct).Style(s.FontSize(11), s.FontWeight(650), s.TextColor(pal.T.Text))
 	})
 }
 
 // trendCard 用纯色柱（旧版扁平元素）给出首末日期与图例。
-func (p *Panel) trendCard(c *ui.Context, pal kit.Palette) {
-	kit.GroupCard(c, pal, "运行趋势", i18n.Tf("%s · 按 %s 分桶", WindowLabel(p.Days), i18n.T(GroupLabel(p.Group))), func() {
+func (p *Panel) trendCard(pal kit.Palette) {
+	kit.GroupCard(pal, "运行趋势", i18n.Tf("%s · 按 %s 分桶", WindowLabel(p.Days), i18n.T(GroupLabel(p.Group))), func() {
 		if len(p.Points) == 0 {
-			ui.Column(c).Padding(12, 14).Children(func() {
-				ui.Text(c, i18n.T("该窗口内没有运行记录")).FontSize(11.5).TextColor(pal.T.TextMuted)
+			ui.Column().Style(s.Padding(12, 14)).Children(func() {
+				ui.Text(i18n.T("该窗口内没有运行记录")).Style(s.FontSize(11.5), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
 		max := MaxRuns(p.Points)
-		ui.Column(c).Padding(12, 14, 6, 14).Gap(6).Children(func() {
-			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Row(c).AlignItems(ui.End).Height(96).Gap(3).Padding(2, 2).Children(func() {
+		ui.Column().Style(s.Padding(12, 14, 6, 14), s.Gap(6)).Children(func() {
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Row().Style(s.Align(s.End), s.Height(96), s.Gap(3), s.Padding(2, 2)).Children(func() {
 					for _, point := range p.Points {
 						point := point
 						height := BarHeight(point.Runs, max)
-						track := ui.Column(c).Height(84).Width(16).Justify(ui.End).Children(func() {
-							ui.Box(c).Width(16).Height(84).Radius(4).Background(pal.Chip.Alpha(0.35)).Children(func() {
+						track := ui.Column().Style(s.Height(84), s.Width(16), s.Justify(s.End)).Children(func() {
+							ui.Box().Style(s.Width(16), s.Height(84), s.Radius(4), s.Background(pal.Chip.Alpha(0.35))).Children(func() {
 								if point.Runs > 0 {
-									bar := ui.Box(c).Absolute().Left(1).Right(1).Bottom(1).Height(height).Radius(3).
-										Background(pal.T.Accent)
+									bar := ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Right(1), s.Bottom(1), s.Height(height), s.Radius(3), s.Background(pal.T.Accent))
 									bar.Tooltip(i18n.Tf("%s · %d 次运行 · %s tokens", point.Date, point.Runs, FormatTokenCount(point.Tokens)))
 								}
 							})
@@ -284,23 +293,23 @@ func (p *Panel) trendCard(c *ui.Context, pal kit.Palette) {
 					}
 				})
 			})
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				first := p.Points[0]
 				last := p.Points[len(p.Points)-1]
-				ui.Text(c, i18n.Tf("%s → %s · %d 个分桶", first.Date, last.Date, len(p.Points))).
-					FontSize(10).TextColor(pal.T.TextMuted).Grow(1)
-				ui.Text(c, i18n.T("条形：运行次数")).FontSize(10).TextColor(pal.T.TextMuted)
+				ui.Text(i18n.Tf("%s → %s · %d 个分桶", first.Date, last.Date, len(p.Points))).
+					Style(s.FontSize(10), s.TextColor(pal.T.TextMuted), s.Grow(1))
+				ui.Text(i18n.T("条形：运行次数")).Style(s.FontSize(10), s.TextColor(pal.T.TextMuted))
 			})
 		})
 	})
 }
 
 // detailCard 是最近分桶的明细行列表（日期/运行/Tokens/成本），有据可查。
-func (p *Panel) detailCard(c *ui.Context, pal kit.Palette) {
-	kit.GroupCard(c, pal, "明细", "最近最多 10 个分桶的原始读数。", func() {
+func (p *Panel) detailCard(pal kit.Palette) {
+	kit.GroupCard(pal, "明细", "最近最多 10 个分桶的原始读数。", func() {
 		if len(p.Points) == 0 {
-			ui.Column(c).Padding(12, 14).Children(func() {
-				ui.Text(c, i18n.T("该窗口内没有运行记录")).FontSize(10.5).TextColor(pal.T.TextMuted)
+			ui.Column().Style(s.Padding(12, 14)).Children(func() {
+				ui.Text(i18n.T("该窗口内没有运行记录")).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
@@ -308,23 +317,21 @@ func (p *Panel) detailCard(c *ui.Context, pal kit.Palette) {
 		if start < 0 {
 			start = 0
 		}
-		ui.Column(c).Children(func() {
+		ui.Column().Children(func() {
 			for idx := start; idx < len(p.Points); idx++ {
 				idx := idx
 				if idx > start {
-					kit.Rule(c, pal)
+					kit.Rule(pal)
 				}
 				point := p.Points[idx]
-				row := ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(8, 14)
-				if row.Hovered() {
-					row.Background(pal.Hover.Alpha(0.55))
-				}
+				row := ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Padding(8, 14))
+				row.Style(s.Hover(s.Background(pal.Hover.Alpha(0.55))))
 				row.Children(func() {
-					ui.Icon(c, icons.IconClock).FontSize(12).TextColor(pal.T.TextMuted)
-					ui.Text(c, point.Date).FontSize(11).TextColor(pal.T.Text).Grow(1).SingleLine()
-					ui.Text(c, i18n.Tf("%d 次运行", point.Runs)).FontSize(10.5).TextColor(pal.T.TextMuted).Width(90)
-					ui.Text(c, FormatTokenCount(point.Tokens)).FontSize(10.5).TextColor(pal.T.TextMuted).Width(70)
-					ui.Text(c, FormatCost(point.Cost)).FontSize(10.5).TextColor(pal.T.Text).Width(70)
+					ui.Icon(icons.IconClock).Style(s.FontSize(12), s.TextColor(pal.T.TextMuted))
+					ui.Text(point.Date).Style(s.FontSize(11), s.TextColor(pal.T.Text), s.Grow(1), s.SingleLine(true))
+					ui.Text(i18n.Tf("%d 次运行", point.Runs)).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.Width(90))
+					ui.Text(FormatTokenCount(point.Tokens)).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.Width(70))
+					ui.Text(FormatCost(point.Cost)).Style(s.FontSize(10.5), s.TextColor(pal.T.Text), s.Width(70))
 				})
 			}
 		})
@@ -358,33 +365,33 @@ func FormatCost(cost float64) string {
 	return fmt.Sprintf("$%.4f", cost)
 }
 
-func (p *Panel) errCard(h host.Base, c *ui.Context, pal kit.Palette, message string) {
-	ui.Column(c).Padding(12).Radius(10).Background(pal.ErrorBg).
-		Border(1, ui.RGBA(255, 107, 107, 0.28)).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, icons.IconAlert).FontSize(15).TextColor(pal.T.Danger)
-			ui.Text(c, i18n.T("使用统计不可用")).FontSize(12).FontWeight(650).TextColor(pal.T.Danger)
+func (p *Panel) errCard(h host.Base, pal kit.Palette, message string) {
+	ui.Column().Style(s.Padding(12), s.Radius(10), s.Background(pal.ErrorBg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 107, 107, 0.28)), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(icons.IconAlert).Style(s.FontSize(15), s.TextColor(pal.T.Danger))
+			ui.Text(i18n.T("使用统计不可用")).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(pal.T.Danger))
 		})
-		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
+		ui.Text(i18n.T(message)).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted)).Selectable()
 		if p.Capable(h) {
-			if kit.PillButtonE(c, pal, "stats-retry", i18n.T("重试")).Label(i18n.T("重试加载使用统计")).Clicked() {
+			kit.PillButtonE(pal, "stats-retry", i18n.T("重试")).Label(i18n.T("重试加载使用统计")).OnClick(func() {
 				p.Loaded = false
 				p.StartLoad(h)
-			}
+
+				kit.Repaint()
+			})
 		}
 	})
 }
 
-func (p *Panel) statusBanner(c *ui.Context, pal kit.Palette) {
+func (p *Panel) statusBanner(pal kit.Palette) {
 	message := p.Status
 	if message == "" {
 		message = "正在刷新使用统计…"
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).Background(pal.Thought).
-		Border(1, pal.T.Border).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(7, 10), s.Radius(8), s.Background(pal.Thought), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Children(func() {
 		if p.Loading {
-			kit.StatusPill(c, pal, "running")
+			kit.StatusPill(pal, "running")
 		}
-		ui.Text(c, i18n.T(strings.TrimSpace(message))).FontSize(11).TextColor(pal.T.TextMuted).Grow(1)
+		ui.Text(i18n.T(strings.TrimSpace(message))).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted), s.Grow(1))
 	})
 }

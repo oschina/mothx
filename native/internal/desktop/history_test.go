@@ -191,6 +191,7 @@ func TestHistoryLocalUpdates(t *testing.T) {
 func TestHistoryViewRendersCompactSessionMenu(t *testing.T) {
 	a := historyTestApp(t)
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	for _, want := range []string{"会话历史", "全部", "未归类", "MothX (1)", "Native", "新建项目", "重构解析器", "修复构建", "已完成", "会话操作"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("history view missing %q; texts = %q", want, tt.Texts())
@@ -205,20 +206,12 @@ func TestHistoryViewRendersCompactSessionMenu(t *testing.T) {
 	if err := tt.Click("会话操作"); err != nil {
 		t.Fatalf("open session menu: %v", err)
 	}
-	menu := tt.Menu()
 	for _, want := range []string{"取消置顶", "重命名…", "移动到项目", "设置工作目录…", "Fork 会话", "删除会话…"} {
-		found := false
-		for _, item := range menu {
-			if item == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("session menu missing %q: %v", want, menu)
+		if !textPresent(tt, want) {
+			t.Fatalf("session menu missing %q: %q", want, tt.Texts())
 		}
 	}
-	if err := tt.ChooseMenuItem("重命名…"); err != nil {
+	if err := tt.Click("重命名…"); err != nil {
 		t.Fatalf("choose rename: %v", err)
 	}
 	if !a.historyPanel.DialogOpen || a.historyPanel.DialogKind != historyDialogRename {
@@ -239,6 +232,7 @@ func TestHistoryDeleteDialogRequiresConfirmation(t *testing.T) {
 	a := historyTestApp(t)
 	a.openHistoryDialog(historyDialogDelete, "s2")
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	for _, want := range []string{"删除会话？", "修复构建", "确认删除"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("delete dialog missing %q: %q", want, tt.Texts())
@@ -293,6 +287,7 @@ func TestHistoryProjectDialogStates(t *testing.T) {
 		t.Fatalf("project rename dialog = %+v", a.historyPanel)
 	}
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	for _, want := range []string{"重命名项目", "MothX"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("project dialog missing %q: %q", want, tt.Texts())
@@ -400,10 +395,12 @@ func TestHistoryRowShowsAnotherProcessExecution(t *testing.T) {
 	a := historyTestApp(t)
 	a.historyPanel.Sessions[1].Meta.Execution = &executionState{State: "external", Running: true, Busy: true}
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	if !textPresent(tt, "正在另一进程执行") {
 		t.Fatalf("history row missing cross-process status: %q", tt.Texts())
 	}
 	SetLocale("en")
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "Running in another process") {
 		t.Fatalf("English history row missing cross-process status: %q", tt.Texts())

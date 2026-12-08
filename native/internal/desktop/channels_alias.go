@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/channels"
 )
 
@@ -73,6 +71,6 @@ func (a *nativeApp) retryChannelDelivery(operationID string) {
 	a.channels.RetryDelivery(a, operationID)
 }
 
-func (a *nativeApp) settingsChannelsPane(c *ui.Context, p palette) {
-	a.channels.View(a, c, p)
+func (a *nativeApp) settingsChannelsPane(p palette) {
+	a.channels.View(a, p)
 }

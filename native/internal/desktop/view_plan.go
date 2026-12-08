@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -21,31 +22,32 @@ const (
 // planSummaryButton is the header entry that controls the floating panel. It
 // stays visible while a plan exists so progress is one click away even after
 // the user dismisses the panel.
-func (a *nativeApp) planSummaryButton(c *ui.Context, p palette, plan *chatMessage) {
+func (a *nativeApp) planSummaryButton(p palette, plan *chatMessage) {
 	completed, total := planCounts(plan)
 	label := T("展开计划进度")
 	if a.planOpen {
 		label = T("收起计划进度")
 	}
-	b := ui.ButtonBase(c.Key("plan-summary")).Height(28).Padding(0, 8).Radius(7).
-		Gap(5).AlignItems(ui.Center).Justify(ui.Center)
+	b := ui.ButtonBase().Key("plan-summary").Style(s.Height(28), s.Padding(0, 8), s.Radius(7), s.Gap(5), s.Align(s.Center), s.Justify(s.Center))
 	if a.planOpen {
-		b.Background(p.Active)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(s.Background(p.Active))
+	} else {
+		b.Style(s.Hover(s.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.TextMuted
 		if a.planOpen {
 			color = p.T.Accent
 		}
-		ui.Icon(c, iconList).FontSize(15).TextColor(color)
-		ui.Text(c, Tf("%d/%d", completed, total)).FontSize(9.5).TextColor(color).SingleLine()
+		ui.Icon(iconList).Style(s.FontSize(15), s.TextColor(color))
+		ui.Text(Tf("%d/%d", completed, total)).Style(s.FontSize(9.5), s.TextColor(color), s.SingleLine(true))
 	})
 	b.Label(label).Tooltip(T("计划进度"))
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.planOpen = !a.planOpen
-	}
+
+		a.repaint()
+	})
 }
 
 func planCounts(plan *chatMessage) (completed, total int) {
@@ -62,15 +64,17 @@ func planCounts(plan *chatMessage) (completed, total int) {
 
 // nativePlanPanelTop is where the floating panel starts: directly under the
 // app-drawn title bar and the chat header, in window coordinates.
-func nativePlanPanelTop(c *ui.Context) float32 {
-	return nativeTitleBarChromeHeight(c.TitleBar()) + nativeChatHeaderHeight + 10
+func nativePlanPanelTop() float32 {
+	c := ui.Current()
+	return nativeTitleBarChromeHeight(c.TitleBar().Peek()) + nativeChatHeaderHeight + 10
 }
 
 // nativePlanPanelHeight sizes the panel to its steps when they fit and to the
 // available window space when they do not.
-func nativePlanPanelHeight(c *ui.Context, plan *chatMessage) float32 {
-	_, windowHeight := c.Size()
-	maxHeight := windowHeight - nativePlanPanelTop(c) - 18
+func nativePlanPanelHeight(plan *chatMessage) float32 {
+	c := ui.Current()
+	windowHeight := c.Size().Peek().Height
+	maxHeight := windowHeight - nativePlanPanelTop() - 18
 	if maxHeight > nativePlanPanelMaxHeight {
 		maxHeight = nativePlanPanelMaxHeight
 	}
@@ -94,7 +98,7 @@ func nativePlanPanelHeight(c *ui.Context, plan *chatMessage) float32 {
 // planFloatingPanel projects the active plan over the transcript's top-right
 // corner. It is called outside the transcript column so opening and closing it
 // never reflows the conversation.
-func (a *nativeApp) planFloatingPanel(c *ui.Context, p palette) {
+func (a *nativeApp) planFloatingPanel(p palette) {
 	if !a.planOpen {
 		return
 	}
@@ -107,52 +111,44 @@ func (a *nativeApp) planFloatingPanel(c *ui.Context, p palette) {
 	if title == "" {
 		title = T("计划进度")
 	}
-	shadow := ui.RGBA(0, 0, 0, 0.18)
+	shadow := s.RGBA(0, 0, 0, 0.18)
 	if a.dark {
-		shadow = ui.RGBA(0, 0, 0, 0.42)
+		shadow = s.RGBA(0, 0, 0, 0.42)
 	}
-	ui.Overlay(c, func() {
-		panel := ui.Column(c).Key("plan-float").Absolute().
-			Right(16).Top(nativePlanPanelTop(c)).
-			Width(nativePlanPanelWidth).Height(nativePlanPanelHeight(c, plan)).
-			Padding(10, 12).Gap(8).Radius(12).
-			Background(p.Composer).Border(1, p.T.Border).
-			Shadow(0, 14, 36, 0, shadow).TransformOrigin(1, 0).ClipY()
-		panel.Material(kit.PopupSurface(c, p.Composer))
-		transition := kit.PopupTransition()
-		transition.Enter.Y = -10
-		panel.Transition(transition)
+	ui.Overlay(func() {
+		panel := ui.Column().Key("plan-float").Style(s.Position(s.Absolute), s.Right(16), s.Top(nativePlanPanelTop()), s.Width(nativePlanPanelWidth), s.Height(nativePlanPanelHeight(plan)), s.Padding(10, 12), s.Gap(8), s.Radius(12), s.Background(p.Composer), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 36, Spread: 0, Color: shadow}), s.Overflow(s.ClipY)).Style(s.Origin(1, 0))
+		panel.Material(kit.PopupSurface(p.Composer))
+		panel.Style(kit.PopupTransition())
 		panel.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, iconSpark).FontSize(13).TextColor(p.T.Accent)
-				ui.Text(c, title).FontSize(11.5).FontWeight(650).TextColor(p.T.Text).Grow(1).SingleLine()
-				ui.Text(c, Tf("%d/%d 已完成", completed, total)).FontSize(9.5).TextColor(p.T.TextMuted)
-				closeButton := ui.ButtonBase(c.Key("plan-float-close")).Size(20, 20).Radius(5).
-					Justify(ui.Center).AlignItems(ui.Center)
-				if closeButton.Hovered() {
-					closeButton.Background(p.Hover)
-				}
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Icon(iconSpark).Style(s.FontSize(13), s.TextColor(p.T.Accent))
+				ui.Text(title).Style(s.FontSize(11.5), s.FontWeight(650), s.TextColor(p.T.Text), s.Grow(1), s.SingleLine(true))
+				ui.Text(Tf("%d/%d 已完成", completed, total)).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
+				closeButton := ui.ButtonBase().Key("plan-float-close").Style(s.Width(20), s.Height(20), s.Radius(5), s.Justify(s.Center), s.Align(s.Center))
+				closeButton.Style(s.Hover(s.Background(p.Hover)))
 				closeButton.Children(func() {
-					ui.Icon(c, iconX).FontSize(11).TextColor(p.T.TextMuted)
+					ui.Icon(iconX).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				})
 				closeButton.Label(T("关闭计划进度")).Tooltip(T("关闭计划进度"))
-				if closeButton.Clicked() {
+				closeButton.OnClick(func() {
 					a.planOpen = false
-				}
+
+					a.repaint()
+				})
 			})
 			if plan.PlanNote != "" {
-				ui.Text(c, plan.PlanNote).FontSize(10).TextColor(p.T.TextMuted).LineHeight(1.35).MaxLines(3)
+				ui.Text(plan.PlanNote).Style(s.FontSize(10), s.TextColor(p.T.TextMuted), s.LineHeight(1.35), s.MaxLines(3))
 			}
-			planProgressBar(c, p, completed, total)
-			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Column(c).Gap(7).Children(func() {
+			planProgressBar(p, completed, total)
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Column().Style(s.Gap(7)).Children(func() {
 					for _, entry := range plan.Plan {
 						entry := entry
-						ui.Row(c).AlignItems(ui.Start).Gap(6).Children(func() {
-							planStepMarker(c, p, entry.Status)
-							t := ui.Text(c, entry.Content).FontSize(10.5).TextColor(p.T.Text).Grow(1).LineHeight(1.35)
+						ui.Row().Style(s.Align(s.Start), s.Gap(6)).Children(func() {
+							planStepMarker(p, entry.Status)
+							t := ui.Text(entry.Content).Style(s.FontSize(10.5), s.TextColor(p.T.Text), s.Grow(1), s.LineHeight(1.35))
 							if entry.Status == "completed" {
-								t.Strikethrough().TextColor(p.T.TextMuted)
+								t.Style(s.Strikethrough(true)).Style(s.TextColor(p.T.TextMuted))
 							}
 						})
 					}
