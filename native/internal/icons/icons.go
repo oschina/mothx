@@ -3,6 +3,7 @@ package icons
 import (
 	_ "embed"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,10 +73,10 @@ var (
 
 // mothxLogoView shows the official MothX mark, with the drawn icon as a
 // fallback for a platform where decoding the embedded bitmap fails.
-func LogoView(c *ui.Context, size float32) {
+func LogoView(size float32) {
 	if mothxLogo != nil {
-		ui.Image(c, mothxLogo).Size(size, size).Fit(ui.Contain)
+		ui.Image(mothxLogo).Fit(ui.Contain).Style(s.Width(size), s.Height(size))
 		return
 	}
-	ui.Icon(c, IconLogo).FontSize(size).TextColor(c.Theme().Accent)
+	ui.Icon(IconLogo).Style(s.FontSize(size), s.TextColor(s.Palette.Accent))
 }

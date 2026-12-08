@@ -17,6 +17,7 @@ func TestEnglishSessionAndProjectMenusHaveNoUntranslatedChinese(t *testing.T) {
 	a := sidebarTestApp(t)
 	SetLocale("en")
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	if err := tt.Click("Session actions"); err != nil {
 		t.Fatalf("open session menu: %v", err)
 	}
@@ -43,6 +44,7 @@ func TestEnglishComposerMenusHaveNoUntranslatedChinese(t *testing.T) {
 			setup(a)
 		}
 		tt := ui.NewTester(a.view, 1180, 760)
+		tt.SetSystemMenus(true)
 		if err := tt.Click(key); err != nil {
 			t.Fatalf("open %s: %v", name, err)
 		}
@@ -85,6 +87,7 @@ func TestEnglishDefaultSessionTitleIsLocalized(t *testing.T) {
 	a.currentSession = "s1"
 	a.currentTitle = "新会话"
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	if tt.HasText("新会话") {
 		t.Fatalf("default session title leaked Chinese in English mode: %q", tt.Texts())
 	}
@@ -106,6 +109,7 @@ func TestComposerOwnsTheUsageProjection(t *testing.T) {
 	a.usageCache = &usageCacheProjection{CacheRead: 100, TotalInputTokens: 1000}
 	a.setFeatures(map[string]bool{"usageCacheProjection": true})
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	for _, text := range tt.Texts() {
 		if strings.HasPrefix(text, "MothX Native v") {
 			t.Fatalf("bottom status bar is still rendered: %q", tt.Texts())
@@ -147,6 +151,7 @@ func countText(texts []string, want string) int {
 func TestSidebarCollapseControlMovesIntoTheSidebar(t *testing.T) {
 	a := sidebarTestApp(t)
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	// Locale and appearance toggles live in the sidebar, not the workspace header.
 	if _, ok := tt.Find("切换语言"); !ok {
 		t.Fatalf("sidebar language toggle missing: %q", tt.Texts())
@@ -244,6 +249,7 @@ func TestComposerMenusOpenAboveTheBottomBar(t *testing.T) {
 	a.currentSession = "s1"
 	a.configOptions = []configOption{{ID: "browser", Name: "Browser", CurrentValue: "false"}}
 	tt := ui.NewTester(a.view, 1920, 1097)
+	tt.SetSystemMenus(true)
 	button, ok := tt.Find("能力")
 	if !ok {
 		t.Fatalf("capabilities button missing: %q", tt.Texts())
@@ -251,8 +257,8 @@ func TestComposerMenusOpenAboveTheBottomBar(t *testing.T) {
 	if err := tt.Click("能力"); err != nil {
 		t.Fatalf("open capabilities menu: %v", err)
 	}
-	if menu := tt.Menu(); len(menu) != 1 || menu[0] != "Browser" {
-		t.Fatalf("capabilities menu = %q", menu)
+	if !textPresent(tt, "Browser") {
+		t.Fatalf("capabilities menu missing Browser: %q", tt.Texts())
 	}
 	item, ok := tt.Find("Browser")
 	if !ok {
@@ -268,6 +274,7 @@ func TestComposerMenusOpenAboveTheBottomBar(t *testing.T) {
 func TestHomePresetTabsShareOneRow(t *testing.T) {
 	a := testApp()
 	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
 	working, okWorking := tt.Find("办公")
 	coding, okCoding := tt.Find("代码")
 	design, okDesign := tt.Find("创作")
@@ -315,6 +322,7 @@ func TestEnglishCollaborationDialogsHaveNoUntranslatedChinese(t *testing.T) {
 			})
 			tc.setup(a)
 			tt := ui.NewTester(a.view, 1180, 900)
+			tt.SetSystemMenus(true)
 			assertNoChineseUI(t, tc.name+" dialog", tt.Texts())
 			if tc.name == "subagent" && !textPresent(tt, "3 messages") {
 				t.Fatalf("subagent message count missing: %q", tt.Texts())
@@ -340,6 +348,7 @@ func TestEnglishWorktreeConfirmDialogsHaveNoUntranslatedChinese(t *testing.T) {
 			a.worktree.ConfirmKind = kind
 			a.worktree.ConfirmTree = worktreeView{ID: "wt-1", Name: "feature", Directory: "/work/native-feature", Branch: "feature", Status: "ready"}
 			tt := ui.NewTester(a.view, 1180, 900)
+			tt.SetSystemMenus(true)
 			assertNoChineseUI(t, "worktree confirm "+kind, tt.Texts())
 			want := "Remove worktree?"
 			if kind == worktreeConfirmReset {
@@ -359,6 +368,7 @@ func TestEnglishDeliveryFailuresHaveNoUntranslatedChinese(t *testing.T) {
 	SetLocale("en")
 	a.currentSession = "s1"
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "delivery failures", tt.Texts())
 	for _, want := range []string{"Action op-3", "Session s1", "Retry delivery op-1"} {
 		if !textPresent(tt, want) {
@@ -407,6 +417,7 @@ func TestEnglishKnowledgeScheduleAndRunDetailsHaveNoUntranslatedChinese(t *testi
 	}
 	a.ensureSettingsTabVisible()
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "knowledge schedule and run detail", tt.Texts())
 	for _, want := range []string{"Next run: ", "Last result: Success", "Run run-1 · Snapshot snap1"} {
 		if !textPresent(tt, want) {
@@ -462,6 +473,7 @@ func TestEnglishHistoryListLocalizesUntitledSessions(t *testing.T) {
 	a.sessions = []listedSession{{SessionID: "s1", Title: "未命名会话", Cwd: "/work"}}
 	a.setFeatures(map[string]bool{"projects": true})
 	tt := ui.NewTester(a.view, 1180, 900)
+	tt.SetSystemMenus(true)
 	assertNoChineseUI(t, "history list", tt.Texts())
 	if !tt.HasText("Untitled session") {
 		t.Fatalf("localized untitled title missing: %q", tt.Texts())

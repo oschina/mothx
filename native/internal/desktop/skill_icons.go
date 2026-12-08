@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -195,10 +196,10 @@ func (a *nativeApp) fetchSkillIcon(raw string) {
 }
 
 // skillIconElement draws the cached remote icon or the existing spark fallback.
-func (a *nativeApp) skillIconElement(c *ui.Context, p palette, skill skillHubSkill, size float32) {
+func (a *nativeApp) skillIconElement(p palette, skill skillHubSkill, size float32) {
 	if image := a.skillIcon(skill); image != nil {
-		ui.Image(c, image).Size(size, size).Fit(ui.Cover).Radius(size * 0.3)
+		ui.Image(func() ui.ImageSource { return image }).Fit(ui.Cover).Style(s.Width(size), s.Height(size), s.Radius(size*0.3))
 		return
 	}
-	ui.Icon(c, iconSpark).FontSize(size * 0.5).TextColor(p.T.Accent)
+	ui.Icon(iconSpark).Style(s.FontSize(size*0.5), s.TextColor(p.T.Accent))
 }

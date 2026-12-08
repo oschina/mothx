@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/i18n"
 	"github.com/oschina/mothx/native/internal/icons"
@@ -21,119 +22,120 @@ var (
 		Duration: 160 * time.Millisecond,
 		Ease:     ui.EaseInOut,
 	}
-	expertScopeTransition = ui.ElementTransition{
-		Animation: &expertScopeFade,
-		Enter:     &ui.Motion{Opacity: 0},
-		Exit:      &ui.Motion{Opacity: 0},
-	}
+	expertScopeTransition = s.Of(
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: expertScopeFade, Opacity: true}),
+	)
 )
 
 // View renders the Native expert-team manager inside the
 // Settings View. Every fact comes from the ACP experts projection: bundles are
 // resolved and persisted by the Runtime, builtins are read-only, and the
 // project layer is bound to the selected workspace.
-func (p *Panel) View(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) View(h Host, pal kit.Palette) {
 	if !p.Capable(h) {
-		kit.SettingsCard(c, pal, "主角团", "当前运行时未公开团队管理能力。", func() {
-			ui.Text(c, i18n.T("需要 ACP 能力 manageExperts；当前版本不会显示或调用占位表单。")).
-				FontSize(11).TextColor(pal.T.TextMuted).LineHeight(1.45)
+		kit.SettingsCard(pal, "主角团", "当前运行时未公开团队管理能力。", func() {
+			ui.Text(i18n.T("需要 ACP 能力 manageExperts；当前版本不会显示或调用占位表单。")).
+				Style(s.FontSize(11), s.TextColor(pal.T.TextMuted), s.LineHeight(1.45))
 		})
 		return
 	}
 
-	p.header(h, c, pal)
-	p.overviewCards(h, c, pal)
-	p.scopeCard(h, c, pal)
+	p.header(h, pal)
+	p.overviewCards(h, pal)
+	p.scopeCard(h, pal)
 
 	if p.Loading && !p.Loaded {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, icons.IconRefresh).FontSize(13).TextColor(pal.T.TextMuted)
-			ui.Text(c, i18n.T("正在读取团队目录…")).FontSize(12).TextColor(pal.T.TextMuted)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(icons.IconRefresh).Style(s.FontSize(13), s.TextColor(pal.T.TextMuted))
+			ui.Text(i18n.T("正在读取团队目录…")).Style(s.FontSize(12), s.TextColor(pal.T.TextMuted))
 		})
 		return
 	}
 	if p.Err != "" {
-		p.errCard(h, c, pal, p.Err)
+		p.errCard(h, pal, p.Err)
 		if !p.Loaded {
 			return
 		}
 	}
 	if p.Status != "" {
-		p.statusBanner(c, pal)
+		p.statusBanner(pal)
 	}
 	if p.Loading && p.Loaded {
-		ui.Text(c, i18n.T("正在刷新团队目录…")).FontSize(10.5).TextColor(pal.T.TextMuted)
+		ui.Text(i18n.T("正在刷新团队目录…")).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted))
 	}
 
 	if p.Draft != nil {
-		p.editorCard(h, c, pal)
+		p.editorCard(h, pal)
 	}
 	// 以作用范围为键交叉淡入：切换全局/项目时旧目录淡出、新目录淡入，
 	// 让"级别 tab"的点击有一个可感知的层级过渡。
-	ui.Column(c).Key("experts-catalog:" + p.Scope).Transition(expertScopeTransition).Children(func() {
-		p.catalogCard(h, c, pal)
+	ui.Column().Key("experts-catalog:" + p.Scope).Style(expertScopeTransition).Children(func() {
+		p.catalogCard(h, pal)
 	})
 }
 
-func (p *Panel) header(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) header(h Host, pal kit.Palette) {
 	busy := p.Saving || p.LoadingBundle || p.Deleting
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Icon(c, icons.IconUsers).FontSize(18).TextColor(pal.T.Accent)
-		ui.Column(c).Gap(2).Grow(1).Children(func() {
-			ui.Text(c, i18n.T("主角团")).FontSize(13).FontWeight(650).TextColor(pal.T.Text)
-			ui.Text(c, i18n.T("创建、编辑或删除全局/项目级主角团；内置团队只读。")).
-				FontSize(10.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
+	ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+		ui.Icon(icons.IconUsers).Style(s.FontSize(18), s.TextColor(pal.T.Accent))
+		ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+			ui.Text(i18n.T("主角团")).Style(s.FontSize(13), s.FontWeight(650), s.TextColor(pal.T.Text))
+			ui.Text(i18n.T("创建、编辑或删除全局/项目级主角团；内置团队只读。")).
+				Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
 		})
 		// 头部主 CTA 用更大的墨色胶囊（34 高、带 + 图标），与行内 26 高小胶囊
 		// 形成尺寸层级——"按钮不一样的烟火"，重点操作更大更醒目。
-		add := expertsPrimaryButton(c, pal, "experts-add", "新建主角团")
+		add := expertsPrimaryButton(pal, "experts-add", "新建主角团")
 		add.Tooltip(i18n.T("在当前作用范围创建团队包"))
 		add.Disabled(busy)
-		if add.Clicked() && !busy {
-			p.StartNew(h)
-		}
+		add.OnClick(func() {
+			if !busy {
+				p.StartNew(h)
+
+			}
+
+			kit.Repaint()
+		})
 	})
 }
 
 // expertsPrimaryButton 是头部主操作：大号墨色胶囊 + 图标，悬停上浮投影。
-func expertsPrimaryButton(c *ui.Context, pal kit.Palette, key, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(34).Padding(0, 16).Radius(9).Gap(6).
-		Background(pal.T.Text).AlignItems(ui.Center).Justify(ui.Center)
-	if b.Hovered() {
-		b.Background(pal.T.Text.Alpha(0.85))
-	}
+func expertsPrimaryButton(pal kit.Palette, key, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(s.Height(34), s.Padding(0, 16), s.Radius(9), s.Gap(6), s.Background(pal.T.Text), s.Align(s.Center), s.Justify(s.Center))
+	b.Style(s.Hover(s.Background(pal.T.Text.Alpha(0.85))))
 	b.Children(func() {
-		ui.Icon(c, icons.IconPlus).FontSize(13).TextColor(pal.T.Background)
-		ui.Text(c, i18n.T(label)).FontSize(12).FontWeight(600).TextColor(pal.T.Background)
+		ui.Icon(icons.IconPlus).Style(s.FontSize(13), s.TextColor(pal.T.Background))
+		ui.Text(i18n.T(label)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.T.Background))
 	})
 	return b.Label(i18n.T(label))
 }
 
 // expertsSmallButton 是行内小胶囊（26 高）：与头部主 CTA、分段控件形成
 // 三级尺寸节奏；危险操作染红。
-func expertsSmallButton(c *ui.Context, pal kit.Palette, key, label string, danger bool) ui.Element {
+func expertsSmallButton(pal kit.Palette, key, label string, danger bool) ui.Element {
 	border := pal.T.Border
 	text := pal.T.Text
 	if danger {
 		border = pal.T.Danger
 		text = pal.T.Danger
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(26).Padding(0, 10).Radius(7).
-		Border(1, border).AlignItems(ui.Center).Justify(ui.Center)
+	b := ui.ButtonBase().Key(key).Style(s.Height(26), s.Padding(0, 10), s.Radius(7), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center))
 	if danger {
-		b.Background(pal.ErrorBg)
-	} else if b.Hovered() {
-		b.Background(pal.Hover)
+		b.Style(s.Background(pal.ErrorBg))
+	} else {
+		b.Style(s.Hover(s.Background(pal.Hover)))
 	}
 	b.Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).TextColor(text)
+		ui.Text(i18n.T(label)).Style(s.FontSize(10.5), s.TextColor(text))
 	})
 	return b.Label(i18n.T(label))
 }
 
 // overviewCards 在目录载入后展示一行概览：生效团队（主卡，Accent 淡染）
 // 与本范围/内置只读/可编辑三张副卡，让"全局 vs 项目"的范围效果一眼可读。
-func (p *Panel) overviewCards(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) overviewCards(h Host, pal kit.Palette) {
 	if p.List == nil {
 		return
 	}
@@ -148,73 +150,73 @@ func (p *Panel) overviewCards(h Host, c *ui.Context, pal kit.Palette) {
 		}
 	}
 	scopeLayer := len(p.List.Experts)
-	ui.Row(c).Gap(10).Children(func() {
-		expertsOverviewCard(c, pal, i18n.T("生效团队"), fmt.Sprintf("%d", len(items)),
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		expertsOverviewCard(pal, i18n.T("生效团队"), fmt.Sprintf("%d", len(items)),
 			i18n.T("当前作用范围可见（含内置）"), pal.Active, pal.T.Accent, 1.35)
-		expertsOverviewCard(c, pal, i18n.T("本范围团队"), fmt.Sprintf("%d", scopeLayer),
+		expertsOverviewCard(pal, i18n.T("本范围团队"), fmt.Sprintf("%d", scopeLayer),
 			i18n.T("仅此范围自有/可管条目"), expertsCardBg(pal), pal.T.Text, 1)
-		expertsOverviewCard(c, pal, i18n.T("内置只读"), fmt.Sprintf("%d", builtinCount),
+		expertsOverviewCard(pal, i18n.T("内置只读"), fmt.Sprintf("%d", builtinCount),
 			i18n.T("随应用内置，始终只读"), expertsCardBg(pal), pal.T.TextMuted, 1)
-		expertsOverviewCard(c, pal, i18n.T("可编辑团队"), fmt.Sprintf("%d", editableCount),
+		expertsOverviewCard(pal, i18n.T("可编辑团队"), fmt.Sprintf("%d", editableCount),
 			i18n.T("当前范围可编辑或删除"), expertsCardBg(pal), pal.T.Success, 1)
 	})
 }
 
-func expertsCardBg(pal kit.Palette) ui.Color {
+func expertsCardBg(pal kit.Palette) s.Color {
 	return pal.T.Surface
 }
 
-func expertsOverviewCard(c *ui.Context, pal kit.Palette, label, value, hint string, bg, accent ui.Color, grow float32) {
-	card := ui.Column(c).Grow(grow).Padding(12, 14).Radius(12).Background(bg).Border(1, pal.T.Border).Gap(2)
+func expertsOverviewCard(pal kit.Palette, label, value, hint string, bg, accent s.Color, grow float32) {
+	card := ui.Column().Style(s.Grow(grow), s.Padding(12, 14), s.Radius(12), s.Background(bg), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(2))
 	card.Children(func() {
-		ui.Text(c, value).FontSize(20).FontWeight(750).TextColor(accent).SingleLine()
-		ui.Text(c, label).FontSize(10.5).FontWeight(650).TextColor(pal.T.Text).SingleLine()
-		ui.Text(c, hint).FontSize(9.5).TextColor(pal.T.TextMuted).SingleLine()
+		ui.Text(value).Style(s.FontSize(20), s.FontWeight(750), s.TextColor(accent), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(650), s.TextColor(pal.T.Text), s.SingleLine(true))
+		ui.Text(hint).Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted), s.SingleLine(true))
 	})
 }
 
-func (p *Panel) errCard(h Host, c *ui.Context, pal kit.Palette, message string) {
-	ui.Column(c).Padding(12).Radius(10).Background(pal.ErrorBg).
-		Border(1, ui.RGBA(255, 107, 107, 0.28)).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, icons.IconAlert).FontSize(15).TextColor(pal.T.Danger)
-			ui.Text(c, i18n.T("团队管理不可用")).FontSize(12).FontWeight(650).TextColor(pal.T.Danger)
+func (p *Panel) errCard(h Host, pal kit.Palette, message string) {
+	ui.Column().Style(s.Padding(12), s.Radius(10), s.Background(pal.ErrorBg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 107, 107, 0.28)), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(icons.IconAlert).Style(s.FontSize(15), s.TextColor(pal.T.Danger))
+			ui.Text(i18n.T("团队管理不可用")).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(pal.T.Danger))
 		})
-		ui.Text(c, i18n.T(message)).FontSize(11).TextColor(pal.T.TextMuted).Selectable()
+		ui.Text(i18n.T(message)).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted)).Selectable()
 		if p.Capable(h) {
-			retry := kit.PillButtonE(c, pal, "experts-retry", i18n.T("重试"))
+			retry := kit.PillButtonE(pal, "experts-retry", i18n.T("重试"))
 			retry.Label(i18n.T("重试加载团队目录"))
-			if retry.Clicked() {
+			retry.OnClick(func() {
 				p.Loaded = false
 				p.StartLoad(h)
-			}
+
+				kit.Repaint()
+			})
 		}
 	})
 }
 
-func (p *Panel) statusBanner(c *ui.Context, pal kit.Palette) {
+func (p *Panel) statusBanner(pal kit.Palette) {
 	color := pal.T.TextMuted
 	bg := pal.Thought
 	if p.StatusIsError {
 		color = pal.T.Danger
 		bg = pal.ErrorBg
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(7, 10).Radius(8).Background(bg).
-		Border(1, pal.T.Border).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Padding(7, 10), s.Radius(8), s.Background(bg), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Children(func() {
 		if p.StatusIsError {
-			ui.Icon(c, icons.IconAlert).FontSize(13).TextColor(color)
+			ui.Icon(icons.IconAlert).Style(s.FontSize(13), s.TextColor(color))
 		} else if p.Saving || p.LoadingBundle || p.Deleting {
-			kit.StatusPill(c, pal, "running")
+			kit.StatusPill(pal, "running")
 		}
-		ui.Text(c, i18n.T(p.Status)).FontSize(11).TextColor(color).Grow(1)
+		ui.Text(i18n.T(p.Status)).Style(s.FontSize(11), s.TextColor(color), s.Grow(1))
 	})
 }
 
-func (p *Panel) scopeCard(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) scopeCard(h Host, pal kit.Palette) {
 	desc := "全局配置对所有项目生效；项目配置只影响当前工作区。"
-	kit.GroupCard(c, pal, "作用范围", desc, func() {
-		ui.Column(c).Padding(12, 14).Gap(10).Children(func() {
-			seg := ui.Row(c).Key("experts-scope-seg").Height(36).Padding(3).Radius(10).Background(pal.Chip)
+	kit.GroupCard(pal, "作用范围", desc, func() {
+		ui.Column().Style(s.Padding(12, 14), s.Gap(10)).Children(func() {
+			seg := ui.Row().Key("experts-scope-seg").Style(s.Height(36), s.Padding(3), s.Radius(10), s.Background(pal.Chip))
 			seg.Children(func() {
 				// 指示块以 LeftPercent 弹簧滑动到所属范围；透明按钮叠在其上，
 				// 切换同时得到"滑块位移 + 文字/勾选变色"的双重反馈。
@@ -222,32 +224,31 @@ func (p *Panel) scopeCard(h Host, c *ui.Context, pal kit.Palette) {
 				if p.Scope == ScopeProject {
 					target = 50
 				}
-				indicator := ui.Box(c).Absolute().Top(3).Bottom(3).WidthPercent(50).Radius(8).
-					Background(pal.Active).Border(1, pal.T.Accent).
-					ZIndex(-1)
-				indicator.LeftPercent(indicator.AnimateTo("left", target, expertScopeSlide))
+				indicator := ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Bottom(3), s.Width(s.Percent(50)), s.Radius(8), s.Background(pal.Active), s.BorderWidth(1), s.BorderColor(pal.T.Accent), s.ZIndex(-1))
+				indicator.Style(s.Left(s.Percent(target)))
 				for _, option := range []struct{ scope, label string }{
 					{ScopeGlobal, "全局"},
 					{ScopeProject, "项目"},
 				} {
 					option := option
-					b := ui.ButtonBase(c.Key("experts-scope:" + option.scope)).Grow(1).Height(30).Radius(8).
-						AlignItems(ui.Center).Justify(ui.Center).Gap(4)
+					b := ui.ButtonBase().Key("experts-scope:"+option.scope).Style(s.Grow(1), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Gap(4))
 					active := p.Scope == option.scope
 					b.Children(func() {
 						color := pal.T.TextMuted
 						if active {
 							color = pal.T.Accent
 						}
-						ui.Text(c, i18n.T(option.label)).FontSize(10.5).FontWeight(600).TextColor(color)
+						ui.Text(i18n.T(option.label)).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(color))
 						if active {
-							ui.Icon(c, icons.IconCheck).FontSize(10).TextColor(pal.T.Accent)
+							ui.Icon(icons.IconCheck).Style(s.FontSize(10), s.TextColor(pal.T.Accent))
 						}
 					})
 					b.Label(i18n.T(option.label)).Tooltip(i18n.T("团队作用范围：") + i18n.T(option.label))
-					if b.Clicked() {
+					b.OnClick(func() {
 						p.SetScope(h, option.scope)
-					}
+
+						kit.Repaint()
+					})
 				}
 			})
 			// 范围联动提示：全局跨项目生效；项目范围显示工作目录，未选择时警示。
@@ -257,54 +258,54 @@ func (p *Panel) scopeCard(h Host, c *ui.Context, pal kit.Palette) {
 					cwd = h.ExpertsWorkspace()
 				}
 				if cwd == "" {
-					ui.Text(c, i18n.T("项目范围需要已选择工作目录。")).
-						FontSize(10.5).TextColor(pal.T.Warning).LineHeight(1.4)
+					ui.Text(i18n.T("项目范围需要已选择工作目录。")).
+						Style(s.FontSize(10.5), s.TextColor(pal.T.Warning), s.LineHeight(1.4))
 				} else {
-					ui.Text(c, i18n.T("仅对当前工作区生效：")+cwd).
-						FontSize(10.5).TextColor(pal.T.TextMuted).Selectable().SingleLine()
+					ui.Text(i18n.T("仅对当前工作区生效：")+cwd).
+						Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.SingleLine(true)).Selectable()
 				}
 			} else {
-				ui.Text(c, i18n.T("全局配置对所有项目生效；新建团队写入全局目录。")).
-					FontSize(10.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
+				ui.Text(i18n.T("全局配置对所有项目生效；新建团队写入全局目录。")).
+					Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
 			}
 		})
 	})
 }
 
-func (p *Panel) catalogCard(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) catalogCard(h Host, pal kit.Palette) {
 	desc := "当前作用范围可使用的团队，包括内置只读条目；只有当前作用范围内的非内置团队可以编辑或删除。"
 	if p.Scope == ScopeProject && p.Cwd != "" {
 		desc = i18n.T("项目工作目录：") + p.Cwd + " · " + i18n.T(desc)
 	}
-	kit.GroupCard(c, pal, "团队目录", desc, func() {
+	kit.GroupCard(pal, "团队目录", desc, func() {
 		if p.List == nil {
-			ui.Column(c).Padding(12, 14).Children(func() {
-				ui.Text(c, i18n.T("尚未载入团队目录。")).FontSize(11).TextColor(pal.T.TextMuted)
+			ui.Column().Style(s.Padding(12, 14)).Children(func() {
+				ui.Text(i18n.T("尚未载入团队目录。")).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
 		items := ListItems(p.List)
 		if len(items) == 0 {
-			ui.Column(c).Padding(14).Gap(4).Children(func() {
-				ui.Text(c, i18n.T("还没有团队")).FontSize(12).FontWeight(600).TextColor(pal.T.Text)
-				ui.Text(c, i18n.T("点击“新建主角团”在当前作用范围创建第一个团队包。")).
-					FontSize(10.5).TextColor(pal.T.TextMuted)
+			ui.Column().Style(s.Padding(14), s.Gap(4)).Children(func() {
+				ui.Text(i18n.T("还没有团队")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(pal.T.Text))
+				ui.Text(i18n.T("点击“新建主角团”在当前作用范围创建第一个团队包。")).
+					Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
-		ui.Column(c).Children(func() {
+		ui.Column().Children(func() {
 			for index := range items {
 				index := index
 				if index > 0 {
-					kit.Rule(c, pal)
+					kit.Rule(pal)
 				}
-				p.catalogRow(h, c, pal, index, items[index])
+				p.catalogRow(h, pal, index, items[index])
 			}
 		})
 	})
 }
 
-func (p *Panel) catalogRow(h Host, c *ui.Context, pal kit.Palette, index int, item Summary) {
+func (p *Panel) catalogRow(h Host, pal kit.Palette, index int, item Summary) {
 	builtin := strings.TrimSpace(item.Source) == SourceBuiltin
 	canEdit := CanEdit(item, p.Scope)
 	busy := p.Saving || p.LoadingBundle || p.Deleting
@@ -318,50 +319,57 @@ func (p *Panel) catalogRow(h Host, c *ui.Context, pal kit.Palette, index int, it
 	}
 	// 目录行采用参考语言的行列表（不再是逐条嵌套小卡片）：图标芯片、
 	// 名称+来源徽章、描述，行尾是 26 高的小胶囊操作。
-	row := ui.Row(c).Key("expert-row:"+item.Name).Padding(11, 14).Gap(10).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(pal.Hover.Alpha(0.55))
-	}
+	row := ui.Row().Key("expert-row:"+item.Name).Style(s.Padding(11, 14), s.Gap(10), s.Align(s.Center))
+	row.Style(s.Hover(s.Background(pal.Hover.Alpha(0.55))))
 	row.Children(func() {
-		ui.Box(c).Width(30).Height(30).Radius(8).Background(chip).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon).FontSize(14).TextColor(accent)
+		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(chip), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(accent))
 		})
-		ui.Column(c).Gap(2).Grow(1).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, DisplayName(item)).FontSize(12.5).FontWeight(650).TextColor(pal.T.Text).SingleLine()
-				kit.Badge(c, pal, SourceLabel(item.Source))
+		ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Text(DisplayName(item)).Style(s.FontSize(12.5), s.FontWeight(650), s.TextColor(pal.T.Text), s.SingleLine(true))
+				kit.Badge(pal, SourceLabel(item.Source))
 				if builtin {
-					kit.Badge(c, pal, "只读")
+					kit.Badge(pal, "只读")
 				}
 				if item.Invalid {
-					kit.Badge(c, pal, "无效")
+					kit.Badge(pal, "无效")
 				}
 			})
 			description := SummaryDescription(item)
 			if description == "" {
 				description = "无描述"
 			}
-			ui.Text(c, description).FontSize(10.5).TextColor(pal.T.TextMuted).SingleLine()
+			ui.Text(description).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.SingleLine(true))
 		})
 		if builtin {
 			return
 		}
-		ui.Row(c).Gap(6).Children(func() {
-			edit := expertsSmallButton(c, pal, fmt.Sprintf("expert-edit:%d", index), "编辑", false)
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			edit := expertsSmallButton(pal, fmt.Sprintf("expert-edit:%d", index), "编辑", false)
 			edit.Label(i18n.T("编辑团队 ") + item.Name)
 			edit.Tooltip(ScopeHint(item, p.Scope))
 			edit.Disabled(!canEdit || busy)
-			if edit.Clicked() && canEdit && !busy {
-				p.OpenEditor(h, item.Name)
-			}
-			remove := expertsSmallButton(c, pal, fmt.Sprintf("expert-delete:%d", index), "删除", true)
+			edit.OnClick(func() {
+				if canEdit && !busy {
+					p.OpenEditor(h, item.Name)
+
+				}
+
+				kit.Repaint()
+			})
+			remove := expertsSmallButton(pal, fmt.Sprintf("expert-delete:%d", index), "删除", true)
 			remove.Label(i18n.T("删除团队 ") + item.Name)
 			remove.Tooltip(ScopeHint(item, p.Scope))
 			remove.Disabled(!canEdit || busy)
-			if remove.Clicked() && canEdit && !busy {
-				p.RequestDelete(item.Name)
-			}
+			remove.OnClick(func() {
+				if canEdit && !busy {
+					p.RequestDelete(item.Name)
+
+				}
+
+				kit.Repaint()
+			})
 		})
 	})
 }
@@ -377,7 +385,7 @@ func ScopeHint(item Summary, scope string) string {
 	return ""
 }
 
-func (p *Panel) editorCard(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) editorCard(h Host, pal kit.Palette) {
 	draft := p.Draft
 	if draft == nil {
 		return
@@ -391,11 +399,11 @@ func (p *Panel) editorCard(h Host, c *ui.Context, pal kit.Palette) {
 		desc = "填写名称、显示名与主角配置后保存。"
 	}
 	busy := p.Saving || p.LoadingBundle || p.Deleting
-	kit.SettingsCard(c, pal, title, desc, func() {
+	kit.SettingsCard(pal, title, desc, func() {
 		if p.LoadingBundle {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				kit.StatusPill(c, pal, "running")
-				ui.Text(c, i18n.T("正在读取团队包…")).FontSize(11).TextColor(pal.T.TextMuted)
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				kit.StatusPill(pal, "running")
+				ui.Text(i18n.T("正在读取团队包…")).Style(s.FontSize(11), s.TextColor(pal.T.TextMuted))
 			})
 			return
 		}
@@ -403,174 +411,199 @@ func (p *Panel) editorCard(h Host, c *ui.Context, pal kit.Palette) {
 		if draft.OriginalName != "" {
 			key = "expert:" + draft.OriginalName
 		}
-		ui.Column(c).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Text(c, i18n.T("团队类型")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted).Width(90)
-				ui.Select(c.Key(FieldKey(key, "type")), &draft.Kind, Types).
-					FontSize(12).Height(32).Padding(0, 8).
-					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("团队类型"))
-				ui.Text(c, TypeLabel(draft.Kind)).FontSize(10).TextColor(pal.T.TextMuted)
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Text(i18n.T("团队类型")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted), s.Width(90))
+				kit.StringSelect(&draft.Kind, Types).Key(FieldKey(key, "type")).
+					Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Label(i18n.T("团队类型"))
+				ui.Text(TypeLabel(draft.Kind)).Style(s.FontSize(10), s.TextColor(pal.T.TextMuted))
 			})
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Text(c, i18n.T("名称")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-				input := ui.TextInput(c.Key(FieldKey(key, "name")), &draft.Name).FontSize(12).Height(32).
-					Padding(0, 8).Placeholder(i18n.T("例如 my-expert")).
-					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("团队标识（Name）"))
+			ui.Column().Style(s.Gap(3)).Children(func() {
+				ui.Text(i18n.T("名称")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+				input := kit.StringInput(&draft.Name).
+					Placeholder(i18n.T("例如 my-expert")).Key(FieldKey(key, "name")).Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Label(i18n.T("团队标识（Name）"))
 				input.Disabled(!draft.IsNew)
 				if !draft.IsNew {
-					ui.Text(c, i18n.T("已创建的团队标识不可修改。")).
-						FontSize(9.5).TextColor(pal.T.TextMuted)
+					ui.Text(i18n.T("已创建的团队标识不可修改。")).
+						Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted))
 				}
 			})
-			p.labeledInput(c, pal, FieldKey(key, "display-zh"), "显示名称（中文）", "可选", &draft.DisplayZh)
-			p.labeledInput(c, pal, FieldKey(key, "display-en"), "显示名称（English）", "可选", &draft.DisplayEn)
-			p.labeledInput(c, pal, FieldKey(key, "agent-name"), "主 Agent 标识",
+			p.labeledInput(pal, FieldKey(key, "display-zh"), "显示名称（中文）", "可选", &draft.DisplayZh)
+			p.labeledInput(pal, FieldKey(key, "display-en"), "显示名称（English）", "可选", &draft.DisplayEn)
+			p.labeledInput(pal, FieldKey(key, "agent-name"), "主 Agent 标识",
 				"agent 类型必填；留空时使用 lead 成员", &draft.AgentName)
-			p.labeledInput(c, pal, FieldKey(key, "category"), "分类 ID", "可选", &draft.Category)
+			p.labeledInput(pal, FieldKey(key, "category"), "分类 ID", "可选", &draft.Category)
 		})
-		p.membersEditor(c, pal, key, draft, busy)
-		p.agentsEditor(c, pal, key, draft, busy)
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(7).Children(func() {
+		p.membersEditor(pal, key, draft, busy)
+		p.agentsEditor(pal, key, draft, busy)
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.End), s.Gap(7)).Children(func() {
 			label := i18n.T("保存团队")
 			hint := i18n.T("保存团队 ") + draft.Name
 			if draft.IsNew {
 				label = i18n.T("创建团队")
 				hint = i18n.T("创建团队 ") + draft.Name
 			}
-			save := kit.DarkButtonE(c, pal, FieldKey(key, "save"), label)
+			save := kit.DarkButtonE(pal, FieldKey(key, "save"), label)
 			save.Label(hint).Tooltip(i18n.T("通过 mothx/manage/experts 写入"))
 			save.Disabled(busy)
-			if save.Clicked() && !busy {
-				p.Save(h)
-			}
-			cancel := kit.PillButtonE(c, pal, FieldKey(key, "cancel"), i18n.T("取消"))
+			save.OnClick(func() {
+				if !busy {
+					p.Save(h)
+
+				}
+
+				kit.Repaint()
+			})
+			cancel := kit.PillButtonE(pal, FieldKey(key, "cancel"), i18n.T("取消"))
 			cancel.Label(i18n.T("取消编辑团队"))
 			cancel.Disabled(busy)
-			if cancel.Clicked() && !busy {
-				p.CancelEditor()
-			}
-			if !draft.IsNew {
-				remove := kit.PillButtonE(c, pal, FieldKey(key, "delete"), i18n.T("删除"))
-				remove.Label(i18n.T("删除团队 ") + draft.Name)
-				remove.Background(pal.ErrorBg).Border(1, pal.T.Danger)
-				remove.Disabled(busy)
-				if remove.Clicked() && !busy {
-					p.RequestDelete(draft.OriginalName)
+			cancel.OnClick(func() {
+				if !busy {
+					p.CancelEditor()
+
 				}
+
+				kit.Repaint()
+			})
+			if !draft.IsNew {
+				remove := kit.PillButtonE(pal, FieldKey(key, "delete"), i18n.T("删除"))
+				remove.Label(i18n.T("删除团队 ") + draft.Name)
+				remove.Style(s.Background(pal.ErrorBg)).Style(s.BorderWidth(1), s.BorderColor(pal.T.Danger))
+				remove.Disabled(busy)
+				remove.OnClick(func() {
+					if !busy {
+						p.RequestDelete(draft.OriginalName)
+
+					}
+
+					kit.Repaint()
+				})
 			}
 		})
 	})
 }
 
-func (p *Panel) labeledInput(c *ui.Context, pal kit.Palette, key, label, placeholder string, value *string) {
-	ui.Column(c).Gap(3).Children(func() {
-		ui.Text(c, i18n.T(label)).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-		input := ui.TextInput(c.Key(key), value).FontSize(12).Height(32).Padding(0, 8).
-			Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T(label))
+func (p *Panel) labeledInput(pal kit.Palette, key, label, placeholder string, value *string) {
+	ui.Column().Style(s.Gap(3)).Children(func() {
+		ui.Text(i18n.T(label)).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+		input := kit.StringInput(value)
 		if placeholder != "" {
 			input.Placeholder(i18n.T(placeholder))
 		}
+		input.Key(key).Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Label(i18n.T(label))
 	})
 }
 
-func (p *Panel) membersEditor(c *ui.Context, pal kit.Palette, key string, draft *Draft, busy bool) {
-	ui.Column(c).Padding(10).Radius(10).Background(kit.FieldTint(pal)).
-		Border(1, pal.T.Border).Gap(8).Children(func() {
-		ui.Text(c, i18n.T("成员")).FontSize(12).FontWeight(650).TextColor(pal.T.Text)
-		ui.Text(c, i18n.T("编辑团队成员、角色与显示名；team 类型会据此生成 teamInfo。")).
-			FontSize(10).TextColor(pal.T.TextMuted).LineHeight(1.35)
+func (p *Panel) membersEditor(pal kit.Palette, key string, draft *Draft, busy bool) {
+	ui.Column().Style(s.Padding(10), s.Radius(10), s.Background(kit.FieldTint(pal)), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(8)).Children(func() {
+		ui.Text(i18n.T("成员")).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(pal.T.Text))
+		ui.Text(i18n.T("编辑团队成员、角色与显示名；team 类型会据此生成 teamInfo。")).
+			Style(s.FontSize(10), s.TextColor(pal.T.TextMuted), s.LineHeight(1.35))
 		for index := range draft.Members {
 			index := index
 			member := &draft.Members[index]
-			ui.Column(c).Padding(9).Radius(9).Background(pal.T.Surface).
-				Border(1, pal.T.Border).Gap(7).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, i18n.Tf("成员 %d", index+1)).FontSize(10.5).
-						FontWeight(650).TextColor(pal.T.TextMuted).Grow(1)
-					remove := kit.PillButtonE(c, pal, fmt.Sprintf("expert-member-remove:%s:%d", key, index), i18n.T("移除成员"))
+			ui.Column().Style(s.Padding(9), s.Radius(9), s.Background(pal.T.Surface), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(7)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text(i18n.Tf("成员 %d", index+1)).Style(s.FontSize(10.5), s.FontWeight(650), s.TextColor(pal.T.TextMuted), s.Grow(1))
+					remove := kit.PillButtonE(pal, fmt.Sprintf("expert-member-remove:%s:%d", key, index), i18n.T("移除成员"))
 					remove.Label(i18n.T("移除成员 ") + member.ID)
 					remove.Disabled(busy)
-					if remove.Clicked() && !busy {
-						p.RemoveMember(index)
-					}
-				})
-				ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
-					ui.Column(c).Gap(3).Grow(1).Children(func() {
-						ui.Text(c, i18n.T("成员 ID")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-						ui.TextInput(c.Key(fmt.Sprintf("expert-member-id:%s:%d", key, index)), &member.ID).
-							FontSize(12).Height(32).Padding(0, 8).
-							Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Disabled(true)
-					})
-					ui.Column(c).Gap(3).Width(130).Children(func() {
-						ui.Text(c, i18n.T("角色")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-						ui.Select(c.Key(fmt.Sprintf("expert-member-role:%s:%d", key, index)), &member.Role, Roles).
-							FontSize(12).Height(32).Padding(0, 8).
-							Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border).Label(i18n.T("成员角色"))
+					remove.OnClick(func() {
+						if !busy {
+							p.RemoveMember(index)
+
+						}
+
+						kit.Repaint()
 					})
 				})
-				p.labeledInput(c, pal, fmt.Sprintf("expert-member-name-zh:%s:%d", key, index), "成员名（中文）", "", &member.NameZh)
-				p.labeledInput(c, pal, fmt.Sprintf("expert-member-name-en:%s:%d", key, index), "成员名（English）", "", &member.NameEn)
+				ui.Row().Style(s.Align(s.End), s.Gap(8)).Children(func() {
+					ui.Column().Style(s.Gap(3), s.Grow(1)).Children(func() {
+						ui.Text(i18n.T("成员 ID")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+						kit.StringInput(&member.ID).Key(fmt.Sprintf("expert-member-id:%s:%d", key, index)).
+							Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Disabled(true)
+					})
+					ui.Column().Style(s.Gap(3), s.Width(130)).Children(func() {
+						ui.Text(i18n.T("角色")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+						kit.StringSelect(&member.Role, Roles).Key(fmt.Sprintf("expert-member-role:%s:%d", key, index)).
+							Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Label(i18n.T("成员角色"))
+					})
+				})
+				p.labeledInput(pal, fmt.Sprintf("expert-member-name-zh:%s:%d", key, index), "成员名（中文）", "", &member.NameZh)
+				p.labeledInput(pal, fmt.Sprintf("expert-member-name-en:%s:%d", key, index), "成员名（English）", "", &member.NameEn)
 			})
 		}
-		ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
-			ui.Column(c).Gap(3).Grow(1).Children(func() {
-				ui.Text(c, i18n.T("成员 ID")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-				ui.TextInput(c.Key(FieldKey(key, "new-member")), &draft.NewMemberID).
-					FontSize(12).Height(32).Padding(0, 8).Placeholder(i18n.T("例如 reviewer")).
-					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border)
+		ui.Row().Style(s.Align(s.End), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Gap(3), s.Grow(1)).Children(func() {
+				ui.Text(i18n.T("成员 ID")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+				kit.StringInput(&draft.NewMemberID).
+					Placeholder(i18n.T("例如 reviewer")).Key(FieldKey(key, "new-member")).
+					Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border))
 			})
-			add := kit.PillButtonE(c, pal, FieldKey(key, "add-member"), i18n.T("添加成员"))
+			add := kit.PillButtonE(pal, FieldKey(key, "add-member"), i18n.T("添加成员"))
 			add.Label(i18n.T("添加成员到团队"))
 			add.Disabled(busy)
-			if add.Clicked() && !busy {
-				p.AddMember()
-			}
+			add.OnClick(func() {
+				if !busy {
+					p.AddMember()
+
+				}
+
+				kit.Repaint()
+			})
 		})
 	})
 }
 
-func (p *Panel) agentsEditor(c *ui.Context, pal kit.Palette, key string, draft *Draft, busy bool) {
-	ui.Column(c).Padding(10).Radius(10).Background(kit.FieldTint(pal)).
-		Border(1, pal.T.Border).Gap(8).Children(func() {
-		ui.Text(c, i18n.T("Agent 源文件")).FontSize(12).FontWeight(650).TextColor(pal.T.Text)
-		ui.Text(c, i18n.T("每个 Agent 对应 agents/<id>.md 完整源文件（含 frontmatter）；保存时由 Runtime 校验。")).
-			FontSize(10).TextColor(pal.T.TextMuted).LineHeight(1.35)
+func (p *Panel) agentsEditor(pal kit.Palette, key string, draft *Draft, busy bool) {
+	ui.Column().Style(s.Padding(10), s.Radius(10), s.Background(kit.FieldTint(pal)), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(8)).Children(func() {
+		ui.Text(i18n.T("Agent 源文件")).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(pal.T.Text))
+		ui.Text(i18n.T("每个 Agent 对应 agents/<id>.md 完整源文件（含 frontmatter）；保存时由 Runtime 校验。")).
+			Style(s.FontSize(10), s.TextColor(pal.T.TextMuted), s.LineHeight(1.35))
 		for index := range draft.Agents {
 			index := index
 			agent := &draft.Agents[index]
-			ui.Column(c).Padding(9).Radius(9).Background(pal.T.Surface).
-				Border(1, pal.T.Border).Gap(7).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, "Agent "+agent.ID).FontSize(10.5).
-						FontWeight(650).TextColor(pal.T.TextMuted).Grow(1)
-					remove := kit.PillButtonE(c, pal, fmt.Sprintf("expert-agent-remove:%s:%d", key, index), i18n.T("移除 Agent"))
+			ui.Column().Style(s.Padding(9), s.Radius(9), s.Background(pal.T.Surface), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(7)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Text("Agent "+agent.ID).Style(s.FontSize(10.5), s.FontWeight(650), s.TextColor(pal.T.TextMuted), s.Grow(1))
+					remove := kit.PillButtonE(pal, fmt.Sprintf("expert-agent-remove:%s:%d", key, index), i18n.T("移除 Agent"))
 					remove.Label(i18n.T("移除 Agent ") + agent.ID)
 					remove.Disabled(busy)
-					if remove.Clicked() && !busy {
-						p.RemoveAgent(index)
-					}
+					remove.OnClick(func() {
+						if !busy {
+							p.RemoveAgent(index)
+
+						}
+
+						kit.Repaint()
+					})
 				})
-				ui.Column(c).Gap(3).Children(func() {
-					ui.Text(c, i18n.T("Agent 源文件")).FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-					ui.TextAreaBase(c.Key(fmt.Sprintf("expert-agent-source:%s:%d", key, index)), &agent.Source).
-						FontSize(11.5).Lines(6, 18).Padding(6, 8).
-						Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border)
+				ui.Column().Style(s.Gap(3)).Children(func() {
+					ui.Text(i18n.T("Agent 源文件")).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+					kit.StringArea(&agent.Source).
+						Lines(6, 18).Key(fmt.Sprintf("expert-agent-source:%s:%d", key, index)).
+						Style(s.FontSize(11.5), s.Padding(6, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border))
 				})
 			})
 		}
-		ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
-			ui.Column(c).Gap(3).Grow(1).Children(func() {
-				ui.Text(c, "Agent ID").FontSize(10.5).FontWeight(600).TextColor(pal.T.TextMuted)
-				ui.TextInput(c.Key(FieldKey(key, "new-agent")), &draft.NewAgentID).
-					FontSize(12).Height(32).Padding(0, 8).Placeholder(i18n.T("例如 reviewer")).
-					Background(kit.FieldTint(pal)).Radius(8).Border(1, pal.T.Border)
+		ui.Row().Style(s.Align(s.End), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Gap(3), s.Grow(1)).Children(func() {
+				ui.Text("Agent ID").Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(pal.T.TextMuted))
+				kit.StringInput(&draft.NewAgentID).
+					Placeholder(i18n.T("例如 reviewer")).Key(FieldKey(key, "new-agent")).
+					Style(s.FontSize(12), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border))
 			})
-			add := kit.PillButtonE(c, pal, FieldKey(key, "add-agent"), i18n.T("添加 Agent"))
+			add := kit.PillButtonE(pal, FieldKey(key, "add-agent"), i18n.T("添加 Agent"))
 			add.Label(i18n.T("添加 Agent 源文件"))
 			add.Disabled(busy)
-			if add.Clicked() && !busy {
-				p.AddAgent()
-			}
+			add.OnClick(func() {
+				if !busy {
+					p.AddAgent()
+
+				}
+
+				kit.Repaint()
+			})
 		})
 	})
 }
@@ -581,46 +614,49 @@ func FieldKey(draftKey, field string) string {
 
 // dialogs renders the Native delete confirmation above the
 // settings page.
-func (p *Panel) Dialogs(h Host, c *ui.Context, pal kit.Palette) {
+func (p *Panel) Dialogs(h Host, pal kit.Palette) {
 	if !h.SettingsOpen() {
 		return
 	}
 	if p.PendingDeleteOpen {
-		p.deleteDialog(h, c, pal)
+		p.deleteDialog(h, pal)
 	}
 }
 
-func (p *Panel) deleteDialog(h Host, c *ui.Context, pal kit.Palette) {
-	dialog := kit.Dialog(c, "expert-delete", &p.PendingDeleteOpen, func(backdrop, dialog ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(440).Padding(18).Radius(14).Background(kit.FieldTint(pal)).
-			Border(1, pal.T.Border).Gap(10)
+func (p *Panel) deleteDialog(h Host, pal kit.Palette) {
+	kit.Dialog("expert-delete", &p.PendingDeleteOpen, p.CancelDelete, func(backdrop, dialog ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.55)))
+		dialog.Style(s.Width(440)).Style(s.Padding(18)).Style(s.Radius(14)).Style(s.Background(kit.FieldTint(pal))).Style(s.BorderWidth(1), s.BorderColor(pal.T.Border)).Style(s.Gap(10))
 		dialog.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, icons.IconAlert).FontSize(16).TextColor(pal.T.Danger)
-				ui.Text(c, i18n.T("删除团队？")).FontSize(14).FontWeight(650).TextColor(pal.T.Text).Grow(1)
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(icons.IconAlert).Style(s.FontSize(16), s.TextColor(pal.T.Danger))
+				ui.Text(i18n.T("删除团队？")).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(pal.T.Text), s.Grow(1))
 			})
-			ui.Text(c, i18n.Tf("删除团队「%s」？此操作不可恢复。", p.PendingDeleteName)).
-				FontSize(11.5).TextColor(pal.T.Text).LineHeight(1.4)
-			ui.Text(c, i18n.T("内置团队只读；此操作不会删除其它作用范围中的同名团队。")).
-				FontSize(11.5).TextColor(pal.T.TextMuted).LineHeight(1.4)
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
-				cancel := kit.PillButtonE(c, pal, "experts-delete-cancel", i18n.T("取消"))
+			ui.Text(i18n.Tf("删除团队「%s」？此操作不可恢复。", p.PendingDeleteName)).
+				Style(s.FontSize(11.5), s.TextColor(pal.T.Text), s.LineHeight(1.4))
+			ui.Text(i18n.T("内置团队只读；此操作不会删除其它作用范围中的同名团队。")).
+				Style(s.FontSize(11.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+				cancel := kit.PillButtonE(pal, "experts-delete-cancel", i18n.T("取消"))
 				cancel.Label(i18n.T("取消删除团队"))
-				if cancel.Clicked() {
+				cancel.OnClick(func() {
 					p.CancelDelete()
-				}
-				confirm := kit.PillButtonE(c, pal, "experts-delete-confirm", i18n.T("确认删除"))
+
+					kit.Repaint()
+				})
+				confirm := kit.PillButtonE(pal, "experts-delete-confirm", i18n.T("确认删除"))
 				confirm.Label(i18n.T("确认删除团队"))
-				confirm.Background(pal.ErrorBg).Border(1, pal.T.Danger)
+				confirm.Style(s.Background(pal.ErrorBg)).Style(s.BorderWidth(1), s.BorderColor(pal.T.Danger))
 				confirm.Disabled(p.Deleting)
-				if confirm.Clicked() && !p.Deleting {
-					p.ConfirmDelete(h)
-				}
+				confirm.OnClick(func() {
+					if !p.Deleting {
+						p.ConfirmDelete(h)
+
+					}
+
+					kit.Repaint()
+				})
 			})
 		})
 	})
-	if dialog.Dismissed() {
-		p.CancelDelete()
-	}
 }

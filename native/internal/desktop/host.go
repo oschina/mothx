@@ -4,7 +4,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+
 	"github.com/oschina/mothx/native/internal/acp"
 	"github.com/oschina/mothx/native/internal/feature/skillhub"
 	"github.com/oschina/mothx/native/internal/kit"
@@ -82,6 +82,6 @@ func (a *nativeApp) OpenDirectory(title string, onPick func(string)) {
 	}()
 }
 
-func (a *nativeApp) SkillIconElement(c *ui.Context, pal kit.Palette, skill skillhub.Skill, size float32) {
-	a.skillIconElement(c, pal, skill, size)
+func (a *nativeApp) SkillIconElement(pal kit.Palette, skill skillhub.Skill, size float32) {
+	a.skillIconElement(pal, skill, size)
 }

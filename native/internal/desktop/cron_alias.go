@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/acp"
 	"github.com/oschina/mothx/native/internal/feature/cron"
 )
@@ -51,17 +49,17 @@ func (a *nativeApp) confirmDeleteCron()                    { a.cron.ConfirmDelet
 func (a *nativeApp) handleCronCompletedEvent(ev acp.SessionEvent) {
 	a.cron.HandleCompletedEvent(a, ev)
 }
-func (a *nativeApp) cronErrorCard(c *ui.Context, p palette, message string) {
-	a.cron.ErrCard(a, c, p, message)
+func (a *nativeApp) cronErrorCard(p palette, message string) {
+	a.cron.ErrCard(a, p, message)
 }
 
-func (a *nativeApp) cronStatusBanner(c *ui.Context, p palette) {
-	a.cron.StatusBanner(c, p)
+func (a *nativeApp) cronStatusBanner(p palette) {
+	a.cron.StatusBanner(p)
 }
 
-func (a *nativeApp) cronJobRow(c *ui.Context, p palette, index int) {
-	a.cron.JobRow(a, c, p, index)
+func (a *nativeApp) cronJobRow(p palette, index int) {
+	a.cron.JobRow(a, p, index)
 }
 
-func (a *nativeApp) settingsCronPane(c *ui.Context, p palette)    { a.cron.View(a, c, p) }
-func (a *nativeApp) settingsCronDialogs(c *ui.Context, p palette) { a.cron.Dialogs(a, c, p) }
+func (a *nativeApp) settingsCronPane(p palette)    { a.cron.View(a, p) }
+func (a *nativeApp) settingsCronDialogs(p palette) { a.cron.Dialogs(a, p) }

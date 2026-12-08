@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/knowledge"
 	"github.com/oschina/mothx/native/internal/feature/providers"
 )
@@ -54,15 +52,15 @@ func (a *nativeApp) startKnowledgePanelLoad()  { a.knowledge.StartLoad(a) }
 func (a *nativeApp) normalizeKnowledgeDraft(draft *knowledge.BaseDraft) {
 	a.knowledge.NormalizeDraft(draft)
 }
-func (a *nativeApp) cancelKnowledgeNew()                            { a.knowledge.CancelNew() }
-func (a *nativeApp) settingsKnowledgePane(c *ui.Context, p palette) { a.knowledge.View(a, c, p) }
+func (a *nativeApp) cancelKnowledgeNew()             { a.knowledge.CancelNew() }
+func (a *nativeApp) settingsKnowledgePane(p palette) { a.knowledge.View(a, p) }
 
-func (a *nativeApp) knowledgeErrorCard(c *ui.Context, p palette, message string) {
-	a.knowledge.ErrCard(a, c, p, message)
+func (a *nativeApp) knowledgeErrorCard(p palette, message string) {
+	a.knowledge.ErrCard(a, p, message)
 }
-func (a *nativeApp) knowledgeStatusBanner(c *ui.Context, p palette) {
-	a.knowledge.StatusBanner(c, p)
+func (a *nativeApp) knowledgeStatusBanner(p palette) {
+	a.knowledge.StatusBanner(p)
 }
-func (a *nativeApp) settingsKnowledgeDialogs(c *ui.Context, p palette) {
-	a.knowledge.Dialogs(a, c, p)
+func (a *nativeApp) settingsKnowledgeDialogs(p palette) {
+	a.knowledge.Dialogs(a, p)
 }

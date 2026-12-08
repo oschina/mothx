@@ -89,6 +89,7 @@ func TestMemoryPanelHeadlessRendersCardTextareaAndMetadata(t *testing.T) {
 
 	a.memory.Loading = true
 	a.memory.Loaded = false
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "正在读取全局记忆…") {
 		t.Fatalf("memory loading state missing: %q", tt.Texts())
@@ -96,6 +97,7 @@ func TestMemoryPanelHeadlessRendersCardTextareaAndMetadata(t *testing.T) {
 
 	a.memory.Loading = false
 	a.memory.Err = "读取记忆失败：boom"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"记忆管理不可用", "读取记忆失败：boom", "重试"} {
 		if !textPresent(tt, want) {

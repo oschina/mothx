@@ -5,7 +5,6 @@
 package hosttest
 
 import (
-	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/acp"
 	"github.com/oschina/mothx/native/internal/feature/skillhub"
 	"github.com/oschina/mothx/native/internal/kit"
@@ -54,4 +53,4 @@ func (h *Host) StartNewTask() {}
 
 func (h *Host) OpenDirectory(string, func(string)) {}
 
-func (h *Host) SkillIconElement(*ui.Context, kit.Palette, skillhub.Skill, float32) {}
+func (h *Host) SkillIconElement(kit.Palette, skillhub.Skill, float32) {}

@@ -433,6 +433,7 @@ func TestSkillHubCapabilityGateRendersNativeUnsupportedPane(t *testing.T) {
 		t.Fatalf("missing catalog gate text: %q", tt.Texts())
 	}
 	a.skillhub.Tab = 1
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "市场源") || !textPresent(tt, "浏览市场") {
 		t.Fatalf("config must stay usable without the catalogue: %q", tt.Texts())
@@ -484,6 +485,7 @@ func TestSkillHubAddMarketDetailAndUninstallDialogs(t *testing.T) {
 	if !a.skillhub.UninstallOpen {
 		t.Fatal("uninstall confirmation did not open")
 	}
+	repaintAll()
 	tt.Frame()
 	for _, text := range []string{"卸载技能？", "pdf", "skillhub.cn", "确认卸载", "取消"} {
 		if !textPresent(tt, text) {

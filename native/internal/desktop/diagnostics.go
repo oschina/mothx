@@ -3,10 +3,12 @@ package desktop
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/oschina/mothx/native/internal/kit"
 	"strings"
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -101,33 +103,34 @@ func diagnosticLine(entry diagnosticEntry) string {
 	return fmt.Sprintf("%s [%s] %s", entry.At.Format("15:04:05"), entry.Level, entry.Text)
 }
 
-func (a *nativeApp) diagnosticLogView(c *ui.Context, p palette) {
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.TextInput(c.Key("diagnostics-filter"), &a.diagnosticsFilter).FontSize(11).Height(30).
-				Padding(0, 8).Placeholder(T("过滤诊断日志")).
-				Background(p.T.Background).Radius(8).Border(1, p.T.Border).Grow(1)
-			if ui.Button(c.Key("diagnostics-clear"), T("清空")).Clicked() {
+func (a *nativeApp) diagnosticLogView(p palette) {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			kit.StringInput(&a.diagnosticsFilter).
+				Placeholder(T("过滤诊断日志")).Key("diagnostics-filter").Style(s.FontSize(11), s.Height(30), s.Padding(0, 8), s.Background(p.T.Background), s.Radius(8), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Grow(1))
+			ui.Button(T("清空")).Key("diagnostics-clear").OnClick(func() {
 				clearDiagnostics()
-			}
-			if ui.Button(c.Key("diagnostics-refresh"), T("刷新")).Clicked() {
+
+				a.repaint()
+			})
+			ui.Button(T("刷新")).Key("diagnostics-refresh").OnClick(func() {
 				addDiagnostic("info", "diagnostics refreshed from the Runtime settings view")
-			}
+
+				a.repaint()
+			})
 		})
 		entries := filterDiagnostics(diagnosticSnapshot(), a.diagnosticsFilter)
 		if len(entries) == 0 {
-			ui.Text(c, T("没有诊断日志。")).FontSize(10.5).TextColor(p.T.TextMuted)
+			ui.Text(T("没有诊断日志。")).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted))
 			return
 		}
 		if len(entries) > 60 {
 			entries = entries[len(entries)-60:]
 		}
-		ui.Scroll(c).Height(180).Padding(8, 10).Radius(8).
-			Background(p.T.Background).Border(1, p.T.Border).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
+		ui.ScrollView().Style(s.Height(180), s.Padding(8, 10), s.Radius(8), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(func() {
 				for _, entry := range entries {
-					ui.Text(c, diagnosticLine(entry)).Font("monospace").FontSize(9).
-						TextColor(p.T.TextMuted).Selectable()
+					ui.Text(diagnosticLine(entry)).Style(s.Font("monospace"), s.FontSize(9), s.TextColor(p.T.TextMuted)).Selectable()
 				}
 			})
 		})

@@ -1,31 +1,34 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// settingsLivePreview is a miniature app chrome rendered from the live palette,
+	// so theme choices repaint it on the next frame without any save round-trip.
+)
 
-// settingsLivePreview is a miniature app chrome rendered from the live palette,
-// so theme choices repaint it on the next frame without any save round-trip.
-func (a *nativeApp) settingsLivePreview(c *ui.Context, p palette) {
-	ui.Column(c).Width(150).Gap(6).Children(func() {
-		ui.Column(c).Radius(10).Border(1, p.T.Border).Background(p.T.Background).ClipY().Children(func() {
-			ui.Row(c).Height(16).Padding(0, 6).AlignItems(ui.Center).Gap(3).Background(p.Sidebar).Children(func() {
+func (a *nativeApp) settingsLivePreview(p palette) {
+	ui.Column().Style(s.Width(150), s.Gap(6)).Children(func() {
+		ui.Column().Style(s.Radius(10), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Background(p.T.Background), s.Overflow(s.ClipY)).Children(func() {
+			ui.Row().Style(s.Height(16), s.Padding(0, 6), s.Align(s.Center), s.Gap(3), s.Background(p.Sidebar)).Children(func() {
 				for i := 0; i < 3; i++ {
-					ui.Box(c).Width(4).Height(4).Radius(2).Background(p.T.TextMuted.Alpha(0.5))
+					ui.Box().Style(s.Width(4), s.Height(4), s.Radius(2), s.Background(p.T.TextMuted.Alpha(0.5)))
 				}
 			})
-			ui.Row(c).Height(96).Children(func() {
-				ui.Column(c).Width(34).FillHeight().Background(p.Sidebar).Padding(6, 5).Gap(4).Children(func() {
+			ui.Row().Style(s.Height(96)).Children(func() {
+				ui.Column().Style(s.Width(34), s.Height(s.Fill), s.Background(p.Sidebar), s.Padding(6, 5), s.Gap(4)).Children(func() {
 					for i := 0; i < 3; i++ {
 						bg := p.Chip
 						if i == 0 {
 							bg = p.Active
 						}
-						ui.Box(c).Height(5).Radius(2).Background(bg)
+						ui.Box().Style(s.Height(5), s.Radius(2), s.Background(bg))
 					}
 				})
-				ui.Column(c).Grow(1).FillHeight().Padding(6).Gap(5).Children(func() {
-					ui.Box(c).Height(14).Radius(6).Background(p.Bubble)
-					ui.Box(c).Height(20).Radius(6).Background(p.Active)
-					ui.Box(c).Height(12).Radius(6).Background(p.Composer).Border(1, p.T.Border)
+				ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(6), s.Gap(5)).Children(func() {
+					ui.Box().Style(s.Height(14), s.Radius(6), s.Background(p.Bubble))
+					ui.Box().Style(s.Height(20), s.Radius(6), s.Background(p.Active))
+					ui.Box().Style(s.Height(12), s.Radius(6), s.Background(p.Composer), s.BorderWidth(1), s.BorderColor(p.T.Border))
 				})
 			})
 		})

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -9,7 +10,7 @@ import (
 // tagline, while other platforms get app-drawn window controls. A Linux window
 // is frameless, so its outer pixels resize it and the bar insets its controls
 // and drag area clear of that strip.
-func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
+func (a *nativeApp) titleBar(p palette, bar ui.TitleBar) {
 	// controlHeight is the room the drawn controls take; the bar is that plus
 	// the inset it keeps from the window's resizing edges and the rule it draws
 	// under itself, so the controls sit clear of both.
@@ -29,30 +30,28 @@ func (a *nativeApp) titleBar(c *ui.Context, p palette, bar ui.TitleBar) {
 	case nativeIsLinux:
 		top, right = nativeResizeInset, nativeResizeInset
 	}
-	ui.Row(c).Height(nativeTitleBarChromeHeight(bar)).Padding(top, right, 0, left).AlignItems(ui.Center).Gap(8).
-		Background(p.Sidebar).BorderWidth(0, 0, nativeTitleBarBorder, 0).BorderColor(p.T.Border).
+	ui.Row().Style(s.Height(nativeTitleBarChromeHeight(bar)), s.Padding(top, right, 0, left), s.Align(s.Center), s.Gap(8), s.Background(p.Sidebar), s.BorderColor(p.T.Border), s.BorderWidth(0, 0, nativeTitleBarBorder, 0)).
 		DragWindow().Children(func() {
-		mothxLogoView(c, 20)
-		ui.Text(c, "MothX").FontSize(12.5).FontWeight(600).TextColor(p.T.Text)
-		ui.Box(c).Padding(1, 6).Radius(6).Background(p.Hover).Children(func() {
-			ui.Text(c, "v"+a.version()).FontSize(10).TextColor(p.T.TextMuted)
+		mothxLogoView(20)
+		ui.Text("MothX").Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.T.Text))
+		ui.Box().Style(s.Padding(1, 6), s.Radius(6), s.Background(p.Hover)).Children(func() {
+			ui.Text("v"+a.version()).Style(s.FontSize(10), s.TextColor(p.T.TextMuted))
 		})
-		ui.Spacer(c)
-		iconButton(c, p, iconPanelRight, "任务监控", 14, func() { a.toggleTaskMonitor() })
+		ui.Spacer()
+		iconButton(p, iconPanelRight, "任务监控", 14, func() { a.toggleTaskMonitor() })
 		if nativeIsMac {
-			ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-				Justify(ui.Center).AlignItems(ui.Center).
+			ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Justify(s.Center), s.Align(s.Center)).
 				HitTest(func(x, y float32, r ui.Rect) bool { return false }).Children(func() {
-				ui.Text(c, "Make OSCHINA Tokens Harness eXecution").
-					FontSize(12).LetterSpacing(0.2).TextColor(p.T.TextMuted).SingleLine()
+				ui.Text("Make OSCHINA Tokens Harness eXecution").
+					Style(s.FontSize(12), s.LetterSpacing(0.2), s.TextColor(p.T.TextMuted), s.SingleLine(true))
 			})
 			return
 		}
-		ui.Row(c).Height(controlHeight).Gap(0).AlignItems(ui.Center).Children(func() {
-			a.windowControlButton(c, p, "titlebar-minimize", iconMinimize, "最小化", controlHeight, false, a.minimizeWindow)
+		ui.Row().Style(s.Height(controlHeight), s.Gap(0), s.Align(s.Center)).Children(func() {
+			a.windowControlButton(p, "titlebar-minimize", iconMinimize, "最小化", controlHeight, false, a.minimizeWindow)
 			maxIcon, maxLabel := maximizeControl(a.windowMaximized())
-			a.windowControlButton(c, p, "titlebar-maximize", maxIcon, maxLabel, controlHeight, false, a.toggleMaximizeWindow)
-			a.windowControlButton(c, p, "titlebar-close", iconX, "关闭窗口", controlHeight, true, a.closeWindow)
+			a.windowControlButton(p, "titlebar-maximize", maxIcon, maxLabel, controlHeight, false, a.toggleMaximizeWindow)
+			a.windowControlButton(p, "titlebar-close", iconX, "关闭窗口", controlHeight, true, a.closeWindow)
 		})
 	})
 }
@@ -76,30 +75,32 @@ func nativeTitleBarChromeHeight(bar ui.TitleBar) float32 {
 	return controlHeight + inset + nativeTitleBarBorder
 }
 
-func (a *nativeApp) windowControlButton(c *ui.Context, p palette, key string, icon *ui.SVG, label string, height float32, danger bool, action func()) {
-	b := ui.ButtonBase(c.Key(key)).Width(46).Height(height).Justify(ui.Center).AlignItems(ui.Center)
-	hovered := b.Hovered()
-	if hovered {
-		if danger {
-			b.Background(ui.Hex("#e81123"))
-		} else {
-			b.Background(p.Hover)
-		}
+func (a *nativeApp) windowControlButton(p palette, key string, icon *ui.SVG, label string, height float32, danger bool, action func()) {
+	hover := s.Background(p.Hover)
+	if danger {
+		hover = s.Background(s.Hex("#e81123"))
 	}
+	b := ui.ButtonBase().Key(key).Style(s.Width(46), s.Height(height), s.Justify(s.Center), s.Align(s.Center), s.Hover(hover))
+	hovered := ui.NewSignal(false)
+	b.OnHover(hovered.Set)
 	b.Children(func() {
-		color := p.T.TextMuted
-		if hovered {
-			color = p.T.Text
-			if danger {
-				color = ui.Hex("#ffffff")
+		ui.Icon(icon).Style(s.FontSize(13), s.Dynamic(func() s.Attr {
+			color := p.T.TextMuted
+			if hovered.Get() {
+				color = p.T.Text
+				if danger {
+					color = s.Hex("#ffffff")
+				}
 			}
-		}
-		ui.Icon(c, icon).FontSize(13).TextColor(color)
+			return s.TextColor(color)
+		}))
 	})
 	b.Label(T(label)).Tooltip(T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-	}
+
+		a.repaint()
+	})
 }
 
 func (a *nativeApp) minimizeWindow() {

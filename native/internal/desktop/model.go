@@ -206,7 +206,7 @@ func (a *nativeApp) resetTranscript() {
 	a.planOpen = false
 	a.awaitingUserEcho = false
 	a.localUserMessageID = ""
-	a.list = ui.ListState{}
+	a.list = nil
 	a.transcriptNextCursor = ""
 	a.transcriptLoading = false
 	a.transcriptLoadingSession = ""

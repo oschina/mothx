@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -10,18 +11,15 @@ import (
 // projection of an ACP capability and reuses the canonical mutation path; the
 // menu never keeps its own session or project state.
 
-func (a *nativeApp) sessionMenu(c *ui.Context, p palette, session listedSession, scope string) {
+func (a *nativeApp) sessionMenu(p palette, session listedSession, scope string) {
 	if session.SessionID == "" {
 		return
 	}
 	key := "session-menu:" + scope + ":" + session.SessionID
-	b := ui.ButtonBase(c.Key(key)).Size(22, 22).Radius(6).
-		Justify(ui.Center).AlignItems(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+	b := ui.ButtonBase().Key(key).Style(s.Width(22), s.Height(22), s.Radius(6), s.Justify(s.Center), s.Align(s.Center))
+	b.Style(s.Hover(s.Background(p.Hover)))
 	b.Children(func() {
-		ui.Icon(c, iconMore).FontSize(14).TextColor(p.T.TextMuted)
+		ui.Icon(iconMore).Style(s.FontSize(14), s.TextColor(p.T.TextMuted))
 	})
 	label := "会话操作"
 	if scope == "header" {
@@ -30,12 +28,12 @@ func (a *nativeApp) sessionMenu(c *ui.Context, p palette, session listedSession,
 	b.Label(T(label)).Tooltip(T(label))
 	b.PopoverMenuButton(func(m *ui.Menu) {
 		a.buildSessionMenu(m, session)
-	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanel(c)})
+	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanelAttr()})
 }
 
 func (a *nativeApp) buildSessionMenu(m *ui.Menu, session listedSession) {
 	prefix := "session:" + session.SessionID + ":"
-	m.MaxWidth(280)
+	m.Style(s.MaxWidth(280))
 	metaCapable := a.historySessionMetaCapable()
 	if metaCapable {
 		pinned := session.Meta.Pinned
@@ -43,27 +41,37 @@ func (a *nativeApp) buildSessionMenu(m *ui.Menu, session listedSession) {
 		if pinned {
 			label = "取消置顶"
 		}
-		if m.Item(T(label)).ID(prefix + "pin").Chosen() {
+		m.Item(T(label)).ID(prefix + "pin").OnClick(func() {
 			a.toggleHistoryPin(session)
-		}
+
+			a.repaint()
+		})
 	}
-	if m.Item(T("重命名…")).ID(prefix + "rename").Chosen() {
+	m.Item(T("重命名…")).ID(prefix + "rename").OnClick(func() {
 		a.openHistoryDialog(historyDialogRename, session.SessionID)
-	}
+
+		a.repaint()
+	})
 	if a.sessionRunActive(session) {
-		if m.Item(T("停止运行")).ID(prefix + "cancel").Chosen() {
+		m.Item(T("停止运行")).ID(prefix + "cancel").OnClick(func() {
 			a.cancelSessionRun(session.SessionID)
-		}
+
+			a.repaint()
+		})
 	}
 
 	if session.SessionID == a.currentSession && len(a.messages) > 0 {
 		m.Separator()
-		if m.Item(T("复制完整转录")).ID(prefix + "copy-transcript").Chosen() {
+		m.Item(T("复制完整转录")).ID(prefix + "copy-transcript").OnClick(func() {
 			a.copyTranscript()
-		}
-		if m.Item(T("导出转录…")).ID(prefix + "export-transcript").Chosen() {
+
+			a.repaint()
+		})
+		m.Item(T("导出转录…")).ID(prefix + "export-transcript").OnClick(func() {
 			a.exportTranscript()
-		}
+
+			a.repaint()
+		})
 	}
 
 	if a.historyProjectsCapable() && metaCapable {
@@ -76,77 +84,95 @@ func (a *nativeApp) buildSessionMenu(m *ui.Menu, session listedSession) {
 			for _, project := range a.projects {
 				project := project
 				item := sub.Item(project.Name).ID(prefix + "project:" + project.ID).Radio(project.ID == projectID)
-				if item.Chosen() {
+				item.OnClick(func() {
 					a.runHistoryProjectAssignment(session, project.ID)
-				}
+
+					a.repaint()
+				})
 			}
 			if projectID != "" {
 				sub.Separator()
-				if sub.Item(T("移出项目")).ID(prefix + "project:remove").Chosen() {
+				sub.Item(T("移出项目")).ID(prefix + "project:remove").OnClick(func() {
 					a.runHistoryProjectAssignment(session, "")
-				}
+
+					a.repaint()
+				})
 			}
 		})
-		if m.Item(T("新建项目并移动…")).ID(prefix + "project:create").Chosen() {
+		m.Item(T("新建项目并移动…")).ID(prefix + "project:create").OnClick(func() {
 			a.openProjectDialogForSession(projectDialogCreate, "", session.SessionID)
-		}
+
+			a.repaint()
+		})
 	}
 
 	m.Separator()
 	busy := a.sessionRunActive(session)
 	if a.historyWorkDirCapable() {
 		item := m.Item(T("设置工作目录…")).ID(prefix + "workdir").Disabled(busy)
-		if item.Chosen() && !busy {
-			a.chooseHistoryWorkDir(session)
-		}
+		item.OnClick(func() {
+			if !busy {
+				a.chooseHistoryWorkDir(session)
+			}
+			a.repaint()
+		})
 	}
 	if a.historyForkCapable() {
 		item := m.Item(T("Fork 会话")).ID(prefix + "fork").Disabled(busy)
-		if item.Chosen() && !busy {
-			a.forkHistorySession(session)
-		}
+		item.OnClick(func() {
+			if !busy {
+				a.forkHistorySession(session)
+			}
+			a.repaint()
+		})
 	}
 
 	m.Separator()
 	item := m.Item(T("删除会话…")).ID(prefix + "delete").Danger()
 	if busy {
 		item.Disabled(true)
-	} else if item.Chosen() {
-		a.openHistoryDialog(historyDialogDelete, session.SessionID)
+	} else {
+		item.OnClick(func() {
+			a.openHistoryDialog(historyDialogDelete, session.SessionID)
+			a.repaint()
+		})
 	}
 }
 
 // projectMenu is the compact project-row action menu. Creating a project is
 // also available from the section header.
-func (a *nativeApp) projectMenu(c *ui.Context, p palette, project projectView, scope string) {
-	b := ui.ButtonBase(c.Key("project-menu:"+scope+":"+project.ID)).Size(22, 22).Radius(6).
-		Justify(ui.Center).AlignItems(ui.Center)
-	if b.Hovered() {
-		b.Background(p.Hover)
-	}
+func (a *nativeApp) projectMenu(p palette, project projectView, scope string) {
+	b := ui.ButtonBase().Key("project-menu:"+scope+":"+project.ID).Style(s.Width(22), s.Height(22), s.Radius(6), s.Justify(s.Center), s.Align(s.Center))
+	b.Style(s.Hover(s.Background(p.Hover)))
 	b.Children(func() {
-		ui.Icon(c, iconMore).FontSize(14).TextColor(p.T.TextMuted)
+		ui.Icon(iconMore).Style(s.FontSize(14), s.TextColor(p.T.TextMuted))
 	})
 	b.Label(T("项目操作")).Tooltip(T("项目操作"))
 	b.PopoverMenuButton(func(m *ui.Menu) {
-		m.MaxWidth(220)
-		if m.Item(T("新建项目…")).ID("project:" + scope + ":" + project.ID + ":create").Chosen() {
+		m.Style(s.MaxWidth(220))
+		m.Item(T("新建项目…")).ID("project:" + scope + ":" + project.ID + ":create").OnClick(func() {
 			a.openProjectDialog(projectDialogCreate, "")
-		}
-		if m.Item(T("重命名项目…")).ID("project:" + scope + ":" + project.ID + ":rename").Chosen() {
+
+			a.repaint()
+		})
+		m.Item(T("重命名项目…")).ID("project:" + scope + ":" + project.ID + ":rename").OnClick(func() {
 			a.openProjectDialog(projectDialogRename, project.ID)
-		}
+
+			a.repaint()
+		})
 		m.Separator()
-		if m.Item(T("删除项目…")).ID("project:" + scope + ":" + project.ID + ":delete").Danger().Chosen() {
+		m.Item(T("删除项目…")).ID("project:" + scope + ":" + project.ID + ":delete").Danger().OnClick(func() {
 			a.openProjectDialog(projectDialogDelete, project.ID)
-		}
-	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanel(c)})
+
+			a.repaint()
+		})
+	}, ui.PopoverMenuButtonOptions{Panel: kit.MenuPanelAttr()})
 }
 
 // sessionStatusDot draws the same per-session run vocabulary Desktop uses.
 // The canonical lastRun projection decides the color; the client never turns a
 // missing projection into a running state.
-func sessionStatusDot(c *ui.Context, p palette, kind string) {
+func sessionStatusDot(p palette, kind string) {
 	color := p.T.TextMuted
 	switch kind {
 	case "working", "planning":
@@ -160,5 +186,5 @@ func sessionStatusDot(c *ui.Context, p palette, kind string) {
 	case "cancelled":
 		color = p.T.TextMuted
 	}
-	ui.Box(c).Size(6, 6).Radius(3).Background(color)
+	ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(color))
 }

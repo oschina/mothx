@@ -51,7 +51,7 @@ type sessionSnapshot struct {
 	Mode           string
 	AvailableModes []sessionMode
 	Commands       []command
-	List           ui.ListState
+	List           *ui.ListElement[*chatMessage, string]
 }
 
 func (a *nativeApp) snapshotSession() sessionSnapshot {
@@ -172,7 +172,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.mode = ""
 	a.availableModes = nil
 	a.commands = nil
-	a.list = ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
+	a.list = nil
 }
 
 // saveActiveSession stores the visible task before switching away. A draft
@@ -191,7 +191,7 @@ func (a *nativeApp) selectSessionState(id string) {
 	a.saveActiveSession()
 	if state, ok := a.sessionStates[id]; ok {
 		a.restoreSession(state)
-		a.list = ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth}
+		a.list = nil
 		return
 	}
 	a.clearSessionState(id)

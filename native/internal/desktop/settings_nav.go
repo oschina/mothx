@@ -1,11 +1,13 @@
 package desktop
 
 import (
+	"github.com/oschina/mothx/native/internal/kit"
 	"os"
 	"strings"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -467,50 +469,47 @@ func (a *nativeApp) retryLoadSettings() {
 // settingsPage renders the full Settings View inside the native content area.
 // The primary chat sidebar stays visible so the user can return to chats from
 // there; an explicit back control is also provided in the page header.
-func (a *nativeApp) settingsPage(c *ui.Context, p palette) {
+func (a *nativeApp) settingsPage(p palette) {
 	right := float32(12)
 	left := float32(18)
-	ui.Column(c).Fill().Background(p.T.Background).Children(func() {
-		a.settingsPageHeader(c, p, left, right)
-		ui.Row(c).Grow(1).Children(func() {
-			a.settingsCategoryRail(c, p)
-			a.settingsSectionRail(c, p)
-			a.settingsDetailPane(c, p)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.T.Background)).Children(func() {
+		a.settingsPageHeader(p, left, right)
+		ui.Row().Style(style.Grow(1)).Children(func() {
+			a.settingsCategoryRail(p)
+			a.settingsSectionRail(p)
+			a.settingsDetailPane(p)
 		})
 	})
 }
 
-func (a *nativeApp) settingsPageHeader(c *ui.Context, p palette, left, right float32) {
-	ui.Row(c).Height(52).Padding(0, right, 0, left).AlignItems(ui.Center).Gap(10).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.T.Border).Background(p.T.Background).Children(func() {
-		btn := ui.ButtonBase(c.Key("settings-back")).Height(30).Padding(6, 10).Radius(8).Gap(6).
-			AlignItems(ui.Center).Background(p.Chip).Border(1, p.T.Border)
-		if btn.Hovered() {
-			btn.Background(p.Hover)
-		}
+func (a *nativeApp) settingsPageHeader(p palette, left, right float32) {
+	ui.Row().Style(style.Height(52), style.Padding(0, right, 0, left), style.Align(style.Center), style.Gap(10), style.BorderColor(p.T.Border), style.Background(p.T.Background), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		btn := ui.ButtonBase().Key("settings-back").Style(style.Height(30), style.Padding(6, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Background(p.Chip), style.BorderWidth(1), style.BorderColor(p.T.Border))
+		btn.Style(style.Hover(style.Background(p.Hover)))
 		btn.Children(func() {
-			ui.Icon(c, iconArrowLeft).FontSize(14).TextColor(p.T.TextMuted)
-			ui.Text(c, T("返回对话")).FontSize(12).TextColor(p.T.Text)
+			ui.Icon(iconArrowLeft).Style(style.FontSize(14), style.TextColor(p.T.TextMuted))
+			ui.Text(T("返回对话")).Style(style.FontSize(12), style.TextColor(p.T.Text))
 		})
 		btn.Label(T("返回对话")).Tooltip(T("返回当前对话"))
-		if btn.Clicked() {
+		btn.OnClick(func() {
 			a.closeSettings()
-		}
-		ui.Icon(c, iconSettings).FontSize(16).TextColor(p.T.Accent)
-		ui.Text(c, T("应用设置")).FontSize(14).FontWeight(650).TextColor(p.T.Text).Grow(1)
+
+			a.repaint()
+		})
+		ui.Icon(iconSettings).Style(style.FontSize(16), style.TextColor(p.T.Accent))
+		ui.Text(T("应用设置")).Style(style.FontSize(14), style.FontWeight(650), style.TextColor(p.T.Text), style.Grow(1))
 	})
 }
 
-func (a *nativeApp) settingsCategoryRail(c *ui.Context, p palette) {
+func (a *nativeApp) settingsCategoryRail(p palette) {
 	a.ensureSettingsTabVisible()
 	currentCat, _ := a.settingsCategoryByID(a.settingsCategory)
-	ui.Column(c).Width(130).FillHeight().Background(p.Sidebar).
-		BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border).Padding(8, 6).Children(func() {
-		a.settingsRailHeader(c, p, "分类")
-		ui.Column(c).Gap(3).Children(func() {
+	ui.Column().Style(style.Width(130), style.Height(style.Fill), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.Padding(8, 6), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+		a.settingsRailHeader(p, "分类")
+		ui.Column().Style(style.Gap(3)).Children(func() {
 			for _, entry := range settingsCategories() {
 				entry := entry
-				a.settingsNavButton(c, p, "settings-cat:"+entry.ID, entry.Label, entry.Icon, entry.ID == currentCat.ID, func() {
+				a.settingsNavButton(p, "settings-cat:"+entry.ID, entry.Label, entry.Icon, entry.ID == currentCat.ID, func() {
 					a.setSettingsCategory(entry.ID)
 				})
 			}
@@ -518,16 +517,15 @@ func (a *nativeApp) settingsCategoryRail(c *ui.Context, p palette) {
 	})
 }
 
-func (a *nativeApp) settingsSectionRail(c *ui.Context, p palette) {
+func (a *nativeApp) settingsSectionRail(p palette) {
 	currentCat, _ := a.settingsCategoryByID(a.settingsCategory)
 	active := a.activeSettingsSection()
-	ui.Column(c).Width(150).FillHeight().Background(p.Canvas).
-		BorderWidth(0, 1, 0, 0).BorderColor(p.T.Border).Padding(8, 6).Children(func() {
-		a.settingsRailHeader(c, p, "条目")
-		ui.Column(c).Gap(3).Children(func() {
+	ui.Column().Style(style.Width(150), style.Height(style.Fill), style.Background(p.Canvas), style.BorderColor(p.T.Border), style.Padding(8, 6), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+		a.settingsRailHeader(p, "条目")
+		ui.Column().Style(style.Gap(3)).Children(func() {
 			for _, sec := range a.enabledSections(currentCat) {
 				sec := sec
-				a.settingsNavButton(c, p, "settings-sec:"+sec.ID, sec.Label, sec.Icon, sec.ID == active.ID, func() {
+				a.settingsNavButton(p, "settings-sec:"+sec.ID, sec.Label, sec.Icon, sec.ID == active.ID, func() {
 					a.setSettingsTab(sec.ID)
 				})
 			}
@@ -535,20 +533,18 @@ func (a *nativeApp) settingsSectionRail(c *ui.Context, p palette) {
 	})
 }
 
-func (a *nativeApp) settingsRailHeader(c *ui.Context, p palette, title string) {
-	ui.Text(c, T(title)).FontSize(10).FontWeight(700).LetterSpacing(0.5).
-		TextColor(p.T.TextMuted).Padding(6, 4, 8, 4)
+func (a *nativeApp) settingsRailHeader(p palette, title string) {
+	ui.Text(T(title)).Style(style.FontSize(10), style.FontWeight(700), style.LetterSpacing(0.5), style.TextColor(p.T.TextMuted), style.Padding(6, 4, 8, 4))
 }
 
-func (a *nativeApp) settingsNavButton(c *ui.Context, p palette, key, label string, icon *ui.SVG, active bool, action func()) {
+func (a *nativeApp) settingsNavButton(p palette, key, label string, icon *ui.SVG, active bool, action func()) {
 	// 扁平导航行（沿用旧版参考设计）：无边框、无卡片底、无渐变条与图标芯片；
 	// 激活态只是淡染底色 + 强调文字，悬停仅换底色，保持轻量列表质感。
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(5, 7).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Start)
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(5, 7), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
 	if active {
-		b.Background(p.Active)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(style.Background(p.Active))
+	} else {
+		b.Style(style.Hover(style.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.TextMuted
@@ -557,165 +553,169 @@ func (a *nativeApp) settingsNavButton(c *ui.Context, p palette, key, label strin
 			color = p.T.Accent
 			textColor = p.T.Accent
 		}
-		ui.Icon(c, icon).FontSize(15).TextColor(color)
-		ui.Text(c, T(label)).FontSize(11.5).TextColor(textColor).SingleLine().Grow(1)
+		ui.Icon(icon).Style(style.FontSize(15), style.TextColor(color))
+		ui.Text(T(label)).Style(style.FontSize(11.5), style.TextColor(textColor), style.SingleLine(true), style.Grow(1))
 	})
 	b.Label(T(label)).Tooltip(T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-	}
+
+		a.repaint()
+	})
 }
 
-func (a *nativeApp) settingsDetailPane(c *ui.Context, p palette) {
+func (a *nativeApp) settingsDetailPane(p palette) {
 	sec := a.activeSettingsSection()
-	ui.Column(c).Grow(1).FillHeight().Background(p.Canvas).Children(func() {
-		ui.Column(c).Padding(16, 20, 14, 20).Gap(2).MaxWidth(860).WidthPercent(96).Margin(0, ui.Auto).Children(func() {
-			ui.Text(c, T(sec.Label)).FontSize(18).FontWeight(700).TextColor(p.T.Text)
-			ui.Text(c, T(sec.Description)).FontSize(11.5).TextColor(p.T.TextMuted).LineHeight(1.45)
+	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(p.Canvas)).Children(func() {
+		ui.Column().Style(style.Padding(16, 20, 14, 20), style.Gap(2), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
+			ui.Text(T(sec.Label)).Style(style.FontSize(18), style.FontWeight(700), style.TextColor(p.T.Text))
+			ui.Text(T(sec.Description)).Style(style.FontSize(11.5), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
 		})
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(16, 20, 24, 20).Gap(18).MaxWidth(860).WidthPercent(96).Margin(0, ui.Auto).Children(func() {
+		if a.settingsScroll == nil {
+			a.settingsScroll = ui.NewScrollState()
+		}
+		ui.ScrollView().TrackScroll(a.settingsScroll).Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Padding(16, 20, 24, 20), style.Gap(18), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
 				switch sec.ID {
 				case "application":
-					a.settingsApplicationPane(c, p)
+					a.settingsApplicationPane(p)
 				case "providers":
-					a.settingsProvidersPane(c, p)
+					a.settingsProvidersPane(p)
 				case "knowledge":
-					a.settingsKnowledgePane(c, p)
+					a.settingsKnowledgePane(p)
 				case "mcp":
-					a.settingsMCPPane(c, p)
+					a.settingsMCPPane(p)
 				case "skills":
-					a.settingsSkillsPane(c, p)
+					a.settingsSkillsPane(p)
 				case "skillhub":
-					a.settingsSkillHubPane(c, p)
+					a.settingsSkillHubPane(p)
 				case "experts":
-					a.settingsExpertsPane(c, p)
+					a.settingsExpertsPane(p)
 				case "env":
-					a.settingsEnvPane(c, p)
+					a.settingsEnvPane(p)
 				case "stats":
-					a.settingsStatsPane(c, p)
+					a.settingsStatsPane(p)
 				case "memory":
-					a.settingsMemoryPane(c, p)
+					a.settingsMemoryPane(p)
 				case "cron":
-					a.settingsCronPane(c, p)
+					a.settingsCronPane(p)
 				case "channels":
-					a.settingsChannelsPane(c, p)
+					a.settingsChannelsPane(p)
 				case "serve":
-					a.settingsServePane(c, p)
+					a.settingsServePane(p)
 				case "appearance":
-					a.settingsAppearancePane(c, p)
+					a.settingsAppearancePane(p)
 				case "runtime":
-					a.settingsRuntimePane(c, p)
+					a.settingsRuntimePane(p)
 				case "about":
-					a.settingsAboutPane(c, p)
+					a.settingsAboutPane(p)
 				default:
-					a.settingsManagedPane(c, p, sec)
+					a.settingsManagedPane(p, sec)
 				}
 			})
 		})
 	})
 }
 
-func (a *nativeApp) settingsManagedPane(c *ui.Context, p palette, sec settingsSection) {
-	a.settingsCard(c, p, sec.Label, "该设置项由 ACP-backed 服务管理。", func() {
-		ui.Column(c).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, sec.Icon).FontSize(18).TextColor(p.T.Accent)
-				ui.Text(c, sec.managedServiceName()).FontSize(12).FontWeight(600).TextColor(p.T.Text)
+func (a *nativeApp) settingsManagedPane(p palette, sec settingsSection) {
+	a.settingsCard(p, sec.Label, "该设置项由 ACP-backed 服务管理。", func() {
+		ui.Column().Style(style.Gap(10)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Icon(sec.Icon).Style(style.FontSize(18), style.TextColor(p.T.Accent))
+				ui.Text(sec.managedServiceName()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.T.Text))
 			})
 			if sec.Feature != "" {
-				a.settingsRuntimeRow(c, p, "已公开的 ACP 能力", sec.Feature)
+				a.settingsRuntimeRow(p, "已公开的 ACP 能力", sec.Feature)
 			}
-			ui.Text(c, Tf("%s 面板将在后续迁移中实现。当前版本仅保持导航架构完整，不会调用该服务。", T(sec.Label))).
-				FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.45)
+			ui.Text(Tf("%s 面板将在后续迁移中实现。当前版本仅保持导航架构完整，不会调用该服务。", T(sec.Label))).
+				Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
 		})
 	})
 }
 
-func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
-	a.settingsCard(c, p, "语言", "切换 Native 界面语言；选择由 shell 保存，重启后保持。", func() {
-		groupRows(c, p, func() {
-			settingRow(c, p, iconGlobe, "界面语言", "", func() {
-				ui.Row(c).Gap(6).Children(func() {
-					a.appearanceLanguageButton(c, p, "appearance-lang-zh", "中文", "zh")
-					a.appearanceLanguageButton(c, p, "appearance-lang-en", "English", "en")
+func (a *nativeApp) settingsAppearancePane(p palette) {
+	a.settingsCard(p, "语言", "切换 Native 界面语言；选择由 shell 保存，重启后保持。", func() {
+		groupRows(p, func() {
+			settingRow(p, iconGlobe, "界面语言", "", func() {
+				ui.Row().Style(style.Gap(6)).Children(func() {
+					a.appearanceLanguageButton(p, "appearance-lang-zh", "中文", "zh")
+					a.appearanceLanguageButton(p, "appearance-lang-en", "English", "en")
 				})
 			})
 		})
 	})
-	a.settingsCard(c, p, "主题", "跟随系统或固定深色/浅色；选择会写入本机 Native 外观偏好，重启后保持。", func() {
-		groupRows(c, p, func() {
-			settingRow(c, p, iconSun, "主题模式", "", func() {
-				ui.Row(c).Gap(6).Children(func() {
-					a.appearanceThemeModeButton(c, p, "appearance-system", "跟随系统", "system")
-					a.appearanceThemeModeButton(c, p, "appearance-dark", "深色", "dark")
-					a.appearanceThemeModeButton(c, p, "appearance-light", "浅色", "light")
+	a.settingsCard(p, "主题", "跟随系统或固定深色/浅色；选择会写入本机 Native 外观偏好，重启后保持。", func() {
+		groupRows(p, func() {
+			settingRow(p, iconSun, "主题模式", "", func() {
+				ui.Row().Style(style.Gap(6)).Children(func() {
+					a.appearanceThemeModeButton(p, "appearance-system", "跟随系统", "system")
+					a.appearanceThemeModeButton(p, "appearance-dark", "深色", "dark")
+					a.appearanceThemeModeButton(p, "appearance-light", "浅色", "light")
 				})
 			})
 		})
 	})
-	a.settingsCard(c, p, "实时预览", "随选择即时更新", func() {
-		ui.Row(c).Padding(14).Gap(14).AlignItems(ui.Center).Children(func() {
-			a.settingsLivePreview(c, p)
-			ui.Column(c).Gap(3).Grow(1).Children(func() {
-				ui.Text(c, T("实时预览")).FontSize(12).FontWeight(600).TextColor(p.T.Text)
-				ui.Text(c, T("随选择即时更新")).FontSize(11).TextColor(p.T.TextMuted).LineHeight(1.5)
+	a.settingsCard(p, "实时预览", "随选择即时更新", func() {
+		ui.Row().Style(style.Padding(14), style.Gap(14), style.Align(style.Center)).Children(func() {
+			a.settingsLivePreview(p)
+			ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+				ui.Text(T("实时预览")).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.T.Text))
+				ui.Text(T("随选择即时更新")).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.5))
 			})
 		})
 	})
-	a.settingsCard(c, p, "首页 Logo", "使用自定义图片替换首页默认 MothX 标志。", func() {
+	a.settingsCard(p, "首页 Logo", "使用自定义图片替换首页默认 MothX 标志。", func() {
 		logoDesc := T("当前使用默认 MothX 标志。")
 		if a.home.logoPath != "" {
 			logoDesc = a.home.logoPath
 		}
-		groupRows(c, p,
+		groupRows(p,
 			func() {
-				settingRow(c, p, iconSpark, "显示首页 Logo", "", func() {
-					ui.Switch(c.Key("appearance-logo-visible"), &a.home.logoVisible)
+				settingRow(p, iconSpark, "显示首页 Logo", "", func() {
+					kit.BoolSwitch(&a.home.logoVisible, "").Key("appearance-logo-visible")
 				})
 			},
 			func() {
-				settingRow(c, p, iconImage, "Logo 文件", logoDesc, func() {
-					ui.Row(c).Gap(6).Children(func() {
-						pillButton(c, p, "appearance-logo-choose", "选择图片…", func() { a.chooseHomeLogo() })
+				settingRow(p, iconImage, "Logo 文件", logoDesc, func() {
+					ui.Row().Style(style.Gap(6)).Children(func() {
+						pillButton(p, "appearance-logo-choose", "选择图片…", func() { a.chooseHomeLogo() })
 						if a.home.logoPath != "" {
-							pillButton(c, p, "appearance-logo-clear", "恢复默认", func() { a.clearHomeLogo() })
+							pillButton(p, "appearance-logo-clear", "恢复默认", func() { a.clearHomeLogo() })
 						}
 					})
 				})
 			},
 		)
 	})
-	a.settingsCard(c, p, "首页背景", "背景图可作用于整个应用或仅新会话首页；作用范围与图片一起保存。", func() {
+	a.settingsCard(p, "首页背景", "背景图可作用于整个应用或仅新会话首页；作用范围与图片一起保存。", func() {
 		if a.home.backgroundImage != nil {
-			ui.Column(c).Padding(14, 14, 0, 14).Children(func() {
-				ui.Image(c, a.home.backgroundImage).Height(96).Radius(10).Fit(ui.Cover).
-					Border(1, p.T.Border)
+			ui.Column().Style(style.Padding(14, 14, 0, 14)).Children(func() {
+				ui.Image(func() ui.ImageSource { return a.home.backgroundImage }).Fit(ui.Cover).Style(style.Height(96), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.T.Border))
 			})
 		}
 		bgDesc := T("当前没有首页背景图。")
 		if a.home.backgroundPath != "" {
 			bgDesc = a.home.backgroundPath
 		}
-		groupRows(c, p,
+		groupRows(p,
 			func() {
-				settingRow(c, p, iconImage, "背景文件", bgDesc, func() {
-					ui.Row(c).Gap(6).Children(func() {
-						pillButton(c, p, "appearance-bg-choose", "选择背景…", func() { a.chooseHomeBackground() })
+				settingRow(p, iconImage, "背景文件", bgDesc, func() {
+					ui.Row().Style(style.Gap(6)).Children(func() {
+						pillButton(p, "appearance-bg-choose", "选择背景…", func() { a.chooseHomeBackground() })
 						if a.home.backgroundPath != "" {
-							pillButton(c, p, "appearance-bg-clear", "移除背景", func() { a.clearHomeBackground() })
+							pillButton(p, "appearance-bg-clear", "移除背景", func() { a.clearHomeBackground() })
 						}
 					})
 				})
 			},
 			func() {
-				settingRow(c, p, iconSliders, "作用范围", "", func() {
-					ui.Row(c).Gap(6).Wrap().Children(func() {
+				settingRow(p, iconSliders, "作用范围", "", func() {
+					ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						for _, option := range []struct{ label, value string }{
 							{"整个应用", "app"}, {"仅首页", "home"},
 						} {
 							option := option
-							a.appearanceChoiceButton(c, p, "bg-scope:"+option.value, option.label, a.home.backgroundScope == option.value, func() {
+							a.appearanceChoiceButton(p, "bg-scope:"+option.value, option.label, a.home.backgroundScope == option.value, func() {
 								a.home.backgroundScope = option.value
 								a.saveNativePreferences()
 							})
@@ -724,37 +724,40 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 				})
 			},
 			func() {
-				settingRow(c, p, iconSliders, Tf("%s %d%%", T("不透明度"), int(a.home.backgroundOpacity*100)), "", func() {
-					slider := ui.Slider(c, &a.home.backgroundOpacity, 0, 1).Width(180)
-					if slider.Changed() {
+				settingRow(p, iconSliders, Tf("%s %d%%", T("不透明度"), int(a.home.backgroundOpacity*100)), "", func() {
+					slider := kit.FloatSlider(&a.home.backgroundOpacity, 0, 1).Style(style.Width(180))
+					slider.OnChange(func() {
 						a.saveNativePreferences()
-					}
+						a.repaint()
+					})
 				})
 			},
 			func() {
-				settingRow(c, p, iconSun, Tf("%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)), "", func() {
-					slider := ui.Slider(c, &a.home.backgroundBrightness, 0, 2).Width(180)
-					if slider.Changed() {
+				settingRow(p, iconSun, Tf("%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)), "", func() {
+					slider := kit.FloatSlider(&a.home.backgroundBrightness, 0, 2).Style(style.Width(180))
+					slider.OnChange(func() {
 						a.saveNativePreferences()
-					}
+						a.repaint()
+					})
 				})
 			},
 			func() {
-				settingRow(c, p, iconCpu, Tf("%s %.1f", T("模糊"), a.home.backgroundBlur), "", func() {
-					slider := ui.Slider(c, &a.home.backgroundBlur, 0, 20).Width(180)
-					if slider.Changed() {
+				settingRow(p, iconCpu, Tf("%s %.1f", T("模糊"), a.home.backgroundBlur), "", func() {
+					slider := kit.FloatSlider(&a.home.backgroundBlur, 0, 20).Style(style.Width(180))
+					slider.OnChange(func() {
 						a.saveNativePreferences()
-					}
+						a.repaint()
+					})
 				})
 			},
 			func() {
-				settingRow(c, p, iconImage, "缩放", "", func() {
-					ui.Row(c).Gap(6).Wrap().Children(func() {
+				settingRow(p, iconImage, "缩放", "", func() {
+					ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						for _, option := range []struct{ label, value string }{
 							{"覆盖", "cover"}, {"完整显示", "contain"}, {"拉伸", "fill"}, {"原始尺寸", "scaledown"},
 						} {
 							option := option
-							a.appearanceChoiceButton(c, p, "bg-fit:"+option.value, option.label, a.home.backgroundFit == option.value, func() {
+							a.appearanceChoiceButton(p, "bg-fit:"+option.value, option.label, a.home.backgroundFit == option.value, func() {
 								a.home.backgroundFit = option.value
 								a.saveNativePreferences()
 							})
@@ -763,14 +766,14 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 				})
 			},
 			func() {
-				settingRow(c, p, iconPin, "位置", "", func() {
-					ui.Row(c).Gap(6).Wrap().Children(func() {
+				settingRow(p, iconPin, "位置", "", func() {
+					ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						for _, option := range []struct{ label, value string }{
 							{"居中", "center"}, {"顶部", "top"}, {"底部", "bottom"}, {"左侧", "left"}, {"右侧", "right"},
 							{"左上", "topleft"}, {"右上", "topright"}, {"左下", "bottomleft"}, {"右下", "bottomright"},
 						} {
 							option := option
-							a.appearanceChoiceButton(c, p, "bg-pos:"+option.value, option.label, a.home.backgroundPosition == option.value, func() {
+							a.appearanceChoiceButton(p, "bg-pos:"+option.value, option.label, a.home.backgroundPosition == option.value, func() {
 								a.home.backgroundPosition = option.value
 								a.saveNativePreferences()
 							})
@@ -779,8 +782,8 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 				})
 			},
 		)
-		ui.Row(c).Padding(12, 14).Justify(ui.End).Children(func() {
-			darkButton(c, p, "appearance-save", "保存首页外观", func() {
+		ui.Row().Style(style.Padding(12, 14), style.Justify(style.End)).Children(func() {
+			darkButton(p, "appearance-save", "保存首页外观", func() {
 				if err := a.saveNativePreferences(); err != nil {
 					return
 				}
@@ -792,66 +795,70 @@ func (a *nativeApp) settingsAppearancePane(c *ui.Context, p palette) {
 
 // appearanceChoiceButton is a compact single-select control whose click action
 // writes the underlying presentation field immediately.
-func (a *nativeApp) appearanceChoiceButton(c *ui.Context, p palette, key, label string, active bool, action func()) {
-	b := ui.ButtonBase(c.Key(key)).Height(28).Padding(0, 10).Radius(8).
-		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
+func (a *nativeApp) appearanceChoiceButton(p palette, key, label string, active bool, action func()) {
+	b := ui.ButtonBase().Key(key).Style(style.Height(28), style.Padding(0, 10), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Chip))
 	if active {
-		b.Background(p.Active)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(style.Background(p.Active))
+	} else {
+		b.Style(style.Hover(style.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.Text
 		if active {
 			color = p.T.Accent
 		}
-		ui.Text(c, T(label)).FontSize(10.5).TextColor(color)
+		ui.Text(T(label)).Style(style.FontSize(10.5), style.TextColor(color))
 	})
 	b.Label(T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		action()
-	}
+
+		a.repaint()
+	})
 }
 
-func (a *nativeApp) appearanceLanguageButton(c *ui.Context, p palette, key, label, locale string) {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
+func (a *nativeApp) appearanceLanguageButton(p palette, key, label, locale string) {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 14), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Chip))
 	if CurrentLocale() == locale {
-		b.Background(p.Active)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(style.Background(p.Active))
+	} else {
+		b.Style(style.Hover(style.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.Text
 		if CurrentLocale() == locale {
 			color = p.T.Accent
 		}
-		ui.Text(c, T(label)).FontSize(12).TextColor(color)
+		ui.Text(T(label)).Style(style.FontSize(12), style.TextColor(color))
 	})
 	b.Label(T(label)).Tooltip(T(label))
-	if b.Clicked() && CurrentLocale() != locale {
-		SetNativeLocale(locale)
-		a.saveNativePreferences()
-	}
+	b.OnClick(func() {
+		if CurrentLocale() != locale {
+			SetNativeLocale(locale)
+			a.saveNativePreferences()
+
+		}
+
+		a.repaint()
+	})
 }
 
-func (a *nativeApp) appearanceThemeModeButton(c *ui.Context, p palette, key, label, mode string) {
-	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 14).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Background(p.Chip)
+func (a *nativeApp) appearanceThemeModeButton(p palette, key, label, mode string) {
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 14), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Chip))
 	if a.themeMode == mode {
-		b.Background(p.Active)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(style.Background(p.Active))
+	} else {
+		b.Style(style.Hover(style.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.Text
 		if a.themeMode == mode {
 			color = p.T.Accent
 		}
-		ui.Text(c, T(label)).FontSize(12).TextColor(color)
+		ui.Text(T(label)).Style(style.FontSize(12), style.TextColor(color))
 	})
 	b.Label(T(label)).Tooltip(T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.themeMode = mode
 		a.themeSet = false
 		if mode == "dark" {
@@ -860,16 +867,18 @@ func (a *nativeApp) appearanceThemeModeButton(c *ui.Context, p palette, key, lab
 			a.dark = false
 		}
 		a.saveNativePreferences()
-	}
+
+		a.repaint()
+	})
 }
 
-func (a *nativeApp) settingsRuntimeRow(c *ui.Context, p palette, label, value string) {
-	ui.Column(c).Gap(2).Children(func() {
-		ui.Text(c, T(label)).FontSize(10.5).FontWeight(600).TextColor(p.T.TextMuted)
+func (a *nativeApp) settingsRuntimeRow(p palette, label, value string) {
+	ui.Column().Style(style.Gap(2)).Children(func() {
+		ui.Text(T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
 		if value != "" {
-			ui.Text(c, T(value)).FontSize(11.5).TextColor(p.T.Text).Selectable()
+			ui.Text(T(value)).Style(style.FontSize(11.5), style.TextColor(p.T.Text)).Selectable()
 		} else {
-			ui.Text(c, T("未解析")).FontSize(11.5).TextColor(p.T.TextMuted)
+			ui.Text(T("未解析")).Style(style.FontSize(11.5), style.TextColor(p.T.TextMuted))
 		}
 	})
 }

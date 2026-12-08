@@ -3,6 +3,7 @@ package desktop
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,36 +18,45 @@ func (a *nativeApp) activePlanMessage() *chatMessage {
 	return m
 }
 
-func (a *nativeApp) transcript(c *ui.Context, p palette) {
+func (a *nativeApp) transcript(p palette) {
 	// The List builds only the rows in view, so the whole canonical transcript
 	// can stay in the list: older pages stay visible after they are prepended,
 	// and a page cannot fall outside a render window and strand the user at the
 	// top of it.
-	a.list.Key = func(i int) any { return a.messages[i].ID }
-	a.list.FollowEnd = true
-	a.list.FollowAnimation = &ui.Smooth
-	ui.Column(c).Grow(1).Children(func() {
+	ui.Column().Style(s.Grow(1)).Children(func() {
 		if a.transcriptPagingEnabled() {
 			// Keep the slot while idle so a page loading or finishing at the top
 			// of the transcript does not shift the rows being read.
-			ui.Row(c).Justify(ui.Center).Height(18).Children(func() {
+			ui.Row().Style(s.Justify(s.Center), s.Height(18)).Children(func() {
 				if a.transcriptLoading {
-					ui.Text(c, T("正在加载更早消息…")).FontSize(9.5).TextColor(p.T.TextMuted)
+					ui.Text(T("正在加载更早消息…")).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
 				} else if a.transcriptOlderFailed {
 					// A failed automatic fill must not retry every frame. This
 					// explicit retry is the only way back without scrolling.
-					ui.Text(c, T("加载失败，点击重试")).FontSize(9.5).TextColor(p.T.Danger).
-						Cursor(ui.CursorPointer).OnClick(a.retryOlderTranscript)
+					ui.Text(T("加载失败，点击重试")).Style(s.FontSize(9.5), s.TextColor(p.T.Danger), s.Cursor(s.CursorPointer)).OnClick(a.retryOlderTranscript)
 				}
 			})
 		}
-		ui.List(c, &a.list, len(a.messages), func(i int) {
-			a.messageRow(c, p, a.messages[i])
-		}).Grow(1).Padding(22, 24, 10, 24).Gap(18)
+		ctx := ui.Current()
+		pending := false
+		active := true
+		ui.OnCleanup(func() { active = false })
+		a.list = ui.List(a.messages, func(m *chatMessage) string { return m.ID }, func(m *chatMessage, _ ui.ListRow) {
+			if active && !pending && a.transcriptNextCursor != "" {
+				pending = true
+				ctx.Post(func() {
+					pending = false
+					if active {
+						a.autoloadOlderTranscript()
+					}
+				})
+			}
+			a.messageRow(p, m)
+		}).FollowEnd().FollowAnimation(ui.Smooth).Style(s.Grow(1), s.Padding(22, 24, 10, 24), s.Gap(18))
 	})
 	// Reaching the top of the loaded transcript is the request for older
 	// messages; the list keeps its keyed place as the page is prepended.
-	a.autoloadOlderTranscript(c)
+	a.autoloadOlderTranscript()
 }
 
 // transcriptPlainText renders every message the shell has loaded, including

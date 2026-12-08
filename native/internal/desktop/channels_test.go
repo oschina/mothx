@@ -215,6 +215,7 @@ func TestChannelsPanelHeadlessRendersCardsAndConfiguredFlags(t *testing.T) {
 	// A typed write-only value must never be exposed as rendered text.
 	a.channels.WechatCredential = "typed-credential-value"
 	a.channels.FeishuAppSecret = "typed-app-secret-value"
+	repaintAll()
 	tt.Frame()
 	for _, secret := range []string{"typed-credential-value", "typed-app-secret-value"} {
 		if textPresent(tt, secret) {

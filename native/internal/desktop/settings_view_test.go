@@ -175,10 +175,10 @@ func TestSettingsManagedPaneNamesServiceWithoutLoading(t *testing.T) {
 	// The managed placeholder is the fallback for a capability-gated section
 	// whose panel has not been migrated yet. Every shipped section now has a
 	// real pane, so exercise the fallback directly with a synthetic section.
-	render := func(c *ui.Context) {
-		p := a.applyTheme(c)
-		ui.Column(c).Children(func() {
-			a.settingsManagedPane(c, p, settingsSection{
+	render := func() {
+		p := a.applyTheme()
+		ui.Column().Children(func() {
+			a.settingsManagedPane(p, settingsSection{
 				ID: "futurePanel", Label: "未来面板", Description: "尚未迁移的面板",
 				Icon: iconDoc, Feature: "manageFuturePanel",
 			})
@@ -237,7 +237,7 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	if !ok {
 		t.Fatalf("appearance page missing background card: %q", tt.Texts())
 	}
-	tt.Scroll(700, 500, 0, 400)
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
 	scrolled, ok := tt.Find("首页背景")
 	if !ok {
 		t.Fatalf("background card disappeared after scrolling: %q", tt.Texts())
@@ -248,6 +248,7 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 
 	// The slider reaching zero deactivates the app-wide background.
 	a.home.backgroundOpacity = 0
+	repaintAll()
 	tt.Frame()
 	after, ok := tt.Find("首页背景")
 	if !ok {
@@ -258,6 +259,7 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	}
 
 	a.home.backgroundOpacity = 0.5
+	repaintAll()
 	tt.Frame()
 	restored, ok := tt.Find("首页背景")
 	if !ok {
@@ -339,6 +341,7 @@ func TestSettingsBackRestoresChatShellAndState(t *testing.T) {
 		t.Fatalf("chat state lost: session=%q title=%q messages=%d", a.currentSession, a.currentTitle, len(a.messages))
 	}
 
+	repaintAll()
 	tt.Frame()
 	if tt.HasText("返回对话") {
 		t.Fatalf("settings header still rendered after returning: %q", tt.Texts())
@@ -403,6 +406,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsCategory = "system"
 	a.settingsTab = "runtime"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"Resolved runtime", "Resolution source", "Main-process diagnostics", "Run diagnostics"} {
 		if !textPresent(tt, want) {
@@ -410,6 +414,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 		}
 	}
 	a.settingsTab = "about"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"About & credits", "Runtime binary", "Platform"} {
 		if !textPresent(tt, want) {
@@ -420,6 +425,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	// they must stay translated on every page, not only in the initial shell.
 	a.settingsCategory = "agent"
 	a.settingsTab = "application"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"Agent", "Application", "Provider", "Knowledge bases", "Skills", "SkillHub", "Expert teams"} {
 		if !textPresent(tt, want) {
@@ -428,6 +434,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsCategory = "integrations"
 	a.settingsTab = "channels"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"Integrations", "Channels", "MCP", "Memory", "Channel artifacts", "Save artifact settings"} {
 		if !textPresent(tt, want) {
@@ -436,6 +443,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsCategory = "automation"
 	a.settingsTab = "cron"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"Automation", "Scheduled tasks"} {
 		if !textPresent(tt, want) {
@@ -444,6 +452,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	}
 	a.settingsCategory = "system"
 	a.settingsTab = "stats"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"System", "Services", "Runtime", "Statistics", "About", "Usage statistics"} {
 		if !textPresent(tt, want) {
@@ -451,6 +460,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 		}
 	}
 	a.settingsTab = "runtime"
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"Restart connection", "Connection"} {
 		if !textPresent(tt, want) {

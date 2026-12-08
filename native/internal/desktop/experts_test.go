@@ -508,6 +508,7 @@ func TestExpertsPanelHeadlessRendersScopesCatalogAndEditor(t *testing.T) {
 	}
 
 	a.startNewExpert()
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{
 		"新团队", "团队类型", "团队标识（Name）", "显示名称（中文）", "成员", "Agent 源文件",
@@ -545,6 +546,7 @@ func TestExpertsPanelHeadlessLoadingErrorAndProjectScope(t *testing.T) {
 	a.experts.Loading = false
 	a.experts.Err = "读取团队目录失败：boom"
 	a.experts.Loaded = false
+	repaintAll()
 	tt.Frame()
 	for _, want := range []string{"团队管理不可用", "读取团队目录失败：boom", "重试"} {
 		if !textPresent(tt, want) {
@@ -570,6 +572,7 @@ func TestExpertsNewUIOverviewAndScopeSwitch(t *testing.T) {
 		}
 	}
 	a.experts.SetScope(a, expertScopeProject)
+	repaintAll()
 	tt.Frame()
 	if a.experts.Scope != expertScopeProject {
 		t.Fatalf("scope did not switch to project: %s", a.experts.Scope)
@@ -588,9 +591,9 @@ func TestExpertsNewUIEnglishHasNoChinese(t *testing.T) {
 	}
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func(c *ui.Context) {
-		p := a.applyTheme(c)
-		a.experts.View(a, c, p)
+	tt := ui.NewTester(func() {
+		p := a.applyTheme()
+		a.experts.View(a, p)
 	}, 1180, 900)
 	assertNoChineseUI(t, "experts new UI", tt.Texts())
 }

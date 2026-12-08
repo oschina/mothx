@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/oschina/mothx/native/internal/feature/skillhub"
 )
 
@@ -117,14 +115,14 @@ func (a *nativeApp) requestUninstallSkillHub(market, id, scope, name string) {
 	a.skillhub.RequestUninstall(a, market, id, scope, name)
 }
 func (a *nativeApp) confirmUninstallSkillHub() { a.skillhub.ConfirmUninstall(a) }
-func (a *nativeApp) skillHubCatalogErrorCard(c *ui.Context, p palette, message string) {
-	a.skillhub.CatalogErrorCard(a, c, p, message)
+func (a *nativeApp) skillHubCatalogErrorCard(p palette, message string) {
+	a.skillhub.CatalogErrorCard(a, p, message)
 }
-func (a *nativeApp) skillHubStatusBanner(c *ui.Context, p palette, status string, isError, busy bool) {
-	a.skillhub.StatusBanner(c, p, status, isError, busy)
+func (a *nativeApp) skillHubStatusBanner(p palette, status string, isError, busy bool) {
+	a.skillhub.StatusBanner(p, status, isError, busy)
 }
-func (a *nativeApp) skillHubCategoryRow(c *ui.Context, p palette) { a.skillhub.CategoryRow(a, c, p) }
-func (a *nativeApp) skillHubSortRow(c *ui.Context, p palette)     { a.skillhub.SortRow(a, c, p) }
+func (a *nativeApp) skillHubCategoryRow(p palette) { a.skillhub.CategoryRow(a, p) }
+func (a *nativeApp) skillHubSortRow(p palette)     { a.skillhub.SortRow(a, p) }
 
-func (a *nativeApp) settingsSkillHubPane(c *ui.Context, p palette)    { a.skillhub.View(a, c, p) }
-func (a *nativeApp) settingsSkillHubDialogs(c *ui.Context, p palette) { a.skillhub.Dialogs(a, c, p) }
+func (a *nativeApp) settingsSkillHubPane(p palette)    { a.skillhub.View(a, p) }
+func (a *nativeApp) settingsSkillHubDialogs(p palette) { a.skillhub.Dialogs(a, p) }

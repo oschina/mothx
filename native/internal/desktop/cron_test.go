@@ -270,6 +270,7 @@ func TestCronEditorDialogRendersAndPrefills(t *testing.T) {
 	if !a.cron.EditorOpen || a.cron.EditingID != "" {
 		t.Fatalf("new task button did not open an empty editor: %+v", a.cron)
 	}
+	repaintAll()
 	tt.Frame()
 	for _, text := range []string{
 		"新建定时任务", "名称", "Cron 表达式", "模式", "启用任务", "任务提示词",
@@ -282,6 +283,7 @@ func TestCronEditorDialogRendersAndPrefills(t *testing.T) {
 
 	a.closeCronEditor()
 	a.openCronEditDraft(0)
+	repaintAll()
 	tt.Frame()
 	if !textPresent(tt, "编辑定时任务") {
 		t.Fatalf("edit dialog missing title: %q", tt.Texts())

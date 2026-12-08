@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
@@ -262,16 +263,18 @@ func (a *nativeApp) modeLabel() string {
 	return current
 }
 
-func (a *nativeApp) modelMenu(c *ui.Context, p palette) {
+func (a *nativeApp) modelMenu(p palette) {
 	label := a.modelDisplay()
-	btn := ui.PopoverMenuButton(c.Key("model-menu"), label, func(m *ui.Menu) {
+	btn := ui.PopoverMenuButton(label, func(m *ui.Menu) {
 		model := a.currentModelOption()
 		provider := a.configOptionByID("provider")
 		added := false
 		if a.featureEnabled("manageProviders") {
-			if m.Item(T("搜索模型与供应商…")).ID("model:search").Chosen() {
+			m.Item(T("搜索模型与供应商…")).ID("model:search").OnClick(func() {
 				a.openModelPicker()
-			}
+
+				a.repaint()
+			})
 			m.Separator()
 		}
 		if provider != nil && len(provider.Options) > 1 {
@@ -282,10 +285,12 @@ func (a *nativeApp) modelMenu(c *ui.Context, p palette) {
 			m.Submenu(Tf("供应商：%s", providerName), func(sub *ui.Menu) {
 				for _, choice := range a.visibleProviderChoices(*provider) {
 					choice := choice
-					if sub.Item(choice.Name).ID("provider:" + choice.Value).
-						Radio(choice.Value == provider.CurrentValue).Chosen() {
+					sub.Item(choice.Name).ID("provider:" + choice.Value).
+						Radio(choice.Value == provider.CurrentValue).OnClick(func() {
 						a.setConfigOption("provider", choice.Value)
-					}
+
+						a.repaint()
+					})
 				}
 			})
 			m.Separator()
@@ -294,9 +299,11 @@ func (a *nativeApp) modelMenu(c *ui.Context, p palette) {
 		if model != nil && len(model.Options) > 0 {
 			for _, opt := range model.Options {
 				opt := opt
-				if m.Item(opt.Name).Checked(model.CurrentValue == opt.Value).Chosen() {
+				m.Item(opt.Name).Checked(model.CurrentValue == opt.Value).OnClick(func() {
 					a.setConfigOption("model", opt.Value)
-				}
+
+					a.repaint()
+				})
 			}
 			added = true
 		}
@@ -306,34 +313,40 @@ func (a *nativeApp) modelMenu(c *ui.Context, p palette) {
 			}
 			for _, opt := range thinking.Options {
 				opt := opt
-				if m.Item(Tf("思考：%s", opt.Name)).Checked(thinking.CurrentValue == opt.Value).Chosen() {
+				m.Item(Tf("思考：%s", opt.Name)).Checked(thinking.CurrentValue == opt.Value).OnClick(func() {
 					a.setConfigOption(thinking.ID, opt.Value)
-				}
+
+					a.repaint()
+				})
 			}
 			added = true
 		}
 		if !added {
 			m.Item(T("使用默认模型")).Disabled(true)
 		}
-	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions()...).Key("model-menu").
+		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换供应商、模型与思考级别"))
 }
 
-func (a *nativeApp) modeMenu(c *ui.Context, p palette) {
-	btn := ui.PopoverMenuButton(c.Key("mode-menu"), a.modeLabel(), func(m *ui.Menu) {
+func (a *nativeApp) modeMenu(p palette) {
+	btn := ui.PopoverMenuButton(a.modeLabel(), func(m *ui.Menu) {
 		current := a.currentModeValue()
 		for _, choice := range a.modeChoices() {
 			choice := choice
 			item := m.Item(choice.Name).ID("mode:" + choice.Value).Radio(choice.Value == current)
-			if item.Chosen() {
+			item.OnClick(func() {
 				a.setConfigOption("mode", choice.Value)
-			}
+
+				a.repaint()
+			})
 		}
-	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions()...).Key("mode-menu").
+		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换 Agent / Plan / Yolo / OS 模式"))
 }
 
-func (a *nativeApp) expertMenu(c *ui.Context, p palette) {
+func (a *nativeApp) expertMenu(p palette) {
 	option := a.configOptionByID("expert")
 	if option == nil || len(option.Options) == 0 {
 		return
@@ -345,11 +358,13 @@ func (a *nativeApp) expertMenu(c *ui.Context, p palette) {
 			break
 		}
 	}
-	btn := ui.PopoverMenuButton(c.Key("expert-menu"), label, func(m *ui.Menu) {
-		m.MaxWidth(300)
-		if m.Item(T("无主角团")).ID("expert:none").Radio(option.CurrentValue == "").Chosen() {
+	btn := ui.PopoverMenuButton(label, func(m *ui.Menu) {
+		m.Style(s.MaxWidth(300))
+		m.Item(T("无主角团")).ID("expert:none").Radio(option.CurrentValue == "").OnClick(func() {
 			a.chooseSessionExpert("")
-		}
+
+			a.repaint()
+		})
 		m.Separator()
 		for _, choice := range option.Options {
 			choice := choice
@@ -357,11 +372,14 @@ func (a *nativeApp) expertMenu(c *ui.Context, p palette) {
 			if description := localizedChoiceDescription(choice); description != "" {
 				item.Subtitle(description)
 			}
-			if item.Chosen() {
+			item.OnClick(func() {
 				a.chooseSessionExpert(choice.Value)
-			}
+
+				a.repaint()
+			})
 		}
-	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions()...).Key("expert-menu").
+		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("选择当前会话的主角团"))
 }
 
@@ -429,11 +447,10 @@ func (a *nativeApp) forkSessionWithExpert(session listedSession, expertID string
 // single capability) would otherwise be placed below the anchor, behind the
 // composer hint/status bar and effectively invisible. Every composer menu
 // shares the floating-surface backdrop filter and popup motion.
-func composerMenuOptions(c *ui.Context) []ui.PopoverMenuButtonOptions {
+func composerMenuOptions() []ui.PopoverMenuButtonOptions {
 	return []ui.PopoverMenuButtonOptions{{
-		At:    ui.AnchorTopEnd,
-		Self:  ui.AnchorBottomEnd,
-		Panel: kit.MenuPanel(c),
+		Placement: ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 4},
+		Panel:     kit.PopupTransition(),
 	}}
 }
 
@@ -470,7 +487,7 @@ func localizedChoiceDescription(choice configChoice) string {
 	return description
 }
 
-func (a *nativeApp) capabilitiesMenu(c *ui.Context, p palette) {
+func (a *nativeApp) capabilitiesMenu(p palette) {
 	type capability struct {
 		id   string
 		name string
@@ -488,7 +505,7 @@ func (a *nativeApp) capabilitiesMenu(c *ui.Context, p palette) {
 	if len(available) == 0 {
 		return
 	}
-	btn := ui.PopoverMenuButton(c.Key("capabilities-menu"), T("能力"), func(m *ui.Menu) {
+	btn := ui.PopoverMenuButton(T("能力"), func(m *ui.Menu) {
 		for _, candidate := range available {
 			option := a.configOptionByID(candidate.id)
 			on := option != nil && option.CurrentValue == "true"
@@ -496,29 +513,36 @@ func (a *nativeApp) capabilitiesMenu(c *ui.Context, p palette) {
 			if option != nil && option.Name != "" {
 				name = T(option.Name)
 			}
-			if m.Item(name).ID("capability:" + candidate.id).Checked(on).Chosen() {
+			m.Item(name).ID("capability:" + candidate.id).Checked(on).OnClick(func() {
 				next := "true"
 				if on {
 					next = "false"
 				}
 				a.setConfigOption(candidate.id, next)
-			}
+
+				a.repaint()
+			})
 		}
-	}, composerMenuOptions(c)...).FontSize(10.5).TextColor(p.T.TextMuted).Padding(4, 6).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions()...).Key("capabilities-menu").
+		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换沙箱、浏览器与 Web 搜索能力"))
 }
 
 // attachmentMenu keeps file intake and slash-command insertion in one compact
 // menu instead of adding another toolbar button.
-func (a *nativeApp) attachmentMenu(c *ui.Context, p palette) {
-	btn := ui.PopoverMenuButton(c.Key("composer-add"), "+", func(m *ui.Menu) {
-		m.MaxWidth(340)
-		if m.Item(T("附加文件…")).ID("attach:files").Chosen() {
+func (a *nativeApp) attachmentMenu(p palette) {
+	btn := ui.PopoverMenuButton("+", func(m *ui.Menu) {
+		m.Style(s.MaxWidth(340))
+		m.Item(T("附加文件…")).ID("attach:files").OnClick(func() {
 			a.attachFiles()
-		}
-		if m.Item(T("粘贴剪贴板图片")).ID("attach:clipboard").Chosen() {
+
+			a.repaint()
+		})
+		m.Item(T("粘贴剪贴板图片")).ID("attach:clipboard").OnClick(func() {
 			a.attachClipboardImage()
-		}
+
+			a.repaint()
+		})
 		if len(a.commands) == 0 {
 			return
 		}
@@ -533,11 +557,14 @@ func (a *nativeApp) attachmentMenu(c *ui.Context, p palette) {
 			if command.Description != "" {
 				item.Subtitle(command.Description)
 			}
-			if item.Chosen() {
+			item.OnClick(func() {
 				a.insertComposerText("/" + name + " ")
-			}
+
+				a.repaint()
+			})
 		}
-	}, composerMenuOptions(c)...).FontSize(13).TextColor(p.T.TextMuted).Padding(4, 7).Radius(7).Disabled(a.running || a.creatingSession)
+	}, composerMenuOptions()...).Key("composer-add").
+		Style(s.FontSize(13), s.TextColor(p.T.TextMuted), s.Padding(4, 7), s.Radius(7)).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("附加文件或插入技能命令"))
 }
 
@@ -822,101 +849,103 @@ func (a *nativeApp) selectModelFromPicker(provider, model string) {
 	}()
 }
 
-func (a *nativeApp) modelPickerDialog(c *ui.Context, p palette) {
+func (a *nativeApp) modelPickerDialog(p palette) {
 	if !a.modelPickerOpen {
 		return
 	}
-	dialog := kit.Dialog(c, "model-picker", &a.modelPickerOpen, func(backdrop, dialog ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.55))
-		dialog.Width(640).MaxWidthPercent(94).MaxHeightPercent(86).Padding(14).Radius(14).
-			Background(p.T.Background).Border(1, p.T.Border).Gap(10)
+	kit.Dialog("model-picker", &a.modelPickerOpen, func() { a.modelPickerOpen = false }, func(backdrop, dialog ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.55)))
+		dialog.Style(s.Width(640), s.MaxWidth(s.Percent(94)), s.MaxHeight(s.Percent(86)), s.Padding(14), s.Radius(14), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border), s.Gap(10))
 		dialog.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, iconCpu).FontSize(15).TextColor(p.T.Accent)
-				ui.Text(c, T("选择模型")).FontSize(13).FontWeight(650).Grow(1)
-				if ui.Button(c.Key("model-picker-close"), T("关闭")).Clicked() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(iconCpu).Style(s.FontSize(15), s.TextColor(p.T.Accent))
+				ui.Text(T("选择模型")).Style(s.FontSize(13), s.FontWeight(650), s.Grow(1))
+				ui.Button(T("关闭")).Key("model-picker-close").OnClick(func() {
 					a.modelPickerOpen = false
-				}
+
+					a.repaint()
+				})
 			})
-			ui.TextInput(c.Key("model-picker-search"), &a.modelPickerQuery).FontSize(12).Height(34).
-				Padding(0, 10).Placeholder(T("搜索模型或供应商…")).
-				Background(p.T.Surface).Radius(8).Border(1, p.T.Border)
-			ui.Row(c).Wrap().Gap(5).Children(func() {
-				a.modelProviderChip(c, p, "", "全部")
+			querySignal := ui.NewSignal(a.modelPickerQuery)
+			ui.TextInput(querySignal).OnChange(func() { a.modelPickerQuery = querySignal.Peek() }).
+				Placeholder(T("搜索模型或供应商…")).Key("model-picker-search").Style(s.FontSize(12), s.Height(34), s.Padding(0, 10), s.Background(p.T.Surface), s.Radius(8), s.BorderWidth(1), s.BorderColor(p.T.Border))
+			ui.Row().Style(s.Wrap(true), s.Gap(5)).Children(func() {
+				a.modelProviderChip(p, "", "全部")
 				for _, provider := range a.modelPickerProviders() {
-					a.modelProviderChip(c, p, provider, provider)
+					a.modelProviderChip(p, provider, provider)
 				}
 			})
 			if a.modelPickerLoading {
-				ui.Text(c, T("正在读取供应商模型…")).FontSize(11).TextColor(p.T.TextMuted)
+				ui.Text(T("正在读取供应商模型…")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 				return
 			}
 			if a.modelPickerErr != "" {
-				ui.Text(c, T(a.modelPickerErr)).FontSize(11).TextColor(p.T.Danger)
+				ui.Text(T(a.modelPickerErr)).Style(s.FontSize(11), s.TextColor(p.T.Danger))
 			}
-			models := a.filteredPickerModels()
-			if len(models) == 0 {
-				ui.Text(c, T("没有匹配的模型")).FontSize(11).TextColor(p.T.TextMuted)
-				return
-			}
-			ui.Scroll(c).Grow(1).Height(420).Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					for _, model := range models {
-						model := model
-						name := model.Name
-						if name == "" {
-							name = model.ID
-						}
-						b := ui.ButtonBase(c.Key("model-pick:"+model.Provider+":"+model.ID)).
-							Padding(7, 9).Radius(8).AlignItems(ui.Center).Gap(8)
-						if b.Hovered() {
-							b.Background(p.Hover)
-						}
-						b.Children(func() {
-							ui.Column(c).Gap(1).Grow(1).Children(func() {
-								ui.Text(c, name).FontSize(11.5).TextColor(p.T.Text).SingleLine()
-								ui.Text(c, model.ID+" · "+model.Provider).FontSize(9).TextColor(p.T.TextMuted).SingleLine()
-							})
-							for _, badge := range modelCapabilityBadgeList(&model) {
-								ui.Box(c).Padding(0, 4).Radius(4).Background(p.Chip).Children(func() {
-									ui.Text(c, T(badge)).FontSize(8).TextColor(p.T.TextMuted)
-								})
+			ui.DynamicOn(querySignal.Get, func(_ string) {
+				models := a.filteredPickerModels()
+				if len(models) == 0 {
+					ui.Text(T("没有匹配的模型")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+					return
+				}
+				ui.ScrollView().Style(s.Grow(1), s.Height(420)).Children(func() {
+					ui.Column().Style(s.Gap(2)).Children(func() {
+						for _, model := range models {
+							model := model
+							name := model.Name
+							if name == "" {
+								name = model.ID
 							}
-						})
-						b.Label(name)
-						if b.Clicked() {
-							a.selectModelFromPicker(model.Provider, model.ID)
+							b := ui.ButtonBase().Key("model-pick:"+model.Provider+":"+model.ID).
+								Style(s.Padding(7, 9), s.Radius(8), s.Align(s.Center), s.Gap(8))
+							b.Style(s.Hover(s.Background(p.Hover)))
+							b.Children(func() {
+								ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
+									ui.Text(name).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.SingleLine(true))
+									ui.Text(model.ID+" · "+model.Provider).Style(s.FontSize(9), s.TextColor(p.T.TextMuted), s.SingleLine(true))
+								})
+								for _, badge := range modelCapabilityBadgeList(&model) {
+									ui.Box().Style(s.Padding(0, 4), s.Radius(4), s.Background(p.Chip)).Children(func() {
+										ui.Text(T(badge)).Style(s.FontSize(8), s.TextColor(p.T.TextMuted))
+									})
+								}
+							})
+							b.Label(name)
+							b.OnClick(func() {
+								a.selectModelFromPicker(model.Provider, model.ID)
+
+								a.repaint()
+							})
 						}
-					}
+					})
 				})
 			})
+
 		})
 	})
-	if dialog.Dismissed() {
-		a.modelPickerOpen = false
-	}
 }
 
-func (a *nativeApp) modelProviderChip(c *ui.Context, p palette, provider, label string) {
+func (a *nativeApp) modelProviderChip(p palette, provider, label string) {
 	active := a.modelPickerProvider == provider
-	b := ui.ButtonBase(c.Key("model-provider:"+provider)).Height(26).Padding(0, 9).Radius(999).
-		AlignItems(ui.Center).Justify(ui.Center).Border(1, p.T.Border)
+	b := ui.ButtonBase().Key("model-provider:"+provider).Style(s.Height(26), s.Padding(0, 9), s.Radius(999), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(p.T.Border))
 	if active {
-		b.Background(p.Active).Border(1, p.T.Accent)
-	} else if b.Hovered() {
-		b.Background(p.Hover)
+		b.Style(s.Background(p.Active), s.BorderWidth(1), s.BorderColor(p.T.Accent))
+	} else {
+		b.Style(s.Hover(s.Background(p.Hover)))
 	}
 	b.Children(func() {
 		color := p.T.Text
 		if active {
 			color = p.T.Accent
 		}
-		ui.Text(c, T(label)).FontSize(10).TextColor(color)
+		ui.Text(T(label)).Style(s.FontSize(10), s.TextColor(color))
 	})
 	b.Label(T(label))
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.modelPickerProvider = provider
-	}
+
+		a.repaint()
+	})
 }
 
 // refreshDraftProviderModelOptions projects the next-task provider/model menu
