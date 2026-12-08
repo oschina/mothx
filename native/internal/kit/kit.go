@@ -241,11 +241,13 @@ func SettingsTextArea(p Palette, key, label string, value *string, lines int) {
 	})
 }
 
-func SettingsSelect(p Palette, key, label string, options []string, value *string) {
+func SettingsSelect(p Palette, key, label string, options []string, value *string) ui.Element {
+	var selectBox ui.Element
 	ui.Column().Style(style.Gap(3)).Children(func() {
 		ui.Text(i18n.T(label)).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.T.TextMuted))
-		StringSelect(value, options).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
+		selectBox = StringSelect(value, options).Key(key).Style(style.FontSize(12), style.Height(32), style.Padding(0, 8), style.Background(p.T.Background), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
 	})
+	return selectBox
 }
 
 func SettingsTokenInput(p Palette, key, label string, value *string, configured bool, configuredText, unsetText string) {

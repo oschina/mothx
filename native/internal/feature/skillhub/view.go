@@ -260,14 +260,12 @@ func (p *Panel) BrowsePane(h Host, pal kit.Palette) {
 				if len(ids) == 0 {
 					ui.Text(i18n.T("当前运行时没有可用市场。")).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.Grow(1))
 				} else {
-					old := p.SelectedMarket
 					ui.Column().Style(s.Grow(1)).Children(func() {
-						kit.SettingsSelect(pal, "skillhub-browse-market", "市场", ids, &p.SelectedMarket)
+						kit.SettingsSelect(pal, "skillhub-browse-market", "市场", ids, &p.SelectedMarket).OnChange(func() {
+							OnMarketChanged(&p.State)
+							p.LoadCategories(h)
+						})
 					})
-					if old != p.SelectedMarket {
-						OnMarketChanged(&p.State)
-						p.LoadCategories(h)
-					}
 				}
 				targetLabels := TargetLabels(p.Targets)
 				if len(targetLabels) == 0 {
@@ -275,13 +273,11 @@ func (p *Panel) BrowsePane(h Host, pal kit.Palette) {
 						ui.Text(i18n.T("安装目录不可用")).Style(s.FontSize(10.5), s.TextColor(pal.T.Danger))
 					})
 				} else {
-					oldTarget := p.TargetLabel
 					ui.Column().Style(s.Grow(1)).Children(func() {
-						kit.SettingsSelect(pal, "skillhub-browse-target", "安装目录", targetLabels, &p.TargetLabel)
+						kit.SettingsSelect(pal, "skillhub-browse-target", "安装目录", targetLabels, &p.TargetLabel).OnChange(func() {
+							OnTargetChanged(&p.State)
+						})
 					})
-					if oldTarget != p.TargetLabel {
-						OnTargetChanged(&p.State)
-					}
 				}
 			})
 			p.CategoryRow(h, pal)

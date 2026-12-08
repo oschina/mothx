@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,14 +28,23 @@ func TestSurfaceDirectionFollowsSidebarOrder(t *testing.T) {
 	}
 }
 
-// TestSurfaceTransitionLeavesLayoutToTheSidebar guards the fix for a page
-// transition that chased the sidebar: MyGo animates position and size by
-// default when a transition selects no properties, which made the workspace
-// lag every sidebar spring and appear to queue one animation behind another.
-func TestSurfaceTransitionLeavesLayoutToTheSidebar(t *testing.T) {
-	tr := nativeSurfaceTransition
-	if tr == (s.Attr{}) {
-		t.Fatal("the surface transition is empty")
+func TestSwitchingSessionsClearsPreviousSlideDirection(t *testing.T) {
+	a := testApp()
+	a.page = "home"
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Frame()
+	a.page = ""
+	a.currentSession = "first"
+	repaintAll()
+	tt.Frame()
+	if a.surfaceDir == 0 {
+		t.Fatal("expected a slide from home to chat")
+	}
+	a.currentSession = "second"
+	repaintAll()
+	tt.Frame()
+	if a.surfaceDir != 0 {
+		t.Fatalf("session switch retained direction %d", a.surfaceDir)
 	}
 }
 

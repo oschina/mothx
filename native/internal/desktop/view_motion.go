@@ -42,16 +42,6 @@ var (
 		Duration: 200 * time.Millisecond,
 		Ease:     ui.EaseOut,
 	}
-	// nativeSurfaceTransition carries the shared surface transition. The page
-	// fills the space left of the sidebar, so its position and width change on
-	// every frame of a sidebar spring; animating those here would make the
-	// workspace chase the sidebar instead of following it, and a queued toggle
-	// would appear to wait for the previous motion. Colors is set only to
-	// select properties explicitly — MyGo animates all of them when none is
-	// chosen — and the page itself paints no colors. surfaceHost fills Enter
-	// and Exit each frame: Enter moves and fades the surface in, and Exit keeps
-	// a copy of the outgoing page alive so it leaves instead of vanishing.
-	nativeSurfaceTransition = ui.Animate(&ui.Transition{Animation: nativeSurfaceAnimation, Colors: true, Opacity: true, Pose: true})
 )
 
 // nativeSurfaceOrder lists the sidebar's navigation entries from top to

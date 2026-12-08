@@ -25,6 +25,9 @@ func (a *nativeApp) view() {
 			identity += "/" + a.settingsCategory + "/" + a.settingsTab
 		}
 		if previous != "" && previous != identity {
+			if a.surfaceName() == a.surfaceKey {
+				a.surfaceDir = 0
+			}
 			progress.Jump(0)
 			progress.Set(1)
 		}
