@@ -25,7 +25,7 @@ func TestProcessInputUsesInjectedBackgroundSubmitter(t *testing.T) {
 		t.Fatalf("init session: %v", err)
 	}
 	base := &recordingRuntimeProvider{name: "test", models: []*provider.Model{{ID: "model-1"}}}
-	app := NewApp(backgroundRuntimeProvider{base}, base.models[0], config.DefaultSettings(), sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(backgroundRuntimeProvider{base}, base.models[0], config.DefaultSettings(), sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 	var got serviceruntime.BackgroundRequest
 	app.SetBackgroundSubmitter(func(req serviceruntime.BackgroundRequest) (string, error) {
 		got = req
@@ -60,7 +60,7 @@ func TestPollBackgroundRunsReplaysCompletedAssistantMessage(t *testing.T) {
 		t.Fatalf("init session: %v", err)
 	}
 	base := &recordingRuntimeProvider{name: "test", models: []*provider.Model{{ID: "model-1"}}}
-	app := NewApp(backgroundRuntimeProvider{base}, base.models[0], settings, sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(backgroundRuntimeProvider{base}, base.models[0], settings, sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	runID := "tui-background-replay"
 	now := time.Now()
 	if err := session.SaveSessionRun(settings.GetSessionDir(), session.SessionRun{
@@ -94,7 +94,7 @@ func TestPollBackgroundRunWithoutRunRecordsReportsUnavailable(t *testing.T) {
 	if err := sess.Init(); err != nil {
 		t.Fatalf("init session: %v", err)
 	}
-	app := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	runID := "run-legacy"
 	now := time.Now()
 	if err := session.SaveSessionRun(workDir, session.SessionRun{

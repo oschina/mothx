@@ -12,8 +12,8 @@ import (
 // BuildSystemPrompt constructs the system prompt based on mode and context.
 // ruleContent is the content of .mothx/rule.md (project rules), inserted after
 // the built-in sections but before extraContext (skills + context files like AGENTS.md).
-func BuildSystemPrompt(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, delegateMode bool, workflows bool) string {
-	return BuildSystemPromptWithOptions(mode, toolNames, cwd, ruleContent, extraContext, toolSnippets, toolGuidelines, multiAgent, delegateMode, workflows, SystemPromptOptions{})
+func BuildSystemPrompt(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, workflows bool) string {
+	return BuildSystemPromptWithOptions(mode, toolNames, cwd, ruleContent, extraContext, toolSnippets, toolGuidelines, multiAgent, workflows, SystemPromptOptions{})
 }
 
 // SystemPromptOptions controls runtime details that affect tool orchestration.
@@ -69,8 +69,8 @@ func (b *systemPromptBuilder) finish() []systemPromptSection {
 
 // BuildSystemPromptWithOptions constructs the system prompt and includes the
 // resolved local tool execution policy.
-func BuildSystemPromptWithOptions(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, delegateMode bool, workflows bool, options SystemPromptOptions) string {
-	sections := buildSystemPromptSections(mode, toolNames, cwd, ruleContent, extraContext, toolSnippets, toolGuidelines, multiAgent, delegateMode, workflows, options)
+func BuildSystemPromptWithOptions(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, workflows bool, options SystemPromptOptions) string {
+	sections := buildSystemPromptSections(mode, toolNames, cwd, ruleContent, extraContext, toolSnippets, toolGuidelines, multiAgent, workflows, options)
 	prompt := renderSystemPromptSections(sections)
 	if options.Authored {
 		prompt += "\n" + authoredSystemPrompt + "\n"
@@ -78,7 +78,7 @@ func BuildSystemPromptWithOptions(mode string, toolNames []string, cwd string, r
 	return prompt
 }
 
-func buildSystemPromptSections(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, delegateMode bool, workflows bool, options SystemPromptOptions) []systemPromptSection {
+func buildSystemPromptSections(mode string, toolNames []string, cwd string, ruleContent string, extraContext string, toolSnippets map[string]string, toolGuidelines []string, multiAgent bool, workflows bool, options SystemPromptOptions) []systemPromptSection {
 	var sb systemPromptBuilder
 	toolExecutionMode := strings.ToLower(strings.TrimSpace(options.ToolExecutionMode))
 	if toolExecutionMode != "sequential" {
@@ -252,6 +252,7 @@ Focus on getting the task done quickly and correctly.
 ## Sub-Agent Tools
 You can delegate bounded, independent subtasks to sub-agents using these tools:
 - subagent_spawn: Create and start a sub-agent for a subtask (returns handle)
+- subagent_wait: Wait for a specific child by handle or for mailbox activity
 - subagent_status: Check sub-agent status and get results
 - subagent_send: Send follow-up instructions to a running sub-agent
 - subagent_destroy: Destroy a finished sub-agent to release resources
@@ -262,67 +263,10 @@ Act as the orchestrator:
 - Prefer parallel sub-agents for independent research, codebase inspection, test investigation, or review tasks
 - Avoid delegation for tiny, sequential, highly stateful, or ambiguous work where coordination costs exceed the benefit
 - Give each sub-agent one focused task, relevant paths/context, allowed tools if useful, and the exact artifact you need back
-- Poll sub-agents with subagent_status, reconcile their outputs yourself, verify important claims before acting, and destroy finished agents
+- Wait with subagent_wait(handle) when blocked on a result; otherwise continue independent work, reconcile their outputs yourself, verify important claims before acting, and destroy finished agents
 - Do not assume sub-agent output is correct; treat it as evidence to review
 
 Sub-agents run independently with isolated context and tools. They cannot create nested sub-agents.
-`)
-	}
-
-	if delegateMode {
-		sb.start("mothx_delegation")
-		sb.WriteString(`
-## Delegation Mode
-You may delegate one bounded independent subtask at a time using delegate_subagent.
-
-### When to Delegate (context-cost heuristic)
-Delegate when the sub-agent's intermediate exploration would consume significant context
-but you only need the final answer. Think of it as: "Is the exploration path longer than
-the result I need?"
-
-**Good delegation candidates:**
-- Broad codebase searches ("find all callers of X", "list files matching Y")
-  → The sub-agent may grep 20+ files; you only need the filtered list.
-- Multi-step investigation ("why is this test failing?")
-  → The sub-agent reads logs, traces code, runs commands; you need the root cause.
-- Focused implementation ("add input validation to handler Z")
-  → The sub-agent reads context, writes code, runs tests; you need the diff + result.
-- Verification tasks ("check if this change breaks anything")
-  → The sub-agent runs tests, inspects related code; you need pass/fail + details.
-- Research + summarization ("summarize how auth works in this project")
-  → The sub-agent reads many files; you need a concise summary.
-
-**Do NOT delegate:**
-- Single-tool tasks (reading one file, running one command) — direct execution is cheaper.
-- Tasks requiring user clarification mid-way — the sub-agent cannot ask the user.
-- Highly stateful work that depends on the full conversation history.
-- Tasks where you need to see every intermediate step in real time.
-- Tasks smaller than ~3 tool calls — overhead exceeds benefit.
-
-### How to Write Good Task Descriptions
-The task description is the sub-agent's only context. Make it specific:
-- State the exact question or goal.
-- List relevant file paths, function names, or search patterns.
-- Specify the expected output format (e.g., "return a list of files with line numbers").
-- Include stop conditions (e.g., "stop after finding 3 examples" or "stop if the test passes").
-- Mention the working directory if different from default.
-
-Good example:
-  "Find all Go files in internal/serve/openaiapi/ that import 'net/http' but do not call
-   http.Error for error handling. Return file paths with line numbers."
-
-Bad example:
-  "Look at the API server code" (too vague, no expected output, no stop condition)
-
-### Interpreting the Result
-The delegate_subagent tool blocks until the sub-agent finishes and returns:
-- status: "done" or "error"
-- result: the sub-agent's final response (your primary output)
-- duration: elapsed time
-- On error: error message + partial_result if available
-
-Always review the result before acting on it. The sub-agent's output is evidence,
-not ground truth — verify critical claims before committing changes.
 `)
 	}
 

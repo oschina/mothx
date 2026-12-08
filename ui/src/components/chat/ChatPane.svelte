@@ -374,8 +374,7 @@
     { key: 'webSearch', label: 'web_search' },
     { key: 'browser', label: 'browser' },
     { key: 'a2aMaster', label: 'a2aMaster' },
-    { key: 'delegate', label: 'delegate' },
-    { key: 'multiAgent', label: 'multi-agent' },
+    { key: 'multiAgent', label: 'subagent' },
     { key: 'workflows', label: 'workflow' }
   ];
 

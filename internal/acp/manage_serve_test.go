@@ -107,7 +107,6 @@ func TestManageServeConfigPatchRoundTripKeepsSecrets(t *testing.T) {
 			"defaultMode":           "agent",
 			"defaultThinkingLevel":  "high",
 			"enableSubAgents":       true,
-			"enableDelegate":        true,
 			"enableWorkflows":       true,
 			"enableWebSearch":       true,
 			"enableBrowser":         true,

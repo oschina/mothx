@@ -34,7 +34,7 @@ func TestFinishApprovalPersistsResolvedDecision(t *testing.T) {
 		t.Fatalf("begin run: %v", err)
 	}
 
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = run
 	memberAgent := agent.New(agent.Config{ID: "agent-main", Mode: "agent"}, tools.NewRegistry(t.TempDir(), nil))
 	app.agent = memberAgent

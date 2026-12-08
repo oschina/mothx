@@ -324,9 +324,6 @@ func stripRunOverrides(cfg, base *Config, opts RunOptions) {
 		cfg.API.EnableSubAgents = base.API.EnableSubAgents
 		cfg.Features.MultiAgent = base.Features.MultiAgent
 	}
-	if opts.Delegate {
-		cfg.API.EnableDelegate = base.API.EnableDelegate
-	}
 	if opts.Workflows {
 		cfg.API.EnableWorkflows = base.API.EnableWorkflows
 	}

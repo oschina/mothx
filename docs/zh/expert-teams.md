@@ -56,7 +56,7 @@ WebUI 主角面板和 Desktop 的 **Expert** 会话选项遵循相同规则：�
 
 ## 团队行为
 
-团队型主角包会自动启用会话的多 Agent 能力，无需只为使用团队再额外添加 `--multi-agent`。lead 会获得团队名册，并可以按成员 ID 派发：
+团队型主角包会自动启用会话的多 Agent 能力，无需只为使用团队再额外添加 `--subagent`。lead 会获得团队名册，并可以按成员 ID 派发：
 
 ```text
 subagent_spawn(member: "software-engineer", task: "实现这个聚焦修复，并运行相关测试。")
@@ -69,7 +69,7 @@ subagent_wait(timeout_ms: 30000)
 
 成员生命周期卡片来自 canonical child event 的投影。成员完成只更新自己的状态，并在活跃 lead 的 agent-loop 边界投递；它不会自行启动新的 lead run。
 
-成员需要决策时向 lead 提问，而不是向用户提问：问题会进入会话邮箱（以 `[MEMBER_QUESTION]` steering 消息，或 `subagent_wait` 中 `status: question` 的待处理条目投递），由 lead 用 `subagent_answer(handle: "<成员>", question_id: "…", answer: "…")` 回答；用户只看到该提问在 lead 事件流上的投影。阻塞式 `delegate_subagent` 子 Agent 不会提问，因为它的调用方正停在工具调用里，无人能作答。
+成员需要决策时向 lead 提问，而不是向用户提问：问题会进入会话邮箱（以 `[MEMBER_QUESTION]` steering 消息，或 `subagent_wait` 中 `status: question` 的待处理条目投递），由 lead 用 `subagent_answer(handle: "<成员>", question_id: "…", answer: "…")` 回答；用户只看到该提问在 lead 事件流上的投影。
 
 该邮箱通路在所有能派生成员的会话中都可用，不限于团队会话。绑定团队，以及任何交互式来源（TUI、Web UI、ACP），都会在收尾轮为仍在运行的成员保持 run 打开，以便在同一次 run 内处理成员的完成或提问；无头与异步来源（CLI、cron、消息渠道）则在下一个迭代或下一次 run 投递成员通知。
 

@@ -119,12 +119,12 @@ mothx -P "generate README.md for internal/cache package with usage examples" --m
 
 ## Scenario 3: Multi-Agent Mode (Complex Task Delegation)
 
-Enable sub-agent tools with `--multi-agent` to split and execute complex tasks in parallel.
+Enable sub-agent tools with `--subagent` to split and execute complex tasks in parallel.
 
 ### Launch
 
 ```bash
-$ mothx --multi-agent
+$ mothx --subagent
 ```
 
 ### Scenario: Parallel Refactoring and Testing
@@ -202,7 +202,7 @@ Edit VS Code's `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"],
+      "args": ["acp", "--mode", "agent", "--subagent"],
       "description": "MothX AI Assistant"
     }
   }
@@ -234,7 +234,7 @@ MothX:
 | Session Management | IDE auto-manages session create/load/continue |
 | Permission Requests | IDE popup for high-risk operations |
 | MCP Integration | IDE can pass MCP server configs |
-| Multi-Agent | Enable sub-agent tools via `--multi-agent` |
+| Multi-Agent | Enable sub-agent tools via `--subagent` |
 
 ---
 
@@ -519,7 +519,7 @@ mothx serve cron add "security-scan" \
 | Read-only analysis | `mothx --mode plan` |
 | Full access | `mothx --mode yolo` |
 | Non-interactive | `mothx -P "..."` |
-| Multi-agent | `mothx --multi-agent` |
+| Multi-agent | `mothx --subagent` |
 | A2A server | `mothx a2a start` |
 | A2A master | `mothx --enable-a2a-master` |
 | HTTP API | `mothx serve` |

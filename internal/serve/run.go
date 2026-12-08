@@ -46,7 +46,6 @@ type RunOptions struct {
 	Unsafe     bool
 	Sandbox    bool
 	MultiAgent bool
-	Delegate   bool
 	Workflows  bool
 	WebSearch  bool
 	Browser    bool
@@ -146,7 +145,6 @@ type featureStatus struct {
 	Wechat          bool   `json:"wechat"`
 	Feishu          bool   `json:"feishu"`
 	MultiAgent      bool   `json:"multiAgent"`
-	Delegate        bool   `json:"delegate"`
 	WebSearch       bool   `json:"webSearch"`
 	Browser         bool   `json:"browser"`
 	A2AMaster       bool   `json:"a2aMaster"`
@@ -249,7 +247,6 @@ func Run(opts RunOptions, version string) error {
 		Unsafe:        opts.Unsafe,
 		Sandbox:       opts.Sandbox,
 		MultiAgent:    opts.MultiAgent,
-		Delegate:      opts.Delegate,
 		Workflows:     opts.Workflows,
 		WebSearch:     opts.WebSearch,
 		Browser:       opts.Browser,
@@ -377,9 +374,6 @@ func applyOverrides(cfg *Config, opts RunOptions) {
 	if opts.MultiAgent {
 		cfg.API.EnableSubAgents = true
 		cfg.Features.MultiAgent = true
-	}
-	if opts.Delegate {
-		cfg.API.EnableDelegate = true
 	}
 	if opts.Workflows {
 		cfg.API.EnableWorkflows = true
@@ -1331,7 +1325,6 @@ func featureStatusFromConfig(cfg *Config) featureStatus {
 		Wechat:          cfg.Features.Wechat,
 		Feishu:          cfg.Features.Feishu,
 		MultiAgent:      cfg.Features.MultiAgent,
-		Delegate:        cfg.API.EnableDelegate,
 		WebSearch:       cfg.API.EnableWebSearch,
 		Browser:         cfg.API.EnableBrowser,
 		A2AMaster:       cfg.API.EnableA2AMaster,

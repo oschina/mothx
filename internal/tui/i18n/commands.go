@@ -19,7 +19,6 @@ const (
 	MsgCommandSessionsDescription      MessageID = "commands.sessions.description"
 	MsgCommandExpertDescription        MessageID = "commands.expert.description"
 	MsgCommandMCPMgrDescription        MessageID = "commands.mcpmgr.description"
-	MsgCommandDelegateDescription      MessageID = "commands.delegate.description"
 	MsgCommandBrowserDescription       MessageID = "commands.browser.description"
 	MsgCommandStatsDescription         MessageID = "commands.stats.description"
 	MsgCommandStatusLineDescription    MessageID = "commands.statusline.description"

@@ -125,7 +125,6 @@ func TestAgentFactoryWorkflowPromptNotInheritedByChild(t *testing.T) {
 		nil,
 		AgentFactoryOptions{
 			MultiAgentEnabled: true,
-			DelegateEnabled:   true,
 			WorkflowsEnabled:  true,
 		},
 	)
@@ -150,9 +149,6 @@ func TestAgentFactoryWorkflowPromptNotInheritedByChild(t *testing.T) {
 	childAdapter := child.(*AgentAdapter)
 	if childAdapter.inner.config.MultiAgent {
 		t.Fatal("expected child agent to disable multi-agent prompt mode")
-	}
-	if childAdapter.inner.config.DelegateMode {
-		t.Fatal("expected child agent to disable delegate prompt mode")
 	}
 	if childAdapter.inner.config.Workflows {
 		t.Fatal("expected child agent to disable workflow prompt mode")
@@ -297,95 +293,6 @@ func waitForManagedAgentToStop(t testing.TB, mgr *AgentManager, id agentpkg.Agen
 	t.Fatalf("timed out waiting for agent %s to stop", id)
 }
 
-func TestDelegateSubAgentTool(t *testing.T) {
-	_, mgr := newTestFactoryAndManager(t)
-	mgr.Create(AgentOptions{ID: "main"})
-	tool := NewDelegateSubAgentTool(mgr)
-	ctx := ContextWithAgentID(context.Background(), "main")
-
-	result, err := tool.Execute(ctx, map[string]any{"task": "summarize"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(result.Text), &parsed); err != nil {
-		t.Fatalf("failed to parse result: %v", err)
-	}
-	if parsed["status"] != "done" {
-		t.Fatalf("expected done status, got %q", parsed["status"])
-	}
-	handle, _ := parsed["handle"].(string)
-	if handle == "" {
-		t.Fatal("expected delegate result to include handle")
-	}
-	if st, ok := mgr.Status(agentpkg.AgentID(handle)); !ok || st.State != "done" {
-		t.Fatalf("expected retained delegated child status, got %#v ok=%v", st, ok)
-	}
-	if _, ok := mgr.Get(agentpkg.AgentID(handle)); !ok {
-		t.Fatal("expected delegated child messages to remain inspectable")
-	}
-	if children := mgr.Children("main"); len(children) != 0 {
-		t.Fatalf("expected delegated child cleanup, got %v", children)
-	}
-}
-
-func TestDelegateSubAgentToolBlocksUntilChildCompletes(t *testing.T) {
-	started := make(chan struct{})
-	release := make(chan struct{})
-	mockProvider := &blockingSubAgentProvider{
-		model:   &provider.Model{ID: "model1", Name: "Model 1"},
-		started: started,
-		release: release,
-	}
-	sandboxMgr := sandbox.NewManager(t.TempDir())
-	sandboxMgr.SetLevel(sandbox.LevelNone)
-	settings := &config.Settings{SessionDir: t.TempDir()}
-	factory := NewAgentFactory(mockProvider, mockProvider.model, settings, sandboxMgr, "", "", nil, ctxpkg.CompactionSettings{}, nil)
-	mgr := NewAgentManager(factory)
-	if _, err := mgr.Create(AgentOptions{ID: "main"}); err != nil {
-		t.Fatalf("create parent: %v", err)
-	}
-
-	resultCh := make(chan tools.ToolResult, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		result, err := NewDelegateSubAgentTool(mgr).Execute(ContextWithAgentID(context.Background(), "main"), map[string]any{"task": "wait for final result"})
-		resultCh <- result
-		errCh <- err
-	}()
-
-	select {
-	case <-started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("delegated child did not start")
-	}
-	// The provider cannot complete before release is closed. Use a
-	// non-blocking check here instead of sleeping for an arbitrary interval;
-	// the latter makes this ordering test sensitive to scheduler/load noise.
-	select {
-	case <-resultCh:
-		t.Fatal("delegate returned before the child completed")
-	default:
-	}
-
-	close(release)
-	select {
-	case result := <-resultCh:
-		if err := <-errCh; err != nil {
-			t.Fatalf("delegate returned error: %v", err)
-		}
-		var parsed map[string]any
-		if err := json.Unmarshal([]byte(result.Text), &parsed); err != nil {
-			t.Fatalf("parse delegate result: %v", err)
-		}
-		if parsed["status"] != "done" || parsed["result"] != "final child result" {
-			t.Fatalf("delegate result = %#v, want completed child result", parsed)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("delegate did not return after the child completed")
-	}
-}
-
 type blockingSubAgentProvider struct {
 	model   *provider.Model
 	started chan struct{}
@@ -524,15 +431,6 @@ func TestSubAgentSpawnToolInheritsParentYoloMode(t *testing.T) {
 	waitForManagedAgentToStop(t, mgr, agentpkg.AgentID(handle))
 	if err := mgr.Destroy(agentpkg.AgentID(handle)); err != nil {
 		t.Fatalf("destroy spawned agent: %v", err)
-	}
-}
-
-func TestDelegateSubAgentToolMissingTask(t *testing.T) {
-	_, mgr := newTestFactoryAndManager(t)
-	tool := NewDelegateSubAgentTool(mgr)
-	_, err := tool.Execute(context.Background(), map[string]any{})
-	if err == nil {
-		t.Fatal("expected error for missing task")
 	}
 }
 

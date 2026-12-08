@@ -297,7 +297,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		Settings: runtimeSettings, Allow: s.getAllow(), Mode: mode,
 		ExtraContext: extraContext, ThinkingLevel: thinkingLevel,
 		MaxTokens: maxTokens, MaxTokensSet: true,
-		MultiAgent: sess.MultiAgent, DelegateMode: sess.DelegateMode, Workflows: sess.Workflows,
+		MultiAgent: sess.MultiAgent, Workflows: sess.Workflows,
 		GetSteeringMessages: s.esmSteeringMessages(sess.ID),
 		IntentID:            chatIntent.ID, RunID: runID, ConversationTurnID: "turn-" + runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
@@ -340,7 +340,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// Register the lead whenever the session exposes a manager-backed
 	// delegation tool. An unregistered lead makes every sub-agent spawn fail
 	// with "parent agent <id> not found".
-	if agentruntime.ManagerBackedToolsEnabled(sess.Runtime, sess.MultiAgent, sess.DelegateMode, sess.Workflows) && sess.AgentMgr != nil {
+	if agentruntime.ManagerBackedToolsEnabled(sess.Runtime, sess.MultiAgent, sess.Workflows) && sess.AgentMgr != nil {
 		sess.AgentMgr.Register(agent.NewAgentAdapter(a))
 		defer func() {
 			sess.AgentMgr.Finish(a.ID(), ctx.Err())
@@ -1393,7 +1393,6 @@ func (s *Server) getOrCreateSession(sessionID, workDir string) (*APISession, err
 					SkillsMgr:    resources.skillsMgr,
 					ExtraContext: resources.extraContext,
 					RuleContent:  resources.ruleContent,
-					DelegateMode: s.cfg.EnableDelegate,
 					Workflows:    s.cfg.EnableWorkflows,
 					WebSearch:    s.IsWebSearchAvailable(),
 					Browser:      s.cfg.EnableBrowser,
@@ -1447,7 +1446,6 @@ func (s *Server) getOrCreateSession(sessionID, workDir string) (*APISession, err
 					SkillsMgr:    resources.skillsMgr,
 					ExtraContext: resources.extraContext,
 					RuleContent:  resources.ruleContent,
-					DelegateMode: s.cfg.EnableDelegate,
 					Workflows:    s.cfg.EnableWorkflows,
 					WebSearch:    s.IsWebSearchAvailable(),
 					Browser:      s.cfg.EnableBrowser,
@@ -1507,7 +1505,6 @@ func (s *Server) getOrCreateSession(sessionID, workDir string) (*APISession, err
 		SkillsMgr:    resources.skillsMgr,
 		ExtraContext: resources.extraContext,
 		RuleContent:  resources.ruleContent,
-		DelegateMode: s.cfg.EnableDelegate,
 		Workflows:    s.cfg.EnableWorkflows,
 		WebSearch:    s.IsWebSearchAvailable(),
 		Browser:      s.cfg.EnableBrowser,
@@ -1634,7 +1631,6 @@ func (s *Server) applySessionToolOptions(sess *APISession, opts *SessionToolOpti
 		applyBoolOption(&sess.WebSearch, opts.WebSearch)
 		browserChanged = applyBoolOption(&sess.Browser, opts.Browser)
 		applyBoolOption(&sess.A2AMaster, opts.A2AMaster)
-		applyBoolOption(&sess.DelegateMode, opts.Delegate)
 		applyBoolOption(&sess.MultiAgent, opts.MultiAgent)
 		workflowsChanged = applyBoolOption(&sess.Workflows, opts.Workflows)
 	}
@@ -1706,7 +1702,6 @@ func sessionToolGroupPolicy(sess *APISession) agentruntime.ToolGroupPolicy {
 	}
 	return agentruntime.ToolGroupPolicy{
 		MultiAgent: sess.MultiAgent,
-		Delegate:   sess.DelegateMode,
 		Workflows:  sess.Workflows,
 	}
 }

@@ -282,7 +282,6 @@ func truncate(s string, n int) string {
 | `WithSessionDir(dir)` | `~/.mothx/sessions` | Session persistence |
 | `WithCompaction(enabled, reserve)` | `true, 16384` | Context compaction settings |
 | `WithMultiAgent(bool)` | `false` | Enable sub-agent tools |
-| `WithDelegateMode(bool)` | `false` | Enable blocking single sub-agent delegation |
 | `WithExternalTools(tools...)` | none | Register host-provided custom tools |
 | `WithoutBuiltinTools()` | false | Disable all built-in coding tools (pair with `WithExternalTools`) |
 | `WithApprovalHandler(fn)` | nil | Custom tool approval callback |
@@ -349,7 +348,7 @@ treat a closed event channel without a terminal event as success.
 
 ## Sub-Agent Mode
 
-Sub-agent mode allows the main agent to delegate bounded, independent subtasks to child agents running in parallel. Enable it via CLI (`--multi-agent`) or SDK (`WithMultiAgent(true)`).
+Sub-agent mode allows the main agent to delegate bounded, independent subtasks to child agents running in parallel. Enable it via CLI (`--subagent`) or SDK (`WithMultiAgent(true)`).
 
 ### Architecture Overview
 
@@ -614,7 +613,6 @@ agent/                          # Public package (import this)
 internal/agent/                 # Internal implementation
   ├── agent.go                  # Core agent loop
   ├── factory.go                # AgentFactory (creates agents with isolated registries)
-  │   └── init() { SetBuilderFunc(buildFromPublicBuilder) }
   ├── bridge.go                 # Type converters (public ↔ internal)
   │   ├── ProviderAdapter       # Wraps public Provider → internal
   │   └── AgentAdapter          # Wraps internal Agent → public
@@ -626,7 +624,7 @@ internal/agent/                 # Internal implementation
 
 The bridge layer in `internal/agent/bridge.go` converts between public and internal types automatically:
 
-- `agent.Builder.Build()` → calls `buildFromPublicBuilder()` → creates internal `Agent` → wraps in `AgentAdapter` → returns `agent.Agent`
+- `agent.Builder.Build()` → calls `agentruntime.BuildPublicAgent()` → creates internal `Agent` → wraps in `AgentAdapter` → returns `agent.Agent`
 - Public `Provider` → `ProviderAdapter` → internal `provider.Provider`
 - Internal `Event` → `EventToPublic()` → public `agent.Event`
 - Internal `Message` → `MessageToPublic()` → public `agent.Message` (and vice versa)

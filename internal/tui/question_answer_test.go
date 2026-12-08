@@ -30,7 +30,7 @@ func newQuestionAnswerTestApp(t *testing.T) (*App, *tuiRun) {
 		t.Fatalf("begin run: %v", err)
 	}
 
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = run
 	app.agent = agent.New(agent.Config{ID: "agent-main", Mode: "agent"}, tools.NewRegistry(t.TempDir(), nil))
 	return app, run

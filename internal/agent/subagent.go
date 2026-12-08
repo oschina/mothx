@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"sync/atomic"
+
 	"time"
 
 	agentpkg "github.com/oschina/mothx/agent"
@@ -48,241 +48,9 @@ func NewSubAgentSpawnTool(m *AgentManager) *SubAgentSpawnTool {
 	return &SubAgentSpawnTool{manager: m}
 }
 
-// DelegateSubAgentTool runs exactly one delegated sub-agent task synchronously.
-type DelegateSubAgentTool struct {
-	manager *AgentManager
-	busy    atomic.Bool
-}
-
-// NewDelegateSubAgentTool creates a blocking delegate_subagent tool.
-func NewDelegateSubAgentTool(m *AgentManager) *DelegateSubAgentTool {
-	return &DelegateSubAgentTool{manager: m}
-}
-
-func (t *DelegateSubAgentTool) Name() string { return "delegate_subagent" }
-func (t *DelegateSubAgentTool) Description() string {
-	return "Delegate one bounded independent subtask to a blocking local sub-agent. Waits until completion and returns a summarized result."
-}
-func (t *DelegateSubAgentTool) PromptSnippet() string {
-	return "Delegate one bounded independent subtask to a blocking sub-agent"
-}
-func (t *DelegateSubAgentTool) PromptGuidelines() []string {
-	return []string{
-		"Use delegate_subagent when the subtask requires multi-step exploration (grep many files, trace code paths, run multiple commands) but you only need the final answer — the intermediate steps would bloat your context",
-		"Do NOT delegate single-tool tasks (read one file, run one command) — direct execution is cheaper",
-		"Do NOT delegate tasks smaller than ~3 tool calls, tasks needing user clarification mid-way, or highly stateful work depending on conversation history",
-		"Write a specific task: state the exact goal, list relevant file paths/names, specify expected output format, and include stop conditions",
-		"Only one delegated sub-agent can run at a time; review its result before acting — treat the output as evidence, not ground truth",
-	}
-}
-func (t *DelegateSubAgentTool) Parameters() json.RawMessage {
-	// Local delegation only.
-	return json.RawMessage(`{
-		"type": "object",
-		"properties": {
-			"task": {"type": "string", "description": "A specific, bounded task description. Must include: (1) the exact goal or question, (2) relevant file paths or search patterns, (3) expected output format, (4) stop conditions. Example: 'Find all Go files in internal/serve/openaiapi/ that import net/http but do not call http.Error. Return file paths with line numbers.'"},
-			"mode": {"type": "string", "enum": ["plan", "agent", "yolo", "os"], "description": "Local sub-agent execution mode. Defaults to the parent agent's mode; if unavailable, falls back to 'yolo'. 'agent' is balanced, 'yolo' is unrestricted, and 'plan' is read-only analysis."},
-			"work_dir": {"type": "string", "description": "Local sub-agent working directory (defaults to the parent workspace)."},
-			"worktree": {"type": "string", "description": "Run a local delegated sub-agent in its own isolated git worktree. Pass \"true\" to create one, or a worktree name."},
-			"tools": {"type": "array", "items": {"type": "string"}, "description": "Restrict a local sub-agent to specific tools (empty = all tools except nested sub-agent/delegate)."},
-			"max_iterations": {"type": "integer", "description": "Local sub-agent tool-call iteration limit (defaults to 100)."},
-			"system_prompt_extra": {"type": "string", "description": "Additional context or constraints for the sub-agent. Use to pass domain knowledge, coding conventions, or specific instructions not in the task description."}
-		},
-		"required": ["task"]
-	}`)
-}
-
-func (t *DelegateSubAgentTool) Execute(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
-	if t.manager == nil {
-		return tools.ToolResult{}, fmt.Errorf("agent manager is not initialized")
-	}
-	if !t.busy.CompareAndSwap(false, true) {
-		return tools.ToolResult{}, fmt.Errorf("a delegated sub-agent is already running")
-	}
-	defer t.busy.Store(false)
-
-	parentMode, _ := ParentModeFromContext(ctx)
-
-	started := time.Now()
-	task, _ := params["task"].(string)
-	task = strings.TrimSpace(task)
-	if task == "" {
-		return tools.ToolResult{}, fmt.Errorf("task is required")
-	}
-
-	mode, _ := params["mode"].(string)
-	if mode == "" {
-		// Inherit parent agent's mode (yolo/agent/plan) instead of hardcoding "agent"
-		if parentMode != "" {
-			mode = parentMode
-		}
-	}
-	workDir, _ := params["work_dir"].(string)
-	if strings.TrimSpace(workDir) == "" {
-		if parent, ok := WorkDirFromContext(ctx); ok {
-			workDir = parent
-		}
-	}
-	worktreeReq := parseWorktreeRequest(params["worktree"])
-	maxIter := 100
-	if v, ok := params["max_iterations"].(float64); ok && v > 0 {
-		maxIter = int(v)
-	}
-	extra, _ := params["system_prompt_extra"].(string)
-
-	var toolFilter []string
-	if ts, ok := params["tools"].([]any); ok {
-		for _, tt := range ts {
-			if s, ok := tt.(string); ok {
-				toolFilter = append(toolFilter, s)
-			}
-		}
-	}
-
-	parentID, _ := AgentIDFromContext(ctx)
-	parentRunID, _ := ParentRunIDFromContext(ctx)
-	parentEventCh, _ := EventChanFromContext(ctx)
-	parentRunCtx, ok := ParentRunContextFromContext(ctx)
-	if !ok || parentRunCtx == nil {
-		parentRunCtx = ctx
-	}
-	policy := DefaultSubAgentPolicy()
-	runCtx, cancel := context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
-	defer cancel()
-
-	options := AgentOptions{
-		ParentID: parentID,
-		Mode:     mode,
-		WorkDir:  workDir,
-		Worktree: worktreeReq,
-		Tools:    toolFilter,
-		// A blocking delegate's caller is parked inside this tool call, so nobody
-		// could ever answer a child question. Remove the tool instead of letting
-		// the child block until its run is torn down with "no answer received".
-		ExcludeTools:      []string{"question"},
-		SystemPromptExtra: extra,
-		MaxIterations:     maxIter,
-	}
-	a, err := t.manager.Create(options)
-	if err != nil {
-		return tools.ToolResult{}, fmt.Errorf("create delegated sub-agent: %w", err)
-	}
-	defer t.manager.DetachChild(a.ID())
-
-	t.manager.MarkRunning(a.ID())
-	t.manager.SetCancel(a.ID(), cancel)
-	defer t.manager.SetCancel(a.ID(), nil)
-
-	var runErr error
-	completed := false
-	canceled := false
-	toolCallCount := 0
-	toolNames := make(map[string]int)
-	ch := a.Run(runCtx, buildSubAgentTask(task))
-	for e := range ch {
-		if e.Type == agentpkg.EventToolApprovalRequest && parentEventCh != nil {
-			_ = sendParentEvent(runCtx, parentEventCh, Event{
-				Type:         EventToolApprovalRequest,
-				AgentID:      a.ID(),
-				ApprovalID:   e.ApprovalID,
-				ApprovalTool: e.ApprovalTool,
-				ApprovalArgs: e.ApprovalArgs,
-			})
-		}
-		ForwardChildAgentEvent(runCtx, parentEventCh, a.ID(), e)
-		// Members ask the lead, not the human: a blocking question must reach a
-		// wake path instead of being consumed and dropped here.
-		if e.Type == agentpkg.EventQuestionRequest {
-			forwardMemberQuestion(runCtx, t.manager, parentEventCh, a.ID(), e, nil)
-		}
-		if e.Type == agentpkg.EventToolCall {
-			toolCallCount++
-			if e.ToolName != "" {
-				toolNames[e.ToolName]++
-			} else if e.ToolCall != nil && e.ToolCall.Name != "" {
-				toolNames[e.ToolCall.Name]++
-			}
-		}
-		switch e.Type {
-		case agentpkg.EventRunFinished:
-			completed = true
-			switch e.Status {
-			case agentpkg.TaskFailed:
-				runErr = normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-				t.manager.MarkError(a.ID(), runErr)
-			case agentpkg.TaskCanceled:
-				canceled = true
-				runErr = normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-				t.manager.MarkCanceled(a.ID(), runErr)
-			case agentpkg.TaskIncomplete:
-				runErr = normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-				t.manager.MarkIncomplete(a.ID(), runErr)
-			default:
-				t.manager.MarkDone(a.ID(), lastAssistantResponse(a))
-			}
-		case agentpkg.EventDone:
-			if !completed {
-				completed = true
-				t.manager.MarkDone(a.ID(), lastAssistantResponse(a))
-			}
-		case agentpkg.EventError:
-			if !completed {
-				completed = true
-				runErr = normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-				t.manager.MarkError(a.ID(), runErr)
-			}
-		}
-	}
-	if !completed && runCtx.Err() != nil {
-		runErr = normalizeSubAgentRunError(a.ID(), runCtx, runCtx.Err())
-		t.manager.MarkError(a.ID(), runErr)
-	} else if !completed {
-		t.manager.MarkDone(a.ID(), lastAssistantResponse(a))
-	}
-
-	response := lastAssistantResponse(a)
-	result := map[string]any{
-		"handle":         string(a.ID()),
-		"status":         "done",
-		"result":         response,
-		"duration":       time.Since(started).Round(time.Millisecond).String(),
-		"tool_calls":     toolCallCount,
-		"tool_breakdown": toolNames,
-	}
-	if runErr != nil {
-		result["status"] = "error"
-		result["error"] = runErr.Error()
-		if response != "" {
-			result["partial_result"] = response
-		}
-	}
-	if canceled {
-		result["status"] = "canceled"
-		if response != "" {
-			result["partial_result"] = response
-		}
-	}
-	recordLocalChildTerminal(t.manager, a, parentRunID)
-	data, _ := json.Marshal(result)
-	return tools.NewTextToolResult(string(data)), nil
-}
-
-func recordLocalChildTerminal(manager *AgentManager, child agentpkg.Agent, parentRunID string) {
-	if manager == nil || child == nil {
-		return
-	}
-	current, ok := manager.Status(child.ID())
-	if !ok {
-		return
-	}
-	status := current.State
-	switch status {
-	case "done":
+func recordLocalChildTerminal(manager *AgentManager, child agentpkg.Agent, parentRunID, status string) {
+	if status == MemberStatusDone {
 		status = string(agentpkg.TaskSuccess)
-	case "error", "canceled", "incomplete":
-		// Already the canonical TaskStatus spelling.
-	default:
-		return
 	}
 	if err := manager.RecordLocalChildRun(child, parentRunID, status); err != nil {
 		log.Printf("[agent] record local child %s history: %v", child.ID(), err)
@@ -455,6 +223,9 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	}
 	if memberDef != nil && len(memberDef.Tools) > 0 {
 		toolFilter = restrictMemberTools(toolFilter, memberDef.Tools)
+		if len(toolFilter) == 0 {
+			return tools.ToolResult{}, fmt.Errorf("requested tools are outside member %q's allowed tools", memberID)
+		}
 	}
 
 	memberDisplayName, memberEmoji, memberRole := "", "", ""
@@ -466,19 +237,6 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 
 	// Extract parent agent ID from context (injected by executeTool)
 	parentID, _ := AgentIDFromContext(ctx)
-	parentRunID, _ := ParentRunIDFromContext(ctx)
-
-	// Extract parent's event channel from context (injected by executeTool)
-	parentEventCh, _ := EventChanFromContext(ctx)
-
-	// Apply the bounded local-subagent timeout.
-	policy := DefaultSubAgentPolicy()
-	parentRunCtx, ok := ParentRunContextFromContext(ctx)
-	if !ok || parentRunCtx == nil {
-		parentRunCtx = context.Background()
-	}
-	runCtx, cancel := context.WithTimeout(parentRunCtx, policy.TimeoutPerAgent)
-
 	options := AgentOptions{
 		ParentID:          parentID,
 		MemberID:          memberID,
@@ -495,104 +253,17 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 	}
 	a, err := t.manager.Create(options)
 	if err != nil {
-		cancel()
 		return tools.ToolResult{}, fmt.Errorf("create sub-agent: %w", err)
 	}
-	t.manager.MarkRunning(a.ID())
-	t.manager.SetCancel(a.ID(), cancel)
-
-	// Start the sub-agent asynchronously, forward events to parent
-	go func() {
-		defer func() {
-			cancel()
-			t.manager.SetCancel(a.ID(), nil)
-		}()
-		// Terminal completions of spawned sub-agents are queued into the
-		// session mailbox (when one is bound) so the lead receives them at
-		// the next iteration boundary without polling. The blocking
-		// delegate path returns results synchronously and never enqueues.
-		notifierMemberID := memberID
-		notifierDisplayName := memberDisplayName
-		notifier := &memberNotifier{
-			mailbox:     t.manager.Mailbox,
-			memberID:    notifierMemberID,
-			displayName: notifierDisplayName,
-		}
-		eventMeta := ChildEventMeta{
-			MemberID:          memberID,
-			ExpertID:          t.manager.ExpertID,
-			MemberDisplayName: memberDisplayName,
-			MemberEmoji:       memberEmoji,
-			MemberRole:        memberRole,
-		}
-		ch := a.Run(runCtx, buildSubAgentTask(task))
-		for e := range ch {
-			// Forward approval events to parent so the UI can handle them
-			if e.Type == agentpkg.EventToolApprovalRequest && parentEventCh != nil {
-				_ = sendParentEvent(runCtx, parentEventCh, Event{
-					Type:              EventToolApprovalRequest,
-					AgentID:           a.ID(),
-					ApprovalID:        e.ApprovalID,
-					ApprovalTool:      e.ApprovalTool,
-					ApprovalArgs:      e.ApprovalArgs,
-					MemberID:          memberID,
-					ExpertID:          t.manager.ExpertID,
-					MemberDisplayName: memberDisplayName,
-					MemberEmoji:       memberEmoji,
-					MemberRole:        memberRole,
-				})
-			}
-			ForwardChildAgentEvent(runCtx, parentEventCh, a.ID(), e, eventMeta)
-			// Members ask the lead, not the human: queue the question so a blocked
-			// subagent_wait returns and the lead can answer with subagent_answer.
-			if e.Type == agentpkg.EventQuestionRequest {
-				forwardMemberQuestion(runCtx, t.manager, parentEventCh, a.ID(), e, &eventMeta)
-			}
-			switch e.Type {
-			case agentpkg.EventRunFinished:
-				switch e.Status {
-				case agentpkg.TaskFailed:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkError(a.ID(), runErr)
-					notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-				case agentpkg.TaskIncomplete:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkIncomplete(a.ID(), runErr)
-					notifier.notify(MemberStatusIncomplete, memberTerminalPayload(runErr, a))
-				case agentpkg.TaskCanceled:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkCanceled(a.ID(), runErr)
-					notifier.notify(MemberStatusCanceled, memberTerminalPayload(runErr, a))
-				default:
-					response := lastAssistantResponse(a)
-					t.manager.MarkDone(a.ID(), response)
-					notifier.notify(MemberStatusDone, response)
-				}
-			case agentpkg.EventDone:
-				response := lastAssistantResponse(a)
-				t.manager.MarkDone(a.ID(), response)
-				notifier.notify(MemberStatusDone, response)
-			case agentpkg.EventError:
-				runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-				t.manager.MarkError(a.ID(), runErr)
-				notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-			}
-		}
-		if runCtx.Err() != nil {
-			if st, ok := t.manager.Status(a.ID()); !ok || !isTerminalManagedState(st.State) {
-				runErr := normalizeSubAgentRunError(a.ID(), runCtx, runCtx.Err())
-				t.manager.MarkError(a.ID(), runErr)
-				notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-			}
-		}
-		recordLocalChildTerminal(t.manager, a, parentRunID)
-	}()
+	if err := t.manager.submitLocalTurn(ctx, a.ID(), buildSubAgentTask(task)); err != nil {
+		return tools.ToolResult{}, err
+	}
 
 	result := map[string]any{
 		"handle": string(a.ID()),
 		"status": "running",
 	}
-	result["timeout"] = policy.TimeoutPerAgent.String()
+	result["timeout"] = DefaultSubAgentPolicy().TimeoutPerAgent.String()
 	data, _ := json.Marshal(result)
 	return tools.NewTextToolResult(string(data)), nil
 }
@@ -758,6 +429,7 @@ func ForwardChildAgentEvent(ctx context.Context, ch chan<- Event, childID agentp
 		TextDelta:     e.TextDelta,
 		ThinkDelta:    e.ThinkDelta,
 		ToolCallID:    e.ToolCallID,
+		ToolCall:      toolCallFromPublic(e.ToolCall),
 		ToolName:      e.ToolName,
 		ToolArgs:      e.ToolArgs,
 		ToolResult:    e.ToolResult,
@@ -790,6 +462,9 @@ func ForwardChildAgentEvent(ctx context.Context, ch chan<- Event, childID agentp
 	for _, image := range e.ToolImages {
 		ev.ToolImages = append(ev.ToolImages, ToolImage{MimeType: image.MimeType, Data: image.Data})
 	}
+	if ev.ToolCallID == "" && ev.ToolCall != nil {
+		ev.ToolCallID = ev.ToolCall.ID
+	}
 	if ev.ToolName == "" && e.ToolCall != nil {
 		ev.ToolName = e.ToolCall.Name
 	}
@@ -803,6 +478,7 @@ func ForwardChildAgentEvent(ctx context.Context, ch chan<- Event, childID agentp
 		agentpkg.EventPlanUpdate,
 		agentpkg.EventUsage,
 		agentpkg.EventToolApprovalResponse,
+		agentpkg.EventToolApprovalRequest,
 		agentpkg.EventStatus,
 		agentpkg.EventDone,
 		agentpkg.EventError,
@@ -927,7 +603,7 @@ func NewSubAgentSendTool(m *AgentManager) *SubAgentSendTool {
 
 func (t *SubAgentSendTool) Name() string { return "subagent_send" }
 func (t *SubAgentSendTool) Description() string {
-	return "Send a follow-up message to a sub-agent."
+	return "Queue a follow-up message for a sub-agent. Messages for one handle run in arrival order after its current turn finishes."
 }
 func (t *SubAgentSendTool) PromptSnippet() string {
 	return "Send follow-up instructions to a sub-agent"
@@ -952,108 +628,135 @@ func (t *SubAgentSendTool) Execute(ctx context.Context, params map[string]any) (
 		return tools.ToolResult{}, fmt.Errorf("handle and message are required")
 	}
 
-	a, ok := t.manager.Get(agentpkg.AgentID(handle))
-	if !ok {
-		return tools.ToolResult{}, fmt.Errorf("sub-agent %q not found", handle)
+	if err := t.manager.submitLocalTurn(ctx, agentpkg.AgentID(handle), message); err != nil {
+		return tools.ToolResult{}, err
 	}
-	parentRunCtx, ok := ParentRunContextFromContext(ctx)
-	if !ok || parentRunCtx == nil {
-		parentRunCtx = context.Background()
-	}
-	runCtx, cancel := context.WithTimeout(parentRunCtx, DefaultSubAgentPolicy().TimeoutPerAgent)
-	t.manager.BeginFollowUp(a.ID())
-	t.manager.SetCancel(a.ID(), cancel)
-
-	// Extract parent's event channel for approval forwarding
-	parentEventCh, _ := EventChanFromContext(ctx)
-	status, _ := t.manager.Status(a.ID())
-	notifierMemberID := string(a.ID())
-	notifierDisplayName := status.MemberDisplayName
-	if notifierDisplayName == "" {
-		notifierMemberID = status.MemberID
-		if notifierMemberID == "" {
-			notifierMemberID = string(a.ID())
-		}
-	}
-	notifier := &memberNotifier{
-		mailbox:     t.manager.Mailbox,
-		memberID:    notifierMemberID,
-		displayName: notifierDisplayName,
-	}
-
-	go func() {
-		defer func() {
-			cancel()
-			t.manager.SetCancel(a.ID(), nil)
-		}()
-		ch := a.Run(runCtx, message)
-		for e := range ch {
-			// Forward approval events to parent
-			if e.Type == agentpkg.EventToolApprovalRequest && parentEventCh != nil {
-				_ = sendParentEvent(runCtx, parentEventCh, Event{
-					Type:         EventToolApprovalRequest,
-					AgentID:      a.ID(),
-					ApprovalID:   e.ApprovalID,
-					ApprovalTool: e.ApprovalTool,
-					ApprovalArgs: e.ApprovalArgs,
-				})
-			}
-			ForwardChildAgentEvent(runCtx, parentEventCh, a.ID(), e)
-			if e.Type == agentpkg.EventQuestionRequest {
-				forwardMemberQuestion(runCtx, t.manager, parentEventCh, a.ID(), e, nil)
-			}
-			switch e.Type {
-			case agentpkg.EventRunFinished:
-				switch e.Status {
-				case agentpkg.TaskFailed:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkError(a.ID(), runErr)
-					notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-				case agentpkg.TaskIncomplete:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkIncomplete(a.ID(), runErr)
-					notifier.notify(MemberStatusIncomplete, memberTerminalPayload(runErr, a))
-				case agentpkg.TaskCanceled:
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkCanceled(a.ID(), runErr)
-					notifier.notify(MemberStatusCanceled, memberTerminalPayload(runErr, a))
-				default:
-					response := lastAssistantResponse(a)
-					t.manager.MarkDone(a.ID(), response)
-					notifier.notify(MemberStatusDone, response)
-				}
-			case agentpkg.EventDone:
-				if !isTerminalManagedStatus(t.manager, a.ID()) {
-					response := lastAssistantResponse(a)
-					t.manager.MarkDone(a.ID(), response)
-					notifier.notify(MemberStatusDone, response)
-				}
-			case agentpkg.EventError:
-				if !isTerminalManagedStatus(t.manager, a.ID()) {
-					runErr := normalizeSubAgentRunError(a.ID(), runCtx, e.Error)
-					t.manager.MarkError(a.ID(), runErr)
-					notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-				}
-			}
-		}
-		if runCtx.Err() != nil {
-			if !isTerminalManagedStatus(t.manager, a.ID()) {
-				runErr := normalizeSubAgentRunError(a.ID(), runCtx, runCtx.Err())
-				t.manager.MarkError(a.ID(), runErr)
-				notifier.notify(MemberStatusError, memberTerminalPayload(runErr, a))
-			}
-		}
-	}()
 
 	return tools.NewTextToolResult(fmt.Sprintf(`{"handle":%q,"status":"message_sent"}`, handle)), nil
 }
 
-func isTerminalManagedStatus(manager *AgentManager, id agentpkg.AgentID) bool {
-	if manager == nil {
-		return false
+type localChildTurn struct {
+	parent  context.Context
+	events  chan<- Event
+	runID   string
+	message string
+	pending []*localChildTurn
+}
+
+func (m *AgentManager) submitLocalTurn(ctx context.Context, id agentpkg.AgentID, message string) error {
+	parent, ok := ParentRunContextFromContext(ctx)
+	if !ok || parent == nil {
+		parent = context.Background()
 	}
-	status, ok := manager.Status(id)
-	return ok && isTerminalManagedState(status.State)
+	if sink, ok := eventSinkFromContext(ctx); ok {
+		parent = contextWithEventSink(parent, sink)
+	}
+	events, _ := EventChanFromContext(ctx)
+	runID, _ := ParentRunIDFromContext(ctx)
+	turn := &localChildTurn{parent: parent, events: events, runID: runID, message: message}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	child, ok := m.agents[id]
+	if !ok {
+		return fmt.Errorf("sub-agent %q not found", id)
+	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if active := m.turns[id]; active != nil {
+		active.pending = append(active.pending, turn)
+	} else {
+		m.startLocalTurnLocked(child, turn)
+	}
+	return nil
+}
+
+func (m *AgentManager) startLocalTurnLocked(child agentpkg.Agent, turn *localChildTurn) {
+	id := child.ID()
+	ctx, cancel := context.WithTimeout(turn.parent, DefaultSubAgentPolicy().TimeoutPerAgent)
+	m.turns[id] = turn
+	m.cancels[id] = cancel
+	m.beginLocalTurnLocked(id)
+	st := m.statuses[id]
+	go func() {
+		defer cancel()
+		state, err := m.runLocalTurn(ctx, child, turn, st)
+		m.finishLocalTurn(ctx, child, turn, st, state, err)
+	}()
+}
+
+func (m *AgentManager) runLocalTurn(ctx context.Context, child agentpkg.Agent, turn *localChildTurn, st ManagedAgentStatus) (string, error) {
+	id := child.ID()
+	meta := ChildEventMeta{MemberID: st.MemberID, ExpertID: st.ExpertID, MemberDisplayName: st.MemberDisplayName, MemberEmoji: st.MemberEmoji, MemberRole: st.MemberRole}
+	state := MemberStatusIncomplete
+	var err error
+	terminal := false
+	if ctx.Err() == nil {
+		for event := range child.Run(ctx, turn.message) {
+			ForwardChildAgentEvent(ctx, turn.events, id, event, meta)
+			if event.Type == agentpkg.EventQuestionRequest {
+				forwardMemberQuestion(ctx, m, turn.events, id, event, &meta)
+			}
+			if terminal {
+				continue
+			}
+			switch event.Type {
+			case agentpkg.EventRunFinished:
+				state = string(event.Status)
+				if state == string(agentpkg.TaskSuccess) || state == "" {
+					state = MemberStatusDone
+				}
+			case agentpkg.EventDone:
+				state = MemberStatusDone
+			case agentpkg.EventError:
+				state = MemberStatusError
+			default:
+				continue
+			}
+			terminal, err = true, event.Error
+		}
+	}
+	if !terminal && ctx.Err() != nil {
+		state, err = MemberStatusCanceled, ctx.Err()
+	}
+	return state, err
+}
+
+func (m *AgentManager) finishLocalTurn(ctx context.Context, child agentpkg.Agent, turn *localChildTurn, st ManagedAgentStatus, state string, err error) {
+	id := child.ID()
+	err = normalizeSubAgentRunError(id, ctx, err)
+	payload := memberTerminalPayload(err, child)
+	m.mu.Lock()
+	if m.turns[id] != turn {
+		m.mu.Unlock()
+		recordLocalChildTerminal(m, child, turn.runID, MemberStatusCanceled)
+		return
+	}
+	st.State, st.UpdatedAt = state, time.Now()
+	if state == MemberStatusDone {
+		st.Result = payload
+	} else if err != nil {
+		st.Error = err.Error()
+	}
+	m.statuses[id] = st
+	m.mu.Unlock()
+	m.fireTerminalStatuses([]ManagedAgentStatus{st})
+	recordLocalChildTerminal(m, child, turn.runID, state)
+	m.Mailbox.Enqueue(MemberCompletion{Handle: string(id), MemberID: st.MemberID, DisplayName: st.MemberDisplayName, Status: state, Payload: payload, Wake: true})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.turns[id] != turn {
+		return
+	}
+	delete(m.turns, id)
+	delete(m.cancels, id)
+	for index, next := range turn.pending {
+		if next.parent.Err() == nil {
+			next.pending = turn.pending[index+1:]
+			m.startLocalTurnLocked(child, next)
+			break
+		}
+	}
 }
 
 func normalizeSubAgentRunError(id agentpkg.AgentID, runCtx context.Context, err error) error {
@@ -1100,31 +803,6 @@ func lastAssistantResponse(a agentpkg.Agent) string {
 		}
 	}
 	return ""
-}
-
-// memberNotifier enqueues at most one terminal MemberCompletion per spawned
-// sub-agent run into the session mailbox. It lives entirely inside the spawn
-// monitoring goroutine, so the once flag needs no synchronization. A nil
-// mailbox (no expert team bound) makes notify a no-op.
-type memberNotifier struct {
-	mailbox     *MemberMailbox
-	memberID    string
-	displayName string
-	notified    bool
-}
-
-func (n *memberNotifier) notify(status, payload string) {
-	if n == nil || n.mailbox == nil || n.notified {
-		return
-	}
-	n.notified = true
-	n.mailbox.Enqueue(MemberCompletion{
-		MemberID:    n.memberID,
-		DisplayName: n.displayName,
-		Status:      status,
-		Payload:     payload,
-		Wake:        true,
-	})
 }
 
 // SubAgentAnswerTool answers a blocking question a running member asked the

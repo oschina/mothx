@@ -26,7 +26,6 @@ type SessionToolOptions struct {
 	WebSearch  *bool `json:"webSearch,omitempty"`
 	Browser    *bool `json:"browser,omitempty"`
 	A2AMaster  *bool `json:"a2aMaster,omitempty"`
-	Delegate   *bool `json:"delegate,omitempty"`
 	MultiAgent *bool `json:"multiAgent,omitempty"`
 	Workflows  *bool `json:"workflows,omitempty"`
 }
@@ -81,8 +80,6 @@ type SessionCapabilities struct {
 	Active          bool   `json:"active"`
 	Mode            string `json:"mode"`
 	DisplayMode     string `json:"displayMode"`
-	DelegateMode    bool   `json:"delegateMode"`
-	Delegate        bool   `json:"delegate"`
 	MultiAgent      bool   `json:"multiAgent"`
 	Workflows       bool   `json:"workflows"`
 	WebSearch       bool   `json:"webSearch"`
@@ -97,15 +94,13 @@ type SessionCapabilities struct {
 
 // SessionCapabilityPatch updates mutable session runtime capabilities.
 type SessionCapabilityPatch struct {
-	Mode         *string `json:"mode,omitempty"`
-	DisplayMode  *string `json:"displayMode,omitempty"`
-	DelegateMode *bool   `json:"delegateMode,omitempty"`
-	Delegate     *bool   `json:"delegate,omitempty"`
-	MultiAgent   *bool   `json:"multiAgent,omitempty"`
-	Workflows    *bool   `json:"workflows,omitempty"`
-	WebSearch    *bool   `json:"webSearch,omitempty"`
-	Browser      *bool   `json:"browser,omitempty"`
-	A2AMaster    *bool   `json:"a2aMaster,omitempty"`
+	Mode        *string `json:"mode,omitempty"`
+	DisplayMode *string `json:"displayMode,omitempty"`
+	MultiAgent  *bool   `json:"multiAgent,omitempty"`
+	Workflows   *bool   `json:"workflows,omitempty"`
+	WebSearch   *bool   `json:"webSearch,omitempty"`
+	Browser     *bool   `json:"browser,omitempty"`
+	A2AMaster   *bool   `json:"a2aMaster,omitempty"`
 }
 
 // SessionRuntimePatch is the structured WebUI runtime patch payload. Mode is

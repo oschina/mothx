@@ -20,7 +20,7 @@ func FuzzSystemPromptProjectContext(f *testing.F) {
 		if len(rule) > 64*1024 || len(context) > 64*1024 {
 			t.Skip()
 		}
-		prompt := BuildSystemPrompt("agent", []string{"read"}, "/tmp", rule, context, nil, nil, false, false, false)
+		prompt := BuildSystemPrompt("agent", []string{"read"}, "/tmp", rule, context, nil, nil, false, false)
 		if rule != "" && strings.Count(prompt, "</mothx_project_rules>") != 1 {
 			t.Fatalf("rule escaped its section boundary: %q", prompt)
 		}
@@ -45,7 +45,7 @@ func FuzzSystemPromptGuidelines(f *testing.F) {
 		if len(guideline) > 64*1024 {
 			t.Skip()
 		}
-		sections := buildSystemPromptSections("agent", nil, "/tmp", "", "", nil, []string{guideline}, false, false, false, SystemPromptOptions{})
+		sections := buildSystemPromptSections("agent", nil, "/tmp", "", "", nil, []string{guideline}, false, false, SystemPromptOptions{})
 		seen := make(map[string]struct{})
 		for _, section := range sections {
 			if section.name != "mothx_tools" && section.name != "mothx_guidelines" {

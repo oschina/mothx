@@ -16,7 +16,7 @@ import (
 // the tea loop. Run with -race: before the fix the timer goroutine raced
 // with the loop inside requestStatusLineRefresh/startStatusLineRequest.
 func TestScheduleRenderTrailingRefreshStaysOnTeaLoop(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.width = 80
 	a.ready = true
 	a.settings.StatusLine.Enabled = true

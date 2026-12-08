@@ -6,15 +6,14 @@
 //	import _ "github.com/oschina/mothx/bootstrap"
 //
 // Importing this package has no other side effects beyond registering the
-// builder hook (via internal/agent) and the provider resolution hook plus
+// builder hook (via internal/agentruntime) and the provider resolution hook plus
 // concrete provider factories (via provider_bridge.go and the blank-imported
 // provider subpackages) at init time.
 package bootstrap
 
 import (
-	// Registers the internal agent builder (agent.SetBuilderFunc) and, transitively,
-	// the provider registry used by Builder.WithProviderByName.
-	_ "github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/agent"
+	"github.com/oschina/mothx/internal/agentruntime"
 	_ "github.com/oschina/mothx/internal/provider"
 
 	// Register the concrete provider factories in the global provider registry
@@ -24,3 +23,5 @@ import (
 	_ "github.com/oschina/mothx/internal/provider/google"
 	_ "github.com/oschina/mothx/internal/provider/openai"
 )
+
+func init() { agent.SetBuilderFunc(agentruntime.BuildPublicAgent) }

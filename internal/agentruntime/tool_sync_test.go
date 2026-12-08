@@ -11,7 +11,6 @@ import (
 
 func toolGroupNames() []string {
 	names := append([]string{}, agent.SubAgentToolNames()...)
-	names = append(names, "delegate_subagent")
 	names = append(names, workflow.ToolNames()...)
 	return names
 }
@@ -31,7 +30,7 @@ func TestSynchronizeToolGroupsLifecycle(t *testing.T) {
 	manager := &agent.AgentManager{}
 	rt := &SessionRuntime{Registry: registry}
 
-	enabled := ToolGroupPolicy{MultiAgent: true, Delegate: true, Workflows: true}
+	enabled := ToolGroupPolicy{MultiAgent: true, Workflows: true}
 	SynchronizeToolGroups(rt, registry, enabled, manager)
 	assertToolsPresent(t, registry, toolGroupNames(), true)
 
@@ -114,7 +113,7 @@ func TestReconcileManagerBackedToolsCreatesOnlyWhenRequired(t *testing.T) {
 	assertToolsPresent(t, registry, toolGroupNames(), false)
 
 	// Enabling a group creates the manager exactly once.
-	policy := ToolGroupPolicy{MultiAgent: true, Delegate: true, Workflows: true}
+	policy := ToolGroupPolicy{MultiAgent: true, Workflows: true}
 	manager, err = rt.ReconcileManagerBackedTools(ManagerBackedToolsOptions{Policy: policy, Build: build})
 	if err != nil {
 		t.Fatalf("reconcile enabled groups: %v", err)
@@ -239,7 +238,7 @@ func TestReconcileManagerBackedToolsNilFactoryResultRemovesGroups(t *testing.T) 
 	rt := &SessionRuntime{Registry: registry}
 
 	manager, err := rt.ReconcileManagerBackedTools(ManagerBackedToolsOptions{
-		Policy: ToolGroupPolicy{MultiAgent: true, Delegate: true, Workflows: true},
+		Policy: ToolGroupPolicy{MultiAgent: true, Workflows: true},
 		Build:  func() (*agent.AgentManager, error) { return nil, nil },
 	})
 	if err != nil {

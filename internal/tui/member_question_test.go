@@ -31,7 +31,7 @@ func TestMemberQuestionRequestIsNotAHumanDecision(t *testing.T) {
 		t.Fatalf("begin run: %v", err)
 	}
 
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = run
 	app.eventCh = make(chan agent.Event)
 

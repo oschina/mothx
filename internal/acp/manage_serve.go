@@ -34,7 +34,6 @@ var (
 		"defaultMode":             true,
 		"defaultThinkingLevel":    true,
 		"enableSubAgents":         true,
-		"enableDelegate":          true,
 		"enableWorkflows":         true,
 		"enableWebSearch":         true,
 		"enableBrowser":           true,
@@ -128,7 +127,6 @@ func manageServeConfigView(cfg *serve.Config) map[string]any {
 			"defaultMode":          cfg.API.DefaultMode,
 			"defaultThinkingLevel": cfg.API.DefaultThinkingLevel,
 			"enableSubAgents":      cfg.API.EnableSubAgents,
-			"enableDelegate":       cfg.API.EnableDelegate,
 			"enableWorkflows":      cfg.API.EnableWorkflows,
 			"enableWebSearch":      cfg.API.EnableWebSearch,
 			"enableBrowser":        cfg.API.EnableBrowser,
@@ -326,12 +324,6 @@ func manageServePatchAPI(cfg *serve.Config, raw json.RawMessage) *mcp.RPCError {
 			}
 			cfg.API.EnableSubAgents = b
 			cfg.Features.MultiAgent = b
-		case "enableDelegate":
-			b, rpcErr := manageServeRequireBool(value, field)
-			if rpcErr != nil {
-				return rpcErr
-			}
-			cfg.API.EnableDelegate = b
 		case "enableWorkflows":
 			b, rpcErr := manageServeRequireBool(value, field)
 			if rpcErr != nil {

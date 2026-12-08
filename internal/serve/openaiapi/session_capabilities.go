@@ -82,13 +82,6 @@ func (s *Server) patchActiveSessionCapabilities(sess *APISession, patch SessionC
 	if applyBoolOption(&sess.A2AMaster, patch.A2AMaster) {
 		registryChanged = true
 	}
-	delegate := patch.DelegateMode
-	if delegate == nil {
-		delegate = patch.Delegate
-	}
-	if applyBoolOption(&sess.DelegateMode, delegate) {
-		registryChanged = true
-	}
 	if applyBoolOption(&sess.MultiAgent, patch.MultiAgent) {
 		registryChanged = true
 	}

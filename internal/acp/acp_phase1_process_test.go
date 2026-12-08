@@ -846,7 +846,7 @@ func TestACPStdioProcessSubagentEventsAndToolResultImages(t *testing.T) {
 		switch parentCalls.Add(1) {
 		case 1:
 			args, _ := json.Marshal(map[string]any{"task": "reply with hello"})
-			acpSSEToolCall(w, "chatcmpl-parent-delegate", "call_delegate", "delegate_subagent", string(args))
+			acpSSEToolCall(w, "chatcmpl-parent-spawn", "call_spawn", "subagent_spawn", string(args))
 		case 2:
 			args, _ := json.Marshal(map[string]string{"path": pngPath})
 			acpSSEToolCall(w, "chatcmpl-parent-read", "call_read_png", "read", string(args))

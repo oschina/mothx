@@ -541,7 +541,6 @@ var nativeEnglish = map[string]string{
 	"启用任务":                  "Enable job",
 	"启用到当前会话":               "Enable for this session",
 	"启用图像生成":                "Enable image generation",
-	"启用委派":                  "Enable delegate",
 	"启用工作流":                 "Enable workflows",
 	"启用市场":                  "Enable market",
 	"启用或禁用 Serve 提供的功能模块。": "Toggle Serve feature modules.",

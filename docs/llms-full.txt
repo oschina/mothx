@@ -68,7 +68,7 @@ Welcome to the MothX Documentation Center!
 | **📚 Knowledge Bases** | Rebuildable, read-only directory indexes queried through a standard Knowledge MCP server |
 | **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Native, and sub-agents |
 | **📱 Messaging** | WeChat, Feishu, and WebSocket event streams with durable sessions |
-| **🤝 Multi-Agent** | Async sub-agents with `--multi-agent`, blocking delegation with `--delegate`, and A2A master mode |
+| **🤝 Multi-Agent** | Async sub-agents with `--subagent`, and A2A master mode |
 | **🎨 Rich TUI** | Markdown rendering, syntax highlighting, thinking display, tool modals, multiline input |
 | **🔒 Security** | Project-level bash auto-approval rules, bashBlacklist > whitelist, interactive approval dialog |
 
@@ -230,7 +230,6 @@ mothx serve   # Deploy as WeChat/Feishu bot
 | `jobs` | Manage background jobs |
 | `kill` | Stop background jobs |
 | `skill_ref` | Load skill reference files |
-| `delegate_subagent` | Blocking single sub-agent delegation |
 | `workflow_run` | Run JavaScript workflow orchestration |
 
 ## Getting Help
@@ -665,7 +664,7 @@ mothx acp --sandbox
 mothx acp --mode agent
 
 # Enable multi-agent tools
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 ### ACP Command Flags
@@ -679,8 +678,7 @@ mothx acp --multi-agent
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
 | `--debug` | - | false | Debug logging and local pprof |
-| `--multi-agent` | - | false | Enable sub-agent tools and multi-agent workflows |
-| `--delegate` | - | false | Enable blocking single sub-agent delegation |
+| `--subagent` | - | false | Enable sub-agent tools and multi-agent workflows |
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search tools |
 | `--browser` | - | false | Enable browser automation |
@@ -757,7 +755,7 @@ MothX advertises the following ACP capabilities during initialization:
 - **Prompt Capabilities**: Text, `resource_link`, image, audio, and embedded resource/context content; the Runtime normalizes all of them through the shared input contract
 - **Session Capabilities**: Load, list, resume, fork, close, delete, and additional directories
 - **MCP Capabilities**: stdio / http / sse transport supported
-- **Multi-Agent Workflows**: Available when the ACP server is started with `--multi-agent`; delegate mode uses `--delegate`, workflows use `--workflows`
+- **Multi-Agent Workflows**: Available when the ACP server is started with `--subagent`; workflows use `--workflows`
 - **MothX extensions**: Advertised through `initialize._meta["mothx.dev"].features`; clients must gate optional methods, panels, and projections on those keys
 
 ### Notifications
@@ -1158,7 +1156,7 @@ User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
 
 ### 3. Multi-Agent Runtime
 
-Multi-agent mode is opt-in with `--multi-agent`. When enabled, the main agent
+Multi-agent mode is opt-in with `--subagent`. When enabled, the main agent
 gets the `subagent_spawn`, `subagent_status`, `subagent_send`, and
 `subagent_destroy` tools. Child agents have isolated messages, context, session,
 registry, and job manager state.
@@ -1576,11 +1574,13 @@ Source: https://mothx.net/en/changelog.md
 
 ### 🔧 Improvements
 
+- **`make npm-publish-all` reuses only a current local build.** Publishing no longer recompiles every platform unconditionally, and it can no longer ship stale binaries: `build-all` stamps `bin/.build-provenance` with the version, git revision, and dirty state, and publishing reuses the artifacts only when that stamp matches the current release and no Go/embedded build input is newer than the oldest binary. A different commit, a new tag, source edited after the build, or a missing artifact triggers a full rebuild. Set `NPM_FORCE_BUILD=1` to force a rebuild before publishing.
+
 - **GoStreamingMarkdown v0.1.8**
   - Upgraded the streaming Markdown renderer from `v0.0.6` to `v0.1.8` for print mode, the local TUI, and the Channels remote TUI. `<br>`, `<br/>`, and `<br />` now start a new line in paragraphs and table cells (tag names are case-insensitive), including when a streaming tag arrives split across chunks, and multi-line table cells wrap by line instead of overflowing. Indented table examples stay literal code, `\(...\)` formulas may span lines, a `\$` inside a formula is preserved, emphasis next to full-width CJK punctuation keeps the punctuation outside the emphasis, a closing code fence may be longer than the opening one, escaped asterisks inside emphasis render literally, list continuations keep multi-line formulas, a streaming line starting with `|` is held as a candidate table header until the next line decides, a backslash before a CJK character is preserved, and narrow widths wrap by character instead of overflowing. `gsm.NewStream`/`gsm.Render` keep their signatures and `nil` still selects the default dark theme.
 
-- **vibe-browser v0.1.7**
-  - Upgraded the browser automation SDK with live accessibility-snapshot refs (`@N` plus strict `loc=css:`, `xpath=`, `loc=href:`, and `loc=role:` targets), `snapshot locators=true` output for stable role/name locators, and serialized direct-mode SDK commands so concurrent callers cannot interleave a navigation with an action. The browser tool forwards the new `locators` snapshot option, every selector field accepts the new target forms, and the built-in `vibe-browser` Skill now documents the ref/locator workflow from upstream.
+- **vibe-browser v0.1.8**
+  - Upgraded the browser automation SDK with live accessibility-snapshot refs (`@N` plus strict `loc=css:`, `xpath=`, `loc=href:`, and `loc=role:` targets), `snapshot locators=true` output for stable role/name locators, and serialized direct-mode SDK commands so concurrent callers cannot interleave a navigation with an action. It also adds configurable wait timeouts for selector/text/URL waits, navigation `waitUntil` waits that follow the navigated frame's lifecycle events instead of any load event, direct connection to a DevTools page WebSocket endpoint, and the `PUT /json/new` target creation newer Chromium requires. The browser tool forwards the `locators` snapshot option and an optional `timeout` (milliseconds, default 30 seconds) for `wait_for_selector`, `wait_for_text`, and `wait_for_url`; every selector field accepts the v0.1.7 target forms, and the built-in `vibe-browser` Skill and tool docs document both.
 
 ### 🐛 Bug Fixes
 
@@ -5930,8 +5930,7 @@ mothx [flags] [message...]
 | `--model` | `-m` | Default from config file | Model ID |
 | `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
-| `--multi-agent` | - | `false` | Enable multi-agent tools and commands |
-| `--delegate` | - | `false` | Enable delegation mode (blocking single sub-agent tool) |
+| `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
 | `--artifact` | - | `false` | Enable generated artifact publishing for this TUI/CLI process |
 | `--expert` | - | - | Bind an expert bundle to this session; switching an existing expert forks the session |
@@ -5998,8 +5997,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
 | `--debug` | - | false | Debug logging and local pprof |
-| `--multi-agent` | - | false | Enable multi-agent tools for ACP sessions |
-| `--delegate` | - | false | Enable delegation mode for ACP sessions |
+| `--subagent` | - | false | Enable multi-agent tools for ACP sessions |
 | `--workflows` | - | false | Enable JavaScript workflow tools for ACP sessions |
 | `--web-search` | - | false | Enable configured local web search tools for this ACP run |
 | `--browser` | - | false | Enable browser automation for ACP sessions |
@@ -6050,8 +6048,7 @@ mothx serve [flags]
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
 | `--sandbox` | - | false | Enable sandbox (bwrap) |
-| `--multi-agent` | - | false | Enable multi-agent tools |
-| `--delegate` | - | false | Enable delegation mode |
+| `--subagent` | - | false | Enable multi-agent tools |
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search for Serve sessions |
 | `--browser` | - | false | Enable browser automation for Serve sessions |
@@ -6365,10 +6362,10 @@ mothx -M yolo
 
 ```bash
 # Enable sub-agent tools and multi-agent commands
-mothx --multi-agent
+mothx --subagent
 
 # ACP sessions can also opt in
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 When enabled, MothX registers the `subagent_*` tools and exposes multi-agent workflows such as delegated background investigation. Cron command entry points also depend on multi-agent mode.
@@ -6387,22 +6384,7 @@ that session; a single expert changes only the lead identity. In TUI, use
 expert uses a session fork rather than rewriting the source session. See
 [Expert Teams](expert-teams.md) for the complete behavior.
 
-### Delegate Mode
-
-```bash
-# Enable blocking single sub-agent delegation
-mothx --delegate
-
-# ACP sessions can also opt in
-mothx acp --delegate
-
-# Serve can opt in
-mothx serve --delegate
-```
-
-Delegate mode registers the `delegate_subagent` tool for synchronous, blocking sub-agent delegation. Unlike multi-agent (which runs async sub-agents in parallel), delegate mode runs one sub-agent at a time and waits for completion. Use it for bounded investigation tasks where the parent only needs a summarized result.
-
-You can toggle delegation at runtime via `/delegate [on|off|status]` in TUI or serve slash commands.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### Thinking Levels
 
@@ -6487,7 +6469,6 @@ Commands available during interactive sessions:
 | `/env [list\|set KEY VALUE\|unset KEY\|clear]` | Inspect or edit environment variables for the process |
 | `/esm [objective\|edit\|pause\|resume\|clear\|guide]` | Manage the ESM objective and progress panel |
 | `/compact` | Trigger context compaction |
-| `/delegate [on\|off\|status]` | Toggle or show delegate mode |
 | `/browser [on\|off\|status]` | Toggle or show the browser tool |
 | `/statusline [status\|on\|off\|command\|refresh] ...` | Configure the external status line |
 | `/btw <question>` | Ask a side question without interrupting the main task |
@@ -6496,6 +6477,8 @@ Commands available during interactive sessions:
 | `/reload` | Restart with a fresh session (TUI) |
 | `/alloweditpath [add <glob>\|remove <glob>\|clear]` | Manage the auto-edit path whitelist |
 | `/allowautoedit [on\|off] [global]` | Toggle full auto-edit in agent mode |
+| `/agent subagent [on\|off\|status]` | TUI subagent mode. Defaults to `on`. |
+| `/subagent [on\|off\|status]` | Serve subagent mode. Defaults to `status`. |
 | `/agent list\|switch <id>\|destroy <id>` | List, switch, or destroy sub-agents in multi-agent mode |
 
 ### Session & Orchestration
@@ -8656,6 +8639,8 @@ make npm-publish-pre
 
 The publish scripts automatically retry registry check timeouts and transient `npm publish` network errors. Tune them with `NPM_PUBLISH_RETRIES` / `NPM_PUBLISH_RETRY_DELAY_MS` (publish retries) and `NPM_REGISTRY_RETRIES` / `NPM_REGISTRY_TIMEOUT_MS` (registry checks).
 
+`make npm-publish-all` reuses a completed local build only when it is provably current: `build-all` stamps `bin/.build-provenance` with the version, git revision, and dirty state, and publishing reuses the binaries when that stamp matches the release and no Go/embedded build input is newer than the oldest artifact. Stale binaries (a different commit, a new tag, or source edited after the build) trigger a full rebuild, so an outdated build is never published. Set `NPM_FORCE_BUILD=1` to force a rebuild regardless.
+
 Users can install via npm:
 
 ```bash
@@ -8784,7 +8769,7 @@ switching an existing expert creates and opens a fork.
 ## Team behavior
 
 Team bundles automatically enable the session's multi-agent capability. You
-do not need to add `--multi-agent` just to use a team. The lead receives the
+do not need to add `--subagent` just to use a team. The lead receives the
 team roster and may dispatch declared members by ID:
 
 ```text
@@ -8811,9 +8796,7 @@ A member that needs a decision asks the lead instead of the human. The question
 is queued for the lead (delivered as a `[MEMBER_QUESTION]` steering message, or
 as a `subagent_wait` pending entry with status `question`) and is answered with
 `subagent_answer(handle: "<member>", question_id: "…", answer: "…")`; the user
-only sees the question projected on the lead's stream. A blocking
-`delegate_subagent` child cannot ask questions, because its caller is parked
-inside the tool call that would have to answer it.
+only sees the question projected on the lead's stream.
 
 The mailbox path is available in every session that can spawn members, not only
 in team sessions. A bound team, and any interactive source (TUI, Web UI, ACP),
@@ -9883,7 +9866,7 @@ Add to `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -9954,7 +9937,7 @@ mothx serve
 
 ```bash
 # Enable multi-agent mode
-mothx --multi-agent
+mothx --subagent
 
 # Sub-agent tools
 subagent_spawn    # Create sub-agent
@@ -9963,19 +9946,7 @@ subagent_send     # Send message to sub-agent
 subagent_destroy  # Destroy sub-agent
 ```
 
-### Delegate Mode
-
-```bash
-# Enable one blocking delegated sub-agent
-mothx --delegate
-
-# Toggle in TUI or Serve sessions
-/delegate on
-/delegate status
-/delegate off
-```
-
-`--delegate` registers `delegate_subagent`, a synchronous tool for one bounded investigation at a time. Use it when the main agent only needs a summarized result from a focused multi-step task.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### A2A Protocol
 
@@ -10355,10 +10326,10 @@ mothx --provider deepseek-openai --model deepseek-v4-pro
 
 ```bash
 # Enable sub-agent tools and multi-agent commands
-mothx --multi-agent
+mothx --subagent
 
 # ACP sessions can opt in too
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 Multi-agent mode registers `subagent_*` tools for delegated work. Cron command entry points are available in TUI multi-agent workflows.
@@ -10378,19 +10349,7 @@ creates a session fork so the original identity and history remain intact.
 Team experts automatically enable the session's member-dispatch capability.
 See [Expert Teams](expert-teams.md) for lifecycle, ESM, and local-bundle details.
 
-### Delegate Mode
-
-```bash
-# Enable blocking single sub-agent delegation
-mothx --delegate
-
-# Toggle it at runtime in TUI
-/delegate on
-/delegate status
-/delegate off
-```
-
-Delegate mode registers `delegate_subagent`, a synchronous tool for one bounded subtask at a time. It is useful for multi-step investigations or focused verification where the main agent only needs a summarized result.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### A2A Master Mode
 
@@ -10516,7 +10475,7 @@ Add to `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -10546,7 +10505,6 @@ This checks your environment, config files, providers, sandbox, MCP, sessions, s
 - Read the [Configuration Guide](configuration.md) to customize settings
 - Check the [Tool Reference](tools.md) to learn about available tools
 - Try [multi-agent mode](cli-reference.md#multi-agent-mode) for delegated investigation and cron command entry points
-- Try [delegate mode](cli-reference.md#delegate-mode) for blocking single sub-agent investigation tasks
 - Understand the [Security Model](security.md) to protect your system
 - Explore the [Skills System](skills.md) to create reusable prompt snippets
 - Set up [IDE Integration](acp.md) with VS Code or JetBrains
@@ -11392,12 +11350,12 @@ mothx -P "generate README.md for internal/cache package with usage examples" --m
 
 ## Scenario 3: Multi-Agent Mode (Complex Task Delegation)
 
-Enable sub-agent tools with `--multi-agent` to split and execute complex tasks in parallel.
+Enable sub-agent tools with `--subagent` to split and execute complex tasks in parallel.
 
 ### Launch
 
 ```bash
-$ mothx --multi-agent
+$ mothx --subagent
 ```
 
 ### Scenario: Parallel Refactoring and Testing
@@ -11475,7 +11433,7 @@ Edit VS Code's `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"],
+      "args": ["acp", "--mode", "agent", "--subagent"],
       "description": "MothX AI Assistant"
     }
   }
@@ -11507,7 +11465,7 @@ MothX:
 | Session Management | IDE auto-manages session create/load/continue |
 | Permission Requests | IDE popup for high-risk operations |
 | MCP Integration | IDE can pass MCP server configs |
-| Multi-Agent | Enable sub-agent tools via `--multi-agent` |
+| Multi-Agent | Enable sub-agent tools via `--subagent` |
 
 ---
 
@@ -11792,7 +11750,7 @@ mothx serve cron add "security-scan" \
 | Read-only analysis | `mothx --mode plan` |
 | Full access | `mothx --mode yolo` |
 | Non-interactive | `mothx -P "..."` |
-| Multi-agent | `mothx --multi-agent` |
+| Multi-agent | `mothx --subagent` |
 | A2A server | `mothx a2a start` |
 | A2A master | `mothx --enable-a2a-master` |
 | HTTP API | `mothx serve` |
@@ -12094,7 +12052,6 @@ func truncate(s string, n int) string {
 | `WithSessionDir(dir)` | `~/.mothx/sessions` | Session persistence |
 | `WithCompaction(enabled, reserve)` | `true, 16384` | Context compaction settings |
 | `WithMultiAgent(bool)` | `false` | Enable sub-agent tools |
-| `WithDelegateMode(bool)` | `false` | Enable blocking single sub-agent delegation |
 | `WithExternalTools(tools...)` | none | Register host-provided custom tools |
 | `WithoutBuiltinTools()` | false | Disable all built-in coding tools (pair with `WithExternalTools`) |
 | `WithApprovalHandler(fn)` | nil | Custom tool approval callback |
@@ -12161,7 +12118,7 @@ treat a closed event channel without a terminal event as success.
 
 ## Sub-Agent Mode
 
-Sub-agent mode allows the main agent to delegate bounded, independent subtasks to child agents running in parallel. Enable it via CLI (`--multi-agent`) or SDK (`WithMultiAgent(true)`).
+Sub-agent mode allows the main agent to delegate bounded, independent subtasks to child agents running in parallel. Enable it via CLI (`--subagent`) or SDK (`WithMultiAgent(true)`).
 
 ### Architecture Overview
 
@@ -12426,7 +12383,6 @@ agent/                          # Public package (import this)
 internal/agent/                 # Internal implementation
   ├── agent.go                  # Core agent loop
   ├── factory.go                # AgentFactory (creates agents with isolated registries)
-  │   └── init() { SetBuilderFunc(buildFromPublicBuilder) }
   ├── bridge.go                 # Type converters (public ↔ internal)
   │   ├── ProviderAdapter       # Wraps public Provider → internal
   │   └── AgentAdapter          # Wraps internal Agent → public
@@ -12438,7 +12394,7 @@ internal/agent/                 # Internal implementation
 
 The bridge layer in `internal/agent/bridge.go` converts between public and internal types automatically:
 
-- `agent.Builder.Build()` → calls `buildFromPublicBuilder()` → creates internal `Agent` → wraps in `AgentAdapter` → returns `agent.Agent`
+- `agent.Builder.Build()` → calls `agentruntime.BuildPublicAgent()` → creates internal `Agent` → wraps in `AgentAdapter` → returns `agent.Agent`
 - Public `Provider` → `ProviderAdapter` → internal `provider.Provider`
 - Internal `Event` → `EventToPublic()` → public `agent.Event`
 - Internal `Message` → `MessageToPublic()` → public `agent.Message` (and vice versa)
@@ -13689,7 +13645,7 @@ MothX has an internal cron infrastructure (`internal/cron` package) and TUI comm
 
 ### `/cron` TUI Commands
 
-Requires multi-agent mode (`--multi-agent` or Ctrl+P to toggle):
+Requires multi-agent mode (`--subagent` or Ctrl+P to toggle):
 
 ```
 > /cron add <description>      — Add a scheduled task
@@ -14171,7 +14127,6 @@ Calls report their start in the order the model emitted them, so a later call's 
 | [`subagent_wait`](#subagent_---delegated-work) | Multi-Agent | Wait for member activity when the critical path is blocked | Bounded wait (2.5s-120s) | Multi-Agent Mode |
 | [`subagent_answer`](#subagent_---delegated-work) | Multi-Agent | Answer a member's blocking question so it can continue | Question scoped | Multi-Agent Mode |
 | [`subagent_destroy`](#subagent_---delegated-work) | Multi-Agent | Remove sub-agents & clean up | Destroy | Multi-Agent Mode |
-| [`delegate_subagent`](#delegate_subagent---blocking-single-sub-agent-delegation) | Delegate | Run one synchronous sub-agent task | Sub-agent scoped limits | Delegate Mode |
 | [`workflow_run`](#workflow_run---dynamic-javascript-workflows) | Workflow | Run a JavaScript workflow with worker agents | Worker-agent scoped limits | Workflow Mode |
 | [`workflow_lint`](#workflow_lint---workflow-validation) | Workflow | Validate workflow JavaScript without running workers | Read-only | Workflow Mode |
 | [`workflow_status`](#workflow_status---workflow-run-status) | Workflow | Inspect workflow runs and results | Read-only | Workflow Mode |
@@ -14495,6 +14450,7 @@ Typical flow: `open` or `navigate` to a URL, call `snapshot` to obtain grounded 
 | `url` | string | - | Target URL for `open`/`navigate`. |
 | `selector` | string | - | Element target for the matching actions: a `snapshot` ref (`@3`), plain CSS (first match), strict `loc=css:...`, `xpath=...`, `loc=href:...`, or `loc=role:button[name="Save"]`. |
 | `snapshot` options | bool / integer | - | `interactive`, `compact`, `depth`, `urls`, and `locators` shape the accessibility snapshot; `locators` appends stable role/name locators to ref-bearing lines. |
+| `timeout` | integer | - | Wait timeout in milliseconds for `wait_for_selector`, `wait_for_text`, and `wait_for_url`; `0` uses the default 30 seconds. |
 | `value` / `text` / `key` | string | - | Input value, text target, or keyboard key for the matching actions. |
 | `outputPath` | string | - | Project-relative path for `screenshot` output. |
 | `format` / `quality` | string / integer | - | Screenshot encoding (`png`, `jpeg`, `webp`) and quality. |
@@ -14650,7 +14606,7 @@ MothX also schedules one Runtime-owned maintenance job (`mothx-maintenance:artif
 
 ### subagent_* - Delegated Work
 
-When MothX is launched in multi-agent mode (`--multi-agent`), the main agent can spin up completely separate sub-agents to parallelize work. Sub-agents run in their own session contexts, have separate memories, separate temporary files, and isolated logs.
+When MothX is launched in multi-agent mode (`--subagent`), the main agent can spin up completely separate sub-agents to parallelize work. Sub-agents run in their own session contexts, have separate memories, separate temporary files, and isolated logs.
 
 Member questions and completions are delivered to an active lead through the session mailbox (as steering messages) in every session that can spawn members; only a session bound to an expert **team** also holds its run open for still-running members at the wrap-up turn. Other sessions end the turn normally and see the notification at their next iteration or next run.
 
@@ -14703,46 +14659,6 @@ Cleans up logs and releases the sub-agent container/process context.
 
 ---
 
-### delegate_subagent - Blocking Single Sub-Agent Delegation
-
-When MothX is launched with delegate mode (`--delegate`) or enabled at runtime with `/delegate on`, the main agent gets a single blocking `delegate_subagent` tool. It is useful when a bounded subtask requires several exploration steps, but the parent only needs the final summarized result.
-
-Unlike `subagent_*` multi-agent tools, `delegate_subagent` runs synchronously: the parent waits until the child agent completes, then receives a JSON result. Only one delegated sub-agent can run at a time.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `task` | string | ✓ | - | Specific bounded task with goal, relevant paths/context, expected output, and stop conditions. |
-| `mode` | string | - | Parent mode, then `yolo` | Sub-agent execution mode: `plan`, `agent`, or `yolo`. |
-| `work_dir` | string | - | Current working directory | Working directory for the sub-agent. |
-| `tools` | array of strings | - | All tools except nested sub-agent/delegate | Optional tool allowlist, e.g. `["read", "grep", "find"]`. |
-| `max_iterations` | integer | - | `100` | Maximum tool-call iterations. |
-| `system_prompt_extra` | string | - | - | Extra instructions or constraints for the worker. |
-
-Example payload:
-```json
-{
-  "task": "Find all Go files in internal/serve/openaiapi/ that import net/http but do not call http.Error. Return file paths with line numbers.",
-  "mode": "plan",
-  "tools": ["grep", "read", "find"],
-  "max_iterations": 20
-}
-```
-
-Result shape:
-```json
-{
-  "status": "done",
-  "result": "...summarized worker response...",
-  "duration": "1.234s",
-  "tool_calls": 7,
-  "tool_breakdown": {"grep": 4, "read": 3}
-}
-```
-
-Use delegate mode for broad searches, multi-step investigations, focused implementation, or verification tasks. Avoid it for one-tool operations, tasks needing user clarification, or highly stateful work that depends on the full conversation.
-
----
-
 ### workflow_lint - Workflow Validation
 
 Validates a workflow script without invoking worker agents. It checks JavaScript syntax, `workflow`/`phase`/`agent` structure, agent option spelling, required prompts, and `result`/`resultKey`/`resultLatest`/`results` references. Run it before `workflow_run` for non-trivial generated or edited workflows.
@@ -14755,7 +14671,7 @@ Validates a workflow script without invoking worker agents. It checks JavaScript
 
 ### workflow_run - Dynamic JavaScript Workflows
 
-When MothX is launched with workflow mode (`--workflows`), the main agent can run a plain JavaScript workflow script that coordinates multiple worker agents across phases. Workflow mode is independent from `--multi-agent`: enabling workflows exposes `workflow_*` tools, not `subagent_*` tools.
+When MothX is launched with workflow mode (`--workflows`), the main agent can run a plain JavaScript workflow script that coordinates multiple worker agents across phases. Workflow mode is independent from `--subagent`: enabling workflows exposes `workflow_*` tools, not `subagent_*` tools.
 
 Workflow scripts must use the supported JavaScript DSL. Do not describe workflow structure with a JSON DSL.
 
@@ -15112,7 +15028,7 @@ mothx serve
 
 ```text
 # Enable multi-agent mode
-mothx --multi-agent
+mothx --subagent
 
 # Main agent decomposes task
 > "Decompose this large task into 5 subtasks, assign each to a sub-agent"

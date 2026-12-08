@@ -2187,14 +2187,13 @@ func TestSessionCapabilitiesSaveLoadAndDelete(t *testing.T) {
 	}
 
 	caps := SessionCapabilities{
-		SessionID:    "caps-session",
-		Mode:         "agent",
-		DelegateMode: true,
-		MultiAgent:   true,
-		Workflows:    true,
-		WebSearch:    true,
-		Browser:      true,
-		A2AMaster:    true,
+		SessionID:  "caps-session",
+		Mode:       "agent",
+		MultiAgent: true,
+		Workflows:  true,
+		WebSearch:  true,
+		Browser:    true,
+		A2AMaster:  true,
 	}
 	if err := SaveSessionCapabilities(sessionDir, caps); err != nil {
 		t.Fatalf("SaveSessionCapabilities: %v", err)
@@ -2207,7 +2206,7 @@ func TestSessionCapabilitiesSaveLoadAndDelete(t *testing.T) {
 	if !ok {
 		t.Fatal("expected capabilities to be found")
 	}
-	if loaded.Mode != "agent" || !loaded.DelegateMode || !loaded.MultiAgent || !loaded.Workflows ||
+	if loaded.Mode != "agent" || !loaded.MultiAgent || !loaded.Workflows ||
 		!loaded.WebSearch || !loaded.Browser || !loaded.A2AMaster {
 		t.Fatalf("loaded capabilities = %#v", loaded)
 	}

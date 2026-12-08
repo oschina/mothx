@@ -2609,16 +2609,15 @@ type SessionDetail struct {
 
 // SessionCapabilities stores persisted per-session runtime capability state.
 type SessionCapabilities struct {
-	SessionID    string
-	Mode         string
-	DisplayMode  string
-	DelegateMode bool
-	MultiAgent   bool
-	Workflows    bool
-	WebSearch    bool
-	Browser      bool
-	A2AMaster    bool
-	UpdatedAt    time.Time
+	SessionID   string
+	Mode        string
+	DisplayMode string
+	MultiAgent  bool
+	Workflows   bool
+	WebSearch   bool
+	Browser     bool
+	A2AMaster   bool
+	UpdatedAt   time.Time
 }
 
 // SessionRunEvent records one lifecycle event for a single chat/run execution.
@@ -2671,7 +2670,7 @@ func LoadSessionCapabilities(sessionDir, sessionID string) (*SessionCapabilities
 		return nil, false, nil
 	}
 	caps := SessionCapabilities{SessionID: record.SessionID, Mode: record.Mode, DisplayMode: record.DisplayMode,
-		DelegateMode: record.DelegateMode != 0, MultiAgent: record.MultiAgent != 0, Workflows: record.Workflows != 0,
+		MultiAgent: record.MultiAgent != 0, Workflows: record.Workflows != 0,
 		WebSearch: record.WebSearch != 0, Browser: record.Browser != 0, A2AMaster: record.A2AMaster != 0, UpdatedAt: parseSessionTimestamp(record.UpdatedAt)}
 	return &caps, true, nil
 }
@@ -2698,7 +2697,7 @@ func SaveSessionCapabilities(sessionDir string, caps SessionCapabilities) error 
 		if err := validateRuntimeLeaseTx(tx, sessionDir, caps.SessionID); err != nil {
 			return err
 		}
-		err = dao.NewSessionDAO(db.Bun()).UpsertCapability(context.Background(), tx, &dao.SessionCapabilityRecord{SessionID: caps.SessionID, Mode: caps.Mode, DisplayMode: caps.DisplayMode, DelegateMode: boolToInt(caps.DelegateMode), MultiAgent: boolToInt(caps.MultiAgent), Workflows: boolToInt(caps.Workflows), WebSearch: boolToInt(caps.WebSearch), Browser: boolToInt(caps.Browser), A2AMaster: boolToInt(caps.A2AMaster), UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
+		err = dao.NewSessionDAO(db.Bun()).UpsertCapability(context.Background(), tx, &dao.SessionCapabilityRecord{SessionID: caps.SessionID, Mode: caps.Mode, DisplayMode: caps.DisplayMode, MultiAgent: boolToInt(caps.MultiAgent), Workflows: boolToInt(caps.Workflows), WebSearch: boolToInt(caps.WebSearch), Browser: boolToInt(caps.Browser), A2AMaster: boolToInt(caps.A2AMaster), UpdatedAt: updatedAt.Format(time.RFC3339Nano)})
 		if err != nil {
 			return err
 		}

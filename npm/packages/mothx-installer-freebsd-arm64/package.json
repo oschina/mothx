@@ -1,16 +1,10 @@
 {
   "name": "mothx-installer-freebsd-arm64",
-  "version": "1.3.109-pre-8",
+  "version": "1.3.109-pre",
   "description": "MothX native binary for freebsd-arm64",
-  "os": [
-    "freebsd"
-  ],
-  "cpu": [
-    "arm64"
-  ],
-  "files": [
-    "bin/"
-  ],
+  "os": ["freebsd"],
+  "cpu": ["arm64"],
+  "files": ["bin/"],
   "license": "MIT",
   "repository": {
     "type": "git",

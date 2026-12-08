@@ -964,7 +964,7 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 		ConversationTurnID: "turn-" + intentID, IntentID: intentID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
 		ThinkingLevel: provider.ThinkingLevel(s.cfg.DefaultThinkingLevel),
-		MultiAgent:    sess.MultiAgent, DelegateMode: sess.DelegateMode, Workflows: sess.Workflows,
+		MultiAgent:    sess.MultiAgent, Workflows: sess.Workflows,
 		GetSteeringMessages: s.esmSteeringMessages(sess.ID),
 		OnTitle: func(name string) {
 			if broker := s.getEventBroker(); broker != nil {
@@ -998,7 +998,7 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 	// Register the lead whenever the session exposes a manager-backed
 	// delegation tool. An unregistered lead makes every sub-agent spawn fail
 	// with "parent agent <id> not found".
-	if agentruntime.ManagerBackedToolsEnabled(sess.Runtime, sess.MultiAgent, sess.DelegateMode, sess.Workflows) && sess.AgentMgr != nil {
+	if agentruntime.ManagerBackedToolsEnabled(sess.Runtime, sess.MultiAgent, sess.Workflows) && sess.AgentMgr != nil {
 		sess.AgentMgr.Register(agent.NewAgentAdapter(a))
 		defer func() {
 			sess.AgentMgr.Finish(a.ID(), ctx.Err())
@@ -1345,7 +1345,7 @@ func sessionToolOptionsFromNames(names []string) (*SessionToolOptions, error) {
 	enabled := make(map[string]bool, len(names))
 	for _, name := range names {
 		switch strings.TrimSpace(name) {
-		case "webSearch", "browser", "a2aMaster", "delegate", "multiAgent", "workflows":
+		case "webSearch", "browser", "a2aMaster", "multiAgent", "workflows":
 			enabled[strings.TrimSpace(name)] = true
 		case "":
 		default:
@@ -1360,7 +1360,6 @@ func sessionToolOptionsFromNames(names []string) (*SessionToolOptions, error) {
 		WebSearch:  boolPtr("webSearch"),
 		Browser:    boolPtr("browser"),
 		A2AMaster:  boolPtr("a2aMaster"),
-		Delegate:   boolPtr("delegate"),
 		MultiAgent: boolPtr("multiAgent"),
 		Workflows:  boolPtr("workflows"),
 	}, nil

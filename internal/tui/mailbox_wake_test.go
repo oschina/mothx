@@ -13,7 +13,7 @@ import (
 )
 
 func TestMailboxWakeProjectionUsesCanonicalRunWithoutForegroundTerminal(t *testing.T) {
-	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	execution := &agentruntime.ExecutionRuntime{}
 	app.runtime = &agentruntime.SessionRuntime{ID: "session-1", Execution: execution}
 	run := agentruntime.MailboxWakeRun{
@@ -48,7 +48,7 @@ func TestMailboxWakeProjectionUsesCanonicalRunWithoutForegroundTerminal(t *testi
 }
 
 func TestMailboxWakeFinishReportsBuildFailureWithoutTouchingForegroundRun(t *testing.T) {
-	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.runtime = &agentruntime.SessionRuntime{ID: "session-1", Execution: &agentruntime.ExecutionRuntime{}}
 	run := agentruntime.MailboxWakeRun{RunID: "wake_run-2", SessionID: "session-1", Model: "mailbox-model", Mode: "yolo", StartedAt: time.Now()}
 
@@ -63,7 +63,7 @@ func TestMailboxWakeFinishReportsBuildFailureWithoutTouchingForegroundRun(t *tes
 }
 
 func TestMailboxWakeTerminalEventClearsPendingDecisions(t *testing.T) {
-	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "mailbox-model"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	decisions := &agentruntime.DecisionService{}
 	app.runtime = &agentruntime.SessionRuntime{ID: "session-1", Execution: &agentruntime.ExecutionRuntime{}, Decisions: decisions}
 	run := agentruntime.MailboxWakeRun{
@@ -98,7 +98,7 @@ func newMailboxWakeSessionTestApp(t *testing.T) (*App, string, string) {
 	if err := sessB.Init(); err != nil {
 		t.Fatal(err)
 	}
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.runtime = &agentruntime.SessionRuntime{Execution: &agentruntime.ExecutionRuntime{}}
 	return a, sessA.GetHeader().ID, sessB.GetHeader().ID
 }

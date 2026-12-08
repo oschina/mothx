@@ -44,10 +44,9 @@ func (a *App) enableMailboxWake() {
 		return
 	}
 	build := agentruntime.AgentBuildOptions{
-		Allow:        a.allow,
-		MultiAgent:   a.multiAgent,
-		DelegateMode: a.delegateMode,
-		Workflows:    a.workflows,
+		Allow:      a.allow,
+		MultiAgent: a.multiAgent,
+		Workflows:  a.workflows,
 	}
 	if a.settings != nil {
 		build.ThinkingLevel = provider.ThinkingLevel(a.settings.DefaultThinkingLevel)

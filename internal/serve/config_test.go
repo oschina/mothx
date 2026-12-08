@@ -195,7 +195,6 @@ func (f *fakeActiveSessionManager) PatchSessionRuntime(id string, patch openaiap
 		f.patch.WebSearch = patch.Tools.WebSearch
 		f.patch.Browser = patch.Tools.Browser
 		f.patch.A2AMaster = patch.Tools.A2AMaster
-		f.patch.DelegateMode = patch.Tools.Delegate
 		f.patch.MultiAgent = patch.Tools.MultiAgent
 		f.patch.Workflows = patch.Tools.Workflows
 	}
@@ -878,7 +877,6 @@ func TestDecodeConfigBytes_NestedRuntimeToolFlags(t *testing.T) {
 			"enableWebSearch": true,
 			"enableBrowser": true,
 			"enableA2AMaster": true,
-			"enableDelegate": true,
 			"enableWorkflows": true
 		}
 	}`))
@@ -888,7 +886,7 @@ func TestDecodeConfigBytes_NestedRuntimeToolFlags(t *testing.T) {
 	if cfg.API.EnableWebSearch || cfg.API.EnableBrowser || cfg.API.EnableA2AMaster {
 		t.Fatalf("top-level flat tool flags should override nested api flags: %#v", cfg.API)
 	}
-	if !cfg.API.EnableDelegate || !cfg.API.EnableWorkflows {
+	if !cfg.API.EnableWorkflows {
 		t.Fatalf("nested delegate/workflow flags should be decoded: %#v", cfg.API)
 	}
 

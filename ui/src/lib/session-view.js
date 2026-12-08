@@ -304,7 +304,7 @@ export function parseWorkflowLintResult(content = '') {
 }
 
 export function isSubAgentTool(toolName) {
-  return ['delegate_subagent', 'subagent_spawn', 'subagent_status', 'subagent_send', 'subagent_destroy'].includes(toolName);
+  return ['subagent_spawn', 'subagent_status', 'subagent_send', 'subagent_destroy'].includes(toolName);
 }
 
 export function toolResultKind(toolName, content) {
@@ -537,7 +537,7 @@ export function buildToolCallView(toolName, args, invalidArguments = '', tr = (k
       invalidArguments
     };
   }
-  if (name === 'delegate_subagent' || name === 'subagent_spawn') {
+  if (name === 'subagent_spawn') {
     const details = [];
     if (value.mode) details.push(tr('chat.tool.subagent.mode', { mode: value.mode }));
     if (value.work_dir) details.push(tr('chat.tool.subagent.workDir', { path: value.work_dir }));
@@ -545,7 +545,7 @@ export function buildToolCallView(toolName, args, invalidArguments = '', tr = (k
     if (value.max_iterations) details.push(tr('chat.tool.subagent.maxIterations', { count: value.max_iterations }));
     return {
       kind: 'subagent-task',
-      label: name === 'delegate_subagent' ? tr('chat.tool.subagent.delegate') : tr('chat.tool.subagent.spawn'),
+      label: tr('chat.tool.subagent.spawn'),
       target: compactText(value.task || tr('chat.tool.subagent.taskMissing'), 140),
       details,
       task: value.task || '',

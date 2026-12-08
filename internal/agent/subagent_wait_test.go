@@ -215,6 +215,18 @@ func TestSubAgentWaitToolContextCanceled(t *testing.T) {
 	}
 }
 
+func TestHandleWaitReturnsMatchingQuestion(t *testing.T) {
+	manager := NewAgentManager(nil)
+	manager.Mailbox = NewMemberMailbox()
+	manager.Register(&childRunStubAgent{id: "target"})
+	manager.NotifyMemberQuestion("other", "", "unrelated", "question", nil)
+	manager.NotifyMemberQuestion("target", "", "matching", "question", nil)
+	result, err := NewSubAgentWaitTool(manager).Execute(context.Background(), map[string]any{"handle": "target"})
+	if err != nil || !strings.Contains(result.Text, `"question_id":"matching"`) || strings.Contains(result.Text, "unrelated") || len(manager.Mailbox.PendingSummary()) != 2 {
+		t.Fatalf("handle wait = %s, %v", result.Text, err)
+	}
+}
+
 func TestSubAgentWaitToolHandleWithoutMailbox(t *testing.T) {
 	manager := NewAgentManager(nil)
 	manager.Register(&childRunStubAgent{id: "async-child"})

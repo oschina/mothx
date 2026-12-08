@@ -20,7 +20,6 @@ type AgentManagerOptions struct {
 	ProviderName      string
 	Allow             *config.AllowConfig
 	MultiAgentEnabled bool
-	DelegateEnabled   bool
 	WorkflowsEnabled  bool
 	// Worktree, when set, lets sub-agents run in an on-demand isolated worktree
 	// (tool parameter or member declaration). WorktreePerChild additionally makes
@@ -88,7 +87,6 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 		nil,
 		agent.AgentFactoryOptions{
 			MultiAgentEnabled: multiAgentEnabled,
-			DelegateEnabled:   opts.DelegateEnabled,
 			WorkflowsEnabled:  opts.WorkflowsEnabled,
 			ExpertIdentity:    expertIdentity,
 			ExpertRoster:      expertRoster,
@@ -134,7 +132,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 	}
 	// The session mailbox is installed for every session, not only for teams: a
 	// member's question or completion must reach an active lead wherever members
-	// can run (multi-agent, delegate, or workflow modes), and subagent_wait must
+	// can run (subagent or workflow modes), and subagent_wait must
 	// not be a dead tool outside a team binding. Only a bound team may hold its
 	// run open for members, so the wrap-up wait stays team-only and unattended
 	// entry points never gain a multi-minute wait.

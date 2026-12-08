@@ -284,7 +284,7 @@ Add to `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -355,7 +355,7 @@ mothx serve
 
 ```bash
 # Enable multi-agent mode
-mothx --multi-agent
+mothx --subagent
 
 # Sub-agent tools
 subagent_spawn    # Create sub-agent
@@ -364,19 +364,7 @@ subagent_send     # Send message to sub-agent
 subagent_destroy  # Destroy sub-agent
 ```
 
-### Delegate Mode
-
-```bash
-# Enable one blocking delegated sub-agent
-mothx --delegate
-
-# Toggle in TUI or Serve sessions
-/delegate on
-/delegate status
-/delegate off
-```
-
-`--delegate` registers `delegate_subagent`, a synchronous tool for one bounded investigation at a time. Use it when the main agent only needs a summarized result from a focused multi-step task.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### A2A Protocol
 

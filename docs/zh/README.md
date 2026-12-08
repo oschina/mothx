@@ -62,7 +62,7 @@
 | **📚 知识库** | 可重建的只读目录索引，通过标准 Knowledge MCP 服务器查询 |
 | **🌳 Worktree** | CLI、Native 与子 Agent 共享的隔离 git worktree |
 | **📱 消息平台** | 微信、飞书、WebSocket 事件流，支持持久会话与后台运行 |
-| **🤝 多 Agent** | `--multi-agent` 异步子 Agent、`--delegate` 阻塞式委托，以及 A2A Master 模式 |
+| **🤝 多 Agent** | `--subagent` 异步子 Agent，以及 A2A Master 模式 |
 | **🎨 丰富 TUI** | Markdown 渲染、语法高亮、思考显示、工具弹窗、多行输入 |
 | **🔒 安全可控** | 项目级 bash 自动审批规则、bashBlacklist 优先于白名单、交互式审批对话框 |
 
@@ -252,7 +252,6 @@ mothx serve   # 部署为微信/飞书机器人
 | `jobs` | 管理后台任务 |
 | `kill` | 停止后台任务 |
 | `skill_ref` | 加载技能引用 |
-| `delegate_subagent` | 阻塞式单子 Agent 委托 |
 | `workflow_run` | 运行 JavaScript 工作流编排 |
 
 ---

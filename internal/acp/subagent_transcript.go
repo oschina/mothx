@@ -69,7 +69,7 @@ func acpSubagentStatus(state string) string {
 }
 
 // subagentManager returns the manager that owns a session's children. Team
-// experts use the session-scoped manager; explicit multi-agent/delegate modes
+// experts use the session-scoped manager; explicit subagent mode
 // keep the legacy process-wide manager.
 func (s *server) subagentManager(sessionID string) (*agent.AgentManager, bool) {
 	s.mu.Lock()

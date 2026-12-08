@@ -265,7 +265,7 @@ func (a *App) expertControlIdle() bool {
 // agentManagementEnabled includes the Runtime-owned forced team capability;
 // an adapter flag alone must not hide a bound team's manager or its status.
 func (a *App) agentManagementEnabled() bool {
-	return a != nil && agentruntime.ManagerBackedToolsEnabled(a.runtime, a.multiAgent, a.delegateMode, a.workflows)
+	return a != nil && agentruntime.ManagerBackedToolsEnabled(a.runtime, a.multiAgent, a.workflows)
 }
 
 // refreshExpertAwareAgentManager rebuilds the manager from the authoritative
@@ -311,8 +311,8 @@ func (a *App) buildAgentManager() (*agent.AgentManager, error) {
 	return agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
 		Runtime: a.runtime, Provider: a.provider, ProviderName: a.activeProviderName(), Model: a.model,
 		Settings: a.settings, Allow: a.allow, MultiAgentEnabled: a.multiAgent,
-		DelegateEnabled: a.delegateMode, WorkflowsEnabled: a.workflows,
-		Worktree: defaultWorktreeManager(a.settings), WorktreePerChild: a.settings.WorktreePerChildSubagents(),
+		WorkflowsEnabled: a.workflows,
+		Worktree:         defaultWorktreeManager(a.settings), WorktreePerChild: a.settings.WorktreePerChildSubagents(),
 	})
 }
 
@@ -325,7 +325,6 @@ func (a *App) managerToolGroupPolicy() agentruntime.ToolGroupPolicy {
 	}
 	return agentruntime.ToolGroupPolicy{
 		MultiAgent: a.multiAgent,
-		Delegate:   a.delegateMode,
 		Workflows:  a.workflows,
 	}
 }

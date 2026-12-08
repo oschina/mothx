@@ -60,14 +60,12 @@ func (s *Server) enableSessionMailboxWake(sess *APISession) {
 
 	err := sess.Runtime.EnableMailboxWake(context.Background(), agentruntime.MailboxWakeOptions{
 		Build: agentruntime.AgentBuildOptions{
-			Allow:        s.getAllow(),
-			MultiAgent:   sess.MultiAgent,
-			DelegateMode: sess.DelegateMode,
-			Workflows:    sess.Workflows,
+			Allow:      s.getAllow(),
+			MultiAgent: sess.MultiAgent,
+			Workflows:  sess.Workflows,
 		},
 		ConfigureBuild: func(build *agentruntime.AgentBuildOptions) {
 			build.MultiAgent = sess.MultiAgent
-			build.DelegateMode = sess.DelegateMode
 			build.Workflows = sess.Workflows
 			build.Allow = s.getAllow()
 		},

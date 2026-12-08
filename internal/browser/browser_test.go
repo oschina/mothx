@@ -38,7 +38,7 @@ func TestBuiltInBrowserSkillIsDiscoverable(t *testing.T) {
 	}
 }
 
-func TestToolParametersExposeSnapshotLocators(t *testing.T) {
+func TestToolParametersExposeSnapshotLocatorsAndWaitTimeout(t *testing.T) {
 	tool := NewTool(nil)
 	var schema struct {
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -48,6 +48,9 @@ func TestToolParametersExposeSnapshotLocators(t *testing.T) {
 	}
 	if _, ok := schema.Properties["locators"]; !ok {
 		t.Fatal("parameters missing snapshot locators option")
+	}
+	if _, ok := schema.Properties["timeout"]; !ok {
+		t.Fatal("parameters missing wait timeout option")
 	}
 }
 

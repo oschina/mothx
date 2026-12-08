@@ -108,6 +108,7 @@ func (t *Tool) Parameters() json.RawMessage {
     "viewportWidth": {"type": "integer", "description": "Initial browser viewport width. Defaults to 1920."},
     "viewportHeight": {"type": "integer", "description": "Initial browser viewport height. Defaults to 1080."},
     "ms": {"type": "integer"},
+    "timeout": {"type": "integer", "description": "Wait timeout in milliseconds for wait_for_selector, wait_for_text, and wait_for_url. 0 uses the library default (30000)."},
     "deltaX": {"type": "number"},
     "deltaY": {"type": "number"},
     "x": {"type": "number", "description": "Viewport x coordinate in CSS pixels (click_at, dblclick_at, move_mouse, scroll with coords)."},
@@ -293,11 +294,11 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (result tools
 	case "wait_ms":
 		return textErr("waited", c.WaitMS(ctx, intParam(params, "ms")))
 	case "wait_for_selector":
-		return textErr("selector appeared", c.WaitForSelector(ctx, requireString(params, "selector")))
+		return textErr("selector appeared", c.WaitForSelectorWithTimeout(ctx, requireString(params, "selector"), intParam(params, "timeout")))
 	case "wait_for_text":
-		return textErr("text appeared", c.WaitForText(ctx, requireString(params, "text")))
+		return textErr("text appeared", c.WaitForTextWithTimeout(ctx, requireString(params, "text"), intParam(params, "timeout")))
 	case "wait_for_url":
-		return textErr("url matched", c.WaitForURL(ctx, requireString(params, "url")))
+		return textErr("url matched", c.WaitForURLWithTimeout(ctx, requireString(params, "url"), intParam(params, "timeout")))
 	case "screenshot":
 		return t.screenshot(ctx, c, params)
 	case "set_viewport":

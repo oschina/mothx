@@ -12,7 +12,7 @@ export function slashCommandItems(t) {
     { value: '/sessions [ls|clear|del <id>]', insert: '/sessions ', description: t('chat.command.sessions') },
     { value: '/status', insert: '/status', description: t('chat.command.status') },
     { value: '/compact', insert: '/compact', description: t('chat.command.compact') },
-    { value: '/delegate [on|off|status]', insert: '/delegate ', description: t('chat.command.delegate') },
+    { value: '/subagent [on|off|status]', insert: '/subagent ', description: t('chat.command.subagent') },
     { value: '/alloweditpath [add <glob>|remove <glob>|clear]', insert: '/alloweditpath ', description: t('chat.command.allowEditPath') },
     { value: '/allowautoedit [on|off] [global]', insert: '/allowautoedit ', description: t('chat.command.allowAutoEdit') },
     { value: '/workflows [list|show <id>|cancel <id>]', insert: '/workflows ', description: t('chat.command.workflows') },

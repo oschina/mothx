@@ -30,8 +30,7 @@
 - **多提供商支持**：DeepSeek（默认）、OpenAI、Anthropic、火山引擎/豆包，以及 20+ 面向 OpenAI/Anthropic 格式兼容 API 的厂商适配器
 - **SSE 流式传输**：实时令牌流式传输，快速响应
 - **思考模式**：扩展思考/推理支持（DeepSeek 推理）
-- **多 Agent 工作流**：可选 `--multi-agent` 模式，支持委托子 Agent 和 cron 命令入口
-- **Delegate 模式**：可选 `--delegate` 模式，提供阻塞式单子 Agent 工具，用于边界清晰的调查任务和摘要结果
+- **多 Agent 工作流**：可选 `--subagent` 模式，支持委托子 Agent 和 cron 命令入口
 - **A2A Master 模式**：可选 `--enable-a2a-master` 模式，通过 `a2a-list.json` 管理多个远程 A2A Agent，注册 `a2a_dispatch` tool 自动分发任务
 - **三种模式**：
   - 🗒️ **计划** — 只读分析和规划。沙箱化，无文件写入
@@ -139,10 +138,8 @@ mothx -P "用 Go 写一个 hello world"
 mothx --provider deepseek-openai --model deepseek-v4-flash
 
 # 启用子 Agent 工具和多 Agent 命令
-mothx --multi-agent
+mothx --subagent
 
-# 启用阻塞式单子 Agent 委托
-mothx --delegate
 
 # 更改模式
 mothx --mode plan    # 只读规划
@@ -252,7 +249,7 @@ mothx [标志] [消息...]
   -m, --model string       模型 ID
   -M, --mode string        模式 (plan, agent, yolo)
   -t, --thinking string    思考级别 (off, minimal, low, medium, high, xhigh)
-      --multi-agent        启用多 Agent 工具和命令
+      --subagent        启用多 Agent 工具和命令
       --enable-a2a-master   启用 A2A Master 模式（远程 agent 调度）
   -c, --continue           继续最近会话
   -r, --resume string      通过 ID 或路径恢复会话

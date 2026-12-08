@@ -118,12 +118,12 @@ mothx -P "为 internal/cache 包生成 README.md，包括使用示例" --mode yo
 
 ## 场景 3：多 Agent 模式（复杂任务委托）
 
-通过 `--multi-agent` 启用子 Agent 工具，将复杂任务拆分并行执行。
+通过 `--subagent` 启用子 Agent 工具，将复杂任务拆分并行执行。
 
 ### 启动
 
 ```bash
-$ mothx --multi-agent
+$ mothx --subagent
 ```
 
 ### 场景：并行重构和测试
@@ -201,7 +201,7 @@ npm install -g mothx-installer
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"],
+      "args": ["acp", "--mode", "agent", "--subagent"],
       "description": "MothX AI Assistant"
     }
   }
@@ -233,7 +233,7 @@ MothX:
 | 会话管理 | IDE 自动管理会话的创建、加载、继续 |
 | 权限请求 | 高风险操作时 IDE 弹窗确认 |
 | MCP 集成 | IDE 可传入 MCP 服务器配置 |
-| 多 Agent | 通过 `--multi-agent` 启用子 Agent 工具 |
+| 多 Agent | 通过 `--subagent` 启用子 Agent 工具 |
 
 ---
 
@@ -540,7 +540,7 @@ mothx serve cron add "security-scan" \
 | 只读分析 | `mothx --mode plan` |
 | 完全访问 | `mothx --mode yolo` |
 | 非交互 | `mothx -P "..."` |
-| 多 Agent | `mothx --multi-agent` |
+| 多 Agent | `mothx --subagent` |
 | A2A 服务器 | `mothx a2a start` |
 | A2A Master | `mothx --enable-a2a-master` |
 | HTTP API | `mothx serve` |

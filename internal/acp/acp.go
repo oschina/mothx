@@ -77,7 +77,6 @@ type RunOptions struct {
 	Verbose    bool
 	Debug      bool
 	MultiAgent bool
-	Delegate   bool
 	Workflows  bool
 	WebSearch  bool
 	Browser    bool
@@ -149,7 +148,6 @@ type server struct {
 	contextFiles  string
 
 	multiAgent        bool
-	delegate          bool
 	workflows         bool
 	browser           bool
 	artifact          bool
@@ -1206,7 +1204,6 @@ func Run(opts RunOptions) (runErr error) {
 		cwd:               cwd,
 		version:           runVersion,
 		multiAgent:        opts.MultiAgent,
-		delegate:          opts.Delegate,
 		workflows:         opts.Workflows,
 		browser:           opts.Browser,
 		artifact:          opts.Artifact || settings.IsACPArtifactEnabled(),
@@ -1363,15 +1360,15 @@ func Run(opts RunOptions) (runErr error) {
 		ExtraContext: srv.extraContext, RuleContent: srv.ruleContent,
 		Providers: srv.providers, ArtifactEnabled: srv.artifact,
 	}
-	// Agent manager backs multi-agent and delegate workflows. It needs a usable
+	// Agent manager backs subagent and workflow tools. It needs a usable
 	// provider; without one the execution gate already rejects runs, so the
 	// manager stays absent until a provider becomes configured.
-	if (opts.MultiAgent || opts.Delegate || opts.Workflows) && srv.p != nil {
+	if (opts.MultiAgent || opts.Workflows) && srv.p != nil {
 		mgr, err := agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
 			Runtime: srv.runtime, Provider: srv.p, Model: srv.m, Settings: settings,
 			ProviderName: srv.providerName, Allow: srv.allow, MultiAgentEnabled: true,
-			DelegateEnabled: opts.Delegate, WorkflowsEnabled: opts.Workflows,
-			Worktree: srv.worktrees, WorktreePerChild: settings.WorktreePerChildSubagents(),
+			WorkflowsEnabled: opts.Workflows,
+			Worktree:         srv.worktrees, WorktreePerChild: settings.WorktreePerChildSubagents(),
 		})
 		if err != nil {
 			return fmt.Errorf("create agent manager: %w", err)
@@ -1898,7 +1895,6 @@ func (s *server) managerToolGroupPolicy() agentruntime.ToolGroupPolicy {
 	}
 	return agentruntime.ToolGroupPolicy{
 		MultiAgent: s.multiAgent,
-		Delegate:   s.delegate,
 		Workflows:  s.workflows,
 	}
 }
@@ -3560,7 +3556,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	policySnapshot, snapshotErr := json.Marshal(map[string]any{
 		"source": runSource, "mode": effectiveMode, "workDir": workDir,
 		"surface":      in.Meta.surface(),
-		"capabilities": map[string]any{"multiAgent": s.multiAgent, "delegate": s.delegate, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled},
+		"capabilities": map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled},
 		"sandbox":      map[string]any{"enabled": sandboxEnabled}, "approvalPolicy": "runtime", "questionPolicy": "runtime",
 	})
 	if snapshotErr != nil {
@@ -3748,7 +3744,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		Settings: runSettings, Allow: s.allow, Mode: effectiveMode, ThinkingLevel: sessionThinking,
 		ExtraContext:   extraContext,
 		SandboxEnabled: &sandboxEnabled,
-		MultiAgent:     s.multiAgent, DelegateMode: s.delegate, Workflows: s.workflows,
+		MultiAgent:     s.multiAgent, Workflows: s.workflows,
 		GetSteeringMessages: esmSteeringMessages(runSettings, rt.id),
 		ConversationTurnID:  "turn-" + intent.ID, IntentID: intent.ID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
@@ -3810,7 +3806,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// The lead must be registered whenever the session exposes a manager-backed
 	// delegation tool. An unregistered lead makes every sub-agent spawn fail
 	// with "parent agent <id> not found".
-	if agentruntime.ManagerBackedToolsEnabled(rt.runtime, s.multiAgent, s.delegate, s.workflows) && agentMgr != nil {
+	if agentruntime.ManagerBackedToolsEnabled(rt.runtime, s.multiAgent, s.workflows) && agentMgr != nil {
 		agentMgr.Register(agent.NewAgentAdapter(a))
 	}
 	rt.agent = agent.NewAgentAdapter(a)

@@ -44,7 +44,7 @@ func newSkillMgrApp(t *testing.T, names ...string) *App {
 		}
 	}
 	registry := tools.NewRegistry(tmpDir, nil)
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, registry, "", "", "", mgr, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, registry, "", "", "", mgr, "agent", false, nil, nil, nil)
 	app.cwd = tmpDir
 	app.width, app.height = 100, 40
 	return app

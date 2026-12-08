@@ -262,7 +262,7 @@ mothx serve
 
 ```text
 # 启用多 Agent 模式
-mothx --multi-agent
+mothx --subagent
 
 # 主 Agent 分解任务
 > "把这个大任务分解成 5 个子任务，每个子任务分配给一个子 Agent"

@@ -16,8 +16,7 @@ mothx [flags] [message...]
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
 | `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | `off` | 思考级别 (off, minimal, low, medium, high, xhigh, max) |
-| `--multi-agent` | - | `false` | 启用多 Agent 工具和命令 |
-| `--delegate` | - | `false` | 启用 Delegate 模式（阻塞式单子 Agent 工具） |
+| `--subagent` | - | `false` | 启用多 Agent 工具和命令 |
 | `--workflows` | - | `false` | 启用 JavaScript workflow 工具和 `/workflows` 命令 |
 | `--artifact` | - | `false` | 为当前 TUI/CLI 进程启用生成制品发布 |
 | `--expert` | - | - | 为当前会话绑定主角包；替换已绑定主角会创建会话分叉 |
@@ -84,8 +83,7 @@ mothx acp [flags]
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
 | `--debug` | - | false | 调试日志和本地 pprof |
-| `--multi-agent` | - | false | 为 ACP 会话启用多 Agent 工具 |
-| `--delegate` | - | false | 为 ACP 会话启用 Delegate 模式 |
+| `--subagent` | - | false | 为 ACP 会话启用多 Agent 工具 |
 | `--workflows` | - | false | 为 ACP 会话启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为本次 ACP 运行启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 为 ACP 会话启用浏览器自动化 |
@@ -136,8 +134,7 @@ mothx serve [flags]
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
 | `--sandbox` | - | false | 启用沙箱 (bwrap) |
-| `--multi-agent` | - | false | 启用多 Agent 工具 |
-| `--delegate` | - | false | 启用 Delegate 模式 |
+| `--subagent` | - | false | 启用多 Agent 工具 |
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为 Serve 会话启用配置的本地 Web 搜索 |
 | `--browser` | - | false | 为 Serve 会话启用浏览器自动化 |
@@ -434,10 +431,10 @@ mothx -M yolo
 
 ```bash
 # 启用子 Agent 工具和多 Agent 命令
-mothx --multi-agent
+mothx --subagent
 
 # ACP 会话也可以启用
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 启用后，MothX 会注册 `subagent_*` 工具，并支持后台委托调查等多 Agent 工作流。Cron 命令入口也依赖多 Agent 模式。
@@ -451,22 +448,7 @@ mothx --expert software-company
 
 `--expert <bundle-id>` 会通过共享 Runtime 解析本地主角包。团队型主角会为该会话启用声明的成员调度能力；单人主角只改变 lead 身份。TUI 中使用 `/expert list|show <id>|bind <id>|unbind|switch <id>`。替换已绑定主角会创建会话分叉，而不会改写源会话。完整行为见[主角团](expert-teams.md)。
 
-### Delegate 模式
-
-```bash
-# 启用阻塞式单子 Agent 委托
-mothx --delegate
-
-# ACP 会话也可以启用
-mothx acp --delegate
-
-# Serve 也可以启用
-mothx serve --delegate
-```
-
-Delegate 模式会注册 `delegate_subagent` 工具，用于同步阻塞式子 Agent 委托。与可并行异步运行子 Agent 的多 Agent 模式不同，Delegate 模式同一时间只运行一个子 Agent，并等待其完成。适合父 Agent 只需要摘要结果的边界清晰调查任务。
-
-可在 TUI 或 Serve 中通过 `/delegate [on|off|status]` 运行时切换。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A Master 模式
 
@@ -597,7 +579,6 @@ mothx acp --sandbox --mode agent
 | `/env [list\|set KEY VALUE\|unset KEY\|clear]` | 查看或修改当前进程的环境变量 |
 | `/esm [objective\|edit\|pause\|resume\|clear\|guide]` | 管理 ESM 目标与进度面板 |
 | `/compact` | 触发上下文压缩 |
-| `/delegate [on\|off\|status]` | 切换或查看 Delegate 模式 |
 | `/browser [on\|off\|status]` | 切换或查看浏览器工具 |
 | `/statusline [status\|on\|off\|command\|refresh] ...` | 配置外部状态行 |
 | `/btw <问题>` | 不中断主任务提问旁路问题 |
@@ -606,6 +587,8 @@ mothx acp --sandbox --mode agent
 | `/reload` | 以新 session 重启（TUI） |
 | `/alloweditpath [add <glob>\|remove <glob>\|clear]` | 管理可编辑路径白名单 |
 | `/allowautoedit [on\|off] [global]` | 切换 Agent 模式全自动编辑 |
+| `/agent subagent [on\|off\|status]` | TUI 子 Agent 模式，省略参数时开启。 |
+| `/subagent [on\|off\|status]` | Serve 子 Agent 模式，省略参数时查看状态。 |
 | `/agent list\|switch <id>\|destroy <id>` | 在多 Agent 模式下列出、切换或销毁子 Agent |
 
 ### 会话与编排

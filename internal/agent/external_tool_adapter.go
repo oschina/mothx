@@ -16,8 +16,8 @@ type externalToolAdapter struct {
 	inner agentpkg.ExternalTool
 }
 
-// newExternalToolAdapter wraps a public ExternalTool.
-func newExternalToolAdapter(t agentpkg.ExternalTool) tools.Tool {
+// NewExternalToolAdapter wraps a public ExternalTool.
+func NewExternalToolAdapter(t agentpkg.ExternalTool) tools.Tool {
 	return &externalToolAdapter{inner: t}
 }
 

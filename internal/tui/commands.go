@@ -22,14 +22,19 @@ import (
 	"github.com/oschina/mothx/internal/workflow"
 )
 
-// handleAgentCommand handles /agent subcommands (multi-agent mode).
+const agentCommandUsage = "/agent subagent [on|off|status] · /agent list|switch <id>|destroy <id>"
+
 func (a *App) handleAgentCommand(parts []string) {
-	if !a.agentManagementEnabled() {
-		a.addCommandError(a.translator.Text(i18n.MsgMultiAgentDisabled))
+	if len(parts) < 2 {
+		a.addCommandStatus(commandUsage(a.translator, agentCommandUsage))
 		return
 	}
-	if len(parts) < 2 {
-		a.addCommandStatus(commandUsage(a.translator, "/agent list|switch|destroy"))
+	if parts[1] == "subagent" {
+		a.handleSubagentCommand(parts[2:])
+		return
+	}
+	if !a.agentManagementEnabled() {
+		a.addCommandError(a.translator.Text(i18n.MsgMultiAgentDisabled))
 		return
 	}
 	switch parts[1] {
@@ -68,12 +73,15 @@ func (a *App) listAgents() {
 	for _, id := range ids {
 		parentID, hasParent := a.agentMgr.Parent(id)
 		children := a.agentMgr.Children(id)
-		status := "running"
-		if id == a.activeAgent {
-			status = "active"
+		status := "unknown"
+		if snapshot, ok := a.agentMgr.Status(id); ok {
+			status = snapshot.State
 		}
 
 		info := fmt.Sprintf("  %s [%s]", id, status)
+		if id == a.activeAgent {
+			info += " [active]"
+		}
 		if hasParent {
 			info += fmt.Sprintf(" parent=%s", parentID)
 		}
@@ -100,50 +108,48 @@ func (a *App) switchAgent(id agentpkg.AgentID) {
 	a.addCommandStatus(a.translator.Text(i18n.MsgCommandAgentFocused, id), a.translator.Text(i18n.MsgCommandAgentInputHint))
 }
 
-func (a *App) handleDelegateCommand(parts []string) {
-	if len(parts) < 2 || parts[1] == "status" {
+func (a *App) handleSubagentCommand(args []string) {
+	action := "on"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	if len(args) > 1 || (action != "on" && action != "off" && action != "status") {
+		a.addCommandError(commandUsage(a.translator, "/agent subagent [on|off|status]"))
+		return
+	}
+	report := func() {
 		state := "OFF"
-		if a.delegateMode {
+		if agentruntime.SubAgentToolsEnabled(a.runtime, a.multiAgent) {
 			state = "ON"
 		}
-		a.addCommandStatus(a.translator.Text(i18n.MsgCommandDelegateStatus, state))
+		a.addCommandStatus(a.translator.Text(i18n.MsgCommandSubagentStatus, state))
+	}
+	if action == "status" {
+		report()
 		return
 	}
 	if a.isThinking {
-		a.addCommandError(a.translator.Text(i18n.MsgCommandDelegateRunning))
+		a.addCommandError(a.translator.Text(i18n.MsgCommandSubagentRunning))
 		return
 	}
-	switch parts[1] {
-	case "on":
-		a.delegateMode = true
-		if err := a.reconcileAgentManager(false); err != nil {
-			a.delegateMode = false
+	previous := a.multiAgent
+	if action == "on" {
+		a.multiAgent = true
+		if err := a.reconcileAgentManager(false); err != nil || a.agentMgr == nil {
+			a.multiAgent = previous
 			a.addCommandError(a.translator.Text(i18n.MsgCommandAgentManagerUnavailable))
 			return
 		}
-		if a.agentMgr == nil {
-			// reconcileAgentManager is a no-op while the app is not fully
-			// initialized; keep the old explicit failure instead of reporting
-			// delegate mode as enabled with no manager to spawn from.
-			a.delegateMode = false
-			a.addCommandError(a.translator.Text(i18n.MsgCommandAgentManagerUnavailable))
-			return
-		}
-		a.resetAgent(fmt.Errorf("delegate mode changed"))
-		a.restartMailboxWake()
-		a.addCommandStatus(a.translator.Text(i18n.MsgCommandDelegateChanged, "ON"))
-	case "off":
-		// Reset while the mode flag is still set: managed-agent cleanup keys off
-		// the delegate context, so flipping the flag first would leak the managed
-		// main agent.
-		a.resetAgent(fmt.Errorf("delegate mode changed"))
-		a.delegateMode = false
-		a.syncToolGroups()
-		a.restartMailboxWake()
-		a.addCommandStatus(a.translator.Text(i18n.MsgCommandDelegateChanged, "OFF"))
-	default:
-		a.addCommandError(commandUsage(a.translator, "/delegate [on|off|status]"))
 	}
+	if previous != (action == "on") {
+		a.resetAgent(fmt.Errorf("subagent mode changed"))
+		if action == "off" {
+			a.multiAgent = false
+			a.syncToolGroups()
+		}
+		a.restartMailboxWake()
+	}
+	report()
 }
 
 func (a *App) handleBrowserCommand(parts []string) {
@@ -859,8 +865,6 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 		a.handleAgentCommand(parts)
 	case "/expert":
 		a.handleExpertCommand(parts)
-	case "/delegate":
-		a.handleDelegateCommand(parts)
 	case "/browser":
 		a.handleBrowserCommand(parts)
 	case "/alloweditpath":

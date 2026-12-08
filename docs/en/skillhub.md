@@ -203,7 +203,7 @@ MothX has an internal cron infrastructure (`internal/cron` package) and TUI comm
 
 ### `/cron` TUI Commands
 
-Requires multi-agent mode (`--multi-agent` or Ctrl+P to toggle):
+Requires multi-agent mode (`--subagent` or Ctrl+P to toggle):
 
 ```
 > /cron add <description>      — Add a scheduled task

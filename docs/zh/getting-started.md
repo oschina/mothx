@@ -153,10 +153,10 @@ mothx --provider deepseek-openai --model deepseek-v4-pro
 
 ```bash
 # 启用子 Agent 工具和多 Agent 命令
-mothx --multi-agent
+mothx --subagent
 
 # ACP 会话也可以启用
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 多 Agent 模式会注册 `subagent_*` 工具，用于委托边界清晰的任务。TUI 多 Agent 工作流中也提供 cron 命令入口。
@@ -172,19 +172,7 @@ mothx --expert software-company
 
 TUI 中可使用 `/expert list`、`/expert show <id>`、`/expert bind <id>`、`/expert unbind` 与 `/expert switch <id>`。在两个主角之间切换会创建会话分叉，原会话的身份与历史保持不变。团队型主角会自动启用成员调度能力。生命周期、ESM 和本地主角包说明见[主角团](expert-teams.md)。
 
-### Delegate 模式
-
-```bash
-# 启用阻塞式单子 Agent 委托
-mothx --delegate
-
-# 在 TUI 中运行时切换
-/delegate on
-/delegate status
-/delegate off
-```
-
-Delegate 模式会注册 `delegate_subagent`，这是一个一次只处理一个边界清晰子任务的同步工具。适合多步调查或聚焦验证场景，主 Agent 只需接收摘要结果。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A Master 模式
 
@@ -310,7 +298,7 @@ MothX 可以通过 Agent Client Protocol (ACP) 集成到你的 IDE：
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -340,7 +328,6 @@ mothx doctor
 - 阅读 [配置详解](configuration.md) 自定义设置
 - 查看 [工具参考](tools.md) 了解可用工具
 - 尝试 [多 Agent 模式](cli-reference.md#多-agent-模式) 进行委托调查和 cron 命令入口
-- 尝试 [Delegate 模式](cli-reference.md#delegate-模式) 进行阻塞式单子 Agent 调查任务
 - 了解 [安全模型](security.md) 保护你的系统
 - 探索 [技能系统](skills.md) 创建可复用提示片段
 - 设置 [IDE 集成](acp.md) 在 VS Code 或 JetBrains 中使用

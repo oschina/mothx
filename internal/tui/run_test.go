@@ -186,7 +186,7 @@ func TestEventQuestionRequestRegistersDecision(t *testing.T) {
 		t.Fatalf("begin run: %v", err)
 	}
 
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = run
 	app.eventCh = make(chan agent.Event)
 
@@ -243,7 +243,7 @@ func TestEscAbortFinalizesDurableRunBeforeNextInput(t *testing.T) {
 		t.Fatalf("begin durable run: %v", err)
 	}
 
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = run
 	app.eventCh = make(chan agent.Event)
 	app.isThinking = true
@@ -331,7 +331,7 @@ func TestEscAbortThenNextInputCompletes(t *testing.T) {
 	p := &escRetryProvider{firstStarted: make(chan struct{})}
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(p, p.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(p, p.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	firstCmd := app.processInput("first")
 	if firstCmd == nil {
@@ -392,7 +392,7 @@ func TestCancelledRunResetsAgentBeforeNextInput(t *testing.T) {
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "test", Name: "Test"}}, responses)
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	app.ensureAgent()
 	if app.agent == nil {
@@ -447,7 +447,7 @@ func TestFailedRunDiscardsAbortedAgentBeforeNextInput(t *testing.T) {
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "test", Name: "Test"}}, responses)
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	app.ensureAgent()
 	if app.agent == nil {
@@ -507,7 +507,7 @@ func TestInputDuringRunQueuesWithoutReplacingLeaseOwner(t *testing.T) {
 	p := &escRetryProvider{firstStarted: make(chan struct{})}
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(p, p.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(p, p.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	firstCmd := app.processInput("first")
 	if firstCmd == nil {

@@ -154,7 +154,7 @@ func (a *App) buildRuntimeAgent() (*agent.Agent, error) {
 		ID: agentpkg.AgentID("agent-master"), Provider: a.provider, ProviderName: a.providerName,
 		Model: a.model, Settings: a.settings, Allow: a.allow, Mode: mode,
 		ExtraContext: a.extraContext, ThinkingLevel: provider.ThinkingLevel(a.settings.DefaultThinkingLevel),
-		MultiAgent: a.multiAgent, DelegateMode: a.delegateMode, Workflows: a.workflows,
+		MultiAgent: a.multiAgent, Workflows: a.workflows,
 		ConversationTurn:    true,
 		GetSteeringMessages: a.nextESMSteeringMessages,
 	})

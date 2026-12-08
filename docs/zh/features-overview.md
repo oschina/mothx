@@ -283,7 +283,7 @@ MothX 支持 Agent Client Protocol (ACP)，可集成到：
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -354,7 +354,7 @@ mothx serve
 
 ```bash
 # 启用多 Agent 模式
-mothx --multi-agent
+mothx --subagent
 
 # 子 Agent 工具
 subagent_spawn    # 创建子 Agent
@@ -363,19 +363,7 @@ subagent_send     # 发送消息给子 Agent
 subagent_destroy  # 销毁子 Agent
 ```
 
-### Delegate 模式
-
-```bash
-# 启用一个阻塞式委托子 Agent
-mothx --delegate
-
-# 在 TUI 或 Serve 会话中切换
-/delegate on
-/delegate status
-/delegate off
-```
-
-`--delegate` 会注册 `delegate_subagent`，这是一次只运行一个边界清晰调查任务的同步工具。适合主 Agent 只需要最终摘要结果的多步探索任务。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A 协议
 

@@ -41,7 +41,6 @@ func TestRunPrintFailsWhenApprovalWouldBeRequired(t *testing.T) {
 		false,
 		false,
 		false,
-		false,
 		nil,
 	)
 	if err == nil {
@@ -94,7 +93,6 @@ func TestRunPrintJSONOutputsAssistantText(t *testing.T) {
 		(*session.Manager)(nil),
 		"",
 		"",
-		false,
 		false,
 		false,
 		true, // jsonOut
@@ -181,7 +179,7 @@ func TestRunPrintJSONOutputsHostedItem(t *testing.T) {
 	defer func() { os.Stdout = old }()
 	readDone := make(chan []byte, 1)
 	go func() { data, _ := io.ReadAll(r); readDone <- data }()
-	if err := runPrint([]string{"hi"}, p, "configured-provider", p.Models()[0], "agent", provider.ThinkingOff, settings, registry, nil, "", "", false, false, false, true, nil); err != nil {
+	if err := runPrint([]string{"hi"}, p, "configured-provider", p.Models()[0], "agent", provider.ThinkingOff, settings, registry, nil, "", "", false, false, true, nil); err != nil {
 		t.Fatalf("runPrint: %v", err)
 	}
 	if err := w.Close(); err != nil {
@@ -216,7 +214,7 @@ func TestRunPrintPersistsCanonicalDurableRun(t *testing.T) {
 	registry := tools.NewRegistry(workDir, nil)
 	registry.RegisterDefaults()
 
-	if err := runPrint([]string{"hi"}, p, "configured-provider", p.Models()[0], "yolo", provider.ThinkingOff, config.DefaultSettings(), registry, mgr, "", "", false, false, false, false, nil); err != nil {
+	if err := runPrint([]string{"hi"}, p, "configured-provider", p.Models()[0], "yolo", provider.ThinkingOff, config.DefaultSettings(), registry, mgr, "", "", false, false, false, nil); err != nil {
 		t.Fatalf("runPrint: %v", err)
 	}
 	runs, err := session.ListSessionRuns(sessionDir, mgr.GetHeader().ID, 10)

@@ -113,6 +113,14 @@ func ContentBlockToPublic(cb provider.ContentBlock) agentpkg.ContentBlock {
 	return pub
 }
 
+func toolCallFromPublic(call *agentpkg.ToolCallBlock) *provider.ToolCallBlock {
+	if call == nil {
+		return nil
+	}
+	return &provider.ToolCallBlock{ID: call.ID, Name: call.Name, Kind: call.Kind, Input: call.Input,
+		Arguments: append([]byte(nil), call.Arguments...), InvalidArguments: call.InvalidArguments, ThoughtSignature: call.ThoughtSignature}
+}
+
 // ContentBlockFromPublic converts a public agent.ContentBlock to internal.
 func ContentBlockFromPublic(cb agentpkg.ContentBlock) provider.ContentBlock {
 	internal := provider.ContentBlock{
@@ -122,17 +130,7 @@ func ContentBlockFromPublic(cb agentpkg.ContentBlock) provider.ContentBlock {
 		Signature: cb.Signature,
 		Data:      cb.Data,
 	}
-	if cb.ToolCall != nil {
-		internal.ToolCall = &provider.ToolCallBlock{
-			ID:               cb.ToolCall.ID,
-			Name:             cb.ToolCall.Name,
-			Kind:             cb.ToolCall.Kind,
-			Input:            cb.ToolCall.Input,
-			Arguments:        cb.ToolCall.Arguments,
-			InvalidArguments: cb.ToolCall.InvalidArguments,
-			ThoughtSignature: cb.ToolCall.ThoughtSignature,
-		}
-	}
+	internal.ToolCall = toolCallFromPublic(cb.ToolCall)
 	if cb.Image != nil {
 		internal.Image = &provider.ImageContent{
 			MimeType:       cb.Image.MimeType,
@@ -782,17 +780,7 @@ func StreamEventFromPublic(e agentpkg.StreamEvent) provider.StreamEvent {
 	if e.HostedItem != nil {
 		ev.HostedItem = &provider.HostedItem{ID: e.HostedItem.ID, Type: e.HostedItem.Type, Status: e.HostedItem.Status, OutputIndex: e.HostedItem.OutputIndex, Metadata: e.HostedItem.Metadata}
 	}
-	if e.ToolCall != nil {
-		ev.ToolCall = &provider.ToolCallBlock{
-			ID:               e.ToolCall.ID,
-			Name:             e.ToolCall.Name,
-			Kind:             e.ToolCall.Kind,
-			Input:            e.ToolCall.Input,
-			Arguments:        e.ToolCall.Arguments,
-			InvalidArguments: e.ToolCall.InvalidArguments,
-			ThoughtSignature: e.ToolCall.ThoughtSignature,
-		}
-	}
+	ev.ToolCall = toolCallFromPublic(e.ToolCall)
 	if e.Usage != nil {
 		ev.Usage = &provider.Usage{
 			Input:       e.Usage.InputTokens,

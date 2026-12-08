@@ -35,8 +35,8 @@ type AgentBuildOptions struct {
 	SandboxEnabled         *bool
 	MaxTokens              int
 	MaxTokensSet           bool
+	MaxTokensUserSet       bool
 	MultiAgent             bool
-	DelegateMode           bool
 	Workflows              bool
 	ApprovalHandler        func(string, string, map[string]any) bool
 	ApprovalDecisionLookup func(string, string, map[string]any) (bool, bool)
@@ -82,8 +82,8 @@ func AgentBuildOptionsFromConfig(cfg agent.Config) AgentBuildOptions {
 		ID: cfg.ID, ParentID: cfg.ParentID, Provider: cfg.Provider, ProviderName: cfg.Vendor,
 		Model: cfg.Model, Settings: cfg.Settings, Allow: cfg.Allow, Mode: cfg.Mode,
 		RuleContent: cfg.RuleContent, ExtraContext: cfg.ExtraContext,
-		ThinkingLevel: cfg.ThinkingLevel, MaxTokens: cfg.MaxTokens, MaxTokensSet: cfg.MaxTokensUserSet,
-		MultiAgent: cfg.MultiAgent, DelegateMode: cfg.DelegateMode, Workflows: cfg.Workflows,
+		ThinkingLevel: cfg.ThinkingLevel, MaxTokens: cfg.MaxTokens, MaxTokensSet: cfg.MaxTokensUserSet, MaxTokensUserSet: cfg.MaxTokensUserSet,
+		MultiAgent: cfg.MultiAgent, Workflows: cfg.Workflows,
 		ConversationTurnID: cfg.ConversationTurnID, IntentID: cfg.IntentID, RunID: cfg.RunID,
 		ConversationTurn:     cfg.ConversationTurn,
 		RuntimeOwnsTurnEnd:   cfg.RuntimeOwnsTurnEnd,
@@ -287,13 +287,13 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	return agent.NewWithLoopConfig(agent.AgentLoopConfig{
 		Config: agent.Config{
 			ID: opts.ID, ParentID: opts.ParentID, Provider: opts.Provider, Vendor: opts.ProviderName, Model: opts.Model, Mode: mode,
-			ThinkingLevel: opts.ThinkingLevel, MaxTokens: maxTokens,
+			ThinkingLevel: opts.ThinkingLevel, MaxTokens: maxTokens, MaxTokensUserSet: opts.MaxTokensUserSet,
 			SandboxMgr: sandboxMgr, Settings: settings, Allow: opts.Allow, Session: manager,
 			ExtraContext: extraContext, RuleContent: ruleContent,
 			ExpertIdentity: expertIdentity, ExpertRoster: expertRoster,
 			CompactionSettings: agent.CompactionSettingsFromConfig(settings.Compaction),
 			ApprovalHandler:    opts.ApprovalHandler, ApprovalDecisionLookup: opts.ApprovalDecisionLookup, MultiAgent: opts.MultiAgent,
-			DelegateMode: opts.DelegateMode, Workflows: opts.Workflows,
+			Workflows:          opts.Workflows,
 			ConversationTurnID: opts.ConversationTurnID, IntentID: opts.IntentID, RunID: opts.RunID,
 			ConversationTurn:     opts.ConversationTurn,
 			RuntimeOwnsTurnEnd:   opts.RuntimeOwnsTurnEnd,

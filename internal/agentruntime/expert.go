@@ -262,7 +262,7 @@ func (r *SessionRuntime) refreshExpertBinding() error {
 // SetExpert binds or unbinds the session expert (empty string unbinds) and
 // persists the header binding. Callers rebuild the Agent afterwards so the
 // identity section, roster, and team capability take effect (same lifecycle
-// as capability toggles such as /delegate).
+// as capability toggles such as /agent subagent).
 func (r *SessionRuntime) SetExpert(expertID string) error {
 	if r == nil {
 		return fmt.Errorf("agent runtime is nil")

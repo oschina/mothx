@@ -45,7 +45,7 @@ func TestIsCommandInput(t *testing.T) {
 // Multi-line pasted text that starts with a command name must be queued as
 // prompt text, never executed as a command.
 func TestProcessInputMultiLineCommandPasteIsQueuedAsPrompt(t *testing.T) {
-	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	// The busy branch stages prompts locally for headless fixtures; use it to
 	// observe whether command-looking multi-line input reaches the prompt path.
 	a.run = &tuiRun{}
@@ -58,7 +58,7 @@ func TestProcessInputMultiLineCommandPasteIsQueuedAsPrompt(t *testing.T) {
 
 func TestProcessInputSingleLineCommandStillRuns(t *testing.T) {
 	for _, input := range []string{"/clear", "/clear\n"} {
-		a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+		a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 		a.processInput(input)
 		if len(a.messages) == 0 || !strings.Contains(stripANSI(a.messages[len(a.messages)-1]), a.translator.Text(i18n.MsgConversationCleared)) {
 			t.Fatalf("input %q did not execute /clear, messages = %#v", input, a.messages)
@@ -69,7 +69,7 @@ func TestProcessInputSingleLineCommandStillRuns(t *testing.T) {
 // /clear is view-only: it must not cancel runs, discard the agent, reset usage,
 // clear active skills, or destroy pending input resources.
 func TestClearCommandPreservesRuntimeAndInputState(t *testing.T) {
-	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.agent = agent.New(agent.Config{ID: "agent-main", Mode: "agent"}, tools.NewRegistry(t.TempDir(), nil))
 	agentBefore := a.agent
 	a.totalInputTokens = 42
@@ -114,7 +114,7 @@ func TestClearCommandPreservesRuntimeAndInputState(t *testing.T) {
 // finishApproval must not cancel queued input as a side effect of answering a
 // tool approval.
 func TestFinishApprovalKeepsQueuedInput(t *testing.T) {
-	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.queuedPrompts = []queuedPrompt{{text: "follow-up"}}
 	a.inputQueue = append(a.inputQueue, InputEvent{})
 	a.currentApproval = pendingApproval{approvalID: "approval-1", toolName: "bash"}
@@ -133,7 +133,7 @@ func TestFinishApprovalKeepsQueuedInput(t *testing.T) {
 // Up/Down inside a long wrapped line must move visual lines, not enter history;
 // only the first visual line falls back to history navigation.
 func TestInputUpOnWrappedLineMovesVisualLinesBeforeHistory(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.recordInputHistory("previous")
 	w := a.input.VisualWidth()
 	original := strings.Repeat("x", 2*w+5) // wraps into three visual lines

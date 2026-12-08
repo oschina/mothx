@@ -51,6 +51,7 @@ const (
 // the question text and QuestionID/Options identify the pending request the
 // lead must answer with subagent_answer.
 type MemberCompletion struct {
+	Handle string
 	Kind        string // "" (completion) | MemberItemCompletion | MemberItemQuestion
 	MemberID    string
 	DisplayName string
@@ -409,6 +410,9 @@ func formatMemberQuestion(c MemberCompletion) string {
 func formatMemberCompletion(c MemberCompletion) string {
 	var b strings.Builder
 	b.WriteString("[MEMBER_COMPLETION] 系统注入的成员状态上下文（非用户输入）。\n")
+	if c.Handle != "" {
+		fmt.Fprintf(&b, "handle: %s\n", c.Handle)
+	}
 	if c.DisplayName != "" {
 		fmt.Fprintf(&b, "member: %s（%s）\n", c.MemberID, c.DisplayName)
 	} else {

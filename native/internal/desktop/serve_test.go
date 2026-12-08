@@ -26,7 +26,6 @@ func serveTestView() serveConfigView {
 			DefaultMode:             "agent",
 			DefaultThinkingLevel:    "high",
 			EnableSubAgents:         true,
-			EnableDelegate:          true,
 			EnableWorkflows:         true,
 			EnableWebSearch:         true,
 			EnableBrowser:           true,
@@ -129,7 +128,7 @@ func TestServeFormFromViewCoversAllSafeFields(t *testing.T) {
 	if !form.WebUI || !form.OpenAIAPI || !form.MultiAgent || !form.CronFeature || !form.MemoryFeature {
 		t.Fatalf("feature switches = %+v", form)
 	}
-	if !form.EnableDelegate || !form.EnableWorkflows || !form.EnableWebSearch ||
+	if !form.EnableWorkflows || !form.EnableWebSearch ||
 		!form.EnableBrowser || !form.EnableArtifact || !form.EnableA2AMaster {
 		t.Fatalf("capability switches = %+v", form)
 	}
@@ -172,15 +171,14 @@ func TestServePatchCoversAllSafeFields(t *testing.T) {
 		t.Fatalf("patch sections = %d, want 8: %#v", len(patch), patch)
 	}
 	api := patch["api"].(map[string]any)
-	if len(api) != 17 {
-		t.Fatalf("api patch fields = %d, want 17: %#v", len(api), api)
+	if len(api) != 16 {
+		t.Fatalf("api patch fields = %d, want 16: %#v", len(api), api)
 	}
 	for key, want := range map[string]any{
 		"listen":                  "127.0.0.1:7872",
 		"defaultMode":             "agent",
 		"defaultThinkingLevel":    "high",
 		"enableSubAgents":         true,
-		"enableDelegate":          true,
 		"enableWorkflows":         true,
 		"enableWebSearch":         true,
 		"enableBrowser":           true,
@@ -429,8 +427,8 @@ func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 		"运行时 / API", "监听地址", "Web UI 目录", "请求超时（秒）",
 		"后台运行最大时长（秒）", "最大并发请求数", "日志级别", "默认模式",
 		"默认思考等级", "系统提示词模式",
-		"功能开关", "OpenAI API", "多 Agent",
-		"能力开关", "启用委派", "启用工作流", "启用 Web 搜索", "启用浏览器",
+		"功能开关", "OpenAI API", "Subagent",
+		"能力开关", "启用工作流", "启用 Web 搜索", "启用浏览器",
 		"启用 WebUI/API 制品发布", "启用 A2A Master",
 		"输出与工具可见性", "工具可见性模式", "工具详情",
 		"自动化与记忆", "启用 Cron", "Cron 检查间隔（秒）", "启用 Memory", "Memory 文件路径",

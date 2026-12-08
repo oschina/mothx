@@ -197,7 +197,7 @@ MothX 已有内部 cron 基础设施（`internal/cron` 包）和 TUI 命令入�
 
 ### `/cron` TUI 命令
 
-需要多 Agent 模式（`--multi-agent` 或 Ctrl+P 切换）：
+需要多 Agent 模式（`--subagent` 或 Ctrl+P 切换）：
 
 ```
 > /cron add <描述>             — 添加定时任务

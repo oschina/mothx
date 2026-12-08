@@ -1138,7 +1138,7 @@ func TestToolCatalogReportsRuntimeAvailability(t *testing.T) {
 	// The browser and multi-agent tools are always selectable; their feature
 	// flags only decide the default checked state, so with the flags off they
 	// are unchecked but still available.
-	for _, name := range []string{"browser", "delegate_subagent", "subagent_spawn", "workflow_run"} {
+	for _, name := range []string{"browser", "subagent_spawn", "workflow_run"} {
 		item, ok := byName[name]
 		if !ok {
 			t.Fatalf("catalog missing %q", name)
@@ -1203,7 +1203,7 @@ func TestToolCatalogMultiAgentFlagControlsDefaultOnly(t *testing.T) {
 	// Catalog: multi-agent tools must be available but unchecked by default.
 	for _, item := range d.ToolCatalog("wechat") {
 		switch item.Name {
-		case "delegate_subagent", "subagent_spawn", "subagent_status", "subagent_send", "subagent_destroy", "subagent_wait", "subagent_answer",
+		case "subagent_spawn", "subagent_status", "subagent_send", "subagent_destroy", "subagent_wait", "subagent_answer",
 			"workflow_lint", "workflow_run", "workflow_status", "workflow_cancel", "browser":
 			if !item.Available {
 				t.Errorf("catalog %q available=%v, want selectable even when multiAgent/browser is off", item.Name, item.Available)
@@ -1611,7 +1611,6 @@ func TestBuildAgentPromptFlagsFollowSessionRegistry(t *testing.T) {
 
 	reg := tools.NewRegistry(tmpDir, sandbox.NewNoneSandbox())
 	agent.RegisterSubAgentTools(reg, manager)
-	agent.RegisterDelegateSubAgentTool(reg, manager)
 	workflow.RegisterTools(reg, manager, nil)
 
 	sess := &ChannelSession{
@@ -1633,7 +1632,7 @@ func TestBuildAgentPromptFlagsFollowSessionRegistry(t *testing.T) {
 		t.Fatalf("provider call count = %d, want 1", len(p.calls))
 	}
 	sp := p.calls[0].SystemPrompt
-	for _, section := range []string{"## Sub-Agent Tools", "## Delegation Mode", "## Workflow Tools"} {
+	for _, section := range []string{"## Sub-Agent Tools", "## Workflow Tools"} {
 		if !strings.Contains(sp, section) {
 			t.Errorf("system prompt missing %q although the corresponding tools are registered", section)
 		}

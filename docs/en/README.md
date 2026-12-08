@@ -60,7 +60,7 @@ Welcome to the MothX Documentation Center!
 | **📚 Knowledge Bases** | Rebuildable, read-only directory indexes queried through a standard Knowledge MCP server |
 | **🌳 Worktrees** | Isolated git worktrees shared by the CLI, Native, and sub-agents |
 | **📱 Messaging** | WeChat, Feishu, and WebSocket event streams with durable sessions |
-| **🤝 Multi-Agent** | Async sub-agents with `--multi-agent`, blocking delegation with `--delegate`, and A2A master mode |
+| **🤝 Multi-Agent** | Async sub-agents with `--subagent`, and A2A master mode |
 | **🎨 Rich TUI** | Markdown rendering, syntax highlighting, thinking display, tool modals, multiline input |
 | **🔒 Security** | Project-level bash auto-approval rules, bashBlacklist > whitelist, interactive approval dialog |
 
@@ -222,7 +222,6 @@ mothx serve   # Deploy as WeChat/Feishu bot
 | `jobs` | Manage background jobs |
 | `kill` | Stop background jobs |
 | `skill_ref` | Load skill reference files |
-| `delegate_subagent` | Blocking single sub-agent delegation |
 | `workflow_run` | Run JavaScript workflow orchestration |
 
 ## Getting Help

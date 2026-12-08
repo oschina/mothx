@@ -152,7 +152,6 @@ func (d *Dispatcher) channelToolDefinitionsLocked(platform string) []ChannelTool
 	// tools stay selectable regardless of the multiAgent flag. multiAgent only
 	// decides the default checked state; the user can still enable/disable
 	// them per session from the WebUI.
-	add("delegate_subagent", true, multiAgentEnabled)
 	// Every sub-agent tool is listed so the WebUI can project the same surface the
 	// session registry actually registers (multiAgentEnabled only decides the
 	// default checked state).
@@ -2016,7 +2015,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 	// A team binding is a Runtime policy capability whose full sub-agent set is
 	// authoritative; the Runtime reconciliation owns those semantics.
 	registerFamily := false
-	for _, name := range append(append(agent.SubAgentToolNames(), "delegate_subagent"), workflow.ToolNames()...) {
+	for _, name := range append(agent.SubAgentToolNames(), workflow.ToolNames()...) {
 		if toolEnabled(name, multiAgentEnabled) {
 			registerFamily = true
 			break
@@ -2041,7 +2040,6 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 	groupPolicy := agentruntime.ToolGroupPolicy{
 		MultiAgent:    registerFamily,
 		SubAgentTools: keepSelection(agent.SubAgentToolNames()),
-		Delegate:      registerFamily && !explicitlyDisabled("delegate_subagent"),
 		Workflows:     registerFamily,
 		WorkflowTools: keepSelection(workflow.ToolNames()),
 	}
@@ -2339,7 +2337,7 @@ func (d *Dispatcher) buildAgent(ctx context.Context, sess *ChannelSession, appro
 
 	// Prompt gating flags must reflect the tools actually present in the
 	// session registry. Per-session tool config can enable or disable
-	// sub-agent/delegate/workflow tools individually (and wechat/feishu
+	// sub-agent/workflow tools individually (and wechat/feishu
 	// sessions drop explicitly disabled tools), so derive the flags from the
 	// registry instead of the dispatcher-level multiAgent flag alone.
 	hasTool := func(name string) bool {
@@ -2363,8 +2361,8 @@ func (d *Dispatcher) buildAgent(ctx context.Context, sess *ChannelSession, appro
 		Provider: runtime.provider, ProviderName: runtime.providerName, Model: runtime.model,
 		Settings: settings, Allow: runtime.allow, Mode: sess.Mode,
 		ThinkingLevel: provider.ThinkingLevel(settings.DefaultThinkingLevel),
-		MultiAgent:    hasTool("subagent_spawn"), DelegateMode: hasTool("delegate_subagent"),
-		Workflows: hasTool("workflow_run"), ApprovalHandler: approvalHandler,
+		MultiAgent:    hasTool("subagent_spawn"),
+		Workflows:     hasTool("workflow_run"), ApprovalHandler: approvalHandler,
 		GetSteeringMessages: d.esmSteeringMessages(sess),
 		ConversationTurnID:  "turn-" + intentID, IntentID: intentID, RunID: activeRunID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,

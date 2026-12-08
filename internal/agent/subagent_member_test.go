@@ -188,6 +188,9 @@ func TestSubAgentSpawnToolExplicitParamsOnlyNarrowMemberDef(t *testing.T) {
 	}
 	tool := NewSubAgentSpawnTool(mgr)
 	ctx := ContextWithAgentID(context.Background(), parent.ID())
+	if _, err := tool.Execute(ctx, map[string]any{"task": "inspect", "member": "engineer", "tools": []any{"write"}}); err == nil || mgr.Count() != 1 {
+		t.Fatal("disjoint tool selection must fail before child creation")
+	}
 
 	result, err := tool.Execute(ctx, map[string]any{
 		"task":                "implement the feature",
@@ -407,7 +410,7 @@ func TestSubAgentSpawnToolGenericSpawnNotifiesBoundMailbox(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("pending = %#v, want one completion", pending)
 	}
-	if pending[0].MemberID != "" || pending[0].Status != MemberStatusDone {
+	if pending[0].Handle != handle || pending[0].MemberID != "" || pending[0].Status != MemberStatusDone {
 		t.Fatalf("generic spawn completion = %#v, want empty member id + done", pending[0])
 	}
 
@@ -428,32 +431,6 @@ func TestSubAgentSpawnToolWithoutMailboxDoesNotFail(t *testing.T) {
 	waitForManagedAgentToStop(t, mgr, agentpkg.AgentID(handle))
 	if err := mgr.Destroy(agentpkg.AgentID(handle)); err != nil {
 		t.Fatalf("destroy spawned agent: %v", err)
-	}
-}
-
-func TestDelegateSubAgentToolDoesNotEnqueueMailbox(t *testing.T) {
-	mgr, mbox := newMemberTestManager(t, engineerDefs(), nil)
-	if _, err := mgr.Create(AgentOptions{ID: "main"}); err != nil {
-		t.Fatalf("create parent: %v", err)
-	}
-	tool := NewDelegateSubAgentTool(mgr)
-	ctx := ContextWithAgentID(context.Background(), "main")
-
-	result, err := tool.Execute(ctx, map[string]any{"task": "summarize"})
-	if err != nil {
-		t.Fatalf("execute delegate: %v", err)
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(result.Text), &parsed); err != nil {
-		t.Fatalf("parse delegate result: %v", err)
-	}
-	if parsed["status"] != "done" {
-		t.Fatalf("delegate status = %v, want done", parsed["status"])
-	}
-	// The blocking delegate path returns results synchronously: it must not
-	// enqueue a mailbox completion.
-	if mbox.HasPending() {
-		t.Fatalf("delegate path must not enqueue, pending = %#v", mbox.PendingSummary())
 	}
 }
 

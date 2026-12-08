@@ -43,6 +43,7 @@ type AgentManager struct {
 	children  map[agentpkg.AgentID][]agentpkg.AgentID
 	statuses  map[agentpkg.AgentID]ManagedAgentStatus
 	cancels   map[agentpkg.AgentID]context.CancelFunc
+	turns     map[agentpkg.AgentID]*localChildTurn
 	listeners []AgentStatusListener
 	factory   *AgentFactory
 	counter   int64
@@ -122,6 +123,7 @@ func NewAgentManager(factory *AgentFactory) *AgentManager {
 		children: make(map[agentpkg.AgentID][]agentpkg.AgentID),
 		statuses: make(map[agentpkg.AgentID]ManagedAgentStatus),
 		cancels:  make(map[agentpkg.AgentID]context.CancelFunc),
+		turns:    make(map[agentpkg.AgentID]*localChildTurn),
 		factory:  factory,
 	}
 	if factory != nil {
@@ -256,6 +258,7 @@ func (m *AgentManager) NotifyMemberQuestion(memberID, displayName, questionID, q
 	}
 	m.Mailbox.Enqueue(MemberCompletion{
 		Kind:        MemberItemQuestion,
+		Handle:      memberID,
 		MemberID:    memberID,
 		DisplayName: displayName,
 		Status:      MemberStatusQuestion,
@@ -522,6 +525,7 @@ func (m *AgentManager) Destroy(id agentpkg.AgentID) error {
 	}
 
 	// Abort the agent
+	delete(m.turns, id)
 	if cancel, ok := m.cancels[id]; ok {
 		cancel()
 		delete(m.cancels, id)
@@ -567,6 +571,7 @@ func (m *AgentManager) DetachChild(id agentpkg.AgentID) {
 func (m *AgentManager) Finish(id agentpkg.AgentID, cause error) {
 	var terminal []ManagedAgentStatus
 	m.mu.Lock()
+	delete(m.turns, id)
 
 	if cause != nil {
 		for _, childID := range m.children[id] {
@@ -592,6 +597,7 @@ func (m *AgentManager) Finish(id agentpkg.AgentID, cause error) {
 
 // destroyLocked destroys an agent without locking (caller must hold lock).
 func (m *AgentManager) destroyLocked(id agentpkg.AgentID) {
+	delete(m.turns, id)
 	// Destroy children recursively
 	for _, childID := range m.children[id] {
 		m.destroyLocked(childID)
@@ -611,6 +617,7 @@ func (m *AgentManager) destroyLocked(id agentpkg.AgentID) {
 }
 
 func (m *AgentManager) finishChildLocked(id agentpkg.AgentID, cause error, terminal []ManagedAgentStatus) []ManagedAgentStatus {
+	delete(m.turns, id)
 	for _, childID := range m.children[id] {
 		terminal = m.finishChildLocked(childID, cause, terminal)
 	}
@@ -656,20 +663,8 @@ func (m *AgentManager) MarkRunning(id agentpkg.AgentID) {
 	m.updateStatus(id, "running", "", "")
 }
 
-// BeginFollowUp starts a new turn for an already-managed child. Terminal state
-// is sticky within one turn so a late compatibility EventDone/EventError cannot
-// overwrite the canonical EventRunFinished outcome. A follow-up is a new turn,
-// so it must explicitly clear that terminal state before its events arrive.
-func (m *AgentManager) BeginFollowUp(id agentpkg.AgentID) {
-	if m == nil {
-		return
-	}
-	m.mu.Lock()
-	st, ok := m.statuses[id]
-	if !ok {
-		m.mu.Unlock()
-		return
-	}
+func (m *AgentManager) beginLocalTurnLocked(id agentpkg.AgentID) {
+	st := m.statuses[id]
 	if st.StartedAt.IsZero() {
 		st.StartedAt = time.Now()
 	}
@@ -678,7 +673,6 @@ func (m *AgentManager) BeginFollowUp(id agentpkg.AgentID) {
 	st.Error = ""
 	st.UpdatedAt = time.Now()
 	m.statuses[id] = st
-	m.mu.Unlock()
 }
 
 // MarkDone records successful completion and the last reported result.

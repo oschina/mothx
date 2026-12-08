@@ -22,8 +22,6 @@ type ToolGroupPolicy struct {
 	// team capability is authoritative and never drops tools. Nil means the
 	// full canonical set.
 	SubAgentTools map[string]bool
-	// Delegate enables the blocking single sub-agent delegation tool.
-	Delegate bool
 	// Workflows enables the workflow toolset.
 	Workflows bool
 	// WorkflowTools optionally narrows the workflow set by tool name with the
@@ -50,7 +48,6 @@ func SynchronizeToolGroups(rt *SessionRuntime, registry *tools.Registry, policy 
 	team := rt.TeamExpertActive()
 	if manager == nil {
 		removeSubAgentTools(registry)
-		registry.Remove(delegateSubAgentToolName)
 		workflow.RemoveTools(registry)
 		return
 	}
@@ -66,11 +63,6 @@ func SynchronizeToolGroups(rt *SessionRuntime, registry *tools.Registry, policy 
 	} else {
 		removeSubAgentTools(registry)
 	}
-	if policy.Delegate {
-		agent.RegisterDelegateSubAgentTool(registry, manager)
-	} else {
-		registry.Remove(delegateSubAgentToolName)
-	}
 	if policy.Workflows {
 		workflow.RegisterTools(registry, manager, nil)
 		trimToolSelection(registry, workflow.ToolNames(), policy.WorkflowTools)
@@ -78,8 +70,6 @@ func SynchronizeToolGroups(rt *SessionRuntime, registry *tools.Registry, policy 
 		workflow.RemoveTools(registry)
 	}
 }
-
-const delegateSubAgentToolName = "delegate_subagent"
 
 // ManagerFactory constructs the session-scoped AgentManager used by the
 // manager-backed tool groups. A factory may return (nil, nil) when the session
@@ -140,7 +130,7 @@ func (r *SessionRuntime) ReconcileManagerBackedTools(opts ManagerBackedToolsOpti
 	if registry == nil && r != nil {
 		registry = r.Registry
 	}
-	required := ManagerBackedToolsEnabled(r, opts.Policy.MultiAgent, opts.Policy.Delegate, opts.Policy.Workflows) || opts.RequireManager
+	required := ManagerBackedToolsEnabled(r, opts.Policy.MultiAgent, opts.Policy.Workflows) || opts.RequireManager
 	if !required {
 		SynchronizeToolGroups(r, registry, opts.Policy, nil)
 		if opts.Manager != nil && opts.Manager.HasRunningChildren() {
@@ -178,7 +168,7 @@ func (r *SessionRuntime) ReconcileManagerBackedTools(opts ManagerBackedToolsOpti
 }
 
 // ManagerBackedToolsEnabled reports whether this session exposes the
-// manager-backed tool groups (sub-agent, delegate, workflow) and therefore
+// manager-backed tool groups (sub-agent or workflow) and therefore
 // needs an AgentManager plus a registered lead agent.
 //
 // The lead agent must be registered into the manager before it can spawn a
@@ -186,11 +176,8 @@ func (r *SessionRuntime) ReconcileManagerBackedTools(opts ManagerBackedToolsOpti
 // agents and fails with "parent agent <id> not found" otherwise. Every entry
 // point must use this predicate so a session can never
 // expose a delegation tool whose parent is unknown to the manager.
-func ManagerBackedToolsEnabled(rt *SessionRuntime, multiAgent, delegate, workflows bool) bool {
-	if SubAgentToolsEnabled(rt, multiAgent) || delegate || workflows {
-		return true
-	}
-	return false
+func ManagerBackedToolsEnabled(rt *SessionRuntime, multiAgent, workflows bool) bool {
+	return SubAgentToolsEnabled(rt, multiAgent) || workflows
 }
 
 func removeSubAgentTools(registry *tools.Registry) {

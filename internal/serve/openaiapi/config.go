@@ -17,7 +17,6 @@ type Config struct {
 	DefaultMode          string               `json:"defaultMode,omitempty"`
 	DefaultThinkingLevel string               `json:"defaultThinkingLevel,omitempty"`
 	EnableSubAgents      bool                 `json:"enableSubAgents,omitempty"`
-	EnableDelegate       bool                 `json:"enableDelegate,omitempty"`
 	EnableWorkflows      bool                 `json:"enableWorkflows,omitempty"`
 	EnableWebSearch      bool                 `json:"enableWebSearch,omitempty"`
 	EnableBrowser        bool                 `json:"enableBrowser,omitempty"`
@@ -86,7 +85,6 @@ func DefaultConfig() *Config {
 		DefaultMode:          "yolo",
 		DefaultThinkingLevel: "medium",
 		EnableSubAgents:      false,
-		EnableDelegate:       false,
 		EnableWorkflows:      false,
 		Sandbox:              SandboxConfig{Enabled: false},
 		Session:              SessionConfig{IdleTimeoutSeconds: 1800},

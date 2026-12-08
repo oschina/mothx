@@ -42,7 +42,7 @@ func newSkillRuntimeApp(t *testing.T, skills ...string) (*App, *agentruntime.Ses
 
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model", ContextWindow: 128000}}, nil)
 	app := NewApp(p, p.Models()[0], settings, manager, runtime.Registry, "", runtime.ExtraContext, runtime.RuleContent,
-		runtime.SkillsMgr, "yolo", false, false, nil, nil, nil)
+		runtime.SkillsMgr, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 	app.width, app.height = 100, 40
 	app.SetRuntime(runtime)

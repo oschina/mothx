@@ -37,7 +37,7 @@ func (f *fakeFileOpener) Open(path string) error {
 func TestPasteImageCommandInsertsPathAndHintsPreview(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.cwd = t.TempDir()
 	absPath := config.ProjectPathFor(a.cwd, "tmp", "paste-1.png")
 	a.clipboardImageSaver = fakeClipboardImageSaver{path: absPath, ok: true}
@@ -62,7 +62,7 @@ func TestPasteImageCommandInsertsPathAndHintsPreview(t *testing.T) {
 func TestPasteImageCommandHandlesNonImageClipboard(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.clipboardImageSaver = fakeClipboardImageSaver{ok: false}
 
 	a.handleCommand("/paste-image")
@@ -79,7 +79,7 @@ func TestPasteImageCommandHandlesNonImageClipboard(t *testing.T) {
 func TestPreviewLastPastedImageUsesCtrlR(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	opener := &fakeFileOpener{}
 	a.fileOpener = opener
 	a.lastPastedImagePath = "/tmp/paste-1.png"
@@ -98,7 +98,7 @@ func TestPreviewLastPastedImageUsesCtrlR(t *testing.T) {
 func TestPreviewLastPastedImageReportsOpenError(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.fileOpener = &fakeFileOpener{err: errors.New("no display")}
 	a.lastPastedImagePath = "/tmp/paste-1.png"
 
@@ -122,7 +122,7 @@ func TestClipboardImageReadyDropsResultFromOtherSession(t *testing.T) {
 	if err := sessB.Init(); err != nil {
 		t.Fatal(err)
 	}
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), sessB, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.applyClipboardImageReady(clipboardImageReadyMsg{
 		sessionID: sessA.GetHeader().ID,
@@ -143,7 +143,7 @@ func TestClipboardImageReadyAttachesToCurrentSession(t *testing.T) {
 	}
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.cwd = dir
 
 	a.applyClipboardImageReady(clipboardImageReadyMsg{

@@ -57,7 +57,7 @@
 | **💻 IDE Ready** | ACP protocol for VS Code, Zed, JetBrains — native editor integration |
 | **🌐 Serve** | OpenAI-compatible HTTP API — use MothX as a backend service |
 | **📱 Messaging** | WeChat, Feishu, WebSocket — deploy as a chatbot |
-| **🤝 Multi-Agent** | Async sub-agents with `--multi-agent`, blocking delegation with `--delegate`, and A2A master mode |
+| **🤝 Multi-Agent** | Async sub-agents with `--subagent`, and A2A master mode |
 | **🎨 Rich TUI** | Markdown rendering, syntax highlighting, thinking display, tool modals, multiline input |
 | **📊 Stats Dashboard** | Web-based usage analytics with charts, filtering by time/vendor/protocol, and CLI fallback |
 | **🖼️ Multimodal** | Image preprocessing, crop support, browser screenshots, and vision model integration |
@@ -253,7 +253,6 @@ mothx -P "Extract text from this image" --image document.jpg
 | `workflow_run` | Execute JavaScript workflow DSL |
 | `workflow_status` | Check workflow run status |
 | `workflow_cancel` | Cancel running workflows |
-| `delegate_subagent` | Blocking single sub-agent delegation |
 | `subagent_spawn` | Async sub-agent execution |
 | `question` | Interactive user prompts (plan/agent modes) |
 

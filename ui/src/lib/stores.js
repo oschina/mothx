@@ -113,7 +113,6 @@ const defaultSessionTools = {
   webSearch: false,
   browser: false,
   a2aMaster: false,
-  delegate: false,
   multiAgent: false,
   workflows: false
 };
@@ -125,7 +124,6 @@ export const features = derived(status, ($s) => ({
   cron: $s?.features?.cron !== false,
   memory: $s?.features?.memory !== false,
   multiAgent: $s?.features?.multiAgent === true,
-  delegate: $s?.features?.delegate === true,
   webSearch: $s?.features?.webSearch === true,
   browser: $s?.features?.browser === true,
   a2aMaster: $s?.features?.a2aMaster === true,
@@ -709,7 +707,6 @@ function normalizeSessionTools(value = {}) {
     webSearch: Boolean(value.webSearch),
     browser: Boolean(value.browser),
     a2aMaster: Boolean(value.a2aMaster),
-    delegate: Boolean(value.delegate ?? value.delegateMode),
     multiAgent: Boolean(value.multiAgent),
     workflows: Boolean(value.workflows)
   };

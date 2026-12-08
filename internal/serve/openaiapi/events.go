@@ -17,13 +17,12 @@ import (
 )
 
 type capabilitySnapshot struct {
-	Mode         string
-	DelegateMode bool
-	MultiAgent   bool
-	Workflows    bool
-	WebSearch    bool
-	Browser      bool
-	A2AMaster    bool
+	Mode       string
+	MultiAgent bool
+	Workflows  bool
+	WebSearch  bool
+	Browser    bool
+	A2AMaster  bool
 }
 
 func newRunID() string {
@@ -73,25 +72,23 @@ func capabilitySnapshotFromSession(sess *APISession) capabilitySnapshot {
 		return capabilitySnapshot{}
 	}
 	return capabilitySnapshot{
-		Mode:         sess.Mode,
-		DelegateMode: sess.DelegateMode,
-		MultiAgent:   sess.MultiAgent,
-		Workflows:    sess.Workflows,
-		WebSearch:    sess.WebSearch,
-		Browser:      sess.Browser,
-		A2AMaster:    sess.A2AMaster,
+		Mode:       sess.Mode,
+		MultiAgent: sess.MultiAgent,
+		Workflows:  sess.Workflows,
+		WebSearch:  sess.WebSearch,
+		Browser:    sess.Browser,
+		A2AMaster:  sess.A2AMaster,
 	}
 }
 
 func (c capabilitySnapshot) values() map[string]string {
 	return map[string]string{
-		"mode":         c.Mode,
-		"delegateMode": strconv.FormatBool(c.DelegateMode),
-		"multiAgent":   strconv.FormatBool(c.MultiAgent),
-		"workflows":    strconv.FormatBool(c.Workflows),
-		"webSearch":    strconv.FormatBool(c.WebSearch),
-		"browser":      strconv.FormatBool(c.Browser),
-		"a2aMaster":    strconv.FormatBool(c.A2AMaster),
+		"mode":       c.Mode,
+		"multiAgent": strconv.FormatBool(c.MultiAgent),
+		"workflows":  strconv.FormatBool(c.Workflows),
+		"webSearch":  strconv.FormatBool(c.WebSearch),
+		"browser":    strconv.FormatBool(c.Browser),
+		"a2aMaster":  strconv.FormatBool(c.A2AMaster),
 	}
 }
 
@@ -110,7 +107,7 @@ func (s *Server) recordSessionCapabilityChanges(sess *APISession, before capabil
 	beforeValues := before.values()
 	afterValues := after.values()
 	eventData := rawEventData(data)
-	for _, capability := range []string{"mode", "delegateMode", "multiAgent", "workflows", "webSearch", "browser", "a2aMaster"} {
+	for _, capability := range []string{"mode", "multiAgent", "workflows", "webSearch", "browser", "a2aMaster"} {
 		oldValue := beforeValues[capability]
 		newValue := afterValues[capability]
 		if oldValue == newValue {

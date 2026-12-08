@@ -177,7 +177,7 @@ Config in `~/.mothx/serve.json` or `.mothx/serve.json`. Ideal for team sharing, 
 Enable sub-agent delegation and cron workflows:
 
 ```bash
-mothx --multi-agent
+mothx --subagent
 ```
 
 Sub-agent tools: `subagent_spawn`, `subagent_status`, `subagent_send`, `subagent_destroy`.
@@ -185,7 +185,6 @@ Sub-agent tools: `subagent_spawn`, `subagent_status`, `subagent_send`, `subagent
 For a single blocking investigation:
 
 ```bash
-mothx --delegate
 ```
 
 ## Messaging Channels

@@ -194,7 +194,7 @@ func TestRenderExpandedEditToolResultDoesNotDuplicateDiffExcerpt(t *testing.T) {
 }
 
 func TestRenderFooterUsesBuiltinWhenStatusLineDisabled(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.width = 80
 	a.ready = true
 	a.statusLineOutput = "external footer"
@@ -209,7 +209,7 @@ func TestRenderFooterUsesBuiltinWhenStatusLineDisabled(t *testing.T) {
 }
 
 func TestRenderFooterUsesExternalStatusLineWhenEnabled(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.width = 80
 	a.ready = true
 	a.settings.StatusLine.Enabled = true
@@ -226,7 +226,7 @@ func TestRenderFooterUsesExternalStatusLineWhenEnabled(t *testing.T) {
 }
 
 func TestStatusLineCommandShowsOffState(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.handleCommand("/statusline")
 
@@ -240,7 +240,7 @@ func TestStatusLineCommandShowsOffState(t *testing.T) {
 }
 
 func TestStatusLineCommandShowsActiveStateAndError(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.settings.StatusLine.Enabled = true
 	a.settings.StatusLine.Command = "ccstatusline"
 	a.statusLineOutput = "ready"
@@ -270,7 +270,7 @@ func TestStatusLineCommandOnWritesProjectSettings(t *testing.T) {
 		t.Fatalf("chdir: %v", err)
 	}
 
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.handleCommand("/statusline on")
 
 	data, err := os.ReadFile(config.ProjectSettingsPath())
@@ -299,7 +299,7 @@ func TestStatusLineCommandOffClearsRuntimeOutput(t *testing.T) {
 		t.Fatalf("chdir: %v", err)
 	}
 
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.settings.StatusLine.Enabled = true
 	a.settings.StatusLine.Command = "ccstatusline"
 	a.statusLineOutput = "external footer"
@@ -329,7 +329,7 @@ func TestStatusLineCommandCommandWritesProjectSettings(t *testing.T) {
 		t.Fatalf("chdir: %v", err)
 	}
 
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.handleCommand("/statusline command echo hello")
 
 	data, err := os.ReadFile(config.ProjectSettingsPath())
@@ -355,7 +355,7 @@ func TestStatusLineCommandRefreshWritesProjectSettings(t *testing.T) {
 		t.Fatalf("chdir: %v", err)
 	}
 
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.handleCommand("/statusline refresh 7")
 
 	data, err := os.ReadFile(config.ProjectSettingsPath())
@@ -839,7 +839,7 @@ func TestThinkMessageUsesPlainMixedCJKASCIIWrapping(t *testing.T) {
 }
 
 func TestViewKeepsTranscriptInMainOutputWhenNoProgram(t *testing.T) {
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.ready = true
 	app.width = 80
 	app.height = 8
@@ -872,7 +872,7 @@ func TestViewKeepsTranscriptInMainOutputWhenNoProgram(t *testing.T) {
 }
 
 func TestCursorRedrawWithWideTranscript(t *testing.T) {
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.ready = true
 	app.width = 32
 	app.height = 20
@@ -895,7 +895,7 @@ func TestCursorRedrawWithWideTranscript(t *testing.T) {
 }
 
 func TestViewDoesNotForceOuterHeight(t *testing.T) {
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.ready = true
 	app.width = 80
 	app.height = 8
@@ -916,7 +916,7 @@ func TestViewDoesNotForceOuterHeight(t *testing.T) {
 }
 
 func TestMouseWheelDoesNotScrollTranscript(t *testing.T) {
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.ready = true
 	app.width = 80
 	app.height = 12
@@ -1334,7 +1334,7 @@ func TestHandleAgentEventCommitsStreamBeforeApproval(t *testing.T) {
 func TestHandleAgentEventCommitsStreamBeforeError(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 
 	a.handleAgentEvent(agent.Event{Type: agent.EventTurnStart})
@@ -1412,7 +1412,7 @@ func TestRenderApprovalDialogShowsBashChoicesAndWrapsLongCommand(t *testing.T) {
 
 func TestApprovalPrefixSelectionPersistsProjectAllowRule(t *testing.T) {
 	withTempTUIAllowPaths(t)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.waitingForApproval = true
 	a.pendingApprovalID = "approval-1"
 	a.currentApproval = pendingApproval{
@@ -1553,7 +1553,7 @@ func TestInputQueueTickStopsWhenQueueIsEmpty(t *testing.T) {
 }
 
 func TestInputQueueTickStopsAfterIdleFlush(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 	_ = a.queueInput(teaKeyMsgForTest("a"))
 	a.inputQueueMu.Lock()
@@ -1598,7 +1598,7 @@ func TestHandleAgentEventStatusAndWarningMessage(t *testing.T) {
 func TestHandleAgentEventRetryUsesStructuredMetadata(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.handleAgentEvent(agent.Event{
 		Type:             agent.EventRetry,
@@ -1620,7 +1620,7 @@ func TestHandleAgentEventRetryUsesStructuredMetadata(t *testing.T) {
 func TestHandleAgentEventRetryShowsErrorMessage(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	// The sanitized provider diagnostic rides on EventRetry.StatusMessage and
 	// must appear as a supplementary detail under the friendly i18n summary.
@@ -1654,7 +1654,7 @@ func TestESMCommandPreservesObjectiveTextAndRegistersTools(t *testing.T) {
 		t.Fatalf("Init session: %v", err)
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
-	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.program = tea.NewProgram(a)
 	streams := make(chan tea.Msg, 16)
@@ -1693,7 +1693,7 @@ func TestESMResumeAdmitsContinuationThroughCoordinator(t *testing.T) {
 		t.Fatalf("Init session: %v", err)
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
-	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.program = tea.NewProgram(a)
 	streams := make(chan tea.Msg, 16)
@@ -1716,7 +1716,7 @@ func TestESMUsageAccountingStaysActiveWithoutBudget(t *testing.T) {
 		t.Fatalf("Init session: %v", err)
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
-	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	store := esm.NewStore(sessionDir)
 	if _, err := store.Create(context.Background(), sess.GetHeader().ID, "finish the real objective"); err != nil {
@@ -1750,7 +1750,7 @@ func TestESMSupervisorContinuationDoesNotDoubleAccountTime(t *testing.T) {
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
 	newTestApp := func() *App {
-		return NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+		return NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 	}
 
 	store := esm.NewStore(sessionDir)
@@ -1812,7 +1812,7 @@ func TestESMSubAgentWorkerCandidateRequiresAuditPass(t *testing.T) {
 	model := p.Models()[0]
 	factory := agent.NewAgentFactoryWithOptions(p, model, settings, nil, "", "", nil, ctxpkg.CompactionSettings{ReserveTokens: 16384, KeepRecentTokens: 20000}, nil, agent.AgentFactoryOptions{MultiAgentEnabled: true, ProviderName: "configured-provider"})
 	mgr := agent.NewAgentManager(factory)
-	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, mgr, nil, nil)
+	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, mgr, nil, nil)
 
 	a.program = tea.NewProgram(a)
 	streams := make(chan tea.Msg, 16)
@@ -1881,7 +1881,7 @@ func TestESMSubAgentPassWithoutInspectionIsRejected(t *testing.T) {
 	model := p.Models()[0]
 	factory := agent.NewAgentFactoryWithOptions(p, model, settings, nil, "", "", nil, ctxpkg.CompactionSettings{ReserveTokens: 16384, KeepRecentTokens: 20000}, nil, agent.AgentFactoryOptions{MultiAgentEnabled: true})
 	mgr := agent.NewAgentManager(factory)
-	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, mgr, nil, nil)
+	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, mgr, nil, nil)
 
 	a.program = tea.NewProgram(a)
 	streams := make(chan tea.Msg, 16)
@@ -2026,7 +2026,7 @@ func TestCompactCommandRunsThroughSubmissionCoordinator(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = sessionDir
 	registry := tools.NewRegistry(t.TempDir(), nil)
-	app := NewApp(mockProvider, model, settings, sess, registry, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(mockProvider, model, settings, sess, registry, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.cwd = workDir
 	app.program = tea.NewProgram(app)
 	streams := make(chan tea.Msg, 16)
@@ -2083,7 +2083,7 @@ func TestCompactCommandRunsThroughSubmissionCoordinator(t *testing.T) {
 func TestHelpCommandRendersAsSingleCommandOutput(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.handleCommand("/help")
 
@@ -2101,7 +2101,7 @@ func TestHelpCommandRendersAsSingleCommandOutput(t *testing.T) {
 func TestHelpCommandRendersCommandOutputWithoutProgram(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.width = 80
 	a.height = 10
 	for i := 0; i < 8; i++ {
@@ -2127,7 +2127,7 @@ func TestHelpCommandRendersCommandOutputWithoutProgram(t *testing.T) {
 
 func TestRuleCommandCreatesRuleFileAndLoadsContent(t *testing.T) {
 	tmpDir := t.TempDir()
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.cwd = tmpDir
 
 	a.handleCommand("/rule")
@@ -2154,7 +2154,7 @@ func TestRuleCommandPreservesExistingUnlessForced(t *testing.T) {
 	if err := os.WriteFile(rulePath, []byte("custom rule"), 0644); err != nil {
 		t.Fatalf("write rule file: %v", err)
 	}
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.cwd = tmpDir
 
 	a.handleCommand("/rule")
@@ -2209,7 +2209,7 @@ func withTempTUIAllowPaths(t *testing.T) {
 }
 
 func TestInputHomeEndKeysReachTextInput(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("abc")
 
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyHome))
@@ -2232,7 +2232,7 @@ func TestInputHomeEndKeysReachTextInput(t *testing.T) {
 }
 
 func TestInputHistoryNavigationPreservesDraft(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.recordInputHistory("first")
 	a.recordInputHistory("second")
 	a.input.SetValue("draft")
@@ -2258,7 +2258,7 @@ func TestInputHistoryNavigationPreservesDraft(t *testing.T) {
 }
 
 func TestInputHistoryNavigationFlushesQueuedDraft(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.recordInputHistory("previous")
 
 	a.Update(teaKeyMsgForTest("draft"))
@@ -2275,7 +2275,7 @@ func TestInputHistoryNavigationFlushesQueuedDraft(t *testing.T) {
 }
 
 func TestInputAltEnterAndCtrlJInsertNewlines(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("one"))
 	a.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
@@ -2290,7 +2290,7 @@ func TestInputAltEnterAndCtrlJInsertNewlines(t *testing.T) {
 }
 
 func TestInputSmallMultilinePastePreservesNewlines(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("one\ntwo"), Paste: true})
 
@@ -2301,7 +2301,7 @@ func TestInputSmallMultilinePastePreservesNewlines(t *testing.T) {
 
 func TestInputSplitMultilinePastePreservesNewlines(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("one"))
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
@@ -2318,7 +2318,7 @@ func TestInputSplitMultilinePastePreservesNewlines(t *testing.T) {
 
 func TestInputSplitPasteCoalescesAfterFirstLineFlush(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("one"))
 	a.flushInputQueue()
@@ -2344,7 +2344,7 @@ func TestInputSplitPasteCoalescesAfterFirstLineFlush(t *testing.T) {
 
 func TestInputDeferredEnterSubmitsWhenPasteDoesNotContinue(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("/clear"))
 	a.flushInputQueue()
@@ -2360,7 +2360,7 @@ func TestInputDeferredEnterSubmitsWhenPasteDoesNotContinue(t *testing.T) {
 }
 
 func TestInputSplitPasteCtrlJPreservesNewline(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("one"))
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlJ))
@@ -2377,7 +2377,7 @@ func TestInputSplitPasteCtrlJPreservesNewline(t *testing.T) {
 
 func TestInputSplitLargePasteCreatesMarker(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("one"))
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
@@ -2406,7 +2406,7 @@ func TestInputSplitLargePasteCreatesMarker(t *testing.T) {
 
 func TestInputSplitPasteWaitsPastNormalIdleWindow(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
 	a.Update(teaKeyMsgForTest("one"))
@@ -2422,7 +2422,7 @@ func TestInputSplitPasteWaitsPastNormalIdleWindow(t *testing.T) {
 
 func TestInputDelayedTwentyTwoLineSplitPasteCreatesMarker(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
 	lines := make([]string, 22)
@@ -2463,7 +2463,7 @@ func TestInputDelayedTwentyTwoLineSplitPasteCreatesMarker(t *testing.T) {
 
 func TestInputLoneDeferredEnterKeepsNormalIdleWindow(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
 	a.Update(teaKeyMsgForTest("one"))
@@ -2483,7 +2483,7 @@ func TestInputLoneDeferredEnterKeepsNormalIdleWindow(t *testing.T) {
 
 func TestInputDeferredEnterWithFollowingTextKeepsPasteWindow(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
 	a.Update(teaKeyMsgForTest("one"))
@@ -2519,7 +2519,7 @@ func TestInputLoneDeferredEnterSubmitsWithinNormalIdleWindow(t *testing.T) {
 	}
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	a := NewApp(&historyInjectMockProvider{}, &provider.Model{ID: "mock-model", Name: "Mock"}, settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(&historyInjectMockProvider{}, &provider.Model{ID: "mock-model", Name: "Mock"}, settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	// Press Enter immediately after typing and drive the real Bubble Tea
 	// command loop. Before the lone-Enter fix this needed ~8 queue ticks
@@ -2569,7 +2569,7 @@ func TestInputLoneDeferredEnterSubmitsWithinNormalIdleWindow(t *testing.T) {
 }
 
 func TestInputSplitSchedulerLogPasteCreatesMarkerByDefault(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	const logPaste = `Container geo-stats-scheduler  Recreate
  Container geo-stats-scheduler  Recreated
@@ -2614,7 +2614,7 @@ Browser: enabled
 }
 
 func TestInputQueuedTextEnterSubmits(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("/clear"))
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
@@ -2630,7 +2630,7 @@ func TestInputQueuedTextEnterSubmits(t *testing.T) {
 
 func TestInputSplitPasteCoalescingDisabledEnterSubmits(t *testing.T) {
 	withSplitPasteCoalescing(t, false)
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	a.Update(teaKeyMsgForTest("/clear"))
 	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
@@ -2645,7 +2645,7 @@ func TestInputSplitPasteCoalescingDisabledEnterSubmits(t *testing.T) {
 }
 
 func TestInputUpDownMovesWithinMultilineBeforeHistory(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.recordInputHistory("previous")
 	a.input.SetValue("one\ntwo")
 
@@ -2669,7 +2669,7 @@ func TestInputUpDownMovesWithinMultilineBeforeHistory(t *testing.T) {
 }
 
 func TestEscAbortClearsApprovalState(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.isThinking = true
 	a.waitingForApproval = true
 	a.pendingApprovalID = "approval-1"
@@ -2689,7 +2689,7 @@ func TestEscAbortClearsApprovalState(t *testing.T) {
 }
 
 func TestClearCommandResetsTranscriptState(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "base", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "base", "", nil, "agent", false, nil, nil, nil)
 	a.messages = []string{"old"}
 	a.toolResults = []toolResult{{toolCallID: "tool-1", msgIndex: 0}}
 	a.liveContent = "live"
@@ -2723,7 +2723,7 @@ func TestClearCommandResetsTranscriptState(t *testing.T) {
 }
 
 func TestOpenLatestToolModalRequiresContent(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	if a.openLatestToolModal() {
 		t.Fatal("openLatestToolModal on empty app = true, want false")
 	}
@@ -2736,7 +2736,7 @@ func TestOpenLatestToolModalRequiresContent(t *testing.T) {
 func TestBackgroundAgentEventRecordsActivityOnly(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 	a.messages = []string{"main"}
 
 	a.handleAgentEvent(agent.Event{
@@ -2773,7 +2773,7 @@ func TestBackgroundAgentEventRecordsActivityOnly(t *testing.T) {
 }
 
 func TestSubAgentApprovalStillShowsPrompt(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 
 	a.handleAgentEvent(agent.Event{
 		Type:         agent.EventToolApprovalRequest,
@@ -2794,7 +2794,7 @@ func TestSubAgentApprovalStillShowsPrompt(t *testing.T) {
 func TestQueuedApprovalShowsNextDetailsInLiveView(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 
 	a.handleAgentEvent(agent.Event{
@@ -2836,7 +2836,7 @@ func TestQueuedApprovalShowsNextDetailsInLiveView(t *testing.T) {
 func TestDuplicateApprovalIDIsNotQueuedTwice(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	event := agent.Event{
 		Type:         agent.EventToolApprovalRequest,
 		ApprovalID:   "approval-1",
@@ -2862,7 +2862,7 @@ func TestAlwaysAllowApprovesQueuedMatchingBashApprovals(t *testing.T) {
 	withTempTUIAllowPaths(t)
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.waitingForApproval = true
 	a.pendingApprovalID = "approval-1"
 	a.currentApproval = pendingApproval{
@@ -2894,7 +2894,7 @@ func TestAlwaysAllowApprovesQueuedMatchingBashApprovals(t *testing.T) {
 }
 
 func TestToolModalDefaultsMainAndSwitchesToSubAgent(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 	a.messages = []string{"main transcript"}
 	a.recordAgentActivity(agent.Event{
 		Type:          agent.EventToolCall,
@@ -2923,7 +2923,7 @@ func TestToolModalDefaultsMainAndSwitchesToSubAgent(t *testing.T) {
 }
 
 func TestToolModalSubAgentShowsFullActivityDetails(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 	a.messages = []string{"main transcript"}
 	command := "printf '" + strings.Repeat("command-detail-", 30) + "end'"
 	thinking := "thinking-start " + strings.Repeat("reasoning-detail ", 30) + "thinking-end"
@@ -2961,7 +2961,7 @@ func TestToolModalSubAgentShowsFullActivityDetails(t *testing.T) {
 }
 
 func TestRecordAgentActivityHostedItem(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 	a.recordAgentActivity(agent.Event{Type: agent.EventHostedItem, AgentID: "sub-hosted", HostedItem: &provider.HostedItem{
 		Type: "web_search_call", Status: "completed",
 	}})
@@ -2974,7 +2974,7 @@ func TestRecordAgentActivityHostedItem(t *testing.T) {
 func TestToolModalMainShowsRawAssistantAndThinkingContent(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.messages = []string{"", ""}
 	a.assistantRaw = map[int]string{0: "assistant raw: <tag>\n```go\nfmt.Println(\"detail\")\n```"}
 	a.thinkRaw = map[int]string{1: "thinking raw: investigate every branch"}
@@ -2993,7 +2993,7 @@ func TestToolModalMainShowsRawAssistantAndThinkingContent(t *testing.T) {
 func TestToolCallShowsRunningMessageBeforeResult(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
 	a.messages = []string{"assistant start"}
 
@@ -3032,7 +3032,7 @@ func TestToolCallShowsRunningMessageBeforeResult(t *testing.T) {
 func TestToolResultReprintsAfterRunningMessage(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
 	a.messages = []string{"assistant start"}
 
@@ -3066,7 +3066,7 @@ func TestToolResultReprintsAfterRunningMessage(t *testing.T) {
 func TestToolExecutionStartAndEndPrintToTUIScrollback(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
 	a.program = tea.NewProgram(a)
 	a.messages = []string{"assistant start"}
@@ -3095,7 +3095,7 @@ func TestToolExecutionStartAndEndPrintToTUIScrollback(t *testing.T) {
 }
 
 func TestToolCallExecutionEventsPrintOnce(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
 	a.program = tea.NewProgram(a)
 	a.messages = []string{"assistant start"}
@@ -3137,7 +3137,7 @@ func TestToolCallExecutionEventsPrintOnce(t *testing.T) {
 func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
@@ -3181,7 +3181,7 @@ func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 }
 
 func TestCompactEventDisplayFiltersRoutineEvents(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.handleAgentEvent(agent.Event{Type: agent.EventStatus, StatusMessage: "working"})
 	if got := stripANSI(a.renderTranscriptContent()); strings.Contains(got, "working") {
 		t.Fatalf("routine status was rendered in compact mode: %q", got)
@@ -3201,7 +3201,7 @@ func TestCompactEventDisplayFiltersRoutineEvents(t *testing.T) {
 }
 
 func TestCompactEventDisplayKeepsThinkingVisible(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 	thinking := "investigate first " + strings.Repeat("reasoning detail ", 80) + "investigate last"
 	a.handleAgentEvent(agent.Event{Type: agent.EventThinkDelta, ThinkDelta: thinking})
@@ -3241,7 +3241,7 @@ func TestCompactEventDisplayKeepsThinkingVisible(t *testing.T) {
 }
 
 func TestSwitchingToFullEventDisplayReplaysFilteredEvents(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 	a.handleAgentEvent(agent.Event{Type: agent.EventStatus, StatusMessage: "working"})
 	a.handleAgentEvent(agent.Event{Type: agent.EventHostedItem, HostedItem: &provider.HostedItem{Type: "search", Status: "in_progress"}})
@@ -3258,7 +3258,7 @@ func TestSwitchingToFullEventDisplayReplaysFilteredEvents(t *testing.T) {
 func TestSwitchingToFullEventDisplayKeepsRunningToolOutOfScrollback(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
@@ -3305,7 +3305,7 @@ func TestSwitchingToFullEventDisplayKeepsRunningToolOutOfScrollback(t *testing.T
 func TestModeCommandShowsOSPermissions(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "os", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "os", false, nil, nil, nil)
 	a.handleCommand("/mode")
 	joined := stripANSI(strings.Join(a.messages, "\n"))
 	if !strings.Contains(joined, "Current mode: OS") {
@@ -3319,7 +3319,7 @@ func TestModeCommandShowsOSPermissions(t *testing.T) {
 func TestCycleModeShowsOSLabel(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.cycleMode()
 	if a.mode != "os" {
 		t.Fatalf("mode after cycling from yolo = %q, want os", a.mode)
@@ -3332,7 +3332,7 @@ func TestCycleModeShowsOSLabel(t *testing.T) {
 func TestToolModalHeightFitsTerminalWithoutCroppingTop(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.ready = true
 	a.width = 80
 	a.height = 24
@@ -3374,7 +3374,7 @@ func TestToolModalHeightFitsTerminalWithoutCroppingTop(t *testing.T) {
 func TestToolModalLongSubAgentLogDoesNotCropTop(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", true, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", true, nil, nil, nil)
 	a.ready = true
 	a.width = 80
 	a.height = 24
@@ -3422,7 +3422,7 @@ func TestShowNextQuestionTracksCurrentQuestionAndClearResetsIt(t *testing.T) {
 }
 
 func TestRuneInputTabDoesNotCycleMode(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("prefix ")
 
 	a.Update(teaKeyMsgForTest("tab"))
@@ -3437,7 +3437,7 @@ func TestRuneInputTabDoesNotCycleMode(t *testing.T) {
 }
 
 func TestRuneInputEscDoesNotAbortOrClearInput(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("prefix ")
 
 	a.Update(teaKeyMsgForTest("esc"))
@@ -3461,7 +3461,6 @@ func TestInitWithProgramDoesNotBlock(t *testing.T) {
 		nil,
 		"agent",
 		false,
-		false,
 		nil,
 		nil,
 		nil,
@@ -3484,7 +3483,7 @@ func TestInitWithProgramDoesNotBlock(t *testing.T) {
 }
 
 func TestInitAutoOpenAuthDialog(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.SetAutoOpenAuthDialog(true)
 
 	_ = a.Init()
@@ -3495,7 +3494,7 @@ func TestInitAutoOpenAuthDialog(t *testing.T) {
 }
 
 func TestPrintMessageOnceQueuesMoreThanInitialBuffer(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 
 	const count = 300
@@ -3522,7 +3521,7 @@ func TestPrintMessageOnceQueuesMoreThanInitialBuffer(t *testing.T) {
 }
 
 func TestProgramBackedTranscriptDoesNotMaintainFullLiveContent(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 
 	for i := 0; i < 20; i++ {
@@ -3829,7 +3828,6 @@ func TestContinueSessionPromptPayloadOrder(t *testing.T) {
 		nil,
 		"agent",
 		false,
-		false,
 		nil,
 		nil,
 		nil,
@@ -3905,7 +3903,6 @@ func TestInitThenProcessInputStillInjectsSessionHistory(t *testing.T) {
 		nil,
 		"agent",
 		false,
-		false,
 		nil,
 		nil,
 		nil,
@@ -3971,7 +3968,6 @@ func TestCycleModeReregistersManagedAgent(t *testing.T) {
 		nil,
 		"agent",
 		true,
-		false,
 		mgr,
 		nil,
 		nil,
@@ -4024,7 +4020,6 @@ func TestModelCommandResetsManagedAgentWithoutLeavingOldTab(t *testing.T) {
 		nil,
 		"agent",
 		true,
-		false,
 		mgr,
 		nil,
 		nil,
@@ -4091,7 +4086,6 @@ func TestTUIDoneKeepsManagedMainAgentForNextTurn(t *testing.T) {
 		nil,
 		"agent",
 		true,
-		false,
 		mgr,
 		nil,
 		nil,
@@ -4136,7 +4130,6 @@ func TestTUIWorkflowErrorMarksManagedMainAgentError(t *testing.T) {
 		"",
 		nil,
 		"agent",
-		false,
 		false,
 		true,
 		mgr,
@@ -4183,7 +4176,7 @@ func TestRecordAgentActivityPreservesProviderTerminalError(t *testing.T) {
 	}
 }
 
-func TestDelegateToggleOffRemovesManagedMainAgent(t *testing.T) {
+func TestSubagentToggleOffRemovesManagedMainAgent(t *testing.T) {
 	tmp := t.TempDir()
 	cwd := filepath.Join(tmp, "project")
 	if err := os.MkdirAll(cwd, 0755); err != nil {
@@ -4205,7 +4198,6 @@ func TestDelegateToggleOffRemovesManagedMainAgent(t *testing.T) {
 		"",
 		nil,
 		"agent",
-		false,
 		true,
 		mgr,
 		nil,
@@ -4216,13 +4208,13 @@ func TestDelegateToggleOffRemovesManagedMainAgent(t *testing.T) {
 		t.Fatal("processInput returned nil command")
 	}
 	id := app.agent.ID()
-	app.handleDelegateCommand([]string{"/delegate", "off"})
+	app.handleSubagentCommand([]string{"off"})
 
 	if _, ok := mgr.Get(id); ok {
-		t.Fatalf("managed delegate main agent %s remained after /delegate off", id)
+		t.Fatalf("managed subagent main agent %s remained after /agent subagent off", id)
 	}
-	if app.delegateMode {
-		t.Fatal("delegateMode = true after /delegate off")
+	if app.multiAgent {
+		t.Fatal("multiAgent = true after /agent subagent off")
 	}
 }
 
@@ -4256,6 +4248,11 @@ func TestAgentSwitchMessageDoesNotClaimInputRetarget(t *testing.T) {
 	}
 	if !strings.Contains(joined, "Input still goes to the main agent") {
 		t.Fatalf("switch message should explain input target: %q", joined)
+	}
+	mgr.MarkDone("sub-1", "finished")
+	app.listAgents()
+	if !strings.Contains(stripANSI(strings.Join(app.messages, "\n")), "sub-1 [done] [active]") {
+		t.Fatalf("missing focused terminal state in %v", app.messages)
 	}
 }
 
@@ -4318,7 +4315,7 @@ func TestESMGuideCommandQueuesGuidance(t *testing.T) {
 		t.Fatalf("Init session: %v", err)
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
-	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	store := esm.NewStore(sessionDir)
 	if _, err := store.Create(context.Background(), sess.GetHeader().ID, "finish the real objective"); err != nil {
@@ -4356,7 +4353,7 @@ func TestESMObjectiveCanBeCreatedAndEditedDuringActiveRun(t *testing.T) {
 		t.Fatalf("Init session: %v", err)
 	}
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
-	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
 	// Model the normal foreground setup before any ESM objective exists. The
 	// command must alter only persisted ESM state and steering, never reset or

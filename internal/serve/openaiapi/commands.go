@@ -57,8 +57,8 @@ func (s *Server) handleCommand(sess *APISession, input string, runIDs ...string)
 		return s.cmdStatus(sess)
 	case "/compact":
 		return s.cmdCompact(sess)
-	case "/delegate":
-		return s.cmdDelegate(sess, parts, runID)
+	case "/subagent":
+		return s.cmdSubagent(sess, parts, runID)
 	case "/alloweditpath":
 		return s.cmdAllowEditPath(parts)
 	case "/allowautoedit":
@@ -329,7 +329,7 @@ func (s *Server) cmdStatus(sess *APISession) *CommandResult {
 	return &CommandResult{Message: msg}
 }
 
-func (s *Server) cmdDelegate(sess *APISession, parts []string, runIDs ...string) *CommandResult {
+func (s *Server) cmdSubagent(sess *APISession, parts []string, runIDs ...string) *CommandResult {
 	runID := ""
 	if len(runIDs) > 0 {
 		runID = runIDs[0]
@@ -339,26 +339,26 @@ func (s *Server) cmdDelegate(sess *APISession, parts []string, runIDs ...string)
 	}
 	if len(parts) < 2 || parts[1] == "status" {
 		state := "OFF"
-		if sess.DelegateMode {
+		if agentruntime.SubAgentToolsEnabled(sess.Runtime, sess.MultiAgent) {
 			state = "ON"
 		}
-		return &CommandResult{Message: fmt.Sprintf("Delegation mode: %s", state)}
+		return &CommandResult{Message: fmt.Sprintf("Subagent mode: %s", state)}
 	}
 	switch parts[1] {
 	case "on", "off":
 		enabled := parts[1] == "on"
-		if _, err := s.patchActiveSessionCapabilities(sess, SessionCapabilityPatch{DelegateMode: &enabled}, "slash_delegate", "user", runID, map[string]any{
-			"command": "/delegate " + parts[1],
+		if _, err := s.patchActiveSessionCapabilities(sess, SessionCapabilityPatch{MultiAgent: &enabled}, "slash_subagent", "user", runID, map[string]any{
+			"command": "/subagent " + parts[1],
 		}); err != nil {
-			return &CommandResult{Message: fmt.Sprintf("Failed to save delegation mode: %v", err), Error: true}
+			return &CommandResult{Message: fmt.Sprintf("Failed to save subagent mode: %v", err), Error: true}
 		}
 		state := "OFF"
-		if enabled {
+		if agentruntime.SubAgentToolsEnabled(sess.Runtime, sess.MultiAgent) {
 			state = "ON"
 		}
-		return &CommandResult{Message: "Delegation mode: " + state}
+		return &CommandResult{Message: "Subagent mode: " + state}
 	default:
-		return &CommandResult{Message: "Usage: /delegate [on|off|status]", Error: true}
+		return &CommandResult{Message: "Usage: /subagent [on|off|status]", Error: true}
 	}
 }
 
@@ -550,7 +550,7 @@ func (s *Server) agentForCommandCompaction(sess *APISession) (*agent.Agent, erro
 		Provider: s.provider, ProviderName: s.providerName, Model: s.model,
 		Settings: runtimeSettings, Allow: s.getAllow(), Mode: mode,
 		ThinkingLevel: provider.ThinkingLevel(s.cfg.DefaultThinkingLevel),
-		MultiAgent:    sess.MultiAgent, DelegateMode: sess.DelegateMode, Workflows: sess.Workflows,
+		MultiAgent:    sess.MultiAgent, Workflows: sess.Workflows,
 		GetSteeringMessages: s.esmSteeringMessages(sess.ID),
 	})
 }
@@ -636,7 +636,7 @@ func (s *Server) newAgentManagerForSession(sess *APISession) *agent.AgentManager
 	mgr, err := agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
 		Runtime: sess.Runtime, Provider: s.provider, Model: s.model, Settings: runtimeSettings,
 		ProviderName: s.providerName, Allow: s.getAllow(), MultiAgentEnabled: true,
-		DelegateEnabled: sess.DelegateMode || s.cfg.EnableDelegate, WorkflowsEnabled: sess.Workflows,
+		WorkflowsEnabled: sess.Workflows,
 		Worktree:         s.worktreeManagerForSession(runtimeSettings),
 		WorktreePerChild: runtimeSettings.WorktreePerChildSubagents(),
 	})
@@ -760,7 +760,7 @@ func (s *Server) cmdHelp() *CommandResult {
   /sessions               - List active sessions
   /sessions del <id>      - Delete a session
   /compact                - Trigger context compaction
-  /delegate [on|off|status] - Toggle delegation mode
+  /subagent [on|off|status] - Toggle subagent mode
   /alloweditpath [add <glob>|remove <glob>|clear] - Auto-edit path whitelist
   /allowautoedit [on|off] [global] - Toggle full auto-edit in agent mode
   /workflows [list|show <id>|cancel <id>] - Inspect workflow runs

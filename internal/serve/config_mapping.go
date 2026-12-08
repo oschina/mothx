@@ -116,9 +116,6 @@ func applyRawConfig(cfg *Config, raw *rawConfig) {
 		cfg.API.EnableA2AMaster = *raw.API.EnableA2AMaster
 	}
 	if raw.API != nil {
-		if raw.API.EnableDelegate != nil {
-			cfg.API.EnableDelegate = *raw.API.EnableDelegate
-		}
 		if raw.API.EnableWorkflows != nil {
 			cfg.API.EnableWorkflows = *raw.API.EnableWorkflows
 		}

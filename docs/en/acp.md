@@ -58,7 +58,7 @@ mothx acp --sandbox
 mothx acp --mode agent
 
 # Enable multi-agent tools
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 ### ACP Command Flags
@@ -72,8 +72,7 @@ mothx acp --multi-agent
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
 | `--debug` | - | false | Debug logging and local pprof |
-| `--multi-agent` | - | false | Enable sub-agent tools and multi-agent workflows |
-| `--delegate` | - | false | Enable blocking single sub-agent delegation |
+| `--subagent` | - | false | Enable sub-agent tools and multi-agent workflows |
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search tools |
 | `--browser` | - | false | Enable browser automation |
@@ -150,7 +149,7 @@ MothX advertises the following ACP capabilities during initialization:
 - **Prompt Capabilities**: Text, `resource_link`, image, audio, and embedded resource/context content; the Runtime normalizes all of them through the shared input contract
 - **Session Capabilities**: Load, list, resume, fork, close, delete, and additional directories
 - **MCP Capabilities**: stdio / http / sse transport supported
-- **Multi-Agent Workflows**: Available when the ACP server is started with `--multi-agent`; delegate mode uses `--delegate`, workflows use `--workflows`
+- **Multi-Agent Workflows**: Available when the ACP server is started with `--subagent`; workflows use `--workflows`
 - **MothX extensions**: Advertised through `initialize._meta["mothx.dev"].features`; clients must gate optional methods, panels, and projections on those keys
 
 ### Notifications

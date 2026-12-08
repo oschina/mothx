@@ -130,7 +130,7 @@ mothx acp
 ```bash
 mothx acp --provider deepseek-openai --model deepseek-v4-flash
 mothx acp --mode agent --sandbox
-mothx acp --multi-agent --workflows
+mothx acp --subagent --workflows
 mothx acp --browser --web-search --artifact
 ```
 
@@ -145,8 +145,7 @@ mothx acp --browser --web-search --artifact
 | `--sandbox` | | 启用沙箱执行 |
 | `--verbose` | | 详细日志 |
 | `--debug` | | 调试日志与本地 pprof |
-| `--multi-agent` | | 启用子 Agent 工具与多 Agent 工作流 |
-| `--delegate` | | 启用阻塞式单子 Agent 委托 |
+| `--subagent` | | 启用子 Agent 工具与多 Agent 工作流 |
 | `--workflows` | | 启用 JavaScript workflow 工具 |
 | `--web-search` | | 启用已配置的本地 Web 搜索工具 |
 | `--browser` | | 启用浏览器自动化 |

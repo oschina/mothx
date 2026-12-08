@@ -51,23 +51,17 @@ func TestSubAgentToolNamesReturnsAFreshSlice(t *testing.T) {
 	}
 }
 
-func TestLocalSubAgentSchemasDoNotAdvertiseRouterFields(t *testing.T) {
-	delegate := NewDelegateSubAgentTool(NewAgentManager(nil))
+func TestLocalSubAgentSpawnSchemaDoesNotAdvertiseRouterFields(t *testing.T) {
 	spawn := NewSubAgentSpawnTool(NewAgentManager(nil))
-	for name, raw := range map[string]json.RawMessage{
-		"delegate_subagent": delegate.Parameters(),
-		"subagent_spawn":    spawn.Parameters(),
-	} {
-		var schema struct {
-			Properties map[string]any `json:"properties"`
-		}
-		if err := json.Unmarshal(raw, &schema); err != nil {
-			t.Fatalf("%s schema is not valid JSON: %v", name, err)
-		}
-		for _, forbidden := range []string{"agent", "role", "read_scope", "write_scope", "expected_deliverables", "verification", "stop_conditions", "attachments"} {
-			if _, ok := schema.Properties[forbidden]; ok {
-				t.Errorf("%s schema still advertises Router field %q", name, forbidden)
-			}
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+	}
+	if err := json.Unmarshal(spawn.Parameters(), &schema); err != nil {
+		t.Fatalf("spawn schema is not valid JSON: %v", err)
+	}
+	for _, forbidden := range []string{"agent", "role", "read_scope", "write_scope", "expected_deliverables", "verification", "stop_conditions", "attachments"} {
+		if _, ok := schema.Properties[forbidden]; ok {
+			t.Errorf("spawn schema still advertises Router field %q", forbidden)
 		}
 	}
 }

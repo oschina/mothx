@@ -23,9 +23,8 @@ const (
 	MsgCommandAgentNotFound               MessageID = "commands.agent.not_found"
 	MsgCommandAgentFocused                MessageID = "commands.agent.focused"
 	MsgCommandAgentInputHint              MessageID = "commands.agent.input_hint"
-	MsgCommandDelegateStatus              MessageID = "commands.delegate.status"
-	MsgCommandDelegateRunning             MessageID = "commands.delegate.running"
-	MsgCommandDelegateChanged             MessageID = "commands.delegate.changed"
+	MsgCommandSubagentStatus              MessageID = "commands.subagent.status"
+	MsgCommandSubagentRunning             MessageID = "commands.subagent.running"
 	MsgCommandBrowserStatus               MessageID = "commands.browser.status"
 	MsgCommandBrowserRunning              MessageID = "commands.browser.running"
 	MsgCommandToolRegistryUnavailable     MessageID = "commands.tool_registry.unavailable"
@@ -533,7 +532,6 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandSessionsDescription:         "List, switch, create or delete sessions",
 		MsgCommandExpertDescription:           "List, inspect, bind or fork-switch expert personas",
 		MsgCommandMCPMgrDescription:           "Manage MCP servers",
-		MsgCommandDelegateDescription:         "Toggle delegation mode",
 		MsgCommandBrowserDescription:          "Toggle browser automation",
 		MsgCommandStatsDescription:            "Manage or display usage statistics",
 		MsgCommandStatusLineDescription:       "Inspect or toggle the TUI status line",
@@ -544,7 +542,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandRuleDescription:             "Create safe default project rules",
 		MsgCommandReloadDescription:           "Restart as a fresh process with a new session",
 		MsgCommandWorkflowsDescription:        "Inspect workflow runs",
-		MsgCommandAgentDescription:            "Manage multi-agent workers",
+		MsgCommandAgentDescription:            "Toggle subagent mode and manage workers",
 		MsgCommandCronDescription:             "Manage scheduled tasks",
 		MsgCommandQuitDescription:             "Exit",
 		MsgCommandHelpDescription:             "Show this help",
@@ -569,9 +567,8 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandAgentNotFound:               "Agent %s not found.",
 		MsgCommandAgentFocused:                "Focused agent tab: %s",
 		MsgCommandAgentInputHint:              "Input still goes to the main agent; use subagent_send for follow-up instructions.",
-		MsgCommandDelegateStatus:              "Delegation mode: %s",
-		MsgCommandDelegateRunning:             "Cannot change delegation mode while the agent is running.",
-		MsgCommandDelegateChanged:             "Delegation mode: %s",
+		MsgCommandSubagentStatus:              "Sub-agent mode: %s",
+		MsgCommandSubagentRunning:             "Cannot change sub-agent mode while the agent is running.",
 		MsgCommandBrowserStatus:               "Browser tool: %s",
 		MsgCommandBrowserRunning:              "Cannot change browser tool while the agent is running.",
 		MsgCommandToolRegistryUnavailable:     "Tool registry is not initialized.",
@@ -632,7 +629,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgAgentCannotDestroyMain:             "Cannot destroy the main agent",
 		MsgAgentDestroyFailed:                 "Failed to destroy agent %s: %v",
 		MsgAgentDestroyed:                     "Agent %s destroyed",
-		MsgCronRequiresMultiAgent:             "Cron commands require multi-agent mode. Restart with --multi-agent to enable.",
+		MsgCronRequiresMultiAgent:             "Cron commands require multi-agent mode. Restart with --subagent to enable.",
 		MsgCronStoreUnavailable:               "Cron store not initialized.",
 		MsgCronCreated:                        "✅ Cron task created: %s (id: %s)",
 		MsgCronListEmpty:                      "Cron tasks: (none configured)",
@@ -851,8 +848,8 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgDefaultModelSaveFailed:           "Failed to save %s settings: %v",
 		MsgDefaultModelSaved:                "✅ Default model saved (%s): %s / %s",
 		MsgSettingsRunning:                  "Cannot open /settings while the agent is running.",
-		MsgMultiAgentConfigured:             "Multi-agent mode is configured at startup. Run with --multi-agent to enable sub-agent tools.",
-		MsgMultiAgentDisabled:               "Multi-agent mode is not enabled. Restart with --multi-agent to enable sub-agent tools.",
+		MsgMultiAgentConfigured:             "Multi-agent mode is configured at startup. Run with --subagent to enable sub-agent tools.",
+		MsgMultiAgentDisabled:               "Use /agent subagent to enable sub-agent tools.",
 		MsgAssistantPrefix:                  "Assistant: ",
 		MsgThinkingPrefix:                   "think: ",
 		MsgThinkingStatus:                   "Thinking...",
@@ -995,7 +992,6 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandSessionsDescription:         "列出、切换、新建或删除会话",
 		MsgCommandExpertDescription:           "列出、查看、绑定或通过分叉切换主角人设",
 		MsgCommandMCPMgrDescription:           "管理 MCP 服务器",
-		MsgCommandDelegateDescription:         "切换委派模式",
 		MsgCommandBrowserDescription:          "切换浏览器自动化工具",
 		MsgCommandStatsDescription:            "管理或显示用量统计",
 		MsgCommandStatusLineDescription:       "查看或切换 TUI 状态栏",
@@ -1006,7 +1002,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandRuleDescription:             "创建安全的默认项目规则",
 		MsgCommandReloadDescription:           "以新会话重启进程",
 		MsgCommandWorkflowsDescription:        "查看 Workflow 运行",
-		MsgCommandAgentDescription:            "管理多 Agent 工作器",
+		MsgCommandAgentDescription:            "切换 subagent 模式，管理子 Agent",
 		MsgCommandCronDescription:             "管理定时任务",
 		MsgCommandQuitDescription:             "退出",
 		MsgCommandHelpDescription:             "显示此帮助",
@@ -1031,9 +1027,8 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandAgentNotFound:               "未找到 Agent %s。",
 		MsgCommandAgentFocused:                "已聚焦 Agent 标签：%s",
 		MsgCommandAgentInputHint:              "输入仍会发送给主 Agent；后续指令请使用 subagent_send。",
-		MsgCommandDelegateStatus:              "委派模式：%s",
-		MsgCommandDelegateRunning:             "Agent 运行时不能切换委派模式。",
-		MsgCommandDelegateChanged:             "委派模式：%s",
+		MsgCommandSubagentStatus:              "子 Agent 模式：%s",
+		MsgCommandSubagentRunning:             "Agent 运行时不能切换子 Agent 模式。",
 		MsgCommandBrowserStatus:               "浏览器工具：%s",
 		MsgCommandBrowserRunning:              "Agent 运行时不能切换浏览器工具。",
 		MsgCommandToolRegistryUnavailable:     "工具注册表尚未初始化。",
@@ -1094,7 +1089,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgAgentCannotDestroyMain:             "不能销毁主 Agent",
 		MsgAgentDestroyFailed:                 "销毁 Agent %s 失败：%v",
 		MsgAgentDestroyed:                     "Agent %s 已销毁",
-		MsgCronRequiresMultiAgent:             "Cron 命令需要多 Agent 模式。请使用 --multi-agent 重启以启用。",
+		MsgCronRequiresMultiAgent:             "Cron 命令需要多 Agent 模式。请使用 --subagent 重启以启用。",
 		MsgCronStoreUnavailable:               "Cron 存储尚未初始化。",
 		MsgCronCreated:                        "✅ Cron 任务已创建：%s（ID：%s）",
 		MsgCronListEmpty:                      "Cron 任务：（未配置）",
@@ -1390,8 +1385,8 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgDefaultModelSaveFailed:       "保存 %s 设置失败：%v",
 		MsgDefaultModelSaved:            "✅ 默认模型已保存（%s）：%s / %s",
 		MsgSettingsRunning:              "Agent 运行时无法打开 /settings。",
-		MsgMultiAgentConfigured:         "多 Agent 模式在启动时配置。请使用 --multi-agent 启用子 Agent 工具。",
-		MsgMultiAgentDisabled:           "多 Agent 模式未启用。请使用 --multi-agent 重新启动以启用子 Agent 工具。",
+		MsgMultiAgentConfigured:         "多 Agent 模式在启动时配置。请使用 --subagent 启用子 Agent 工具。",
+		MsgMultiAgentDisabled:           "使用 /agent subagent 启用子 Agent 工具。",
 		MsgAssistantPrefix:              "助手：",
 		MsgThinkingPrefix:               "思考：",
 		MsgThinkingStatus:               "思考中...",

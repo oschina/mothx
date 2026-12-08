@@ -308,7 +308,12 @@ func TestRootMultiAgentDoesNotEnableWorkflows(t *testing.T) {
 			return nil
 		},
 	)
-	cmd.SetArgs([]string{"--multi-agent", "-P", "delegate"})
+	cmd.SetArgs([]string{"--subagent", "-P", "delegate"})
+	for _, removed := range []string{"delegate", "multi-agent"} {
+		if cmd.Flags().Lookup(removed) != nil {
+			t.Fatalf("retired flag --%s is still registered", removed)
+		}
+	}
 
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("execute command: %v", err)

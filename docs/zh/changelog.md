@@ -15,11 +15,13 @@
 
 ### 🔧 改进
 
+- **`make npm-publish-all` 只复用可证明属于当前发布的本地编译产物。** 发布不再无条件重新编译所有平台，也不会把旧二进制发出去：`build-all` 会把版本（含 `git describe` 的 dirty 标记）与 git revision 写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的二进制更新时才复用。不同 commit、新打的 tag、与标记版本不一致的 dirty 工作区、构建后又修改源码或产物缺失都会触发完整重建。设置 `NPM_FORCE_BUILD=1` 可在发布前强制重新构建。
+
 - **`GoStreamingMarkdown` 升级至 v0.1.8**
   - print 模式、本地 TUI 与 Channels 远程 TUI 的流式 Markdown 渲染器从 `v0.0.6` 升级到 `v0.1.8`。正文和表格单元格内的 `<br>`、`<br/>`、`<br />` 现在会换行（标签名不区分大小写），流式标签被拆到多个 chunk 时同样生效，多行表格单元格按行换行而不再溢出。缩进的表格示例仍按代码原样显示，同段落中的 `\(...\)` 公式可跨行，公式内的 `\$` 会保留，全角中文标点旁的强调只作用于被标记文字、标点留在强调之外，结束代码围栏可以比开始围栏更长，强调中转义的星号按字面显示，列表续行中的多行公式保持整体，流式输出中以 `|` 开头的行会暂存为候选表头待下一行确认，反斜杠后的中文字符原样保留，窄屏按字符换行而不再溢出。`gsm.NewStream`/`gsm.Render` 签名不变，`nil` 主题仍为默认深色主题。
 
-- **`vibe-browser` 升级至 v0.1.7**
-  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。Browser 工具转发新的 `locators` 快照选项，所有 selector 字段都接受新的目标形式，内置 `vibe-browser` Skill 同步记录上游的引用/定位器工作流。
+- **`vibe-browser` 升级至 v0.1.8**
+  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。同时新增 selector/text/URL 等待的可配置超时、按被导航 frame 生命周期事件判定的 `waitUntil` 导航等待（不再被其他页面 load 事件提前唤醒）、直接连接 DevTools page WebSocket 端点，以及新版 Chromium 所需的 `PUT /json/new` 建标签方式。Browser 工具转发 `locators` 快照选项，并为 `wait_for_selector`、`wait_for_text`、`wait_for_url` 转发可选 `timeout`（毫秒，默认 30 秒）；所有 selector 字段接受 v0.1.7 的目标形式，内置 `vibe-browser` Skill 与工具文档同步记录两项能力。
 
 ### 🐛 缺陷修复
 

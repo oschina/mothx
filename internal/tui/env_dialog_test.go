@@ -22,7 +22,7 @@ func TestEnvDialogCorruptFileDisablesSave(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.openEnvDialog()
 	if !a.envDialog.Open || !a.envDialog.LoadFailed {
 		t.Fatalf("env dialog = %#v, want open with LoadFailed", a.envDialog)

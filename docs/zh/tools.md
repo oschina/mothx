@@ -65,7 +65,6 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | [`subagent_wait`](#subagent_---子-agent-委托) | 多 Agent | 关键路径被阻塞时等待成员活动 | 有界等待（2.5s-120s） | 仅多 Agent 模式 |
 | [`subagent_answer`](#subagent_---子-agent-委托) | 多 Agent | 回答成员的阻塞提问，让其继续执行 | 提问作用域 | 仅多 Agent 模式 |
 | [`subagent_destroy`](#subagent_---子-agent-委托) | 多 Agent | 销毁子 Agent 释放其上下文资源 | 销毁释放 | 仅多 Agent 模式 |
-| [`delegate_subagent`](#delegate_subagent---阻塞式单子-agent-委托) | 委托模式 | 同步执行一个子 Agent 任务 | 子 Agent 级权限限制 | 仅 Delegate 模式 |
 | [`workflow_run`](#workflow_run---动态-javascript-workflow) | Workflow | 执行 JavaScript workflow 并编排 worker agent | 子 Agent 级权限限制 | 仅 Workflow 模式 |
 | [`workflow_lint`](#workflow_lint---workflow-校验) | Workflow | 在不运行 worker 的情况下校验 workflow JavaScript | 只读 | 仅 Workflow 模式 |
 | [`workflow_status`](#workflow_status---workflow-运行状态) | Workflow | 查询 workflow 运行记录与结果 | 只读 | 仅 Workflow 模式 |
@@ -389,6 +388,7 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | `url` | string | - | `open` / `navigate` 的目标 URL。 |
 | `selector` | string | - | 对应动作的元素目标：`snapshot` 返回的引用（`@3`）、普通 CSS（取第一个匹配）、严格 `loc=css:...`、`xpath=...`、`loc=href:...`，或 `loc=role:button[name="Save"]`。 |
 | `snapshot` 选项 | bool / integer | - | `interactive`、`compact`、`depth`、`urls` 与 `locators` 控制无障碍快照；`locators` 会在带引用的行后追加稳定的角色/名称定位器。 |
+| `timeout` | integer | - | `wait_for_selector`、`wait_for_text` 与 `wait_for_url` 的等待超时（毫秒）；`0` 使用默认 30 秒。 |
 | `value` / `text` / `key` | string | - | 对应动作的输入值、目标文本或按键。 |
 | `outputPath` | string | - | `screenshot` 输出的项目相对路径。 |
 | `format` / `quality` | string / integer | - | 截图编码（`png`、`jpeg`、`webp`）与质量。 |
@@ -544,7 +544,7 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 
 ### subagent_* - 子 Agent 委托
 
-当 MothX 启用多 Agent 运行模式（使用 `--multi-agent` 参数启动）时，主 Agent 可以动态派生出完全隔离的子 Agent 来并行承担不同的开发或审查工作。子 Agent 拥有完全独立的消息上下行、临时环境、独立日志和 Session。
+当 MothX 启用多 Agent 运行模式（使用 `--subagent` 参数启动）时，主 Agent 可以动态派生出完全隔离的子 Agent 来并行承担不同的开发或审查工作。子 Agent 拥有完全独立的消息上下行、临时环境、独立日志和 Session。
 
 在所有能派生成员的会话中，成员的提问与完成通知都会通过会话邮箱（以 steering 消息）投递给活跃的 lead；只有绑定了主角团（team）的会话才会在收尾轮为仍在运行的成员保持 run 打开，其他会话正常结束本轮，并在下一个迭代或下一次 run 时看到该通知。
 
@@ -566,17 +566,18 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 ```
 
 #### `subagent_send`
-向运行中的子 Agent 注入追加信息或补充指令。
+按接收顺序排队处理追加消息。同一句柄每次只执行一轮。
 ```json
 { "handle": "subagent-job-1", "message": "同时请把 helper_test.go 里的包引入路径修复一下。" }
 ```
 
 #### `subagent_wait`
-阻塞等待，直到有成员/子 Agent 的完成通知进入会话邮箱，或到达有界超时。只返回待处理摘要（成员 ID、状态，以及等待回答的成员的 `question_id`）；完成内容会在下一个迭代边界自动投递。
+省略句柄时返回邮箱的 `pending` 摘要，完成内容在下一轮迭代开始时投递。指定句柄时返回子任务的终态和结果或错误；如果子任务正在提问，则返回 `status: question` 和 `question_id`。等待超时返回 `timed_out: true`，子任务继续运行。
 
 | 参数名 | 类型 | 必填 | 描述 |
 |--------|------|------|------|
 | `timeout_ms` | integer | - | 最长等待毫秒数，限制在 2500-120000（默认 30000）。 |
+| `handle` | string | - | 等待指定子任务。 |
 
 #### `subagent_answer`
 回答运行中成员向 lead（而不是向用户）提出的阻塞提问。提问以 `[MEMBER_QUESTION]` steering 消息或 `subagent_wait` 中 `status: question` 的待处理条目送达；在回答之前该成员一直阻塞。
@@ -597,46 +598,6 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 
 ---
 
-### delegate_subagent - 阻塞式单子 Agent 委托
-
-当 MothX 以 Delegate 模式启动（`--delegate`）或在运行时通过 `/delegate on` 启用后，主 Agent 可获得一个同步阻塞的 `delegate_subagent` 工具。适合那些需要多步探索但父 Agent 仅需最终摘要结果的边界清晰子任务。
-
-与 `subagent_*` 多 Agent 工具不同，`delegate_subagent` 是同步执行的：父 Agent 等待子 Agent 完成后才收到 JSON 格式的结果。同一时间只能运行一个 delegate。
-
-| 参数名 | 类型 | 必填 | 默认值 | 描述 |
-|--------|------|------|--------|------|
-| `task` | string | ✓ | - | 具体且边界明确的任务描述，需包含目标、相关路径/上下文、预期输出格式和停止条件。 |
-| `mode` | string | - | 父模式，然后 `yolo` | 子 Agent 执行模式：`plan`、`agent` 或 `yolo`。 |
-| `work_dir` | string | - | 当前工作目录 | 子 Agent 的工作目录。 |
-| `tools` | array of strings | - | 除嵌套子 Agent/delegate 外的所有工具 | 可选的工具白名单，例如 `["read", "grep", "find"]`。 |
-| `max_iterations` | integer | - | `100` | 最大工具调用迭代次数。 |
-| `system_prompt_extra` | string | - | - | 传给子 Agent 的额外上下文或约束。 |
-
-请求示例：
-```json
-{
-  "task": "查找 internal/serve/openaiapi/ 下导入 net/http 但未调用 http.Error 的 Go 文件，返回文件路径和行号。",
-  "mode": "plan",
-  "tools": ["grep", "read", "find"],
-  "max_iterations": 20
-}
-```
-
-返回结果结构：
-```json
-{
-  "status": "done",
-  "result": "...摘要结果...",
-  "duration": "1.234s",
-  "tool_calls": 7,
-  "tool_breakdown": {"grep": 4, "read": 3}
-}
-```
-
-Delegate 模式适用于大范围代码搜索、多步调查、聚焦实现或验证任务。不适用于单步操作、需要向用户澄清的任务或强依赖完整会话历史的有状态工作。
-
----
-
 ### workflow_lint - Workflow 校验
 
 在不运行 worker agent 的情况下校验 workflow 脚本，检查 JavaScript 语法、`workflow`/`phase`/`agent` 结构、agent 选项拼写、必填 prompt，以及 `result`/`resultKey`/`resultLatest`/`results` 引用。对于非平凡的生成或修改后的 workflow，应先运行它再调用 `workflow_run`。
@@ -649,7 +610,7 @@ Delegate 模式适用于大范围代码搜索、多步调查、聚焦实现或�
 
 ### workflow_run - 动态 JavaScript Workflow
 
-当 MothX 使用 Workflow 模式启动（`--workflows`）后，主 Agent 可以运行一段普通 JavaScript workflow 脚本，将任务拆成多个 phase，并在 phase 内调度 worker agent。Workflow 模式与 `--multi-agent` 独立：启用 workflow 只暴露 `workflow_*` 工具，不会暴露 `subagent_*` 工具。
+当 MothX 使用 Workflow 模式启动（`--workflows`）后，主 Agent 可以运行一段普通 JavaScript workflow 脚本，将任务拆成多个 phase，并在 phase 内调度 worker agent。Workflow 模式与 `--subagent` 独立：启用 workflow 只暴露 `workflow_*` 工具，不会暴露 `subagent_*` 工具。
 
 Workflow 脚本必须使用受支持的 JavaScript DSL。不要用 JSON DSL 描述 workflow 结构。
 

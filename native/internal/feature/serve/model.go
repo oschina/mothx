@@ -48,7 +48,6 @@ type APIView struct {
 	DefaultMode             string             `json:"defaultMode"`
 	DefaultThinkingLevel    string             `json:"defaultThinkingLevel"`
 	EnableSubAgents         bool               `json:"enableSubAgents"`
-	EnableDelegate          bool               `json:"enableDelegate"`
 	EnableWorkflows         bool               `json:"enableWorkflows"`
 	EnableWebSearch         bool               `json:"enableWebSearch"`
 	EnableBrowser           bool               `json:"enableBrowser"`
@@ -136,7 +135,6 @@ type Form struct {
 	MemoryFeature bool
 
 	// api capabilities
-	EnableDelegate  bool
 	EnableWorkflows bool
 	EnableWebSearch bool
 	EnableBrowser   bool
@@ -254,7 +252,6 @@ func FormFromView(view *ConfigView) Form {
 	// cron.enabled, and memory.enabled to the same values, so the editor does
 	// not expose duplicate toggles for the same concept.
 
-	form.EnableDelegate = view.API.EnableDelegate
 	form.EnableWorkflows = view.API.EnableWorkflows
 	form.EnableWebSearch = view.API.EnableWebSearch
 	form.EnableBrowser = view.API.EnableBrowser
@@ -412,7 +409,6 @@ func BuildPatch(form Form) (map[string]any, error) {
 				"defaultMode":          strings.TrimSpace(form.DefaultMode),
 				"defaultThinkingLevel": strings.TrimSpace(form.DefaultThinking),
 				"enableSubAgents":      form.MultiAgent,
-				"enableDelegate":       form.EnableDelegate,
 				"enableWorkflows":      form.EnableWorkflows,
 				"enableWebSearch":      form.EnableWebSearch,
 				"enableBrowser":        form.EnableBrowser,

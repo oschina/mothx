@@ -282,7 +282,6 @@ func TestACPStdioProcessHelper(t *testing.T) {
 	opts := RunOptions{}
 	if os.Getenv("MOTHX_ACP_HELPER_MULTI_AGENT") == "1" {
 		opts.MultiAgent = true
-		opts.Delegate = true
 	}
 	if value := os.Getenv("MOTHX_ACP_HELPER_QUESTION_TIMEOUT"); value != "" {
 		if parsed, err := time.ParseDuration(value); err == nil && parsed > 0 {

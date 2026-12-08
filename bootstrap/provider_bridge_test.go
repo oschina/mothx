@@ -11,11 +11,34 @@ import (
 
 type modelCaptureInternalProvider struct {
 	modelID string
+	tools   []internalprovider.ToolDefinition
+}
+
+func TestSDKBuilderSubagentTools(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		capture := &modelCaptureInternalProvider{}
+		lead, err := agent.NewBuilder().WithProvider(&providerAdapter{inner: capture}).WithModel("fallback").WithWorkDir(t.TempDir()).WithSessionDir(t.TempDir()).WithMultiAgent(enabled).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]bool{}
+		for range lead.Run(context.Background(), "hello") {
+		}
+		for _, tool := range capture.tools {
+			names[tool.Name] = true
+		}
+		if names["subagent_spawn"] != enabled || names["subagent_wait"] != enabled {
+			t.Fatalf("multi-agent=%v tools=%v", enabled, names)
+		}
+	}
 }
 
 func (p *modelCaptureInternalProvider) Chat(ctx context.Context, params internalprovider.ChatParams) <-chan internalprovider.StreamEvent {
 	p.modelID = params.ModelID
-	ch := make(chan internalprovider.StreamEvent, 1)
+	p.tools = params.Tools
+	ch := make(chan internalprovider.StreamEvent, 2)
+	ch <- internalprovider.StreamEvent{Type: internalprovider.StreamTextDelta, TextDelta: "ok"}
+	ch <- internalprovider.StreamEvent{Type: internalprovider.StreamDone, StopReason: "stop"}
 	close(ch)
 	return ch
 }

@@ -37,7 +37,7 @@ func TestIncompleteRunTerminalizesAndAcceptsNextInput(t *testing.T) {
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "test", Name: "Test"}}, responses)
 	settings := config.DefaultSettings()
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 	if err := app.ensureRuntime(); err != nil {
 		t.Fatal(err)
 	}

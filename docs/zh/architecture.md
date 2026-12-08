@@ -192,7 +192,7 @@ User Input (TUI / HTTP / Messaging / A2A / ACP stdio)
 
 ### 3. 多 Agent 运行时
 
-多 Agent 模式通过 `--multi-agent` 显式启用。启用后，主 Agent 会获得
+多 Agent 模式通过 `--subagent` 显式启用。启用后，主 Agent 会获得
 `subagent_spawn`、`subagent_status`、`subagent_send`、`subagent_destroy`
 工具。子 Agent 拥有独立的 messages、context、session、registry 和 job
 manager 状态。

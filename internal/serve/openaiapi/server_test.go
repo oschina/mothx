@@ -233,7 +233,6 @@ func TestApplyRunOverrides(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Listen = ":8080"
 	cfg.EnableSubAgents = false
-	cfg.EnableDelegate = false
 	cfg.EnableWorkflows = false
 	cfg.Sandbox.Enabled = false
 	cfg.DefaultWorkDir = "/tmp/original"
@@ -243,7 +242,6 @@ func TestApplyRunOverrides(t *testing.T) {
 		WorkDir:    "/tmp/override",
 		Sandbox:    true,
 		MultiAgent: true,
-		Delegate:   true,
 		Workflows:  true,
 		WebSearch:  true,
 		Browser:    true,
@@ -262,9 +260,6 @@ func TestApplyRunOverrides(t *testing.T) {
 	}
 	if !cfg.EnableSubAgents {
 		t.Fatal("multi-agent should be enabled")
-	}
-	if !cfg.EnableDelegate {
-		t.Fatal("delegate should be enabled")
 	}
 	if !cfg.EnableWorkflows {
 		t.Fatal("workflows should be enabled")
@@ -354,7 +349,6 @@ func TestLoadRunConfig_UsesInMemoryConfigAndClones(t *testing.T) {
 		WorkDir:    "/tmp/work",
 		Sandbox:    true,
 		MultiAgent: true,
-		Delegate:   true,
 		Workflows:  true,
 		WebSearch:  true,
 		Browser:    true,
@@ -374,7 +368,7 @@ func TestLoadRunConfig_UsesInMemoryConfigAndClones(t *testing.T) {
 	if cfg.DefaultWorkDir != "/tmp/work" || cfg.GetWorkDir() != "/tmp/work" {
 		t.Fatalf("defaultWorkDir = %q, effective = %q, want /tmp/work", cfg.DefaultWorkDir, cfg.GetWorkDir())
 	}
-	if !cfg.Sandbox.Enabled || !cfg.EnableSubAgents || !cfg.EnableDelegate || !cfg.EnableWorkflows ||
+	if !cfg.Sandbox.Enabled || !cfg.EnableSubAgents || !cfg.EnableWorkflows ||
 		!cfg.EnableWebSearch || !cfg.EnableBrowser || !cfg.EnableArtifact || !cfg.EnableA2AMaster {
 		t.Fatal("expected overrides to be applied")
 	}
@@ -385,7 +379,7 @@ func TestLoadRunConfig_UsesInMemoryConfigAndClones(t *testing.T) {
 	if original.DefaultWorkDir != "" || original.WorkingDir != "" {
 		t.Fatalf("original workDir mutated: default=%q legacy=%q", original.DefaultWorkDir, original.WorkingDir)
 	}
-	if original.Sandbox.Enabled || original.EnableSubAgents || original.EnableDelegate || original.EnableWorkflows ||
+	if original.Sandbox.Enabled || original.EnableSubAgents || original.EnableWorkflows ||
 		original.EnableWebSearch || original.EnableBrowser || original.EnableArtifact || original.EnableA2AMaster {
 		t.Fatal("original config booleans mutated")
 	}
@@ -3033,13 +3027,12 @@ func TestAPISessionAppliesPerSessionToolOptions(t *testing.T) {
 		WebSearch:  &enabled,
 		Browser:    &enabled,
 		A2AMaster:  &enabled,
-		Delegate:   &enabled,
 		MultiAgent: &enabled,
 		Workflows:  &enabled,
 	}, ""); err != nil {
 		t.Fatalf("apply enable options: %v", err)
 	}
-	for _, name := range []string{"browser", "a2a_dispatch", "delegate_subagent", "subagent_spawn", "workflow_run"} {
+	for _, name := range []string{"browser", "a2a_dispatch", "subagent_spawn", "workflow_run"} {
 		if _, ok := sess.Registry.Get(name); !ok {
 			t.Fatalf("expected %s tool to be registered", name)
 		}
@@ -3053,13 +3046,12 @@ func TestAPISessionAppliesPerSessionToolOptions(t *testing.T) {
 		WebSearch:  &disabled,
 		Browser:    &disabled,
 		A2AMaster:  &disabled,
-		Delegate:   &disabled,
 		MultiAgent: &disabled,
 		Workflows:  &disabled,
 	}, ""); err != nil {
 		t.Fatalf("apply disable options: %v", err)
 	}
-	for _, name := range []string{"browser", "a2a_dispatch", "delegate_subagent", "subagent_spawn", "workflow_run"} {
+	for _, name := range []string{"browser", "a2a_dispatch", "subagent_spawn", "workflow_run"} {
 		if _, ok := sess.Registry.Get(name); ok {
 			t.Fatalf("expected %s tool to be removed", name)
 		}
@@ -3141,24 +3133,23 @@ func TestSessionCapabilitiesGetAndPatch(t *testing.T) {
 	mode := "agent"
 	enabled := true
 	updated, err := srv.PatchSessionCapabilities("caps-sess", SessionCapabilityPatch{
-		Mode:         &mode,
-		WebSearch:    &enabled,
-		Browser:      &enabled,
-		DelegateMode: &enabled,
-		MultiAgent:   &enabled,
-		Workflows:    &enabled,
+		Mode:       &mode,
+		WebSearch:  &enabled,
+		Browser:    &enabled,
+		MultiAgent: &enabled,
+		Workflows:  &enabled,
 	})
 	if err != nil {
 		t.Fatalf("PatchSessionCapabilities enable: %v", err)
 	}
-	if !updated.Active || updated.Mode != "agent" || !updated.Browser || !updated.DelegateMode || !updated.MultiAgent || !updated.Workflows || !updated.WebSearch {
+	if !updated.Active || updated.Mode != "agent" || !updated.Browser || !updated.MultiAgent || !updated.Workflows || !updated.WebSearch {
 		t.Fatalf("updated capabilities = %#v", updated)
 	}
 	sess := srv.pool.GetForWorkDir(workDir, "caps-sess")
 	if sess == nil {
 		t.Fatal("expected patched session to be active")
 	}
-	for _, name := range []string{"browser", "delegate_subagent", "subagent_spawn", "workflow_run"} {
+	for _, name := range []string{"browser", "subagent_spawn", "workflow_run"} {
 		if _, ok := sess.Registry.Get(name); !ok {
 			t.Fatalf("expected %s tool to be registered", name)
 		}
@@ -3169,15 +3160,14 @@ func TestSessionCapabilitiesGetAndPatch(t *testing.T) {
 
 	disabled := false
 	if _, err := srv.PatchSessionCapabilities("caps-sess", SessionCapabilityPatch{
-		Browser:      &disabled,
-		DelegateMode: &disabled,
-		MultiAgent:   &disabled,
-		Workflows:    &disabled,
-		WebSearch:    &disabled,
+		Browser:    &disabled,
+		MultiAgent: &disabled,
+		Workflows:  &disabled,
+		WebSearch:  &disabled,
 	}); err != nil {
 		t.Fatalf("PatchSessionCapabilities disable: %v", err)
 	}
-	for _, name := range []string{"browser", "delegate_subagent", "subagent_spawn", "workflow_run"} {
+	for _, name := range []string{"browser", "subagent_spawn", "workflow_run"} {
 		if _, ok := sess.Registry.Get(name); ok {
 			t.Fatalf("expected %s tool to be removed", name)
 		}
@@ -3188,10 +3178,9 @@ func TestSessionCapabilitiesGetAndPatch(t *testing.T) {
 
 	reEnabled := true
 	if _, err := srv.PatchSessionCapabilities("caps-sess", SessionCapabilityPatch{
-		Browser:      &reEnabled,
-		DelegateMode: &reEnabled,
-		MultiAgent:   &reEnabled,
-		WebSearch:    &reEnabled,
+		Browser:    &reEnabled,
+		MultiAgent: &reEnabled,
+		WebSearch:  &reEnabled,
 	}); err != nil {
 		t.Fatalf("PatchSessionCapabilities re-enable: %v", err)
 	}
@@ -3200,14 +3189,14 @@ func TestSessionCapabilitiesGetAndPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSessionCapabilities after pool remove: %v", err)
 	}
-	if persisted.Active || persisted.RuntimeOnly || !persisted.Browser || !persisted.DelegateMode || !persisted.MultiAgent || !persisted.WebSearch {
+	if persisted.Active || persisted.RuntimeOnly || !persisted.Browser || !persisted.MultiAgent || !persisted.WebSearch {
 		t.Fatalf("persisted capabilities = %#v", persisted)
 	}
 	restored, err := srv.getOrCreateSession("caps-sess", workDir)
 	if err != nil {
 		t.Fatalf("restore session: %v", err)
 	}
-	for _, name := range []string{"browser", "delegate_subagent", "subagent_spawn"} {
+	for _, name := range []string{"browser", "subagent_spawn"} {
 		if _, ok := restored.Registry.Get(name); !ok {
 			t.Fatalf("expected restored %s tool to be registered", name)
 		}
@@ -3480,7 +3469,7 @@ func TestAPISession_LockUnlock(t *testing.T) {
 // TestRefreshSessionContextReRegistersSubAgentTools verifies that when
 // refreshSessionContext replaces sess.AgentMgr (e.g. via setActiveSkillsLocked
 // which the WebUI triggers on run submission when it sends skills),
-// the sub-agent/delegate/workflow tools are re-registered with the new manager.
+// the sub-agent/workflow tools are re-registered with the new manager.
 // Without this, tools keep referencing the old manager while the parent agent
 // is registered into the new one, causing "parent agent not found" errors.
 func TestRefreshSessionContextReRegistersSubAgentTools(t *testing.T) {
@@ -3496,7 +3485,6 @@ func TestRefreshSessionContextReRegistersSubAgentTools(t *testing.T) {
 
 	enabled := true
 	if err := srv.applySessionToolOptions(sess, &SessionToolOptions{
-		Delegate:   &enabled,
 		MultiAgent: &enabled,
 		Workflows:  &enabled,
 	}, ""); err != nil {
@@ -3505,7 +3493,7 @@ func TestRefreshSessionContextReRegistersSubAgentTools(t *testing.T) {
 
 	mgrBefore := sess.AgentMgr
 	if mgrBefore == nil {
-		t.Fatal("expected AgentMgr to be created after enabling delegate/multiAgent/workflows")
+		t.Fatal("expected AgentMgr to be created after enabling subagent/workflows")
 	}
 
 	// Simulate the WebUI sending an empty skills array (which triggers
@@ -3522,9 +3510,9 @@ func TestRefreshSessionContextReRegistersSubAgentTools(t *testing.T) {
 		t.Fatal("expected AgentMgr to be replaced by refreshSessionContext")
 	}
 
-	// The delegate_subagent and subagent_spawn tools must still be registered.
+	// The subagent and workflow tools must still be registered.
 	// The fix in refreshSessionContext re-registers them with the new manager.
-	for _, name := range []string{"delegate_subagent", "subagent_spawn", "subagent_status", "workflow_run"} {
+	for _, name := range []string{"subagent_spawn", "subagent_status", "workflow_run"} {
 		if _, ok := sess.Registry.Get(name); !ok {
 			t.Fatalf("expected %s tool to be registered after refreshSessionContext", name)
 		}

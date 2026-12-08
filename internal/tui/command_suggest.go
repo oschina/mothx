@@ -148,10 +148,6 @@ func commandArgumentSuggestionItems(value string) []suggest.Item {
 		if argIndex == 1 {
 			return commandArgumentItems(cmd, []string{"list", "show", "bind", "unbind", "switch"})
 		}
-	case "/delegate":
-		if argIndex == 1 {
-			return commandArgumentItems(cmd, []string{"on", "off", "status"})
-		}
 	case "/browser":
 		if argIndex == 1 {
 			return commandArgumentItems(cmd, []string{"on", "off", "status"})
@@ -187,7 +183,10 @@ func commandArgumentSuggestionItems(value string) []suggest.Item {
 		}
 	case "/agent":
 		if argIndex == 1 {
-			return commandArgumentItems(cmd, []string{"list", "switch", "destroy"})
+			return commandArgumentItems(cmd, []string{"subagent", "list", "switch", "destroy"})
+		}
+		if argIndex == 2 && fields[1] == "subagent" {
+			return commandArgumentItems(cmd+" "+fields[1], []string{"on", "off", "status"})
 		}
 	}
 

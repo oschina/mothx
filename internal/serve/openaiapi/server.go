@@ -44,7 +44,6 @@ type RunOptions struct {
 	Unsafe        bool
 	Sandbox       bool
 	MultiAgent    bool
-	Delegate      bool
 	Workflows     bool
 	WebSearch     bool
 	Browser       bool
@@ -495,9 +494,6 @@ func Run(opts RunOptions, version string) error {
 		if gCfg.EnableSubAgents {
 			fmt.Fprintf(os.Stderr, "  Sub-Agents: enabled\n")
 		}
-		if gCfg.EnableDelegate {
-			fmt.Fprintf(os.Stderr, "  Delegate: enabled\n")
-		}
 		if gCfg.EnableWorkflows {
 			fmt.Fprintf(os.Stderr, "  Workflows: enabled\n")
 		}
@@ -577,9 +573,6 @@ func applyRunOverrides(cfg *Config, opts RunOptions) {
 	}
 	if opts.MultiAgent {
 		cfg.EnableSubAgents = true
-	}
-	if opts.Delegate {
-		cfg.EnableDelegate = true
 	}
 	if opts.Workflows {
 		cfg.EnableWorkflows = true

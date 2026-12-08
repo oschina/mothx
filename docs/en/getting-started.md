@@ -155,10 +155,10 @@ mothx --provider deepseek-openai --model deepseek-v4-pro
 
 ```bash
 # Enable sub-agent tools and multi-agent commands
-mothx --multi-agent
+mothx --subagent
 
 # ACP sessions can opt in too
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 Multi-agent mode registers `subagent_*` tools for delegated work. Cron command entry points are available in TUI multi-agent workflows.
@@ -178,19 +178,7 @@ creates a session fork so the original identity and history remain intact.
 Team experts automatically enable the session's member-dispatch capability.
 See [Expert Teams](expert-teams.md) for lifecycle, ESM, and local-bundle details.
 
-### Delegate Mode
-
-```bash
-# Enable blocking single sub-agent delegation
-mothx --delegate
-
-# Toggle it at runtime in TUI
-/delegate on
-/delegate status
-/delegate off
-```
-
-Delegate mode registers `delegate_subagent`, a synchronous tool for one bounded subtask at a time. It is useful for multi-step investigations or focused verification where the main agent only needs a summarized result.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### A2A Master Mode
 
@@ -316,7 +304,7 @@ Add to `settings.json`:
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -346,7 +334,6 @@ This checks your environment, config files, providers, sandbox, MCP, sessions, s
 - Read the [Configuration Guide](configuration.md) to customize settings
 - Check the [Tool Reference](tools.md) to learn about available tools
 - Try [multi-agent mode](cli-reference.md#multi-agent-mode) for delegated investigation and cron command entry points
-- Try [delegate mode](cli-reference.md#delegate-mode) for blocking single sub-agent investigation tasks
 - Understand the [Security Model](security.md) to protect your system
 - Explore the [Skills System](skills.md) to create reusable prompt snippets
 - Set up [IDE Integration](acp.md) with VS Code or JetBrains

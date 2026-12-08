@@ -444,6 +444,8 @@ make npm-publish-pre
 
 The publish scripts automatically retry registry check timeouts and transient `npm publish` network errors. Tune them with `NPM_PUBLISH_RETRIES` / `NPM_PUBLISH_RETRY_DELAY_MS` (publish retries) and `NPM_REGISTRY_RETRIES` / `NPM_REGISTRY_TIMEOUT_MS` (registry checks).
 
+`make npm-publish-all` reuses a completed local build only when it is provably current: `build-all` stamps `bin/.build-provenance` with the version (including `git describe`'s dirty marker) and git revision, and publishing reuses the binaries when that stamp matches the release and no Go/embedded build input is newer than the oldest artifact. Stale binaries (a different commit, a new tag, a dirty tree that no longer matches the stamped version, or source edited after the build) trigger a full rebuild, so an outdated build is never published. Set `NPM_FORCE_BUILD=1` to force a rebuild regardless.
+
 Users can install via npm:
 
 ```bash

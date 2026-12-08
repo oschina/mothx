@@ -39,7 +39,7 @@ Common actions:
 - Navigation: `open`, `navigate` (with `waitUntil` for load state), `back`, `forward`, `reload`, `close` (`close` also shuts down a daemon session and its browser).
 - Inspection: `snapshot` (pass `selector` to scope the tree to one subtree, `compact` for a denser tree, `depth` to bound depth, `urls` to include link targets, `locators` for stable role/name locators), `get_text`, `get_html` (capped at ~50KB; `maxBytes=0` for full doc), `get_value`, `get_attr`, `get_url`, `get_title`, `eval`.
 - State checks: `is_visible`, `is_enabled`, `is_checked`.
-- Waiting: `wait_ms`, `wait_for_selector`, `wait_for_text`, `wait_for_url`.
+- Waiting: `wait_ms`; `wait_for_selector`, `wait_for_text`, and `wait_for_url` accept an optional `timeout` in milliseconds (default 30000).
 - Coordinate mouse: `click_at`, `dblclick_at`, `move_mouse`, `drag` (x/y are viewport CSS pixels). `scroll` accepts optional `x`/`y` to scroll at a point.
 - Browser state: `set_viewport`, `set_geolocation`, `set_offline`, `set_headers`, `cookies_get`, `set_cookie`, `cookies_clear`, `tab_new`, `tab_close`.
 - Capture: `screenshot` (with `clipX`/`clipY`/`clipWidth`/`clipHeight` for a region, or `fullPage` for everything).

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"fmt"
 	"os"
 
 	agentpkg "github.com/oschina/mothx/agent"
@@ -30,7 +29,6 @@ type AgentFactory struct {
 	compactionSettings       ctxpkg.CompactionSettings
 	approvalHandler          func(toolCallID, toolName string, args map[string]any) bool
 	multiAgentEnabled        bool
-	delegateEnabled          bool
 	workflowsEnabled         bool
 	toolExecutionMode        string
 	maxToolConcurrency       int
@@ -74,7 +72,6 @@ func NewAgentFactory(
 // AgentFactoryOptions configures AgentFactory behavior.
 type AgentFactoryOptions struct {
 	MultiAgentEnabled        bool
-	DelegateEnabled          bool
 	WorkflowsEnabled         bool
 	ProviderName             string
 	Allow                    *config.AllowConfig
@@ -125,7 +122,6 @@ func NewAgentFactoryWithOptions(
 		compactionSettings:       compactionSettings,
 		approvalHandler:          approvalHandler,
 		multiAgentEnabled:        opts.MultiAgentEnabled,
-		delegateEnabled:          opts.DelegateEnabled,
 		workflowsEnabled:         opts.WorkflowsEnabled,
 		beforeToolCall:           opts.BeforeToolCall,
 		beforeToolExecute:        opts.BeforeToolExecute,
@@ -208,7 +204,6 @@ type AgentOptions struct {
 	// session's members, and take precedence over OwnsSessionMailbox.
 	AuxiliaryRole bool
 	MultiAgent    *bool // optional prompt override
-	DelegateMode  *bool // optional prompt override
 	Workflows     *bool // optional prompt override
 
 }
@@ -291,7 +286,6 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 		for _, name := range SubAgentToolNames() {
 			registry.Remove(name)
 		}
-		registry.Remove("delegate_subagent")
 	}
 	for _, name := range opts.ExcludeTools {
 		registry.Remove(name)
@@ -314,16 +308,11 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	if opts.MultiAgent != nil {
 		multiAgent = *opts.MultiAgent
 	}
-	delegateMode := f.delegateEnabled && opts.ParentID == ""
-	if opts.DelegateMode != nil {
-		delegateMode = *opts.DelegateMode
-	}
 	workflows := f.workflowsEnabled && opts.ParentID == ""
 	if opts.Workflows != nil {
 		workflows = *opts.Workflows
 	}
 	if opts.ParentID != "" {
-		delegateMode = false
 		workflows = false
 	}
 	// Manager-created top-level agents normally have an isolated Registry. If
@@ -373,7 +362,6 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 			return f.approvalHandler
 		}(),
 		MultiAgent:     multiAgent,
-		DelegateMode:   delegateMode,
 		Workflows:      workflows,
 		ExpertIdentity: expertIdentity,
 		ExpertRoster:   expertRoster,
@@ -490,18 +478,6 @@ func (f *AgentFactory) withRuntimeConfig(p provider.Provider, providerName strin
 	return &clone
 }
 
-// CreateFromPublicOptions creates an agent from public Builder options.
-func (f *AgentFactory) CreateFromPublicOptions(b *agentpkg.Builder) agentpkg.Agent {
-	if b == nil {
-		return nil
-	}
-	agent, err := buildFromPublicBuilder(b)
-	if err != nil {
-		return nil
-	}
-	return agent
-}
-
 // sandboxForMode returns the appropriate sandbox for the given mode.
 func (f *AgentFactory) sandboxForMode(mode string) sandbox.Sandbox {
 	if f.sandboxMgr == nil {
@@ -539,105 +515,3 @@ func (f *AgentFactory) Provider() provider.Provider { return f.provider }
 
 // Settings returns the factory's settings.
 func (f *AgentFactory) Settings() *config.Settings { return f.settings }
-
-// --- Register the internal builder with the public agent package ---
-
-func init() {
-	agentpkg.SetBuilderFunc(buildFromPublicBuilder)
-}
-
-// buildFromPublicBuilder converts a public Builder into an internal Agent.
-// This bridges the public agent.Builder API to the internal Agent implementation.
-func buildFromPublicBuilder(b *agentpkg.Builder) (agentpkg.Agent, error) {
-	cfg := b.Config()
-
-	// Adapt the public Provider to the internal provider.Provider interface
-	internalProvider := NewProviderAdapter(cfg.Provider)
-
-	// Resolve the model from the provider
-	model := internalProvider.GetModel(cfg.ModelID)
-	if model == nil {
-		// If the model is not found, create a minimal model entry
-		model = &provider.Model{
-			ID:   cfg.ModelID,
-			Name: cfg.ModelID,
-		}
-	}
-
-	// Build compaction settings
-	compactionSettings := ctxpkg.CompactionSettings{
-		Enabled:       cfg.CompactionEnabled,
-		ReserveTokens: cfg.CompactionReserve,
-	}
-	if compactionSettings.ReserveTokens == 0 {
-		compactionSettings.ReserveTokens = 16384
-	}
-
-	// Build sandbox
-	var sandboxMgr *sandbox.Manager
-	if cfg.SandboxEnabled {
-		sandboxMgr = sandbox.NewManagerWithOptions(cfg.WorkDir, sandbox.Options{ProtectGit: true})
-		level := sandbox.LevelStandard
-		if err := sandboxMgr.SetLevel(level); err != nil {
-			return nil, fmt.Errorf("strict sandbox enabled but unavailable: %w", err)
-		}
-	}
-
-	// Build session. An empty session directory keeps the platform default,
-	// which session.New resolves itself; the public builder no longer imports
-	// internal packages to pre-resolve it.
-	sess := session.New(cfg.WorkDir, cfg.SessionDir)
-
-	// Build the tool registry
-	var sb sandbox.Sandbox
-	if sandboxMgr != nil {
-		sb = sandboxMgr.GetActive()
-	} else {
-		sb = sandbox.NewNoneSandbox()
-	}
-	var registry *tools.Registry
-	if cfg.DisableBuiltinTools {
-		// External-only mode: start with an empty registry so the agent may
-		// use ONLY the host-provided external tools.
-		registry = tools.NewRegistry(cfg.WorkDir, sb)
-	} else {
-		registry = tools.NewRegistryWithConfig(tools.RegistryConfig{
-			WorkDir:    cfg.WorkDir,
-			Sandbox:    sb,
-			ToolFilter: cfg.Tools,
-		})
-	}
-	// Register host-provided external tools.
-	for _, et := range cfg.ExternalTools {
-		if et == nil {
-			continue
-		}
-		registry.Register(newExternalToolAdapter(et))
-	}
-
-	agentCfg := Config{
-		Provider:           internalProvider,
-		Model:              model,
-		Mode:               cfg.Mode,
-		ThinkingLevel:      provider.ThinkingLevel(cfg.ThinkingLevel),
-		MaxTokens:          ResolveMaxTokensValue(cfg.MaxTokens, model),
-		MaxTokensUserSet:   cfg.MaxTokens > 0,
-		SandboxMgr:         sandboxMgr,
-		Session:            sess,
-		ExtraContext:       cfg.SystemPromptExtra,
-		CompactionSettings: compactionSettings,
-		ApprovalHandler:    cfg.ApprovalHandler,
-		MultiAgent:         cfg.MultiAgent,
-		DelegateMode:       cfg.DelegateMode,
-	}
-
-	loopCfg := AgentLoopConfig{
-		Config:             agentCfg,
-		ToolExecutionMode:  cfg.ToolExecutionMode,
-		MaxToolConcurrency: cfg.MaxToolConcurrency,
-		MaxIterations:      cfg.MaxIterations,
-	}
-
-	a := NewWithLoopConfig(loopCfg, registry)
-	return NewAgentAdapter(a), nil
-}

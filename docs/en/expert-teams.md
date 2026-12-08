@@ -71,7 +71,7 @@ switching an existing expert creates and opens a fork.
 ## Team behavior
 
 Team bundles automatically enable the session's multi-agent capability. You
-do not need to add `--multi-agent` just to use a team. The lead receives the
+do not need to add `--subagent` just to use a team. The lead receives the
 team roster and may dispatch declared members by ID:
 
 ```text
@@ -98,9 +98,7 @@ A member that needs a decision asks the lead instead of the human. The question
 is queued for the lead (delivered as a `[MEMBER_QUESTION]` steering message, or
 as a `subagent_wait` pending entry with status `question`) and is answered with
 `subagent_answer(handle: "<member>", question_id: "…", answer: "…")`; the user
-only sees the question projected on the lead's stream. A blocking
-`delegate_subagent` child cannot ask questions, because its caller is parked
-inside the tool call that would have to answer it.
+only sees the question projected on the lead's stream.
 
 The mailbox path is available in every session that can spawn members, not only
 in team sessions. A bound team, and any interactive source (TUI, Web UI, ACP),

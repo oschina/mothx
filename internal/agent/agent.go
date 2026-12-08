@@ -209,7 +209,6 @@ type Config struct {
 	// new interactive approval request.
 	ApprovalDecisionLookup func(toolCallID, toolName string, args map[string]any) (approved bool, found bool)
 	MultiAgent             bool // Decision 8: multi-agent mode
-	DelegateMode           bool // blocking single sub-agent delegation mode
 	Workflows              bool // dynamic workflow orchestration mode
 	ConversationTurnID     string
 	IntentID               string
@@ -586,7 +585,6 @@ func (a *Agent) buildFrozenPrompt() {
 		toolSnippets,
 		toolGuidelines,
 		a.config.MultiAgent,
-		a.config.DelegateMode,
 		a.config.Workflows,
 		SystemPromptOptions{
 			ToolExecutionMode:  a.config.ToolExecutionMode,

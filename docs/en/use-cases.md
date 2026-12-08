@@ -262,7 +262,7 @@ mothx serve
 
 ```text
 # Enable multi-agent mode
-mothx --multi-agent
+mothx --subagent
 
 # Main agent decomposes task
 > "Decompose this large task into 5 subtasks, assign each to a sub-agent"

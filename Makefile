@@ -8,7 +8,8 @@
 .PHONY: dist-linux-loong64
 .PHONY: dist-deb dist-tarball dist-zip dist-installers
 .PHONY: npm-clean clean-all checksums
-.PHONY: npm-version npm-binaries npm-packages npm-pack npm-verify-platforms npm-publish-all npm-publish-pre npm-publish
+.PHONY: npm-version npm-binaries npm-packages npm-packages-if-needed npm-pack npm-verify-platforms npm-publish-all npm-publish-pre npm-publish
+.PHONY: build-all-if-needed
 .PHONY: pypi-version pypi-packages pypi-pack pypi-publish pypi-publish-pre
 
 # Variables
@@ -20,6 +21,19 @@ LDFLAGS=-ldflags "-s -w -X main.version=$(VERSION) -X github.com/oschina/mothx/i
 GOBUILD_FLAGS=-trimpath
 DIST_DIR=dist
 CHECKSUM_FILE=$(DIST_DIR)/checksums.txt
+
+# Cross-platform artifacts produced by `build-all` and consumed by the npm
+# platform packages (keep in sync with scripts/build-npm-packages.sh).
+PLATFORM_BINARIES = \
+	bin/mothx-linux-amd64 bin/mothx-linux-arm64 bin/mothx-linux-loong64 \
+	bin/mothx-linux-ppc64le bin/mothx-linux-s390x bin/mothx-linux-riscv64 \
+	bin/mothx-linux-musl-amd64 bin/mothx-linux-musl-arm64 \
+	bin/mothx-darwin-amd64 bin/mothx-darwin-arm64 \
+	bin/mothx-windows-amd64.exe bin/mothx-windows-arm64.exe \
+	bin/mothx-freebsd-amd64 bin/mothx-freebsd-arm64 \
+	bin/mothx-openbsd-amd64 bin/mothx-openbsd-arm64 \
+	bin/mothx-netbsd-amd64
+
 PYTHON ?= python3
 NPM ?= npm
 NPM_PUBLISH_IF_NEEDED = NPM="$(NPM)" node scripts/npm-publish-if-needed.js
@@ -89,7 +103,8 @@ help:
 	@echo "  npm-packages      Build platform-specific npm packages"
 	@echo "  npm-verify-platforms Verify published platform packages exist"
 	@echo "  npm-pack          Pack mothx-installer, compatibility package, and all platform packages"
-	@echo "  npm-publish-all   Publish mothx-installer, compatibility package, and all platform packages"
+	@echo "  npm-publish-all   Publish mothx-installer, compatibility package, and all platform packages (reuses a validated bin/ build)"
+	@echo "                    when present; set NPM_FORCE_BUILD=1 to force a rebuild)"
 	@echo "  npm-publish-pre   Publish pre-release packages"
 	@echo "  npm-binaries      [Legacy] Build all binaries into single package"
 	@echo "  npm-publish       [Legacy] Publish main package only"
@@ -211,6 +226,7 @@ build-netbsd:
 build-all: build-linux build-linux-musl build-darwin build-windows build-freebsd build-openbsd build-netbsd
 	@echo ""
 	@echo "Build complete! Binaries in bin/"
+	@printf 'version=%s\nrevision=%s\n' "$(VERSION)" "$$(git rev-parse HEAD 2>/dev/null || echo unknown)" > bin/.build-provenance
 	@ls -lh bin/
 
 # Install
@@ -489,6 +505,25 @@ npm-binaries: build-all
 npm-packages: build-all
 	./scripts/build-npm-packages.sh
 
+# Reuse a completed local cross-platform build instead of recompiling every
+# platform. The check refuses stale artifacts: the provenance stamped by
+# build-all must match the current version, git revision, and dirty state, and
+# no non-test build input may be newer than the oldest binary.
+build-all-if-needed:
+	@if [ "$(NPM_FORCE_BUILD)" = "1" ]; then \
+		echo "NPM_FORCE_BUILD=1: rebuilding all platform binaries"; \
+		$(MAKE) build-all || exit $$?; \
+	elif reason=$$(scripts/check-npm-build-reuse.sh "$(VERSION)" $(PLATFORM_BINARIES)); then \
+		echo "$$reason"; \
+	else \
+		echo "$$reason"; \
+		echo "Rebuilding platform binaries..."; \
+		$(MAKE) build-all || exit $$?; \
+	fi
+
+npm-packages-if-needed: build-all-if-needed
+	./scripts/build-npm-packages.sh
+
 # Pack main packages + platform packages
 npm-pack: npm-version npm-packages
 	@echo "Packing platform packages..."
@@ -510,7 +545,7 @@ npm-pack: npm-version npm-packages
 npm-verify-platforms:
 	node scripts/verify-npm-platform-packages.js npm/mothx/package.json
 
-npm-publish-all: npm-version npm-packages
+npm-publish-all: npm-version npm-packages-if-needed
 	@echo "Publishing platform packages..."
 	@set -e; for d in npm/packages/*/; do \
 		if [ -f "$$d/package.json" ]; then \

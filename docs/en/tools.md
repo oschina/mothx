@@ -65,7 +65,6 @@ Calls report their start in the order the model emitted them, so a later call's 
 | [`subagent_wait`](#subagent_---delegated-work) | Multi-Agent | Wait for member activity when the critical path is blocked | Bounded wait (2.5s-120s) | Multi-Agent Mode |
 | [`subagent_answer`](#subagent_---delegated-work) | Multi-Agent | Answer a member's blocking question so it can continue | Question scoped | Multi-Agent Mode |
 | [`subagent_destroy`](#subagent_---delegated-work) | Multi-Agent | Remove sub-agents & clean up | Destroy | Multi-Agent Mode |
-| [`delegate_subagent`](#delegate_subagent---blocking-single-sub-agent-delegation) | Delegate | Run one synchronous sub-agent task | Sub-agent scoped limits | Delegate Mode |
 | [`workflow_run`](#workflow_run---dynamic-javascript-workflows) | Workflow | Run a JavaScript workflow with worker agents | Worker-agent scoped limits | Workflow Mode |
 | [`workflow_lint`](#workflow_lint---workflow-validation) | Workflow | Validate workflow JavaScript without running workers | Read-only | Workflow Mode |
 | [`workflow_status`](#workflow_status---workflow-run-status) | Workflow | Inspect workflow runs and results | Read-only | Workflow Mode |
@@ -389,6 +388,7 @@ Typical flow: `open` or `navigate` to a URL, call `snapshot` to obtain grounded 
 | `url` | string | - | Target URL for `open`/`navigate`. |
 | `selector` | string | - | Element target for the matching actions: a `snapshot` ref (`@3`), plain CSS (first match), strict `loc=css:...`, `xpath=...`, `loc=href:...`, or `loc=role:button[name="Save"]`. |
 | `snapshot` options | bool / integer | - | `interactive`, `compact`, `depth`, `urls`, and `locators` shape the accessibility snapshot; `locators` appends stable role/name locators to ref-bearing lines. |
+| `timeout` | integer | - | Wait timeout in milliseconds for `wait_for_selector`, `wait_for_text`, and `wait_for_url`; `0` uses the default 30 seconds. |
 | `value` / `text` / `key` | string | - | Input value, text target, or keyboard key for the matching actions. |
 | `outputPath` | string | - | Project-relative path for `screenshot` output. |
 | `format` / `quality` | string / integer | - | Screenshot encoding (`png`, `jpeg`, `webp`) and quality. |
@@ -544,7 +544,7 @@ MothX also schedules one Runtime-owned maintenance job (`mothx-maintenance:artif
 
 ### subagent_* - Delegated Work
 
-When MothX is launched in multi-agent mode (`--multi-agent`), the main agent can spin up completely separate sub-agents to parallelize work. Sub-agents run in their own session contexts, have separate memories, separate temporary files, and isolated logs.
+When MothX is launched in multi-agent mode (`--subagent`), the main agent can spin up completely separate sub-agents to parallelize work. Sub-agents run in their own session contexts, have separate memories, separate temporary files, and isolated logs.
 
 Member questions and completions are delivered to an active lead through the session mailbox (as steering messages) in every session that can spawn members; only a session bound to an expert **team** also holds its run open for still-running members at the wrap-up turn. Other sessions end the turn normally and see the notification at their next iteration or next run.
 
@@ -566,17 +566,18 @@ Queries progress and returns the result once complete.
 ```
 
 #### `subagent_send`
-Appends additional guidance or questions to an active sub-agent.
+Queues follow-up messages in arrival order. Each handle runs one turn at a time.
 ```json
 { "handle": "subagent-job-1", "message": "Also fix imports in helper_test.go." }
 ```
 
 #### `subagent_wait`
-Blocks until a spawned member or sub-agent completion lands in the session mailbox, or the bounded timeout elapses. It returns only a pending summary (member id, status, and a `question_id` for members waiting on an answer); completion content is delivered automatically at the next iteration boundary.
+Without a handle, returns a `pending` mailbox summary. Completion content arrives at the next iteration boundary. With a handle, returns the child's terminal status and result or error, or `status: question` with `question_id`. A wait timeout returns `timed_out: true` and leaves the child running.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `timeout_ms` | integer | - | Maximum wait in milliseconds, clamped to 2500-120000 (default 30000). |
+| `handle` | string | - | Wait for this child. |
 
 #### `subagent_answer`
 Answers a blocking question a running member asked the lead instead of the human. The question arrives as a `[MEMBER_QUESTION]` steering message or as a `subagent_wait` pending entry with status `question`; the member stays blocked until this tool resolves it.
@@ -597,46 +598,6 @@ Cleans up logs and releases the sub-agent container/process context.
 
 ---
 
-### delegate_subagent - Blocking Single Sub-Agent Delegation
-
-When MothX is launched with delegate mode (`--delegate`) or enabled at runtime with `/delegate on`, the main agent gets a single blocking `delegate_subagent` tool. It is useful when a bounded subtask requires several exploration steps, but the parent only needs the final summarized result.
-
-Unlike `subagent_*` multi-agent tools, `delegate_subagent` runs synchronously: the parent waits until the child agent completes, then receives a JSON result. Only one delegated sub-agent can run at a time.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `task` | string | ✓ | - | Specific bounded task with goal, relevant paths/context, expected output, and stop conditions. |
-| `mode` | string | - | Parent mode, then `yolo` | Sub-agent execution mode: `plan`, `agent`, or `yolo`. |
-| `work_dir` | string | - | Current working directory | Working directory for the sub-agent. |
-| `tools` | array of strings | - | All tools except nested sub-agent/delegate | Optional tool allowlist, e.g. `["read", "grep", "find"]`. |
-| `max_iterations` | integer | - | `100` | Maximum tool-call iterations. |
-| `system_prompt_extra` | string | - | - | Extra instructions or constraints for the worker. |
-
-Example payload:
-```json
-{
-  "task": "Find all Go files in internal/serve/openaiapi/ that import net/http but do not call http.Error. Return file paths with line numbers.",
-  "mode": "plan",
-  "tools": ["grep", "read", "find"],
-  "max_iterations": 20
-}
-```
-
-Result shape:
-```json
-{
-  "status": "done",
-  "result": "...summarized worker response...",
-  "duration": "1.234s",
-  "tool_calls": 7,
-  "tool_breakdown": {"grep": 4, "read": 3}
-}
-```
-
-Use delegate mode for broad searches, multi-step investigations, focused implementation, or verification tasks. Avoid it for one-tool operations, tasks needing user clarification, or highly stateful work that depends on the full conversation.
-
----
-
 ### workflow_lint - Workflow Validation
 
 Validates a workflow script without invoking worker agents. It checks JavaScript syntax, `workflow`/`phase`/`agent` structure, agent option spelling, required prompts, and `result`/`resultKey`/`resultLatest`/`results` references. Run it before `workflow_run` for non-trivial generated or edited workflows.
@@ -649,7 +610,7 @@ Validates a workflow script without invoking worker agents. It checks JavaScript
 
 ### workflow_run - Dynamic JavaScript Workflows
 
-When MothX is launched with workflow mode (`--workflows`), the main agent can run a plain JavaScript workflow script that coordinates multiple worker agents across phases. Workflow mode is independent from `--multi-agent`: enabling workflows exposes `workflow_*` tools, not `subagent_*` tools.
+When MothX is launched with workflow mode (`--workflows`), the main agent can run a plain JavaScript workflow script that coordinates multiple worker agents across phases. Workflow mode is independent from `--subagent`: enabling workflows exposes `workflow_*` tools, not `subagent_*` tools.
 
 Workflow scripts must use the supported JavaScript DSL. Do not describe workflow structure with a JSON DSL.
 

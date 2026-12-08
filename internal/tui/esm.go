@@ -563,7 +563,6 @@ func (a *App) runESMRoleAgentWithTimeoutForRole(ctx context.Context, eventCh cha
 		Tools:         toolFilter,
 		MaxIterations: maxIterations,
 		MultiAgent:    &teamWorker,
-		DelegateMode:  &no,
 		Workflows:     &no,
 		// Only the team-bound worker continuation is the session's lead in ESM
 		// mode, so only it may drain member notifications and wait for members.

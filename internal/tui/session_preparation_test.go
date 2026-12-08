@@ -18,7 +18,7 @@ func TestFirstPromptAcknowledgesBeforeSessionCreation(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = t.TempDir()
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock"}}, nil)
-	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 
 	cmd := app.processInput("hello new session")
@@ -80,7 +80,7 @@ func TestFirstPromptQueuesLaterSubmissionsWhileSessionIsPreparing(t *testing.T) 
 	settings := config.DefaultSettings()
 	settings.SessionDir = t.TempDir()
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock"}}, nil)
-	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 
 	if cmd := app.processInput("first"); cmd == nil {
@@ -99,7 +99,7 @@ func TestAbortFirstPromptInvalidatesLateSessionCreation(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = t.TempDir()
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock"}}, nil)
-	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, nil, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 
 	cmd := app.processInput("cancel me")

@@ -17,7 +17,7 @@ func TestTUIRuntimeUsesAuthoritativeSourceAndMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := tools.NewRegistry(workDir, nil)
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), mgr, registry, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), mgr, registry, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.SetRuntime(tuiRuntime(mgr, registry, "", "", "", nil, app.settings, false, false))
 	mode, err := app.effectiveRuntimeMode()
 	if err != nil {
@@ -29,7 +29,7 @@ func TestTUIRuntimeUsesAuthoritativeSourceAndMode(t *testing.T) {
 }
 
 func TestTUIDefaultModeIsYoloWhenInitialModeIsEmpty(t *testing.T) {
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, "", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, "", false, nil, nil, nil)
 	if app.mode != agentruntime.ModeYolo {
 		t.Fatalf("default TUI mode = %q, want %q", app.mode, agentruntime.ModeYolo)
 	}

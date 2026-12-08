@@ -1,16 +1,10 @@
 {
   "name": "mothx-installer-openbsd-x64",
-  "version": "1.3.109-pre-8",
+  "version": "1.3.109-pre",
   "description": "MothX native binary for openbsd-x64",
-  "os": [
-    "openbsd"
-  ],
-  "cpu": [
-    "x64"
-  ],
-  "files": [
-    "bin/"
-  ],
+  "os": ["openbsd"],
+  "cpu": ["x64"],
+  "files": ["bin/"],
   "license": "MIT",
   "repository": {
     "type": "git",

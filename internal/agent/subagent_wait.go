@@ -38,7 +38,7 @@ func NewSubAgentWaitTool(m *AgentManager) tools.Tool {
 
 func (t *SubAgentWaitTool) Name() string { return "subagent_wait" }
 func (t *SubAgentWaitTool) Description() string {
-	return "Wait for expert-team member activity: blocks until a spawned member or sub-agent completion lands in the session mailbox, or the bounded timeout elapses. Returns only a pending summary (member id, status); completion content is delivered automatically at the next iteration boundary."
+	return "Without a handle, wait for mailbox activity and return a pending[] summary. With a handle, return the child's terminal status, result and error, or status=question with question_id. A timeout returns timed_out=true and leaves the child running."
 }
 func (t *SubAgentWaitTool) PromptSnippet() string {
 	return "Wait for a member completion when the critical path is blocked"
@@ -47,7 +47,8 @@ func (t *SubAgentWaitTool) PromptGuidelines() []string {
 	return []string{
 		"Use subagent_wait only when the critical path is blocked on a member's result; do non-overlapping local work while members run",
 		"For an asynchronously spawned sub-agent, pass the handle returned by subagent_spawn; the session mailbox still receives its completion",
-		"Completion content is delivered automatically after the wait returns; never call subagent_wait again immediately after a wait (no reflexive waiting)",
+		"Answer a child's pending question with subagent_answer. Mailbox completion content arrives at the next iteration boundary",
+		"Avoid reflexive waiting. Check the returned status before deciding whether another wait is needed",
 	}
 }
 
@@ -55,7 +56,7 @@ func (t *SubAgentWaitTool) Parameters() json.RawMessage {
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
-			"handle": {"type": "string", "description": "Optional sub-agent handle returned by subagent_spawn; waits for that child's terminal state instead of the team mailbox."},
+			"handle": {"type": "string", "description": "Wait for this child's terminal state or pending question. Omit to wait for a mailbox summary."},
 			"timeout_ms": {"type": "integer", "description": "Maximum wait time in milliseconds (clamped to 2500-120000, default 30000)"}
 		}
 	}`)
@@ -104,7 +105,7 @@ func (t *SubAgentWaitTool) waitForHandle(ctx context.Context, handle string, tim
 		status = ManagedAgentStatus{ID: id, State: "unknown"}
 	}
 	if isTerminalManagedState(status.State) {
-		return newSubAgentHandleWaitResult("Sub-agent finished.", false, status), nil
+		return newSubAgentHandleWaitResult("Sub-agent finished.", false, status, ""), nil
 	}
 
 	timer := time.NewTimer(time.Duration(timeoutMS) * time.Millisecond)
@@ -112,6 +113,12 @@ func (t *SubAgentWaitTool) waitForHandle(ctx context.Context, handle string, tim
 	ticker := time.NewTicker(subAgentWaitPollInterval)
 	defer ticker.Stop()
 	for {
+		for _, item := range t.manager.Mailbox.PendingSummary() {
+			if item.Handle == handle && item.Kind == MemberItemQuestion {
+				status.State = MemberStatusQuestion
+				return newSubAgentHandleWaitResult("Sub-agent needs an answer.", false, status, item.QuestionID), nil
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return tools.ToolResult{}, fmt.Errorf("subagent_wait: %w", ctx.Err())
@@ -125,10 +132,10 @@ func (t *SubAgentWaitTool) waitForHandle(ctx context.Context, handle string, tim
 			}
 			status = next
 			if isTerminalManagedState(status.State) {
-				return newSubAgentHandleWaitResult("Sub-agent finished.", false, status), nil
+				return newSubAgentHandleWaitResult("Sub-agent finished.", false, status, ""), nil
 			}
 		case <-timer.C:
-			return newSubAgentHandleWaitResult("Wait timed out.", true, status), nil
+			return newSubAgentHandleWaitResult("Wait timed out.", true, status, ""), nil
 		}
 	}
 }
@@ -158,6 +165,7 @@ func resolveSubAgentWaitTimeoutMS(params map[string]any) int {
 // question ID so the lead can answer it with subagent_answer even when it only
 // inspects this projection.
 type subAgentWaitPending struct {
+	Handle      string `json:"handle,omitempty"`
 	Member      string `json:"member"`
 	Status      string `json:"status"`
 	DisplayName string `json:"display_name,omitempty"`
@@ -172,6 +180,7 @@ func newSubAgentWaitResult(message string, timedOut bool, pending []MemberComple
 	}{Message: message, TimedOut: timedOut}
 	for _, c := range pending {
 		payload.Pending = append(payload.Pending, subAgentWaitPending{
+			Handle:      c.Handle,
 			Member:      c.MemberID,
 			Status:      c.Status,
 			DisplayName: c.DisplayName,
@@ -185,25 +194,27 @@ func newSubAgentWaitResult(message string, timedOut bool, pending []MemberComple
 	return tools.NewTextToolResult(string(data))
 }
 
-func newSubAgentHandleWaitResult(message string, timedOut bool, status ManagedAgentStatus) tools.ToolResult {
+func newSubAgentHandleWaitResult(message string, timedOut bool, status ManagedAgentStatus, questionID string) tools.ToolResult {
 	state := status.State
 	if state == "" {
 		state = "unknown"
 	}
 	payload := struct {
-		Message  string `json:"message"`
-		TimedOut bool   `json:"timed_out"`
-		Handle   string `json:"handle"`
-		Status   string `json:"status"`
-		Result   string `json:"result,omitempty"`
-		Error    string `json:"error,omitempty"`
+		Message    string `json:"message"`
+		TimedOut   bool   `json:"timed_out"`
+		Handle     string `json:"handle"`
+		Status     string `json:"status"`
+		QuestionID string `json:"question_id,omitempty"`
+		Result     string `json:"result,omitempty"`
+		Error      string `json:"error,omitempty"`
 	}{
-		Message:  message,
-		TimedOut: timedOut,
-		Handle:   string(status.ID),
-		Status:   state,
-		Result:   status.Result,
-		Error:    status.Error,
+		Message:    message,
+		TimedOut:   timedOut,
+		Handle:     string(status.ID),
+		Status:     state,
+		QuestionID: questionID,
+		Result:     status.Result,
+		Error:      status.Error,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

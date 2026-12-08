@@ -7,7 +7,7 @@ import (
 
 func TestBuildSystemPromptPreservesProjectGuidelineDuplicates(t *testing.T) {
 	const duplicate = "- repeat this project rule"
-	prompt := BuildSystemPrompt("agent", nil, "/tmp", duplicate+"\n"+duplicate, duplicate+"\n"+duplicate, nil, nil, false, false, false)
+	prompt := BuildSystemPrompt("agent", nil, "/tmp", duplicate+"\n"+duplicate, duplicate+"\n"+duplicate, nil, nil, false, false)
 	if got := strings.Count(prompt, duplicate); got != 4 {
 		t.Fatalf("project guideline occurrences = %d, want 4", got)
 	}
@@ -20,7 +20,7 @@ func TestRenderSystemPromptSectionsEmpty(t *testing.T) {
 }
 
 func TestBuildSystemPromptEscapesAlreadyEscapedText(t *testing.T) {
-	prompt := BuildSystemPrompt("agent", nil, "/tmp", "&lt;project_rule&gt;", "", nil, nil, false, false, false)
+	prompt := BuildSystemPrompt("agent", nil, "/tmp", "&lt;project_rule&gt;", "", nil, nil, false, false)
 	if !strings.Contains(prompt, "&amp;lt;project_rule&amp;gt;") {
 		t.Fatalf("already escaped input was double-decoded: %s", prompt)
 	}

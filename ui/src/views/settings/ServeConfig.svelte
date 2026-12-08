@@ -41,7 +41,6 @@
         enableBrowser: false,
         enableArtifact: false,
         enableA2AMaster: false,
-        enableDelegate: false,
         enableWorkflows: false,
         enableSubAgents: false,
         auth: { enabled: false, tokens: [] },
@@ -121,7 +120,6 @@
         enableBrowser: readBool(api.enableBrowser, cfg.browser, false),
         enableArtifact: readBool(api.enableArtifact, cfg.artifact, false),
         enableA2AMaster: readBool(api.enableA2AMaster, cfg.a2aMaster, false),
-        enableDelegate: readBool(api.enableDelegate, false),
         enableWorkflows: readBool(api.enableWorkflows, false),
         enableSubAgents: readBool(api.enableSubAgents, features.multiAgent, false),
         auth: {
@@ -272,7 +270,6 @@
     cfg.browser = Boolean(form.api.enableBrowser);
     cfg.artifact = Boolean(form.api.enableArtifact);
     cfg.a2aMaster = Boolean(form.api.enableA2AMaster);
-    api.enableDelegate = Boolean(form.api.enableDelegate);
     api.enableWorkflows = Boolean(form.api.enableWorkflows);
     api.enableSubAgents = Boolean(form.features.multiAgent || form.api.enableSubAgents);
 
@@ -407,8 +404,7 @@
     <SettingsSwitch title="OpenAI API" bind:checked={form.features.openAIAPI} />
     <SettingsSwitch title="Cron" bind:checked={form.features.cron} />
     <SettingsSwitch title="Memory" bind:checked={form.features.memory} />
-    <SettingsSwitch title="Multi-agent" bind:checked={form.features.multiAgent} />
-    <SettingsSwitch title="Delegate" bind:checked={form.api.enableDelegate} />
+    <SettingsSwitch title="Subagent" bind:checked={form.features.multiAgent} />
     <SettingsSwitch title="Web Search" bind:checked={form.api.enableWebSearch} />
     <SettingsSwitch title="Browser" bind:checked={form.api.enableBrowser} />
     <SettingsSwitch title={$t('settings.serve.artifact')} bind:checked={form.api.enableArtifact} />

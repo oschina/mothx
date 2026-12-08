@@ -12,12 +12,12 @@ import (
 )
 
 func TestExpertPromptSectionsOrderAndDefault(t *testing.T) {
-	base := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "RULE-BODY", "EXTRA-BODY", nil, nil, false, false, false, SystemPromptOptions{})
+	base := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "RULE-BODY", "EXTRA-BODY", nil, nil, false, false, SystemPromptOptions{})
 	if strings.Contains(base, "Expert Identity") || strings.Contains(base, "Team Roster") {
 		t.Fatal("default prompt (no expert) must not contain expert sections")
 	}
 
-	full := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "RULE-BODY", "EXTRA-BODY", nil, nil, false, false, false, SystemPromptOptions{
+	full := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "RULE-BODY", "EXTRA-BODY", nil, nil, false, false, SystemPromptOptions{
 		ExpertIdentity: "## Expert Identity\nIDENTITY-BODY\n",
 		ExpertRoster:   "## Team Roster & Dispatch\nROSTER-BODY\n",
 	})
@@ -33,7 +33,7 @@ func TestExpertPromptSectionsOrderAndDefault(t *testing.T) {
 	}
 
 	// Roster without identity (defensive: only one section present).
-	rosterOnly := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "", "EXTRA-BODY", nil, nil, false, false, false, SystemPromptOptions{
+	rosterOnly := BuildSystemPromptWithOptions("yolo", nil, "/tmp", "", "EXTRA-BODY", nil, nil, false, false, SystemPromptOptions{
 		ExpertRoster: "ROSTER-ONLY\n",
 	})
 	if strings.Contains(rosterOnly, "Expert Identity") || !strings.Contains(rosterOnly, "ROSTER-ONLY") {

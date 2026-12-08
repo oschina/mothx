@@ -36,7 +36,6 @@ func (h *AgentHost) RunAgent(ctx context.Context, task AgentTask) (AgentResult, 
 	}
 
 	multiAgent := false
-	delegateMode := false
 	workflows := false
 	runCtx := ctx
 	if h.ParentRunCtx != nil {
@@ -54,7 +53,6 @@ func (h *AgentHost) RunAgent(ctx context.Context, task AgentTask) (AgentResult, 
 		SystemPromptExtra: task.SystemPromptExtra,
 		MaxIterations:     maxIter,
 		MultiAgent:        &multiAgent,
-		DelegateMode:      &delegateMode,
 		Workflows:         &workflows,
 	})
 	if err != nil {

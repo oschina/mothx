@@ -377,7 +377,7 @@ func TestDeleteSelectedOnlineModelRespectsSearchFilter(t *testing.T) {
 // A discovery result from an older generation must never overwrite a newer
 // view of the same provider (e.g. two in-flight fetches for one provider).
 func TestOnlineModelsStaleGenerationIgnored(t *testing.T) {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.auth.Open = true
 	a.auth.ProviderID = "xai"
 	a.authFetchGeneration = 2

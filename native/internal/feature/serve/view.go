@@ -67,7 +67,7 @@ func (p *Panel) View(h host.Base, c *ui.Context, pal kit.Palette) {
 		ui.Column(c).Gap(8).Children(func() {
 			p.checkbox(c, pal, "serve-feature-webui", "Web UI", &form.WebUI, busy)
 			p.checkbox(c, pal, "serve-feature-openai-api", "OpenAI API", &form.OpenAIAPI, busy)
-			p.checkbox(c, pal, "serve-feature-multi-agent", "多 Agent", &form.MultiAgent, busy)
+			p.checkbox(c, pal, "serve-feature-multi-agent", "Subagent", &form.MultiAgent, busy)
 			p.checkbox(c, pal, "serve-feature-cron", "Cron", &form.CronFeature, busy)
 			p.checkbox(c, pal, "serve-feature-memory", "Memory", &form.MemoryFeature, busy)
 		})
@@ -75,7 +75,6 @@ func (p *Panel) View(h host.Base, c *ui.Context, pal kit.Palette) {
 
 	kit.SettingsCard(c, pal, "能力开关", "控制 Agent 可使用的扩展能力。", func() {
 		ui.Column(c).Gap(8).Children(func() {
-			p.checkbox(c, pal, "serve-enable-delegate", "启用委派", &form.EnableDelegate, busy)
 			p.checkbox(c, pal, "serve-enable-workflows", "启用工作流", &form.EnableWorkflows, busy)
 			p.checkbox(c, pal, "serve-enable-web-search", "启用 Web 搜索", &form.EnableWebSearch, busy)
 			p.checkbox(c, pal, "serve-enable-browser", "启用浏览器", &form.EnableBrowser, busy)

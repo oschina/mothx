@@ -37,7 +37,7 @@ func newBrowserRuntimeApp(t *testing.T) *App {
 
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model", ContextWindow: 128000}}, nil)
 	app := NewApp(p, p.Models()[0], settings, manager, runtime.Registry, "", runtime.ExtraContext, runtime.RuleContent,
-		runtime.SkillsMgr, "yolo", false, false, nil, nil, nil)
+		runtime.SkillsMgr, "yolo", false, nil, nil, nil)
 	app.SetRuntime(runtime)
 	return app
 }
@@ -103,7 +103,7 @@ func TestBrowserCommandSurvivesFirstSessionBind(t *testing.T) {
 
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model", ContextWindow: 128000}}, nil)
 	app := NewApp(p, p.Models()[0], settings, nil, runtime.Registry, "", runtime.ExtraContext, runtime.RuleContent,
-		runtime.SkillsMgr, "yolo", false, false, nil, nil, nil)
+		runtime.SkillsMgr, "yolo", false, nil, nil, nil)
 	app.SetRuntime(runtime)
 	app.cwd = workDir
 

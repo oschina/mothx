@@ -25,7 +25,7 @@ func TestParseSkillHubID(t *testing.T) {
 }
 
 func TestSkillHubCommandSearchOpensOverlay(t *testing.T) {
-	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	if cmd := a.handleSkillHubCommand([]string{"/skillhub", "search", "go", "testing"}); cmd == nil {
 		t.Fatal("search command did not return a load command")
 	}

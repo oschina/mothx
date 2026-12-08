@@ -433,6 +433,8 @@ make npm-publish-pre
 
 发布脚本会自动重试 registry 校验超时和 `npm publish` 的网络错误；可通过 `NPM_PUBLISH_RETRIES`、`NPM_PUBLISH_RETRY_DELAY_MS`（发布重试）以及 `NPM_REGISTRY_RETRIES`、`NPM_REGISTRY_TIMEOUT_MS`（registry 校验）调整。
 
+`make npm-publish-all` 仅在本地编译产物可证明属于当前发布时才会复用：`build-all` 会把版本（含 `git describe` 的 dirty 标记）与 git revision 写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的产物更新时才复用。陈旧产物（不同 commit、新打的 tag、与标记版本不一致的 dirty 工作区，或构建后又修改了源码）会触发完整重建，因此不会把旧二进制发布出去。设置 `NPM_FORCE_BUILD=1` 可无条件强制重新构建。
+
 用户可以通过 npm 安装:
 
 ```bash

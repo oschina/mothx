@@ -58,7 +58,7 @@ mothx acp --sandbox
 mothx acp --mode agent
 
 # 启用多 Agent 工具
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 ### ACP 命令行参数
@@ -72,8 +72,7 @@ mothx acp --multi-agent
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
 | `--debug` | - | false | 调试日志和本地 pprof |
-| `--multi-agent` | - | false | 启用子 Agent 工具和多 Agent 工作流 |
-| `--delegate` | - | false | 启用阻塞式单子 Agent 委托 |
+| `--subagent` | - | false | 启用子 Agent 工具和多 Agent 工作流 |
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 启用浏览器自动化 |
@@ -150,7 +149,7 @@ MothX 在初始化时声明以下 ACP 能力：
 - **提示能力**: 文本、`resource_link`、图像、音频以及嵌入资源/上下文内容；Runtime 会把它们统一归一化到共享输入契约
 - **会话能力**: 支持加载、列出、恢复、分叉、关闭、删除会话以及 additional directories
 - **MCP 能力**: 支持 stdio / http / sse 传输
-- **多 Agent 工作流**: 使用 `--multi-agent` 启动 ACP 服务器后可用；Delegate 模式使用 `--delegate`，workflow 使用 `--workflows`
+- **多 Agent 工作流**: 使用 `--subagent` 启动 ACP 服务器后可用；workflow 使用 `--workflows`
 - **MothX 扩展**: 通过 `initialize._meta["mothx.dev"].features` 声明；客户端必须按这些键 gate 可选方法、面板和投影
 
 ### 通知

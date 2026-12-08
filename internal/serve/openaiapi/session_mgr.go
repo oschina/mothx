@@ -35,14 +35,13 @@ type APISession struct {
 	Manager      *session.Manager
 	Registry     *tools.Registry
 	SandboxMgr   *sandbox.Manager
-	AgentMgr     *agent.AgentManager // nil unless sub-agents/delegate/workflows enabled
+	AgentMgr     *agent.AgentManager // nil unless sub-agents/workflows enabled
 	SkillsMgr    *skills.Manager
 	ActiveSkills map[string]bool
 	ExtraContext string
 	RuleContent  string
 	Mode         string // session-level mode override
 	DisplayMode  string // session-level transcript display mode
-	DelegateMode bool   // session-level delegation mode
 	Workflows    bool   // session-level workflow mode
 	WebSearch    bool   // session-level local web_search/web_fetch toggle
 	Browser      bool   // session-level browser tool toggle
@@ -101,7 +100,6 @@ type ActiveSessionInfo struct {
 	ID              string                                 `json:"id"`
 	WorkDir         string                                 `json:"workDir"`
 	Mode            string                                 `json:"mode,omitempty"`
-	DelegateMode    bool                                   `json:"delegateMode,omitempty"`
 	Workflows       bool                                   `json:"workflows,omitempty"`
 	WebSearch       bool                                   `json:"webSearch,omitempty"`
 	Browser         bool                                   `json:"browser,omitempty"`
@@ -947,7 +945,6 @@ func activeSessionInfoBase(s *APISession) ActiveSessionInfo {
 		ID:           s.ID,
 		WorkDir:      s.WorkDir,
 		Mode:         s.Mode,
-		DelegateMode: s.DelegateMode,
 		Workflows:    s.Workflows,
 		WebSearch:    s.WebSearch,
 		Browser:      s.Browser,
@@ -1517,7 +1514,6 @@ func (s *Server) CapabilityOverview() CapabilityOverview {
 	overview := CapabilityOverview{
 		Modes: []string{"plan", "agent", "yolo", "os"},
 		Features: map[string]CapabilityFeature{
-			"delegate":   {Available: true, Default: defaults.DelegateMode},
 			"multiAgent": {Available: true, Default: defaults.MultiAgent},
 			"workflows":  {Available: true, Default: defaults.Workflows},
 			"webSearch":  {Available: true, Default: defaults.WebSearch},
@@ -1647,7 +1643,6 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 	}
 	available := func(name string) bool { return s.runtimeCapabilityAvailable(name) }
 	snapshot.Capabilities["browser"] = state(available("browser"), caps.Browser, "disabled by serve config")
-	snapshot.Capabilities["delegate"] = state(available("delegate"), caps.DelegateMode, "disabled by serve config")
 	snapshot.Capabilities["multiAgent"] = state(available("multiAgent"), caps.MultiAgent, "disabled by serve config")
 	snapshot.Capabilities["workflows"] = state(available("workflows"), caps.Workflows, "disabled by serve config")
 	snapshot.Capabilities["webSearch"] = state(available("webSearch"), caps.WebSearch, "disabled by serve config")
@@ -1857,8 +1852,6 @@ func (s *Server) runtimeCapabilityAvailable(name string) bool {
 		return false
 	}
 	switch name {
-	case "delegate":
-		return s.cfg.EnableDelegate
 	case "multiAgent":
 		return s.cfg.EnableSubAgents
 	case "workflows":
@@ -1947,7 +1940,6 @@ func (s *Server) PatchSessionRuntime(id string, patch SessionRuntimePatch) (*Ses
 		capPatch.WebSearch = patch.Tools.WebSearch
 		capPatch.Browser = patch.Tools.Browser
 		capPatch.A2AMaster = patch.Tools.A2AMaster
-		capPatch.DelegateMode = patch.Tools.Delegate
 		capPatch.MultiAgent = patch.Tools.MultiAgent
 		capPatch.Workflows = patch.Tools.Workflows
 	}
@@ -1956,8 +1948,6 @@ func (s *Server) PatchSessionRuntime(id string, patch SessionRuntimePatch) (*Ses
 		switch name {
 		case "browser":
 			capPatch.Browser = &value
-		case "delegate":
-			capPatch.DelegateMode = &value
 		case "multiAgent":
 			capPatch.MultiAgent = &value
 		case "workflows":
@@ -2055,13 +2045,6 @@ func (s *Server) PatchSessionCapabilities(id string, patch SessionCapabilityPatc
 	if applyBoolOption(&sess.A2AMaster, patch.A2AMaster) {
 		registryChanged = true
 	}
-	delegate := patch.DelegateMode
-	if delegate == nil {
-		delegate = patch.Delegate
-	}
-	if applyBoolOption(&sess.DelegateMode, delegate) {
-		registryChanged = true
-	}
 	if applyBoolOption(&sess.MultiAgent, patch.MultiAgent) {
 		registryChanged = true
 	}
@@ -2137,7 +2120,6 @@ func applyStoredCapabilitiesToSession(sess *APISession, stored *session.SessionC
 	}
 	sess.Mode = stored.Mode
 	sess.DisplayMode = normalizedDisplayMode(stored.DisplayMode)
-	sess.DelegateMode = stored.DelegateMode
 	sess.MultiAgent = stored.MultiAgent
 	sess.Workflows = stored.Workflows
 	sess.WebSearch = stored.WebSearch
@@ -2154,8 +2136,6 @@ func applyStoredCapabilitiesToResponse(caps *SessionCapabilities, stored *sessio
 	if caps.Mode == "" {
 		caps.Mode = "yolo"
 	}
-	caps.DelegateMode = stored.DelegateMode
-	caps.Delegate = stored.DelegateMode
 	caps.MultiAgent = stored.MultiAgent
 	caps.Workflows = stored.Workflows
 	caps.WebSearch = stored.WebSearch
@@ -2174,16 +2154,15 @@ func (s *Server) persistSessionCapabilities(sess *APISession) error {
 		return nil
 	}
 	return session.SaveSessionCapabilities(s.settings.GetSessionDir(), session.SessionCapabilities{
-		SessionID:    sess.ID,
-		Mode:         sess.Mode,
-		DisplayMode:  normalizedDisplayMode(sess.DisplayMode),
-		DelegateMode: sess.DelegateMode,
-		MultiAgent:   sess.MultiAgent,
-		Workflows:    sess.Workflows,
-		WebSearch:    sess.WebSearch,
-		Browser:      sess.Browser,
-		A2AMaster:    sess.A2AMaster,
-		UpdatedAt:    time.Now(),
+		SessionID:   sess.ID,
+		Mode:        sess.Mode,
+		DisplayMode: normalizedDisplayMode(sess.DisplayMode),
+		MultiAgent:  sess.MultiAgent,
+		Workflows:   sess.Workflows,
+		WebSearch:   sess.WebSearch,
+		Browser:     sess.Browser,
+		A2AMaster:   sess.A2AMaster,
+		UpdatedAt:   time.Now(),
 	})
 }
 
@@ -2251,7 +2230,6 @@ func validateCapabilityMode(mode string) error {
 
 func (s *Server) defaultSessionCapabilities(workDir string, active bool, persisted bool) SessionCapabilities {
 	mode := ""
-	delegateMode := false
 	workflows := false
 	webSearch := false
 	browser := false
@@ -2259,7 +2237,6 @@ func (s *Server) defaultSessionCapabilities(workDir string, active bool, persist
 	multiAgent := false
 	if s != nil && s.cfg != nil {
 		mode = s.cfg.DefaultMode
-		delegateMode = s.cfg.EnableDelegate
 		workflows = s.cfg.EnableWorkflows
 		webSearch = s.IsWebSearchAvailable()
 		browser = s.cfg.EnableBrowser
@@ -2273,8 +2250,6 @@ func (s *Server) defaultSessionCapabilities(workDir string, active bool, persist
 		WorkDir:         workDir,
 		Active:          active,
 		Mode:            mode,
-		DelegateMode:    delegateMode,
-		Delegate:        delegateMode,
 		MultiAgent:      multiAgent,
 		Workflows:       workflows,
 		WebSearch:       webSearch,
@@ -2301,8 +2276,6 @@ func (s *Server) capabilitiesFromSession(sess *APISession, active bool, persiste
 		caps.Mode = sess.Mode
 	}
 	caps.DisplayMode = normalizedDisplayMode(sess.DisplayMode)
-	caps.DelegateMode = sess.DelegateMode
-	caps.Delegate = sess.DelegateMode
 	caps.MultiAgent = sess.MultiAgent
 	caps.Workflows = sess.Workflows
 	caps.WebSearch = sess.WebSearch
@@ -3014,7 +2987,7 @@ func (s *Server) buildAgentOptionsForSession(sess *APISession, model *provider.M
 		Mode: mode, ThinkingLevel: thinkingLevel, MaxTokens: agent.ResolveMaxTokens(model), MaxTokensSet: true,
 		Settings: runtimeSettings, Allow: s.getAllow(), ExtraContext: extraContext,
 		RuleContent: sess.RuleContent, MultiAgent: sess.MultiAgent,
-		DelegateMode: sess.DelegateMode, Workflows: sess.Workflows,
+		Workflows:           sess.Workflows,
 		GetSteeringMessages: s.esmSteeringMessages(sess.ID),
 	}
 }

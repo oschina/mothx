@@ -4,9 +4,103 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	agentpkg "github.com/oschina/mothx/agent"
 )
+
+type controlledChild struct {
+	childRunStubAgent
+	started chan string
+	stream  chan agentpkg.Event
+}
+
+func (child *controlledChild) Run(ctx context.Context, message string) <-chan agentpkg.Event {
+	child.messages = append(child.messages, agentpkg.NewUserMessage(message))
+	stream := child.stream
+	child.started <- message
+	return stream
+}
+
+type childObservations chan ChildRunObservation
+
+func TestLocalChildTurnsDestroyDropsQueue(t *testing.T) {
+	manager := NewAgentManager(nil)
+	child := &controlledChild{childRunStubAgent: childRunStubAgent{id: "child"}, started: make(chan string, 2), stream: make(chan agentpkg.Event)}
+	manager.Register(child)
+	observations := make(childObservations, 2)
+	manager.SetChildRunRecorder(observations, "session")
+	for _, message := range []string{"first", "queued"} {
+		if err := manager.submitLocalTurn(ContextWithParentRunID(context.Background(), message), child.ID(), message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-child.started:
+	case <-time.After(time.Second):
+		t.Fatal("missing start")
+	}
+	if err := manager.Destroy(child.ID()); err != nil {
+		t.Fatal(err)
+	}
+	close(child.stream)
+	select {
+	case got := <-observations:
+		if got.ParentRunID != "first" || got.Status != "canceled" {
+			t.Fatalf("destroyed child = %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing cancellation")
+	}
+	if _, exists := manager.Status(child.ID()); exists || len(child.started) != 0 {
+		t.Fatal("destroyed child became active again")
+	}
+}
+
+func (observations childObservations) RecordChildRun(observation ChildRunObservation) error {
+	observations <- observation
+	return nil
+}
+
+func TestLocalChildTurnsFIFO(t *testing.T) {
+	manager := NewAgentManager(nil)
+	child := &controlledChild{childRunStubAgent: childRunStubAgent{id: "child"}, started: make(chan string, 3)}
+	manager.Register(child)
+	observations := make(childObservations)
+	manager.SetChildRunRecorder(observations, "session")
+	stream := make(chan agentpkg.Event, 2)
+	child.stream = stream
+	for _, message := range []string{"first", "second", "third"} {
+		_, err := NewSubAgentSendTool(manager).Execute(ContextWithParentRunID(context.Background(), message), map[string]any{"handle": "child", "message": message})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, message := range []string{"first", "second", "third"} {
+		select {
+		case got := <-child.started:
+			if got != message {
+				t.Fatalf("started %q, want %q", got, message)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("missing start", message)
+		}
+		next := make(chan agentpkg.Event, 2)
+		child.stream = next
+		stream <- agentpkg.Event{Type: agentpkg.EventRunFinished, Status: agentpkg.TaskIncomplete}
+		stream <- agentpkg.Event{Type: agentpkg.EventDone}
+		close(stream)
+		select {
+		case got := <-observations:
+			if got.ParentRunID != message || got.Status != "incomplete" || !strings.Contains(got.TranscriptJSON, message) {
+				t.Fatalf("observation = %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("missing history", message)
+		}
+		stream = next
+	}
+}
 
 type childRunStubAgent struct {
 	id       agentpkg.AgentID

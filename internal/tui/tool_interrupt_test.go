@@ -16,7 +16,7 @@ func newInterruptTestApp(t *testing.T) *App {
 	t.Helper()
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.program = tea.NewProgram(a)
 	a.messages = []string{"assistant start"}
 	a.printedMessageIdx = map[int]bool{0: true}

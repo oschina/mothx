@@ -198,7 +198,7 @@ User Input (TUI / CLI / HTTP / Messaging / A2A / ACP stdio)
 
 ### 3. Multi-Agent Runtime
 
-Multi-agent mode is opt-in with `--multi-agent`. When enabled, the main agent
+Multi-agent mode is opt-in with `--subagent`. When enabled, the main agent
 gets the `subagent_spawn`, `subagent_status`, `subagent_send`, and
 `subagent_destroy` tools. Child agents have isolated messages, context, session,
 registry, and job manager state.

@@ -18,10 +18,9 @@ func (s *server) enableSessionMailboxWake(rt *sessionRuntime) {
 	}
 	err := rt.runtime.EnableMailboxWake(context.Background(), agentruntime.MailboxWakeOptions{
 		Build: agentruntime.AgentBuildOptions{
-			Allow:        s.allow,
-			MultiAgent:   s.multiAgent,
-			DelegateMode: s.delegate,
-			Workflows:    s.workflows,
+			Allow:      s.allow,
+			MultiAgent: s.multiAgent,
+			Workflows:  s.workflows,
 		},
 		OnStarted: func(run agentruntime.MailboxWakeRun) {
 			s.projectMailboxWakeStarted(rt, run)
@@ -45,7 +44,6 @@ func (s *server) enableSessionMailboxWake(rt *sessionRuntime) {
 		},
 		ConfigureBuild: func(build *agentruntime.AgentBuildOptions) {
 			build.MultiAgent = s.multiAgent
-			build.DelegateMode = s.delegate
 			build.Workflows = s.workflows
 			build.Allow = s.allow
 			build.ApprovalHandler = func(toolCallID, toolName string, args map[string]any) bool {

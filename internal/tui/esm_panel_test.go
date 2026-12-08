@@ -14,7 +14,7 @@ import (
 )
 
 func newESMPanelTestApp() *App {
-	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.ready = true
 	a.width = 80
 	a.height = 24

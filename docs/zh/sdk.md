@@ -282,7 +282,6 @@ func truncate(s string, n int) string {
 | `WithSessionDir(dir)` | `~/.mothx/sessions` | 会话持久化目录 |
 | `WithCompaction(enabled, reserve)` | `true, 16384` | 上下文压缩设置 |
 | `WithMultiAgent(bool)` | `false` | 启用子 Agent 工具 |
-| `WithDelegateMode(bool)` | `false` | 启用阻塞式单子 Agent 委托 |
 | `WithExternalTools(tools...)` | 无 | 注册宿主提供的自定义工具 |
 | `WithoutBuiltinTools()` | false | 禁用全部内置编码工具（通常与 `WithExternalTools` 配合） |
 | `WithApprovalHandler(fn)` | nil | 自定义工具审批回调 |
@@ -348,7 +347,7 @@ EventAgentEnd
 
 ## 子 Agent 模式
 
-子 Agent 模式允许主 Agent 将有明确边界的独立子任务委派给并行运行的子 Agent。通过 CLI（`--multi-agent`）或 SDK（`WithMultiAgent(true)`）启用。
+子 Agent 模式允许主 Agent 将有明确边界的独立子任务委派给并行运行的子 Agent。通过 CLI（`--subagent`）或 SDK（`WithMultiAgent(true)`）启用。
 
 ### 架构概览
 
@@ -613,7 +612,6 @@ agent/                          # 公共包（导入这个）
 internal/agent/                 # 内部实现
   ├── agent.go                  # 核心 Agent 循环
   ├── factory.go                # AgentFactory（创建具有独立注册表的 Agent）
-  │   └── init() { SetBuilderFunc(buildFromPublicBuilder) }
   ├── bridge.go                 # 类型转换器（公共 ↔ 内部）
   │   ├── ProviderAdapter       # 包装公共 Provider → 内部
   │   └── AgentAdapter          # 包装内部 Agent → 公共
@@ -625,7 +623,7 @@ internal/agent/                 # 内部实现
 
 `internal/agent/bridge.go` 中的桥接层自动完成公共和内部类型的转换：
 
-- `agent.Builder.Build()` → 调用 `buildFromPublicBuilder()` → 创建内部 `Agent` → 包装为 `AgentAdapter` → 返回 `agent.Agent`
+- `agent.Builder.Build()` → 调用 `agentruntime.BuildPublicAgent()` → 创建内部 `Agent` → 包装为 `AgentAdapter` → 返回 `agent.Agent`
 - 公共 `Provider` → `ProviderAdapter` → 内部 `provider.Provider`
 - 内部 `Event` → `EventToPublic()` → 公共 `agent.Event`
 - 内部 `Message` → `MessageToPublic()` → 公共 `agent.Message`（及反向）

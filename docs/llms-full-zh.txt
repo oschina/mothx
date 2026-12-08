@@ -70,7 +70,7 @@ Source: https://mothx.net/zh/README.md
 | **📚 知识库** | 可重建的只读目录索引，通过标准 Knowledge MCP 服务器查询 |
 | **🌳 Worktree** | CLI、Native 与子 Agent 共享的隔离 git worktree |
 | **📱 消息平台** | 微信、飞书、WebSocket 事件流，支持持久会话与后台运行 |
-| **🤝 多 Agent** | `--multi-agent` 异步子 Agent、`--delegate` 阻塞式委托，以及 A2A Master 模式 |
+| **🤝 多 Agent** | `--subagent` 异步子 Agent，以及 A2A Master 模式 |
 | **🎨 丰富 TUI** | Markdown 渲染、语法高亮、思考显示、工具弹窗、多行输入 |
 | **🔒 安全可控** | 项目级 bash 自动审批规则、bashBlacklist 优先于白名单、交互式审批对话框 |
 
@@ -260,7 +260,6 @@ mothx serve   # 部署为微信/飞书机器人
 | `jobs` | 管理后台任务 |
 | `kill` | 停止后台任务 |
 | `skill_ref` | 加载技能引用 |
-| `delegate_subagent` | 阻塞式单子 Agent 委托 |
 | `workflow_run` | 运行 JavaScript 工作流编排 |
 
 ---
@@ -737,7 +736,7 @@ mothx acp --sandbox
 mothx acp --mode agent
 
 # 启用多 Agent 工具
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 ### ACP 命令行参数
@@ -751,8 +750,7 @@ mothx acp --multi-agent
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
 | `--debug` | - | false | 调试日志和本地 pprof |
-| `--multi-agent` | - | false | 启用子 Agent 工具和多 Agent 工作流 |
-| `--delegate` | - | false | 启用阻塞式单子 Agent 委托 |
+| `--subagent` | - | false | 启用子 Agent 工具和多 Agent 工作流 |
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 启用浏览器自动化 |
@@ -829,7 +827,7 @@ MothX 在初始化时声明以下 ACP 能力：
 - **提示能力**: 文本、`resource_link`、图像、音频以及嵌入资源/上下文内容；Runtime 会把它们统一归一化到共享输入契约
 - **会话能力**: 支持加载、列出、恢复、分叉、关闭、删除会话以及 additional directories
 - **MCP 能力**: 支持 stdio / http / sse 传输
-- **多 Agent 工作流**: 使用 `--multi-agent` 启动 ACP 服务器后可用；Delegate 模式使用 `--delegate`，workflow 使用 `--workflows`
+- **多 Agent 工作流**: 使用 `--subagent` 启动 ACP 服务器后可用；workflow 使用 `--workflows`
 - **MothX 扩展**: 通过 `initialize._meta["mothx.dev"].features` 声明；客户端必须按这些键 gate 可选方法、面板和投影
 
 ### 通知
@@ -1224,7 +1222,7 @@ User Input (TUI / HTTP / Messaging / A2A / ACP stdio)
 
 ### 3. 多 Agent 运行时
 
-多 Agent 模式通过 `--multi-agent` 显式启用。启用后，主 Agent 会获得
+多 Agent 模式通过 `--subagent` 显式启用。启用后，主 Agent 会获得
 `subagent_spawn`、`subagent_status`、`subagent_send`、`subagent_destroy`
 工具。子 Agent 拥有独立的 messages、context、session、registry 和 job
 manager 状态。
@@ -1633,11 +1631,13 @@ Source: https://mothx.net/zh/changelog.md
 
 ### 🔧 改进
 
+- **`make npm-publish-all` 只复用可证明属于当前发布的本地编译产物。** 发布不再无条件重新编译所有平台，也不会把旧二进制发出去：`build-all` 会把版本、git revision 与 dirty 状态写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的二进制更新时才复用。不同 commit、新打的 tag、构建后又修改源码或产物缺失都会触发完整重建。设置 `NPM_FORCE_BUILD=1` 可在发布前强制重新构建。
+
 - **`GoStreamingMarkdown` 升级至 v0.1.8**
   - print 模式、本地 TUI 与 Channels 远程 TUI 的流式 Markdown 渲染器从 `v0.0.6` 升级到 `v0.1.8`。正文和表格单元格内的 `<br>`、`<br/>`、`<br />` 现在会换行（标签名不区分大小写），流式标签被拆到多个 chunk 时同样生效，多行表格单元格按行换行而不再溢出。缩进的表格示例仍按代码原样显示，同段落中的 `\(...\)` 公式可跨行，公式内的 `\$` 会保留，全角中文标点旁的强调只作用于被标记文字、标点留在强调之外，结束代码围栏可以比开始围栏更长，强调中转义的星号按字面显示，列表续行中的多行公式保持整体，流式输出中以 `|` 开头的行会暂存为候选表头待下一行确认，反斜杠后的中文字符原样保留，窄屏按字符换行而不再溢出。`gsm.NewStream`/`gsm.Render` 签名不变，`nil` 主题仍为默认深色主题。
 
-- **`vibe-browser` 升级至 v0.1.7**
-  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。Browser 工具转发新的 `locators` 快照选项，所有 selector 字段都接受新的目标形式，内置 `vibe-browser` Skill 同步记录上游的引用/定位器工作流。
+- **`vibe-browser` 升级至 v0.1.8**
+  - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。同时新增 selector/text/URL 等待的可配置超时、按被导航 frame 生命周期事件判定的 `waitUntil` 导航等待（不再被其他页面 load 事件提前唤醒）、直接连接 DevTools page WebSocket 端点，以及新版 Chromium 所需的 `PUT /json/new` 建标签方式。Browser 工具转发 `locators` 快照选项，并为 `wait_for_selector`、`wait_for_text`、`wait_for_url` 转发可选 `timeout`（毫秒，默认 30 秒）；所有 selector 字段接受 v0.1.7 的目标形式，内置 `vibe-browser` Skill 与工具文档同步记录两项能力。
 
 ### 🐛 缺陷修复
 
@@ -5991,8 +5991,7 @@ mothx [flags] [message...]
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
 | `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | `off` | 思考级别 (off, minimal, low, medium, high, xhigh, max) |
-| `--multi-agent` | - | `false` | 启用多 Agent 工具和命令 |
-| `--delegate` | - | `false` | 启用 Delegate 模式（阻塞式单子 Agent 工具） |
+| `--subagent` | - | `false` | 启用多 Agent 工具和命令 |
 | `--workflows` | - | `false` | 启用 JavaScript workflow 工具和 `/workflows` 命令 |
 | `--artifact` | - | `false` | 为当前 TUI/CLI 进程启用生成制品发布 |
 | `--expert` | - | - | 为当前会话绑定主角包；替换已绑定主角会创建会话分叉 |
@@ -6059,8 +6058,7 @@ mothx acp [flags]
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
 | `--debug` | - | false | 调试日志和本地 pprof |
-| `--multi-agent` | - | false | 为 ACP 会话启用多 Agent 工具 |
-| `--delegate` | - | false | 为 ACP 会话启用 Delegate 模式 |
+| `--subagent` | - | false | 为 ACP 会话启用多 Agent 工具 |
 | `--workflows` | - | false | 为 ACP 会话启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为本次 ACP 运行启用已配置的本地 Web 搜索工具 |
 | `--browser` | - | false | 为 ACP 会话启用浏览器自动化 |
@@ -6111,8 +6109,7 @@ mothx serve [flags]
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
 | `--sandbox` | - | false | 启用沙箱 (bwrap) |
-| `--multi-agent` | - | false | 启用多 Agent 工具 |
-| `--delegate` | - | false | 启用 Delegate 模式 |
+| `--subagent` | - | false | 启用多 Agent 工具 |
 | `--workflows` | - | false | 启用 JavaScript workflow 工具 |
 | `--web-search` | - | false | 为 Serve 会话启用配置的本地 Web 搜索 |
 | `--browser` | - | false | 为 Serve 会话启用浏览器自动化 |
@@ -6409,10 +6406,10 @@ mothx -M yolo
 
 ```bash
 # 启用子 Agent 工具和多 Agent 命令
-mothx --multi-agent
+mothx --subagent
 
 # ACP 会话也可以启用
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 启用后，MothX 会注册 `subagent_*` 工具，并支持后台委托调查等多 Agent 工作流。Cron 命令入口也依赖多 Agent 模式。
@@ -6426,22 +6423,7 @@ mothx --expert software-company
 
 `--expert <bundle-id>` 会通过共享 Runtime 解析本地主角包。团队型主角会为该会话启用声明的成员调度能力；单人主角只改变 lead 身份。TUI 中使用 `/expert list|show <id>|bind <id>|unbind|switch <id>`。替换已绑定主角会创建会话分叉，而不会改写源会话。完整行为见[主角团](expert-teams.md)。
 
-### Delegate 模式
-
-```bash
-# 启用阻塞式单子 Agent 委托
-mothx --delegate
-
-# ACP 会话也可以启用
-mothx acp --delegate
-
-# Serve 也可以启用
-mothx serve --delegate
-```
-
-Delegate 模式会注册 `delegate_subagent` 工具，用于同步阻塞式子 Agent 委托。与可并行异步运行子 Agent 的多 Agent 模式不同，Delegate 模式同一时间只运行一个子 Agent，并等待其完成。适合父 Agent 只需要摘要结果的边界清晰调查任务。
-
-可在 TUI 或 Serve 中通过 `/delegate [on|off|status]` 运行时切换。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A Master 模式
 
@@ -6572,7 +6554,6 @@ mothx acp --sandbox --mode agent
 | `/env [list\|set KEY VALUE\|unset KEY\|clear]` | 查看或修改当前进程的环境变量 |
 | `/esm [objective\|edit\|pause\|resume\|clear\|guide]` | 管理 ESM 目标与进度面板 |
 | `/compact` | 触发上下文压缩 |
-| `/delegate [on\|off\|status]` | 切换或查看 Delegate 模式 |
 | `/browser [on\|off\|status]` | 切换或查看浏览器工具 |
 | `/statusline [status\|on\|off\|command\|refresh] ...` | 配置外部状态行 |
 | `/btw <问题>` | 不中断主任务提问旁路问题 |
@@ -6581,6 +6562,8 @@ mothx acp --sandbox --mode agent
 | `/reload` | 以新 session 重启（TUI） |
 | `/alloweditpath [add <glob>\|remove <glob>\|clear]` | 管理可编辑路径白名单 |
 | `/allowautoedit [on\|off] [global]` | 切换 Agent 模式全自动编辑 |
+| `/agent subagent [on\|off\|status]` | TUI 子 Agent 模式，省略参数时开启。 |
+| `/subagent [on\|off\|status]` | Serve 子 Agent 模式，省略参数时查看状态。 |
 | `/agent list\|switch <id>\|destroy <id>` | 在多 Agent 模式下列出、切换或销毁子 Agent |
 
 ### 会话与编排
@@ -8725,6 +8708,8 @@ make npm-publish-pre
 
 发布脚本会自动重试 registry 校验超时和 `npm publish` 的网络错误；可通过 `NPM_PUBLISH_RETRIES`、`NPM_PUBLISH_RETRY_DELAY_MS`（发布重试）以及 `NPM_REGISTRY_RETRIES`、`NPM_REGISTRY_TIMEOUT_MS`（registry 校验）调整。
 
+`make npm-publish-all` 仅在本地编译产物可证明属于当前发布时才会复用：`build-all` 会把版本、git revision 与 dirty 状态写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的产物更新时才复用。陈旧产物（不同 commit、新打的 tag，或构建后又修改了源码）会触发完整重建，因此不会把旧二进制发布出去。设置 `NPM_FORCE_BUILD=1` 可无条件强制重新构建。
+
 用户可以通过 npm 安装:
 
 ```bash
@@ -8838,7 +8823,7 @@ WebUI 主角面板和 Desktop 的 **Expert** 会话选项遵循相同规则：�
 
 ## 团队行为
 
-团队型主角包会自动启用会话的多 Agent 能力，无需只为使用团队再额外添加 `--multi-agent`。lead 会获得团队名册，并可以按成员 ID 派发：
+团队型主角包会自动启用会话的多 Agent 能力，无需只为使用团队再额外添加 `--subagent`。lead 会获得团队名册，并可以按成员 ID 派发：
 
 ```text
 subagent_spawn(member: "software-engineer", task: "实现这个聚焦修复，并运行相关测试。")
@@ -8851,7 +8836,7 @@ subagent_wait(timeout_ms: 30000)
 
 成员生命周期卡片来自 canonical child event 的投影。成员完成只更新自己的状态，并在活跃 lead 的 agent-loop 边界投递；它不会自行启动新的 lead run。
 
-成员需要决策时向 lead 提问，而不是向用户提问：问题会进入会话邮箱（以 `[MEMBER_QUESTION]` steering 消息，或 `subagent_wait` 中 `status: question` 的待处理条目投递），由 lead 用 `subagent_answer(handle: "<成员>", question_id: "…", answer: "…")` 回答；用户只看到该提问在 lead 事件流上的投影。阻塞式 `delegate_subagent` 子 Agent 不会提问，因为它的调用方正停在工具调用里，无人能作答。
+成员需要决策时向 lead 提问，而不是向用户提问：问题会进入会话邮箱（以 `[MEMBER_QUESTION]` steering 消息，或 `subagent_wait` 中 `status: question` 的待处理条目投递），由 lead 用 `subagent_answer(handle: "<成员>", question_id: "…", answer: "…")` 回答；用户只看到该提问在 lead 事件流上的投影。
 
 该邮箱通路在所有能派生成员的会话中都可用，不限于团队会话。绑定团队，以及任何交互式来源（TUI、Web UI、ACP），都会在收尾轮为仍在运行的成员保持 run 打开，以便在同一次 run 内处理成员的完成或提问；无头与异步来源（CLI、cron、消息渠道）则在下一个迭代或下一次 run 投递成员通知。
 
@@ -9894,7 +9879,7 @@ MothX 支持 Agent Client Protocol (ACP)，可集成到：
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -9965,7 +9950,7 @@ mothx serve
 
 ```bash
 # 启用多 Agent 模式
-mothx --multi-agent
+mothx --subagent
 
 # 子 Agent 工具
 subagent_spawn    # 创建子 Agent
@@ -9974,19 +9959,7 @@ subagent_send     # 发送消息给子 Agent
 subagent_destroy  # 销毁子 Agent
 ```
 
-### Delegate 模式
-
-```bash
-# 启用一个阻塞式委托子 Agent
-mothx --delegate
-
-# 在 TUI 或 Serve 会话中切换
-/delegate on
-/delegate status
-/delegate off
-```
-
-`--delegate` 会注册 `delegate_subagent`，这是一次只运行一个边界清晰调查任务的同步工具。适合主 Agent 只需要最终摘要结果的多步探索任务。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A 协议
 
@@ -10364,10 +10337,10 @@ mothx --provider deepseek-openai --model deepseek-v4-pro
 
 ```bash
 # 启用子 Agent 工具和多 Agent 命令
-mothx --multi-agent
+mothx --subagent
 
 # ACP 会话也可以启用
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 多 Agent 模式会注册 `subagent_*` 工具，用于委托边界清晰的任务。TUI 多 Agent 工作流中也提供 cron 命令入口。
@@ -10383,19 +10356,7 @@ mothx --expert software-company
 
 TUI 中可使用 `/expert list`、`/expert show <id>`、`/expert bind <id>`、`/expert unbind` 与 `/expert switch <id>`。在两个主角之间切换会创建会话分叉，原会话的身份与历史保持不变。团队型主角会自动启用成员调度能力。生命周期、ESM 和本地主角包说明见[主角团](expert-teams.md)。
 
-### Delegate 模式
-
-```bash
-# 启用阻塞式单子 Agent 委托
-mothx --delegate
-
-# 在 TUI 中运行时切换
-/delegate on
-/delegate status
-/delegate off
-```
-
-Delegate 模式会注册 `delegate_subagent`，这是一个一次只处理一个边界清晰子任务的同步工具。适合多步调查或聚焦验证场景，主 Agent 只需接收摘要结果。
+在 TUI 输入 `/agent subagent` 开启子 Agent。用 `subagent_spawn` 派发任务，父 Agent 需要结果时用 `subagent_wait` 等待对应句柄。
 
 ### A2A Master 模式
 
@@ -10521,7 +10482,7 @@ MothX 可以通过 Agent Client Protocol (ACP) 集成到你的 IDE：
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"]
+      "args": ["acp", "--mode", "agent", "--subagent"]
     }
   }
 }
@@ -10551,7 +10512,6 @@ mothx doctor
 - 阅读 [配置详解](configuration.md) 自定义设置
 - 查看 [工具参考](tools.md) 了解可用工具
 - 尝试 [多 Agent 模式](cli-reference.md#多-agent-模式) 进行委托调查和 cron 命令入口
-- 尝试 [Delegate 模式](cli-reference.md#delegate-模式) 进行阻塞式单子 Agent 调查任务
 - 了解 [安全模型](security.md) 保护你的系统
 - 探索 [技能系统](skills.md) 创建可复用提示片段
 - 设置 [IDE 集成](acp.md) 在 VS Code 或 JetBrains 中使用
@@ -11365,12 +11325,12 @@ mothx -P "为 internal/cache 包生成 README.md，包括使用示例" --mode yo
 
 ## 场景 3：多 Agent 模式（复杂任务委托）
 
-通过 `--multi-agent` 启用子 Agent 工具，将复杂任务拆分并行执行。
+通过 `--subagent` 启用子 Agent 工具，将复杂任务拆分并行执行。
 
 ### 启动
 
 ```bash
-$ mothx --multi-agent
+$ mothx --subagent
 ```
 
 ### 场景：并行重构和测试
@@ -11448,7 +11408,7 @@ npm install -g mothx-installer
   "acp.agents": {
     "mothx": {
       "command": "mothx",
-      "args": ["acp", "--mode", "agent", "--multi-agent"],
+      "args": ["acp", "--mode", "agent", "--subagent"],
       "description": "MothX AI Assistant"
     }
   }
@@ -11480,7 +11440,7 @@ MothX:
 | 会话管理 | IDE 自动管理会话的创建、加载、继续 |
 | 权限请求 | 高风险操作时 IDE 弹窗确认 |
 | MCP 集成 | IDE 可传入 MCP 服务器配置 |
-| 多 Agent | 通过 `--multi-agent` 启用子 Agent 工具 |
+| 多 Agent | 通过 `--subagent` 启用子 Agent 工具 |
 
 ---
 
@@ -11787,7 +11747,7 @@ mothx serve cron add "security-scan" \
 | 只读分析 | `mothx --mode plan` |
 | 完全访问 | `mothx --mode yolo` |
 | 非交互 | `mothx -P "..."` |
-| 多 Agent | `mothx --multi-agent` |
+| 多 Agent | `mothx --subagent` |
 | A2A 服务器 | `mothx a2a start` |
 | A2A Master | `mothx --enable-a2a-master` |
 | HTTP API | `mothx serve` |
@@ -12089,7 +12049,6 @@ func truncate(s string, n int) string {
 | `WithSessionDir(dir)` | `~/.mothx/sessions` | 会话持久化目录 |
 | `WithCompaction(enabled, reserve)` | `true, 16384` | 上下文压缩设置 |
 | `WithMultiAgent(bool)` | `false` | 启用子 Agent 工具 |
-| `WithDelegateMode(bool)` | `false` | 启用阻塞式单子 Agent 委托 |
 | `WithExternalTools(tools...)` | 无 | 注册宿主提供的自定义工具 |
 | `WithoutBuiltinTools()` | false | 禁用全部内置编码工具（通常与 `WithExternalTools` 配合） |
 | `WithApprovalHandler(fn)` | nil | 自定义工具审批回调 |
@@ -12155,7 +12114,7 @@ EventAgentEnd
 
 ## 子 Agent 模式
 
-子 Agent 模式允许主 Agent 将有明确边界的独立子任务委派给并行运行的子 Agent。通过 CLI（`--multi-agent`）或 SDK（`WithMultiAgent(true)`）启用。
+子 Agent 模式允许主 Agent 将有明确边界的独立子任务委派给并行运行的子 Agent。通过 CLI（`--subagent`）或 SDK（`WithMultiAgent(true)`）启用。
 
 ### 架构概览
 
@@ -12420,7 +12379,6 @@ agent/                          # 公共包（导入这个）
 internal/agent/                 # 内部实现
   ├── agent.go                  # 核心 Agent 循环
   ├── factory.go                # AgentFactory（创建具有独立注册表的 Agent）
-  │   └── init() { SetBuilderFunc(buildFromPublicBuilder) }
   ├── bridge.go                 # 类型转换器（公共 ↔ 内部）
   │   ├── ProviderAdapter       # 包装公共 Provider → 内部
   │   └── AgentAdapter          # 包装内部 Agent → 公共
@@ -12432,7 +12390,7 @@ internal/agent/                 # 内部实现
 
 `internal/agent/bridge.go` 中的桥接层自动完成公共和内部类型的转换：
 
-- `agent.Builder.Build()` → 调用 `buildFromPublicBuilder()` → 创建内部 `Agent` → 包装为 `AgentAdapter` → 返回 `agent.Agent`
+- `agent.Builder.Build()` → 调用 `agentruntime.BuildPublicAgent()` → 创建内部 `Agent` → 包装为 `AgentAdapter` → 返回 `agent.Agent`
 - 公共 `Provider` → `ProviderAdapter` → 内部 `provider.Provider`
 - 内部 `Event` → `EventToPublic()` → 公共 `agent.Event`
 - 内部 `Message` → `MessageToPublic()` → 公共 `agent.Message`（及反向）
@@ -13677,7 +13635,7 @@ MothX 已有内部 cron 基础设施（`internal/cron` 包）和 TUI 命令入�
 
 ### `/cron` TUI 命令
 
-需要多 Agent 模式（`--multi-agent` 或 Ctrl+P 切换）：
+需要多 Agent 模式（`--subagent` 或 Ctrl+P 切换）：
 
 ```
 > /cron add <描述>             — 添加定时任务
@@ -14139,7 +14097,6 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | [`subagent_wait`](#subagent_---子-agent-委托) | 多 Agent | 关键路径被阻塞时等待成员活动 | 有界等待（2.5s-120s） | 仅多 Agent 模式 |
 | [`subagent_answer`](#subagent_---子-agent-委托) | 多 Agent | 回答成员的阻塞提问，让其继续执行 | 提问作用域 | 仅多 Agent 模式 |
 | [`subagent_destroy`](#subagent_---子-agent-委托) | 多 Agent | 销毁子 Agent 释放其上下文资源 | 销毁释放 | 仅多 Agent 模式 |
-| [`delegate_subagent`](#delegate_subagent---阻塞式单子-agent-委托) | 委托模式 | 同步执行一个子 Agent 任务 | 子 Agent 级权限限制 | 仅 Delegate 模式 |
 | [`workflow_run`](#workflow_run---动态-javascript-workflow) | Workflow | 执行 JavaScript workflow 并编排 worker agent | 子 Agent 级权限限制 | 仅 Workflow 模式 |
 | [`workflow_lint`](#workflow_lint---workflow-校验) | Workflow | 在不运行 worker 的情况下校验 workflow JavaScript | 只读 | 仅 Workflow 模式 |
 | [`workflow_status`](#workflow_status---workflow-运行状态) | Workflow | 查询 workflow 运行记录与结果 | 只读 | 仅 Workflow 模式 |
@@ -14463,6 +14420,7 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | `url` | string | - | `open` / `navigate` 的目标 URL。 |
 | `selector` | string | - | 对应动作的元素目标：`snapshot` 返回的引用（`@3`）、普通 CSS（取第一个匹配）、严格 `loc=css:...`、`xpath=...`、`loc=href:...`，或 `loc=role:button[name="Save"]`。 |
 | `snapshot` 选项 | bool / integer | - | `interactive`、`compact`、`depth`、`urls` 与 `locators` 控制无障碍快照；`locators` 会在带引用的行后追加稳定的角色/名称定位器。 |
+| `timeout` | integer | - | `wait_for_selector`、`wait_for_text` 与 `wait_for_url` 的等待超时（毫秒）；`0` 使用默认 30 秒。 |
 | `value` / `text` / `key` | string | - | 对应动作的输入值、目标文本或按键。 |
 | `outputPath` | string | - | `screenshot` 输出的项目相对路径。 |
 | `format` / `quality` | string / integer | - | 截图编码（`png`、`jpeg`、`webp`）与质量。 |
@@ -14618,7 +14576,7 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 
 ### subagent_* - 子 Agent 委托
 
-当 MothX 启用多 Agent 运行模式（使用 `--multi-agent` 参数启动）时，主 Agent 可以动态派生出完全隔离的子 Agent 来并行承担不同的开发或审查工作。子 Agent 拥有完全独立的消息上下行、临时环境、独立日志和 Session。
+当 MothX 启用多 Agent 运行模式（使用 `--subagent` 参数启动）时，主 Agent 可以动态派生出完全隔离的子 Agent 来并行承担不同的开发或审查工作。子 Agent 拥有完全独立的消息上下行、临时环境、独立日志和 Session。
 
 在所有能派生成员的会话中，成员的提问与完成通知都会通过会话邮箱（以 steering 消息）投递给活跃的 lead；只有绑定了主角团（team）的会话才会在收尾轮为仍在运行的成员保持 run 打开，其他会话正常结束本轮，并在下一个迭代或下一次 run 时看到该通知。
 
@@ -14671,46 +14629,6 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 
 ---
 
-### delegate_subagent - 阻塞式单子 Agent 委托
-
-当 MothX 以 Delegate 模式启动（`--delegate`）或在运行时通过 `/delegate on` 启用后，主 Agent 可获得一个同步阻塞的 `delegate_subagent` 工具。适合那些需要多步探索但父 Agent 仅需最终摘要结果的边界清晰子任务。
-
-与 `subagent_*` 多 Agent 工具不同，`delegate_subagent` 是同步执行的：父 Agent 等待子 Agent 完成后才收到 JSON 格式的结果。同一时间只能运行一个 delegate。
-
-| 参数名 | 类型 | 必填 | 默认值 | 描述 |
-|--------|------|------|--------|------|
-| `task` | string | ✓ | - | 具体且边界明确的任务描述，需包含目标、相关路径/上下文、预期输出格式和停止条件。 |
-| `mode` | string | - | 父模式，然后 `yolo` | 子 Agent 执行模式：`plan`、`agent` 或 `yolo`。 |
-| `work_dir` | string | - | 当前工作目录 | 子 Agent 的工作目录。 |
-| `tools` | array of strings | - | 除嵌套子 Agent/delegate 外的所有工具 | 可选的工具白名单，例如 `["read", "grep", "find"]`。 |
-| `max_iterations` | integer | - | `100` | 最大工具调用迭代次数。 |
-| `system_prompt_extra` | string | - | - | 传给子 Agent 的额外上下文或约束。 |
-
-请求示例：
-```json
-{
-  "task": "查找 internal/serve/openaiapi/ 下导入 net/http 但未调用 http.Error 的 Go 文件，返回文件路径和行号。",
-  "mode": "plan",
-  "tools": ["grep", "read", "find"],
-  "max_iterations": 20
-}
-```
-
-返回结果结构：
-```json
-{
-  "status": "done",
-  "result": "...摘要结果...",
-  "duration": "1.234s",
-  "tool_calls": 7,
-  "tool_breakdown": {"grep": 4, "read": 3}
-}
-```
-
-Delegate 模式适用于大范围代码搜索、多步调查、聚焦实现或验证任务。不适用于单步操作、需要向用户澄清的任务或强依赖完整会话历史的有状态工作。
-
----
-
 ### workflow_lint - Workflow 校验
 
 在不运行 worker agent 的情况下校验 workflow 脚本，检查 JavaScript 语法、`workflow`/`phase`/`agent` 结构、agent 选项拼写、必填 prompt，以及 `result`/`resultKey`/`resultLatest`/`results` 引用。对于非平凡的生成或修改后的 workflow，应先运行它再调用 `workflow_run`。
@@ -14723,7 +14641,7 @@ Delegate 模式适用于大范围代码搜索、多步调查、聚焦实现或�
 
 ### workflow_run - 动态 JavaScript Workflow
 
-当 MothX 使用 Workflow 模式启动（`--workflows`）后，主 Agent 可以运行一段普通 JavaScript workflow 脚本，将任务拆成多个 phase，并在 phase 内调度 worker agent。Workflow 模式与 `--multi-agent` 独立：启用 workflow 只暴露 `workflow_*` 工具，不会暴露 `subagent_*` 工具。
+当 MothX 使用 Workflow 模式启动（`--workflows`）后，主 Agent 可以运行一段普通 JavaScript workflow 脚本，将任务拆成多个 phase，并在 phase 内调度 worker agent。Workflow 模式与 `--subagent` 独立：启用 workflow 只暴露 `workflow_*` 工具，不会暴露 `subagent_*` 工具。
 
 Workflow 脚本必须使用受支持的 JavaScript DSL。不要用 JSON DSL 描述 workflow 结构。
 
@@ -15080,7 +14998,7 @@ mothx serve
 
 ```text
 # 启用多 Agent 模式
-mothx --multi-agent
+mothx --subagent
 
 # 主 Agent 分解任务
 > "把这个大任务分解成 5 个子任务，每个子任务分配给一个子 Agent"

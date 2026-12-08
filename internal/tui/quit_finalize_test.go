@@ -26,7 +26,7 @@ func newAbortTestApp(t *testing.T) (*App, *session.Manager, string, string) {
 		t.Fatalf("init session: %v", err)
 	}
 	sessionID := sess.GetHeader().ID
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, false, nil, nil, nil)
+	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), sess, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	return app, sess, sessionID, sessionDir
 }
 

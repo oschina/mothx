@@ -65,8 +65,7 @@ func registerServeFlags(fs *pflag.FlagSet, flags *cliFlags) {
 	fs.StringVarP(&flags.provider, "provider", "p", "", "Provider (openai, anthropic, or custom provider name)")
 	fs.StringVarP(&flags.model, "model", "m", "", "Model ID")
 	fs.BoolVar(&flags.sandbox, "sandbox", false, "Enable sandbox (bwrap) for secure execution")
-	fs.BoolVar(&flags.multiAgent, "multi-agent", false, "Enable multi-agent mode (sub-agent tools)")
-	fs.BoolVar(&flags.delegate, "delegate", false, "Enable delegation mode (blocking single sub-agent tool)")
+	fs.BoolVar(&flags.multiAgent, "subagent", false, "Enable subagent tools")
 	fs.BoolVar(&flags.workflows, "workflows", false, "Enable workflow mode (JavaScript workflow tools)")
 	fs.BoolVar(&flags.webSearch, "web-search", false, "Enable configured local web search tools for serve sessions")
 	fs.BoolVar(&flags.browser, "browser", false, "Enable browser automation tool")
@@ -88,7 +87,6 @@ func (f *cliFlags) serveOptions() serve.RunOptions {
 		Unsafe:     f.serveUnsafe,
 		Sandbox:    f.sandbox,
 		MultiAgent: f.multiAgent,
-		Delegate:   f.delegate,
 		Workflows:  f.workflows,
 		WebSearch:  f.webSearch,
 		Browser:    f.browser,

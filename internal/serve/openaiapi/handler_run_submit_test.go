@@ -1304,7 +1304,7 @@ func TestSubmitRunAppliesToolOptionsAndMode(t *testing.T) {
 	if !caps.WebSearch {
 		t.Fatal("webSearch should be enabled by the submitted local tool list")
 	}
-	if caps.Browser || caps.MultiAgent || caps.Workflows || caps.DelegateMode || caps.A2AMaster {
+	if caps.Browser || caps.MultiAgent || caps.Workflows || caps.A2AMaster {
 		t.Fatalf("unlisted capabilities must be disabled: %#v", caps)
 	}
 

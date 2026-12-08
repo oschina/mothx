@@ -89,7 +89,6 @@ type cliFlags struct {
 	debug             bool
 	expert            string
 	multiAgent        bool
-	delegate          bool
 	workflows         bool
 	cron              bool
 	webSearch         bool
@@ -233,8 +232,7 @@ func registerSharedExecutionFlags(fs *pflag.FlagSet, flags *cliFlags, webSearchU
 	fs.BoolVar(&flags.sandbox, "sandbox", false, "Enable sandbox (bwrap) for secure execution")
 	fs.BoolVar(&flags.verbose, "verbose", false, "Verbose output")
 	fs.BoolVar(&flags.debug, "debug", false, "Enable debug logging")
-	fs.BoolVar(&flags.multiAgent, "multi-agent", false, "Enable multi-agent mode (sub-agent tools)")
-	fs.BoolVar(&flags.delegate, "delegate", false, "Enable delegation mode (blocking single sub-agent tool)")
+	fs.BoolVar(&flags.multiAgent, "subagent", false, "Enable subagent tools")
 	fs.BoolVar(&flags.workflows, "workflows", false, "Enable workflow mode (JavaScript workflow tools)")
 	fs.BoolVar(&flags.webSearch, "web-search", false, webSearchUsage)
 	fs.BoolVar(&flags.browser, "browser", false, "Enable browser automation tool")
@@ -257,7 +255,6 @@ func (f *cliFlags) runOptions() runOptions {
 		debug:           f.debug,
 		expert:          f.expert,
 		multiAgent:      f.multiAgent,
-		delegate:        f.delegate,
 		workflows:       f.workflows,
 		cron:            f.cron,
 		webSearch:       f.webSearch,
@@ -278,7 +275,6 @@ func (f *cliFlags) acpOptions() acp.RunOptions {
 		Verbose:    f.verbose,
 		Debug:      f.debug,
 		MultiAgent: f.multiAgent,
-		Delegate:   f.delegate,
 		Workflows:  f.workflows,
 		WebSearch:  f.webSearch,
 		Browser:    f.browser,
@@ -327,7 +323,6 @@ type runOptions struct {
 	debug           bool
 	expert          string
 	multiAgent      bool
-	delegate        bool
 	workflows       bool
 	cron            bool
 	webSearch       bool
@@ -431,7 +426,7 @@ func run(args []string, opts runOptions) error {
 		if notice := databaseIntegrityFailuresNotice(session.TakeDatabaseIntegrityFailures()); notice != "" {
 			fmt.Fprintln(os.Stderr, notice)
 		}
-		return runPrint(args, p, selection.name, model, selection.mode, provider.ThinkingLevel(selection.thinkingLevel), settings, registry, sessionSetup.manager, extraContext, ruleContent, opts.multiAgent, opts.delegate, opts.workflows, opts.json, runtime.agentManager, sharedRuntime)
+		return runPrint(args, p, selection.name, model, selection.mode, provider.ThinkingLevel(selection.thinkingLevel), settings, registry, sessionSetup.manager, extraContext, ruleContent, opts.multiAgent, opts.workflows, opts.json, runtime.agentManager, sharedRuntime)
 	}
 
 	return runInteractive(runInteractiveConfig{
@@ -804,7 +799,7 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 	// no group is exposed because runPrint and the optional cron scheduler use it.
 	manager, err := sharedRuntime.ReconcileManagerBackedTools(agentruntime.ManagerBackedToolsOptions{
 		Registry:       registry,
-		Policy:         agentruntime.ToolGroupPolicy{MultiAgent: opts.multiAgent, Delegate: opts.delegate, Workflows: opts.workflows},
+		Policy:         agentruntime.ToolGroupPolicy{MultiAgent: opts.multiAgent, Workflows: opts.workflows},
 		Manager:        agentMgr,
 		RequireManager: true,
 		Build:          buildManager,
@@ -838,8 +833,8 @@ func newCLIAgentManager(sharedRuntime *agentruntime.SessionRuntime, p provider.P
 	return agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
 		Runtime: sharedRuntime, Provider: p, Model: model, Settings: settings,
 		ProviderName: providerName, Allow: allow, MultiAgentEnabled: true,
-		DelegateEnabled: opts.delegate, WorkflowsEnabled: opts.workflows,
-		Worktree: worktreeManager(settings, ""), WorktreePerChild: settings.WorktreePerChildSubagents(),
+		WorkflowsEnabled: opts.workflows,
+		Worktree:         worktreeManager(settings, ""), WorktreePerChild: settings.WorktreePerChildSubagents(),
 	})
 }
 
@@ -848,10 +843,7 @@ func logRuntimeModes(opts runOptions) {
 		return
 	}
 	if opts.multiAgent {
-		fmt.Fprintf(os.Stderr, "Multi-agent mode enabled\n")
-	}
-	if opts.delegate {
-		fmt.Fprintf(os.Stderr, "Delegate mode enabled\n")
+		fmt.Fprintf(os.Stderr, "Subagent mode enabled\n")
 	}
 	if opts.workflows {
 		fmt.Fprintf(os.Stderr, "Workflow mode enabled\n")
@@ -897,7 +889,6 @@ func runInteractive(cfg runInteractiveConfig) error {
 		cfg.skillsManager,
 		cfg.mode,
 		cfg.opts.multiAgent,
-		cfg.opts.delegate,
 		cfg.opts.workflows,
 		cfg.runtime.agentManager,
 		cfg.runtime.cronStore,

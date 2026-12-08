@@ -2,13 +2,11 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tools"
 )
@@ -122,38 +120,6 @@ func TestMemberFollowUpsWaitsForRunningChildren(t *testing.T) {
 	case <-cancelled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("member follow-ups ignored context cancellation")
-	}
-}
-
-// TestDelegateSubAgentExcludesQuestionTool guards the blocking-delegate
-// contract: the caller is parked inside the delegate tool call, so a child
-// question could never be answered.
-func TestDelegateSubAgentExcludesQuestionTool(t *testing.T) {
-	_, mgr := newTestFactoryAndManager(t)
-	mgr.Create(AgentOptions{ID: "main"})
-
-	result, err := NewDelegateSubAgentTool(mgr).Execute(ContextWithAgentID(context.Background(), "main"), map[string]any{"task": "summarize"})
-	if err != nil {
-		t.Fatalf("delegate: %v", err)
-	}
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(result.Text), &parsed); err != nil {
-		t.Fatalf("parse delegate result: %v", err)
-	}
-	handle, _ := parsed["handle"].(string)
-	if handle == "" {
-		t.Fatal("delegate result is missing the handle")
-	}
-	child, ok := mgr.Get(agentpkg.AgentID(handle))
-	if !ok {
-		t.Fatal("delegated child is no longer inspectable")
-	}
-	adapter, ok := child.(*AgentAdapter)
-	if !ok || adapter.inner == nil {
-		t.Fatalf("unexpected delegated child type %T", child)
-	}
-	if _, ok := adapter.inner.registry.Get("question"); ok {
-		t.Fatal("delegate child must not expose the question tool")
 	}
 }
 

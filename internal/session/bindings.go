@@ -227,7 +227,7 @@ func (m *Manager) SetSessionBinding(channelType, channelID string) error {
 // SetExpertBinding updates the session's expert binding (empty string
 // unbinds). It patches the in-memory header and persists the sessions row so
 // reloads restore the identity; callers rebuild the Agent afterwards (same
-// lifecycle as capability toggles such as /delegate).
+// lifecycle as capability toggles such as /agent subagent).
 func (m *Manager) SetExpertBinding(expertID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

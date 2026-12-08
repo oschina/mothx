@@ -16,8 +16,7 @@ mothx [flags] [message...]
 | `--model` | `-m` | Default from config file | Model ID |
 | `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
-| `--multi-agent` | - | `false` | Enable multi-agent tools and commands |
-| `--delegate` | - | `false` | Enable delegation mode (blocking single sub-agent tool) |
+| `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
 | `--artifact` | - | `false` | Enable generated artifact publishing for this TUI/CLI process |
 | `--expert` | - | - | Bind an expert bundle to this session; switching an existing expert forks the session |
@@ -84,8 +83,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
 | `--debug` | - | false | Debug logging and local pprof |
-| `--multi-agent` | - | false | Enable multi-agent tools for ACP sessions |
-| `--delegate` | - | false | Enable delegation mode for ACP sessions |
+| `--subagent` | - | false | Enable multi-agent tools for ACP sessions |
 | `--workflows` | - | false | Enable JavaScript workflow tools for ACP sessions |
 | `--web-search` | - | false | Enable configured local web search tools for this ACP run |
 | `--browser` | - | false | Enable browser automation for ACP sessions |
@@ -136,8 +134,7 @@ mothx serve [flags]
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
 | `--sandbox` | - | false | Enable sandbox (bwrap) |
-| `--multi-agent` | - | false | Enable multi-agent tools |
-| `--delegate` | - | false | Enable delegation mode |
+| `--subagent` | - | false | Enable multi-agent tools |
 | `--workflows` | - | false | Enable JavaScript workflow tools |
 | `--web-search` | - | false | Enable configured local web search for Serve sessions |
 | `--browser` | - | false | Enable browser automation for Serve sessions |
@@ -451,10 +448,10 @@ mothx -M yolo
 
 ```bash
 # Enable sub-agent tools and multi-agent commands
-mothx --multi-agent
+mothx --subagent
 
 # ACP sessions can also opt in
-mothx acp --multi-agent
+mothx acp --subagent
 ```
 
 When enabled, MothX registers the `subagent_*` tools and exposes multi-agent workflows such as delegated background investigation. Cron command entry points also depend on multi-agent mode.
@@ -473,22 +470,7 @@ that session; a single expert changes only the lead identity. In TUI, use
 expert uses a session fork rather than rewriting the source session. See
 [Expert Teams](expert-teams.md) for the complete behavior.
 
-### Delegate Mode
-
-```bash
-# Enable blocking single sub-agent delegation
-mothx --delegate
-
-# ACP sessions can also opt in
-mothx acp --delegate
-
-# Serve can opt in
-mothx serve --delegate
-```
-
-Delegate mode registers the `delegate_subagent` tool for synchronous, blocking sub-agent delegation. Unlike multi-agent (which runs async sub-agents in parallel), delegate mode runs one sub-agent at a time and waits for completion. Use it for bounded investigation tasks where the parent only needs a summarized result.
-
-You can toggle delegation at runtime via `/delegate [on|off|status]` in TUI or serve slash commands.
+In the TUI, `/agent subagent` enables child agents. Dispatch with `subagent_spawn` and use `subagent_wait` with its handle when the parent needs the result.
 
 ### Thinking Levels
 
@@ -573,7 +555,6 @@ Commands available during interactive sessions:
 | `/env [list\|set KEY VALUE\|unset KEY\|clear]` | Inspect or edit environment variables for the process |
 | `/esm [objective\|edit\|pause\|resume\|clear\|guide]` | Manage the ESM objective and progress panel |
 | `/compact` | Trigger context compaction |
-| `/delegate [on\|off\|status]` | Toggle or show delegate mode |
 | `/browser [on\|off\|status]` | Toggle or show the browser tool |
 | `/statusline [status\|on\|off\|command\|refresh] ...` | Configure the external status line |
 | `/btw <question>` | Ask a side question without interrupting the main task |
@@ -582,6 +563,8 @@ Commands available during interactive sessions:
 | `/reload` | Restart with a fresh session (TUI) |
 | `/alloweditpath [add <glob>\|remove <glob>\|clear]` | Manage the auto-edit path whitelist |
 | `/allowautoedit [on\|off] [global]` | Toggle full auto-edit in agent mode |
+| `/agent subagent [on\|off\|status]` | TUI subagent mode. Defaults to `on`. |
+| `/subagent [on\|off\|status]` | Serve subagent mode. Defaults to `status`. |
 | `/agent list\|switch <id>\|destroy <id>` | List, switch, or destroy sub-agents in multi-agent mode |
 
 ### Session & Orchestration

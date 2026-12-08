@@ -28,7 +28,7 @@ func newSubmissionQueueTestApp(t *testing.T) (*App, string, string, chan tea.Msg
 	settings := config.DefaultSettings()
 	settings.SessionDir = sessionDir
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock"}}, nil)
-	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 	app.program = tea.NewProgram(app)
 	msgs := make(chan tea.Msg, 64)
@@ -191,7 +191,7 @@ func TestQueuedPromptsRunInOrderThroughCoordinator(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = sessionDir
 	settings.DefaultThinkingLevel = "off"
-	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, false, nil, nil, nil)
+	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
 	app.program = tea.NewProgram(app)
 	msgs := make(chan tea.Msg, 64)

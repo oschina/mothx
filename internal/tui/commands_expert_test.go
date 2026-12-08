@@ -41,12 +41,40 @@ func newExpertCommandApp(t *testing.T) *App {
 
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model", ContextWindow: 128000}}, nil)
 	app := NewApp(p, p.Models()[0], settings, manager, runtime.Registry, "", runtime.ExtraContext, runtime.RuleContent,
-		runtime.SkillsMgr, "yolo", false, false, nil, nil, nil)
+		runtime.SkillsMgr, "yolo", false, nil, nil, nil)
 	app.SetRuntime(runtime)
 	if err := app.refreshExpertAwareAgentManager(); err != nil {
 		t.Fatalf("assemble agent manager: %v", err)
 	}
 	return app
+}
+
+func TestAgentModeCommandsReconcileTools(t *testing.T) {
+	app := newExpertCommandApp(t)
+	for _, step := range []struct {
+		command  string
+		subagent bool
+	}{
+		{"/agent subagent status", false},
+		{"/agent delegate", false},
+		{"/delegate on", false},
+		{"/agent subagent on", true},
+		{"/agent subagent off", false},
+		{"/agent subagent", true},
+	} {
+		app.handleCommand(step.command)
+		_, delegate := app.registry.Get("delegate_subagent")
+		_, spawn := app.registry.Get("subagent_spawn")
+		_, wait := app.registry.Get("subagent_wait")
+		if delegate || spawn != step.subagent || wait != step.subagent {
+			t.Fatalf("%s: delegate=%v spawn=%v wait=%v", step.command, delegate, spawn, wait)
+		}
+	}
+	app.isThinking = true
+	app.handleCommand("/agent subagent off")
+	if !app.multiAgent {
+		t.Fatal("sub-agent mode changed during a run")
+	}
 }
 
 func TestExpertCommandListsShowsBindsAndUnbindsRuntimeExpert(t *testing.T) {

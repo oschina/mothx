@@ -38,7 +38,6 @@ type rawAPIConfig struct {
 	EnableBrowser   *bool `json:"enableBrowser,omitempty"`
 	EnableArtifact  *bool `json:"enableArtifact,omitempty"`
 	EnableA2AMaster *bool `json:"enableA2AMaster,omitempty"`
-	EnableDelegate  *bool `json:"enableDelegate,omitempty"`
 	EnableWorkflows *bool `json:"enableWorkflows,omitempty"`
 }
 

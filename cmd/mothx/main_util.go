@@ -58,7 +58,7 @@ func createProvider(settings *config.Settings, providerName, modelID string) (pr
 	return providerfactory.Create(settings, providerName, modelID)
 }
 
-func runPrint(args []string, p provider.Provider, providerName string, model *provider.Model, mode string, thinkingLevel provider.ThinkingLevel, settings *config.Settings, registry *tools.Registry, sess *session.Manager, extraContext string, ruleContent string, multiAgent bool, delegateMode bool, workflows bool, jsonOut bool, agentMgr *agent.AgentManager, sharedRuntimes ...*agentruntime.SessionRuntime) error {
+func runPrint(args []string, p provider.Provider, providerName string, model *provider.Model, mode string, thinkingLevel provider.ThinkingLevel, settings *config.Settings, registry *tools.Registry, sess *session.Manager, extraContext string, ruleContent string, multiAgent bool, workflows bool, jsonOut bool, agentMgr *agent.AgentManager, sharedRuntimes ...*agentruntime.SessionRuntime) error {
 	input := strings.Join(args, " ")
 	if input == "" {
 		data, err := io.ReadAll(os.Stdin)
@@ -110,7 +110,7 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 		Provider: p, ProviderName: providerName, Model: model, Mode: mode,
 		ThinkingLevel: thinkingLevel, Settings: settings, Allow: config.LoadAllow(),
 		ExtraContext: extraContext, RuleContent: ruleContent,
-		MultiAgent: multiAgent, DelegateMode: delegateMode, Workflows: workflows,
+		MultiAgent: multiAgent, Workflows: workflows,
 	}
 
 	workDir := ""
@@ -243,7 +243,7 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 	// The lead must be registered whenever the session exposes a
 	// manager-backed delegation tool: AgentManager.Create resolves the parent
 	// ID against the registered agents. The Runtime owns that decision.
-	if agentruntime.ManagerBackedToolsEnabled(runtime, multiAgent, delegateMode, workflows) && agentMgr != nil {
+	if agentruntime.ManagerBackedToolsEnabled(runtime, multiAgent, workflows) && agentMgr != nil {
 		agentMgr.Register(agent.NewAgentAdapter(a))
 	}
 
@@ -485,7 +485,7 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 		}
 		return nil
 	}))
-	if (multiAgent || delegateMode || workflows) && agentMgr != nil {
+	if (multiAgent || workflows) && agentMgr != nil {
 		finishErr := runErr
 		if finishErr == nil {
 			finishErr = err
