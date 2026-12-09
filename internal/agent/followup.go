@@ -43,7 +43,7 @@ func ComposeFollowUps(mailbox *MemberMailbox, adapterSteering func() []provider.
 			return messages
 		}
 		if !mailbox.RunningChildren() {
-			return nil
+			return mailbox.DrainSteering()
 		}
 		deadline := time.Now().Add(MemberFollowUpWaitMax)
 		for time.Now().Before(deadline) {
@@ -59,7 +59,7 @@ func ComposeFollowUps(mailbox *MemberMailbox, adapterSteering func() []provider.
 				return messages
 			}
 			if !mailbox.RunningChildren() {
-				return nil
+				return mailbox.DrainSteering()
 			}
 		}
 		return nil

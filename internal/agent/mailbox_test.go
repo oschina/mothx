@@ -282,3 +282,12 @@ func TestMemberMailboxReportsCoalescedFindingForEvidence(t *testing.T) {
 		t.Fatalf("superseded items = %#v, want the replaced finding", superseded)
 	}
 }
+
+func TestIterationLimitHandoff(t *testing.T) {
+	message := formatMemberCompletion(MemberCompletion{Handle: "child-7", Status: MemberStatusIncomplete, StopReason: "max_iterations", Payload: "Reviewed parser"})
+	for _, want := range []string{"status: incomplete", "stop_reason: max_iterations", `subagent_send(handle:"child-7"`, "Reviewed parser"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("handoff missing %q in %q", want, message)
+		}
+	}
+}

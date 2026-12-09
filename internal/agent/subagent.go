@@ -582,6 +582,9 @@ func (t *SubAgentStatusTool) Execute(ctx context.Context, params map[string]any)
 	if lastResponse != "" {
 		result["last_response"] = lastResponse
 	}
+	if st.StopReason != "" {
+		result["stop_reason"] = st.StopReason
+	}
 	if st.Error != "" {
 		result["error"] = st.Error
 	}
@@ -637,11 +640,12 @@ func (t *SubAgentSendTool) Execute(ctx context.Context, params map[string]any) (
 }
 
 type localChildTurn struct {
-	parent  context.Context
-	events  chan<- Event
-	runID   string
-	message string
-	pending []*localChildTurn
+	parent     context.Context
+	events     chan<- Event
+	runID      string
+	message    string
+	stopReason string
+	pending    []*localChildTurn
 }
 
 func (m *AgentManager) submitLocalTurn(ctx context.Context, id agentpkg.AgentID, message string) error {
@@ -703,6 +707,7 @@ func (m *AgentManager) runLocalTurn(ctx context.Context, child agentpkg.Agent, t
 			}
 			switch event.Type {
 			case agentpkg.EventRunFinished:
+				turn.stopReason = event.StopReason
 				state = string(event.Status)
 				if state == string(agentpkg.TaskSuccess) || state == "" {
 					state = MemberStatusDone
@@ -734,7 +739,8 @@ func (m *AgentManager) finishLocalTurn(ctx context.Context, child agentpkg.Agent
 		return
 	}
 	st.State, st.UpdatedAt = state, time.Now()
-	if state == MemberStatusDone {
+	st.StopReason = turn.stopReason
+	if state == MemberStatusDone || (state == MemberStatusIncomplete && turn.stopReason == "max_iterations") {
 		st.Result = payload
 	} else if err != nil {
 		st.Error = err.Error()
@@ -743,7 +749,7 @@ func (m *AgentManager) finishLocalTurn(ctx context.Context, child agentpkg.Agent
 	m.mu.Unlock()
 	m.fireTerminalStatuses([]ManagedAgentStatus{st})
 	recordLocalChildTerminal(m, child, turn.runID, state)
-	m.Mailbox.Enqueue(MemberCompletion{Handle: string(id), MemberID: st.MemberID, DisplayName: st.MemberDisplayName, Status: state, Payload: payload, Wake: true})
+	m.Mailbox.Enqueue(MemberCompletion{Handle: string(id), MemberID: st.MemberID, DisplayName: st.MemberDisplayName, Status: state, StopReason: turn.stopReason, Payload: payload, Wake: true})
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.turns[id] != turn {
@@ -790,6 +796,9 @@ Risks: <assumptions, uncertainty, follow-up needed, or "None">
 func lastAssistantResponse(a agentpkg.Agent) string {
 	messages := a.GetMessages()
 	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == agentpkg.RoleUser && !messages[i].SystemInjected {
+			break
+		}
 		if messages[i].Role == agentpkg.RoleAssistant {
 			if messages[i].Content != "" {
 				return messages[i].Content
@@ -800,7 +809,9 @@ func lastAssistantResponse(a agentpkg.Agent) string {
 					sb.WriteString(block.Text)
 				}
 			}
-			return sb.String()
+			if sb.Len() > 0 {
+				return sb.String()
+			}
 		}
 	}
 	return ""

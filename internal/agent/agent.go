@@ -1475,6 +1475,8 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 
 	// Pressure tracking — fire events once per threshold crossing
 	contextPressureFired := false
+	const partialHandoff = "[PARTIAL_HANDOFF]"
+	handoffRequested := false
 	budgetPressureFired := false
 
 	escalated := false
@@ -1558,6 +1560,10 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		default:
 		}
 
+		if a.parentID != "" && limit > 0 && i == limit-1 && !handoffRequested {
+			handoffRequested = true
+			a.injectTransientMessage(provider.NewSystemInjectedUserMessage("This is the final iteration of your delegated run. Report confirmed results, evidence, and any remaining work to your parent. If work remains, start your response with " + partialHandoff + " and describe the remaining work."))
+		}
 		a.sendEvent(ch, Event{Type: EventTurnStart})
 
 		// A turn whose answer was cut off by the output limit is not a success
@@ -2039,6 +2045,9 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 				ch <- Event{Type: EventError, Error: fmt.Errorf("provider output truncated (stop reason %q)", stopReason), StopReason: "output_limit"}
 				ch <- a.agentEndEvent()
 				return
+			}
+			if handoffRequested && strings.HasPrefix(strings.TrimSpace(textContent), partialHandoff) {
+				break
 			}
 			a.emitRunFinished(ch, TaskSuccess, stopReason, nil, usage, attachments)
 			ch <- Event{Type: EventDone, StopReason: stopReason, Usage: usage, Attachments: attachments, ContextUsage: contextUsage}

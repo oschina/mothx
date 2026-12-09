@@ -237,7 +237,11 @@ func (m *Manager) SetExpertBinding(expertID string) error {
 	sessionID := m.header.ID
 	table := m.sessionTable()
 	if err := m.withDB(func(db *dao.Database) error {
-		return dao.NewSessionDAO(db.Bun()).UpdateSessionExpertID(context.Background(), db.Bun(), table, sessionID, expertID)
+		updated, err := dao.NewSessionDAO(db.Bun()).CompareAndSetExpertID(context.Background(), table, sessionID, m.header.ExpertID, expertID)
+		if err == nil && !updated {
+			return fmt.Errorf("session expert binding changed; reload the session before updating it")
+		}
+		return err
 	}); err != nil {
 		return err
 	}

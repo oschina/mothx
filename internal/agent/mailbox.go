@@ -51,7 +51,8 @@ const (
 // the question text and QuestionID/Options identify the pending request the
 // lead must answer with subagent_answer.
 type MemberCompletion struct {
-	Handle string
+	Handle      string
+	StopReason  string
 	Kind        string // "" (completion) | MemberItemCompletion | MemberItemQuestion
 	MemberID    string
 	DisplayName string
@@ -419,6 +420,12 @@ func formatMemberCompletion(c MemberCompletion) string {
 		fmt.Fprintf(&b, "member: %s\n", c.MemberID)
 	}
 	fmt.Fprintf(&b, "status: %s\n", c.Status)
+	if c.StopReason != "" {
+		fmt.Fprintf(&b, "stop_reason: %s\n", c.StopReason)
+	}
+	if c.Status == MemberStatusIncomplete && c.StopReason == "max_iterations" && c.Handle != "" {
+		fmt.Fprintf(&b, "如需继续，使用 subagent_send(handle:%q, message:…) 指定剩余工作。\n", c.Handle)
+	}
 	b.WriteString("payload:\n")
 	if c.Status == MemberStatusError {
 		b.WriteString(truncateMemberPayload(c.Payload, memberErrorPayloadRunes))

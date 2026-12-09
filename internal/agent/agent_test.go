@@ -4315,3 +4315,28 @@ func TestRunRecoversFromContextGuardError(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegatedFinalIterationHandoff(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want TaskStatus
+	}{
+		{"[PARTIAL_HANDOFF] Reviewed parser. Lexer still pending.", TaskIncomplete},
+		{"Reviewed both files.", TaskSuccess},
+	} {
+		p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model1"}}, []provider.StreamEvent{
+			{Type: provider.StreamTextDelta, TextDelta: tc.text},
+			{Type: provider.StreamDone, StopReason: "stop"},
+		})
+		a := NewWithLoopConfig(AgentLoopConfig{Config: Config{ParentID: "lead", Provider: p, Model: p.Models()[0]}, MaxIterations: 1}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+		var terminal Event
+		for e := range a.Run(context.Background(), "review") {
+			if e.Type == EventRunFinished {
+				terminal = e
+			}
+		}
+		if terminal.Status != tc.want || (tc.want == TaskIncomplete && terminal.StopReason != "max_iterations") {
+			t.Fatalf("response %q ended with %s (%s)", tc.text, terminal.Status, terminal.StopReason)
+		}
+	}
+}

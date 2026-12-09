@@ -17,6 +17,10 @@ func TestExpertBindingPersistsAcrossReopen(t *testing.T) {
 	if got := mgr.GetExpertID(); got != "" {
 		t.Fatalf("fresh session expert = %q, want empty", got)
 	}
+	stale, err := OpenByIDExact(sessionDir, "expert-src")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := mgr.SetExpertBinding("software-company"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
@@ -24,6 +28,9 @@ func TestExpertBindingPersistsAcrossReopen(t *testing.T) {
 		t.Fatalf("in-memory expert = %q", got)
 	}
 
+	if err := stale.SetExpertBinding("other"); err == nil {
+		t.Fatal("stale session replaced team")
+	}
 	reopened, err := OpenByIDExact(sessionDir, "expert-src")
 	if err != nil {
 		t.Fatalf("reopen: %v", err)

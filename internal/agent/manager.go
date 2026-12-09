@@ -24,6 +24,7 @@ type ManagedAgentStatus struct {
 	MemberEmoji       string
 	MemberRole        string
 	State             string
+	StopReason        string
 	Result            string
 	Error             string
 	StartedAt         time.Time
@@ -40,6 +41,7 @@ type AgentManager struct {
 	mu        sync.RWMutex
 	agents    map[agentpkg.AgentID]agentpkg.Agent
 	parentOf  map[agentpkg.AgentID]agentpkg.AgentID
+	creating  map[agentpkg.AgentID]int
 	children  map[agentpkg.AgentID][]agentpkg.AgentID
 	statuses  map[agentpkg.AgentID]ManagedAgentStatus
 	cancels   map[agentpkg.AgentID]context.CancelFunc
@@ -283,7 +285,7 @@ func (m *AgentManager) HasRunningChildren() bool {
 		if !ok {
 			continue
 		}
-		if status.State == "ready" || status.State == "running" {
+		if m.turns[id] != nil || status.State == "ready" || status.State == "running" {
 			return true
 		}
 	}
@@ -366,42 +368,6 @@ func (m *AgentManager) Register(a agentpkg.Agent) {
 // Create creates a new agent and registers it.
 // If opts.ParentID is set, validates the parent exists and is a top-level agent.
 func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
-	// Resolve an on-demand worktree before taking the manager lock: it may
-	// block on git and must not stall other manager operations.
-	if opts.Worktree != nil || opts.ParentID != "" {
-		m.mu.RLock()
-		provider := m.worktreeProvider
-		perChild := m.worktreePerChild
-		m.mu.RUnlock()
-		// An explicit request (tool parameter or member declaration) resolves for
-		// any child, including an ESM role with no parent. The per-child policy
-		// applies only to spawned sub-agents.
-		if opts.Worktree != nil || (perChild && opts.ParentID != "") {
-			if provider == nil {
-				return nil, fmt.Errorf("an isolated worktree was requested but no worktree provider is configured")
-			}
-			spec := WorktreeSpec{}
-			if opts.Worktree != nil {
-				spec = *opts.Worktree
-			}
-			resolved := WorktreeResolution{}
-			var err error
-			if metadataProvider, ok := provider.(WorktreeMetadataProvider); ok {
-				resolved, err = metadataProvider.ResolveWorktreeMetadata(opts.WorkDir, spec)
-			} else {
-				resolved.Directory, err = provider.ResolveWorktree(opts.WorkDir, spec)
-			}
-			if err != nil {
-				if !spec.Optional {
-					return nil, fmt.Errorf("resolve sub-agent worktree: %w", err)
-				}
-				// Optional: keep the inherited workspace and continue.
-			} else {
-				opts.WorkDir = resolved.Directory
-				opts.WorktreeResolved = &resolved
-			}
-		}
-	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -442,16 +408,60 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 	opts.Mode = resolvedMode
 	if opts.ParentID != "" {
 		policy := DefaultSubAgentPolicy()
-		if err := policy.Validate(string(opts.ParentID), opts.Mode, len(m.children[opts.ParentID])); err != nil {
+		if err := policy.Validate(string(opts.ParentID), opts.Mode, len(m.children[opts.ParentID])+m.creating[opts.ParentID]); err != nil {
 			return nil, err
 		}
 	}
 
-	var a agentpkg.Agent
-	handled := false
-	if !handled {
-		a = factory.Create(opts)
+	// Resolve an on-demand worktree before taking the manager lock: it may
+	// block on git and must not stall other manager operations.
+	if opts.Worktree != nil || opts.ParentID != "" {
+		provider := m.worktreeProvider
+		perChild := m.worktreePerChild
+		// An explicit request (tool parameter or member declaration) resolves for
+		// any child, including an ESM role with no parent. The per-child policy
+		// applies only to spawned sub-agents.
+		if opts.Worktree != nil || (perChild && opts.ParentID != "") {
+			if provider == nil {
+				return nil, fmt.Errorf("an isolated worktree was requested but no worktree provider is configured")
+			}
+			spec := WorktreeSpec{}
+			if opts.Worktree != nil {
+				spec = *opts.Worktree
+			}
+			if m.creating == nil {
+				m.creating = make(map[agentpkg.AgentID]int)
+			}
+			m.creating[opts.ParentID]++
+			m.mu.Unlock()
+			resolved := WorktreeResolution{}
+			var err error
+			if metadataProvider, ok := provider.(WorktreeMetadataProvider); ok {
+				resolved, err = metadataProvider.ResolveWorktreeMetadata(opts.WorkDir, spec)
+			} else {
+				resolved.Directory, err = provider.ResolveWorktree(opts.WorkDir, spec)
+			}
+			m.mu.Lock()
+			m.creating[opts.ParentID]--
+			if m.creating[opts.ParentID] == 0 {
+				delete(m.creating, opts.ParentID)
+			}
+			if opts.ParentID != "" && m.agents[opts.ParentID] == nil {
+				return nil, fmt.Errorf("parent agent %s was removed", opts.ParentID)
+			}
+			if err != nil {
+				if !spec.Optional {
+					return nil, fmt.Errorf("resolve sub-agent worktree: %w", err)
+				}
+				// Optional: keep the inherited workspace and continue.
+			} else {
+				opts.WorkDir = resolved.Directory
+				opts.WorktreeResolved = &resolved
+			}
+		}
 	}
+
+	a := factory.Create(opts)
 	m.agents[opts.ID] = a
 	if opts.ParentID != "" {
 		m.parentOf[opts.ID] = opts.ParentID
@@ -669,6 +679,7 @@ func (m *AgentManager) beginLocalTurnLocked(id agentpkg.AgentID) {
 		st.StartedAt = time.Now()
 	}
 	st.State = "running"
+	st.StopReason = ""
 	st.Result = ""
 	st.Error = ""
 	st.UpdatedAt = time.Now()

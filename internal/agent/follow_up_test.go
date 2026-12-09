@@ -162,3 +162,11 @@ func TestComposeFollowUpsKeepsUserSteeringResponsiveWhileMembersRun(t *testing.T
 		t.Fatal("user steering did not wake the lead while members were running")
 	}
 }
+
+func TestCompletionDuringRunningCheck(t *testing.T) {
+	m := NewMemberMailbox()
+	m.SetRunningPredicate(func() bool { m.Enqueue(MemberCompletion{Payload: "finished", Wake: true}); return false })
+	if got := ComposeFollowUps(m, nil)(context.Background()); len(got) != 1 {
+		t.Fatalf("lost completion: %v", got)
+	}
+}

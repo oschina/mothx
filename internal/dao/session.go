@@ -283,6 +283,16 @@ func (d *SessionDAO) UpdateSessionExpertID(ctx context.Context, executor bun.IDB
 	return err
 }
 
+// CompareAndSetExpertID fences a binding change against the caller's session header.
+func (d *SessionDAO) CompareAndSetExpertID(ctx context.Context, table, id, expected, next string) (bool, error) {
+	result, err := d.db.NewUpdate().Table(table).Set("expert_id = ?", next).Where("id = ? AND COALESCE(expert_id, '') = ?", id, expected).Exec(ctx)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
+}
+
 // UpdateSessionCWD persists the working directory owned by a session. The
 // session row is the canonical header source when a session is re-opened;
 // callers must rebuild any runtime resources that were derived from the old
