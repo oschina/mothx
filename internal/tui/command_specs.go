@@ -18,6 +18,7 @@ var commandSpecs = []CommandSpec{
 	{Name: "/mode", Value: "/mode ", Usage: "/mode [plan|agent|yolo|os]", Description: i18n.MsgCommandModeDescription},
 	{Name: "/esm", Value: "/esm ", Usage: "/esm [objective|edit|pause|resume|clear|guide]", Description: i18n.MsgCommandESMDescription},
 	{Name: "/model", Value: "/model ", Usage: "/model [model_id]", Description: i18n.MsgCommandModelDescription},
+	{Name: "/think", Value: "/think ", Usage: "/think [off|minimal|low|medium|high|xhigh|max]", Description: i18n.MsgCommandThinkDescription},
 	{Name: "/defaultModel", Value: "/defaultModel ", Usage: "/defaultModel [project|global]", Description: i18n.MsgCommandDefaultModelDescription},
 	{Name: "/env", Value: "/env ", Usage: "/env [list|set KEY VALUE|unset KEY|clear]", Description: i18n.MsgCommandEnvDescription},
 	{Name: "/skillhub", Value: "/skillhub", Usage: "/skillhub [search <q>]", Description: i18n.MsgCommandSkillHubDescription},

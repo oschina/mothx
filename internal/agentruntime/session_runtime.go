@@ -966,6 +966,34 @@ func (r *SessionRuntime) SetMode(value string) error {
 	return r.applyModeOption(currentMode, strings.TrimSpace(value))
 }
 
+// SetThinkingLevel applies one requested thinking-level selection, persists
+// the canonical entry, and updates the Runtime binding. It mirrors SetMode:
+// the selection does not depend on a provider/model catalog. Adapters that
+// render a full config catalog should still prefer SetConfigOption so model
+// capability validation stays in one place.
+func (r *SessionRuntime) SetThinkingLevel(value string) error {
+	if err := r.ensureOpen(); err != nil {
+		return err
+	}
+	level, err := ValidateThinkingLevel(value)
+	if err != nil {
+		return err
+	}
+	r.mu.RLock()
+	manager := r.Manager
+	r.mu.RUnlock()
+	if manager != nil {
+		if _, err := manager.AppendThinkingLevelChange(string(level)); err != nil {
+			return err
+		}
+	}
+	r.mu.Lock()
+	r.ThinkingLevel = level
+	r.LastUsed = time.Now()
+	r.mu.Unlock()
+	return nil
+}
+
 // applyModeOption resolves, persists, and applies one mode value. Every
 // mode-write path shares it so each persists exactly the
 // same replay entry after the same source/mode resolution.

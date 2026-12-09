@@ -4,6 +4,7 @@ const (
 	MsgCommandModeDescription          MessageID = "commands.mode.description"
 	MsgCommandESMDescription           MessageID = "commands.esm.description"
 	MsgCommandModelDescription         MessageID = "commands.model.description"
+	MsgCommandThinkDescription         MessageID = "commands.think.description"
 	MsgCommandDefaultModelDescription  MessageID = "commands.default_model.description"
 	MsgCommandAuthDescription          MessageID = "commands.auth.description"
 	MsgCommandSettingsDescription      MessageID = "commands.settings.description"

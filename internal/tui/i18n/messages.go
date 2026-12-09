@@ -348,6 +348,9 @@ const (
 	MsgCommandPermissionsYolo             MessageID = "commands.permissions.yolo"
 	MsgCommandPermissionsOS               MessageID = "commands.permissions.os"
 	MsgCommandInvalidMode                 MessageID = "commands.invalid_mode"
+	MsgCommandInvalidThinkingLevel        MessageID = "commands.invalid_thinking_level"
+	MsgCommandThinkingLevelSwitched       MessageID = "commands.thinking_level.switched"
+	MsgCommandThinkingLevelFailed         MessageID = "commands.thinking_level.failed"
 	MsgCommandModelNotFound               MessageID = "commands.model.not_found"
 	MsgCommandModelSwitched               MessageID = "commands.model.switched"
 	MsgCommandRunningCannotOpen           MessageID = "commands.running.cannot_open"
@@ -357,6 +360,9 @@ const (
 	MsgModelDialogEmpty                   MessageID = "model_dialog.empty"
 	MsgModelDialogShowing                 MessageID = "model_dialog.showing"
 	MsgModelDialogHint                    MessageID = "model_dialog.hint"
+	MsgThinkDialogTitle                   MessageID = "think_dialog.title"
+	MsgThinkDialogHint                    MessageID = "think_dialog.hint"
+	MsgThinkDialogUnavailable             MessageID = "think_dialog.unavailable"
 	MsgEnvDialogTitle                     MessageID = "env_dialog.title"
 	MsgEnvDialogNamePlaceholder           MessageID = "env_dialog.name_placeholder"
 	MsgEnvDialogValuePlaceholder          MessageID = "env_dialog.value_placeholder"
@@ -437,6 +443,7 @@ const (
 	MsgMCPConnectFailed                   MessageID = "mcp.connect_failed"
 	MsgCompactRunning                     MessageID = "compact.running"
 	MsgModeChangeAborted                  MessageID = "mode.change_aborted"
+	MsgThinkingChangeAborted              MessageID = "thinking.change_aborted"
 	MsgCommandAgentEntry                  MessageID = "commands.agent.entry"
 	MsgCommandAgentParent                 MessageID = "commands.agent.parent"
 	MsgCommandAgentChildren               MessageID = "commands.agent.children"
@@ -517,6 +524,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandModeDescription:             "Switch or show execution mode (plan/agent/yolo/os)",
 		MsgCommandESMDescription:              "Enable or inspect Supervisor Mode",
 		MsgCommandModelDescription:            "Switch or show model",
+		MsgCommandThinkDescription:            "Select thinking/reasoning level",
 		MsgCommandDefaultModelDescription:     "Set the default provider/model",
 		MsgCommandAuthDescription:             "Configure provider token, base URL and models",
 		MsgCommandSettingsDescription:         "Configure settings.json groups, including providers",
@@ -583,6 +591,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandInvalidMode:                 "Invalid mode",
 		MsgCommandModelNotFound:               "Model %q not found — available: %s",
 		MsgCommandModelSwitched:               "✅ Model switched to: %s (%s)",
+		MsgCommandInvalidThinkingLevel:        "Invalid thinking level",
+		MsgCommandThinkingLevelSwitched:       "✅ Thinking level set to: %s",
+		MsgCommandThinkingLevelFailed:         "Failed to set thinking level: %v",
 		MsgCommandRunningCannotOpen:           "Cannot open %s while the agent is running.",
 		MsgCommandNothingToCompact:            "Nothing to compact: no active conversation.",
 		MsgModelDialogTitle:                   "Switch Model",
@@ -590,6 +601,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgModelDialogEmpty:                   "No models match.",
 		MsgModelDialogShowing:                 "Showing %d-%d of %d",
 		MsgModelDialogHint:                    "Enter to switch, ↑↓ to navigate, Esc to close",
+		MsgThinkDialogTitle:                   "Thinking Level",
+		MsgThinkDialogHint:                    "Enter to apply, ↑↓ to navigate, Esc to close",
+		MsgThinkDialogUnavailable:             "This model does not support thinking levels.",
 		MsgEnvDialogTitle:                     "Environment Variables",
 		MsgEnvDialogNamePlaceholder:           "environment variable name",
 		MsgEnvDialogValuePlaceholder:          "value",
@@ -665,6 +679,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMCPConnectFailed:                   "MCP connection failed: %v",
 		MsgCompactRunning:                     "Cannot compact while the agent is running.",
 		MsgModeChangeAborted:                  "⏹ Aborted (mode change)",
+		MsgThinkingChangeAborted:              "⏹ Aborted (thinking level change)",
 		MsgCommandAgentEntry:                  "  %s [%s]",
 		MsgCommandAgentParent:                 " parent=%s",
 		MsgCommandAgentChildren:               " children=%d",
@@ -977,6 +992,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandModeDescription:             "切换或显示执行模式（plan/agent/yolo/os）",
 		MsgCommandESMDescription:              "启用或查看 Supervisor Mode",
 		MsgCommandModelDescription:            "切换或显示模型",
+		MsgCommandThinkDescription:            "选择思考等级",
 		MsgCommandDefaultModelDescription:     "设置默认 Provider/模型",
 		MsgCommandAuthDescription:             "配置 Provider token、Base URL 和模型",
 		MsgCommandSettingsDescription:         "配置 settings.json 设置组，包括 Provider",
@@ -1043,6 +1059,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandInvalidMode:                 "无效模式",
 		MsgCommandModelNotFound:               "未找到模型 %q——可用模型：%s",
 		MsgCommandModelSwitched:               "✅ 模型已切换到：%s（%s）",
+		MsgCommandInvalidThinkingLevel:        "无效思考等级",
+		MsgCommandThinkingLevelSwitched:       "✅ 思考等级已设置为：%s",
+		MsgCommandThinkingLevelFailed:         "设置思考等级失败：%v",
 		MsgCommandRunningCannotOpen:           "Agent 运行时不能打开 %s。",
 		MsgCommandNothingToCompact:            "没有可压缩内容：当前没有活动会话。",
 		MsgModelDialogTitle:                   "切换模型",
@@ -1050,6 +1069,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgModelDialogEmpty:                   "没有匹配的模型。",
 		MsgModelDialogShowing:                 "显示第 %d-%d 项，共 %d 项",
 		MsgModelDialogHint:                    "Enter 切换，↑↓ 导航，Esc 关闭",
+		MsgThinkDialogTitle:                   "思考等级",
+		MsgThinkDialogHint:                    "Enter 应用，↑↓ 导航，Esc 关闭",
+		MsgThinkDialogUnavailable:             "当前模型不支持思考等级。",
 		MsgEnvDialogTitle:                     "环境变量",
 		MsgEnvDialogNamePlaceholder:           "环境变量名",
 		MsgEnvDialogValuePlaceholder:          "值",
@@ -1125,6 +1147,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMCPConnectFailed:                   "MCP 连接失败：%v",
 		MsgCompactRunning:                     "Agent 运行时不能压缩上下文。",
 		MsgModeChangeAborted:                  "⏹ 已中止（模式切换）",
+		MsgThinkingChangeAborted:              "⏹ 已中止（思考等级切换）",
 		MsgCommandAgentEntry:                  "  %s [%s]",
 		MsgCommandAgentParent:                 " 父级=%s",
 		MsgCommandAgentChildren:               " 子级=%d",

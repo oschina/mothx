@@ -8,7 +8,6 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
-	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/skills"
@@ -153,7 +152,7 @@ func (a *App) buildRuntimeAgent() (*agent.Agent, error) {
 	return a.runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		ID: agentpkg.AgentID("agent-master"), Provider: a.provider, ProviderName: a.providerName,
 		Model: a.model, Settings: a.settings, Allow: a.allow, Mode: mode,
-		ExtraContext: a.extraContext, ThinkingLevel: provider.ThinkingLevel(a.settings.DefaultThinkingLevel),
+		ExtraContext: a.extraContext, ThinkingLevel: a.effectiveThinkingLevel(),
 		MultiAgent: a.multiAgent, Workflows: a.workflows,
 		ConversationTurn:    true,
 		GetSteeringMessages: a.nextESMSteeringMessages,

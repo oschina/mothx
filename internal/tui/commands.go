@@ -755,6 +755,25 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 				a.addCommandStatus(a.translator.Text(i18n.MsgCommandPermissionsOS))
 			}
 		}
+	case "/think":
+		if len(parts) > 1 {
+			if _, err := agentruntime.ValidateThinkingLevel(parts[1]); err != nil {
+				a.addCommandError(a.translator.Text(i18n.MsgCommandInvalidThinkingLevel))
+				return nil
+			}
+			if err := a.applyThinkingLevelSelection(parts[1]); err != nil {
+				a.addCommandError(err.Error())
+				return nil
+			}
+			a.restartForThinkingLevelChange()
+			a.addCommandStatus(a.translator.Text(i18n.MsgCommandThinkingLevelSwitched, strings.ToUpper(string(a.effectiveThinkingLevel()))))
+			return nil
+		}
+		if a.isThinking {
+			a.addCommandError(a.translator.Text(i18n.MsgCommandRunningCannotOpen, "/think"))
+			return nil
+		}
+		a.openThinkDialog()
 	case "/model":
 		if len(parts) > 1 {
 			// Switch model directly

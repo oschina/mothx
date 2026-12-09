@@ -217,7 +217,7 @@ func (a *App) buildStatusLinePayload() tuistatusline.Payload {
 	}
 
 	var effort *tuistatusline.Effort
-	if level := strings.TrimSpace(settings.DefaultThinkingLevel); level != "" {
+	if level := strings.TrimSpace(string(a.effectiveThinkingLevel())); level != "" {
 		effort = &tuistatusline.Effort{Level: level}
 	}
 

@@ -266,6 +266,30 @@ func TestSessionRuntimeModelOptionPrefersQualifiedProviderOverOpaqueID(t *testin
 	}
 }
 
+func TestSessionRuntimeSetThinkingLevelPersists(t *testing.T) {
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &SessionRuntime{
+		ID: manager.GetHeader().ID, Source: SourceACP, EntrySource: SourceACP,
+		WorkDir: workDir, Manager: manager,
+	}
+	if err := runtime.SetThinkingLevel(string(provider.ThinkingHigh)); err != nil {
+		t.Fatalf("set thinking level: %v", err)
+	}
+	if _, _, _, _, thinking := runtime.ConfigSnapshot(); thinking != provider.ThinkingHigh {
+		t.Fatalf("runtime thinking = %q, want high", thinking)
+	}
+	if entry, ok := manager.GetLatestThinkingLevelChange(); !ok || entry.ThinkingLevel != string(provider.ThinkingHigh) {
+		t.Fatalf("persisted thinking entry = %#v, ok=%v", entry, ok)
+	}
+	if err := runtime.SetThinkingLevel("bogus"); err == nil {
+		t.Fatal("invalid thinking level unexpectedly succeeded")
+	}
+}
+
 func optionCurrentValue(options []SessionConfigOption, id string) string {
 	for _, option := range options {
 		if option.ID == id {

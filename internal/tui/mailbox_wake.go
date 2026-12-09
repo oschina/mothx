@@ -9,7 +9,6 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
-	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -44,12 +43,10 @@ func (a *App) enableMailboxWake() {
 		return
 	}
 	build := agentruntime.AgentBuildOptions{
-		Allow:      a.allow,
-		MultiAgent: a.multiAgent,
-		Workflows:  a.workflows,
-	}
-	if a.settings != nil {
-		build.ThinkingLevel = provider.ThinkingLevel(a.settings.DefaultThinkingLevel)
+		Allow:         a.allow,
+		MultiAgent:    a.multiAgent,
+		Workflows:     a.workflows,
+		ThinkingLevel: a.effectiveThinkingLevel(),
 	}
 	err := a.runtime.EnableMailboxWake(context.Background(), agentruntime.MailboxWakeOptions{
 		Build: build,

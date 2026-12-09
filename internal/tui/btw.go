@@ -90,7 +90,7 @@ func (a *App) handleBtwCommand(cmd string) tea.Cmd {
 	sub, err := a.runtime.BuildTransientAgent(roRegistry, agentruntime.AgentBuildOptions{
 		ID: agentpkg.AgentID("btw"), Provider: a.provider, ProviderName: a.providerName,
 		Model: a.model, Mode: agentruntime.ModeAgent, Settings: a.settings, Allow: a.allow,
-		ExtraContext: extra, ThinkingLevel: provider.ThinkingLevel(a.settings.DefaultThinkingLevel),
+		ExtraContext: extra, ThinkingLevel: a.effectiveThinkingLevel(),
 	})
 	if err != nil {
 		a.addCommandError(fmt.Sprintf("Failed to build side query agent: %v", err))

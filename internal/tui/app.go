@@ -192,6 +192,7 @@ type App struct {
 	sandboxInfo       string
 	cwd               string
 	mode              string
+	thinkingLevel     provider.ThinkingLevel
 	extraContext      string
 	ruleContent       string
 	skillsMgr         *skills.Manager
@@ -219,6 +220,7 @@ type App struct {
 	authFetchGeneration int // invalidates in-flight online-model discovery results
 	envDialog           envDialogState
 	modelDialog         modelDialogState
+	thinkDialog         thinkDialogState
 	defaultModelDialog  defaultModelDialogState
 	sessionsDialog      sessionsDialogState
 	toolResults         []toolResult // Store tool results for expansion
@@ -598,6 +600,10 @@ func NewAppWithWorkflowsAndAllow(p provider.Provider, model *provider.Model, set
 	if mode == "" {
 		mode = "yolo"
 	}
+	thinkingLevel := provider.ThinkingLevel(settings.DefaultThinkingLevel)
+	if thinkingLevel == "" {
+		thinkingLevel = provider.ThinkingMedium
+	}
 	if allow == nil {
 		allow = config.LoadAllow()
 	}
@@ -630,6 +636,7 @@ func NewAppWithWorkflowsAndAllow(p provider.Provider, model *provider.Model, set
 		sandboxInfo:       sandboxInfo,
 		cwd:               currentWorkingDir(sess),
 		mode:              mode,
+		thinkingLevel:     thinkingLevel,
 		extraContext:      extraContext,
 		ruleContent:       ruleContent,
 		baseExtraContext:  extraContext,
@@ -1085,6 +1092,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, cmd
 		}
 		if handled, cmd := a.handleModelKey(msg); handled {
+			return a, cmd
+		}
+		if handled, cmd := a.handleThinkKey(msg); handled {
 			return a, cmd
 		}
 		if handled, cmd := a.handleEnvKey(msg); handled {
@@ -1905,6 +1915,8 @@ func (a *App) View() string {
 		parts = append(parts, a.renderDefaultModelDialog())
 	} else if a.modelDialog.Open {
 		parts = append(parts, a.renderModelDialog())
+	} else if a.thinkDialog.Open {
+		parts = append(parts, a.renderThinkDialog())
 	} else if a.envDialog.Open {
 		parts = append(parts, a.renderEnvDialog())
 	} else if a.auth.Open {
