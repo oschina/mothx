@@ -69,6 +69,22 @@ Or configure in `~/.mothx/settings.json`:
 }
 ```
 
+## Supported Platforms
+
+Seventeen prebuilt targets are published as platform-specific optional dependencies:
+
+| OS | Architectures |
+|----|---------------|
+| Linux (glibc) | x64, arm64, ppc64le, s390x, riscv64, loong64 |
+| Linux (musl, static) | x64, arm64 |
+| macOS | x64, arm64 |
+| Windows | x64, arm64 |
+| FreeBSD | x64, arm64 |
+| OpenBSD | x64, arm64 |
+| NetBSD | x64 |
+
+The npm package detects the libc variant on Linux and installs the matching binary. PyPI wheels cover 10 of these targets; LoongArch64, RISC-V64, and the BSDs are npm/archive-only.
+
 ## More Information
 
 - **GitHub**: [github.com/oschina/mothx](https://github.com/oschina/mothx)

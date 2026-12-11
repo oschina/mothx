@@ -211,12 +211,16 @@ Messaging channel config lives in `serve.json`. Each user gets an independent, p
 
 ## Supported Platforms
 
-- Linux x86_64, arm64, ppc64le, s390x
-- Linux musl x86_64, arm64
-- macOS x86_64, arm64
-- Windows x64, arm64
+PyPI wheels are published for 10 targets:
 
-Other platforms (LoongArch64, RISC-V64, *BSD) are available via `npm install -g mothx-installer` or the one-line installer.
+| OS | Architectures |
+|----|---------------|
+| Linux (glibc) | x86_64, arm64, ppc64le, s390x |
+| Linux (musl, static) | x86_64, arm64 |
+| macOS | x86_64, arm64 |
+| Windows | x64, arm64 |
+
+The remaining prebuilt targets — LoongArch64 and RISC-V64 on Linux, plus FreeBSD, OpenBSD, and NetBSD — are available via `npm install -g mothx-installer` or the one-line installer.
 
 ## Diagnostics
 

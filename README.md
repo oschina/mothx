@@ -62,7 +62,7 @@
 | **📊 Stats Dashboard** | Web-based usage analytics with charts, filtering by time/vendor/protocol, and CLI fallback |
 | **🖼️ Multimodal** | Image preprocessing, crop support, browser screenshots, and vision model integration |
 | **🔒 Security** | bashBlacklist > whitelist, YOLO mode safety, `--print` fails fast |
-| **📦 Pure Go** | No external binary dependencies — uses pure-Go `grep`/`find` SDKs, supports FreeBSD |
+| **📦 Pure Go** | No external binary dependencies — uses pure-Go `grep`/`find` SDKs, supports Linux, macOS, Windows, and the BSDs |
 | **⚡ Approval V2** | Interactive approval dialog, project-level bash auto-approval rules, and auto-edit whitelists |
 
 ---
@@ -89,6 +89,20 @@ mothx
 That's it. You're coding with AI.
 
 **Supported Platforms:** Linux (x86_64, arm64), macOS (x86_64, arm64), Windows (x86_64), FreeBSD (x86_64, arm64)
+
+**Prebuilt binaries (17 targets):**
+
+| OS | Architectures |
+|----|---------------|
+| Linux (glibc) | x86_64, arm64, loong64, ppc64le, s390x, riscv64 |
+| Linux (musl, static) | x86_64, arm64 |
+| macOS | x86_64, arm64 |
+| Windows | x86_64, arm64 |
+| FreeBSD | x86_64, arm64 |
+| OpenBSD | x86_64, arm64 |
+| NetBSD | x86_64 |
+
+Shipped as npm platform packages (all 17), PyPI wheels (10: Linux glibc/musl, macOS, Windows), Debian packages (x86_64, arm64, loong64, plus musl variants), and release tarballs/zips. Docker images are published for Linux `amd64` and `arm64` only.
 
 **Uninstall:**
 

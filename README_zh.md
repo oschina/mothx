@@ -92,10 +92,31 @@ cd mothx
 make build
 ```
 
+### 支持平台
+
+官方支持（已验证）：Linux（x86_64、arm64）、macOS（x86_64、arm64）、Windows（x86_64）、FreeBSD（x86_64、arm64）。
+
+预编译二进制共 17 个目标：
+
+| 系统 | 架构 |
+|------|------|
+| Linux（glibc） | x86_64、arm64、loong64、ppc64le、s390x、riscv64 |
+| Linux（musl，静态链接） | x86_64、arm64 |
+| macOS | x86_64、arm64 |
+| Windows | x86_64、arm64 |
+| FreeBSD | x86_64、arm64 |
+| OpenBSD | x86_64、arm64 |
+| NetBSD | x86_64 |
+
+分发形式：npm 平台包（全部 17 个）、PyPI wheel（10 个：Linux glibc/musl、macOS、Windows）、Debian 包（x86_64、arm64、loong64 及 musl 变体）、发布用 tar.gz/zip。Docker 镜像仅发布 Linux `amd64` 和 `arm64`。
+
 ### 交叉编译
 
 ```bash
-make build-all    # 为 linux/amd64、darwin/amd64、darwin/arm64、windows/amd64 构建
+make build-all    # 构建全部 17 个平台/架构目标
+make build-linux  # 仅构建 Linux（glibc 与 loong64 等）
+make build-linux-musl  # 静态 musl（x86_64、arm64）
+make build-darwin build-windows build-freebsd build-openbsd build-netbsd
 ```
 
 ### 配置
@@ -291,7 +312,7 @@ make test       # 运行测试
 make lint       # 运行代码检查
 make fmt        # 格式化代码
 make clean      # 清理构建产物
-make build-all  # 为所有平台交叉编译
+make build-all  # 为全部 17 个平台/架构目标交叉编译
 make dist       # 构建分发包 (.deb, .tar.gz)
 ```
 

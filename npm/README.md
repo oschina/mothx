@@ -73,6 +73,10 @@ Or configure in `~/.mothx/settings.json`:
 }
 ```
 
+## Supported Platforms
+
+All 17 prebuilt targets ship as platform-specific optional dependencies: Linux glibc (x64, arm64, ppc64le, s390x, riscv64, loong64), Linux musl (x64, arm64), macOS (x64, arm64), Windows (x64, arm64), FreeBSD (x64, arm64), OpenBSD (x64, arm64), and NetBSD (x64).
+
 ## More Information
 
 - **GitHub**: [github.com/oschina/mothx](https://github.com/oschina/mothx)
