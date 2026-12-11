@@ -241,7 +241,7 @@ func (a *nativeApp) sessionList(p palette) {
 		for _, session := range tree.Ungrouped {
 			a.sessionRow(p, session, "ungrouped")
 		}
-		a.sessionPageFooter(p, tree.UngroupedPage, func() { a.loadMoreUngroupedSessions() })
+		a.sessionPageFooter(p, sessionPageUngrouped, tree.UngroupedPage, func() { a.loadMoreUngroupedSessions() })
 
 		if len(tree.Projects) == 0 && len(tree.Recent) == 0 && len(tree.Ungrouped) == 0 && a.sessionsErr == "" {
 			ui.Text(T("还没有会话")).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.Padding(8, 8))
@@ -314,7 +314,7 @@ func (a *nativeApp) projectBranchRow(p palette, branch sidebarProjectBranch) {
 				for _, session := range branch.Sessions {
 					a.sessionRow(p, session, "project:"+project.ID)
 				}
-				a.sessionPageFooter(p, branch.Page, func() { a.loadMoreProjectSessions(project.ID) })
+				a.sessionPageFooter(p, sessionProjectPageKey(project.ID), branch.Page, func() { a.loadMoreProjectSessions(project.ID) })
 			})
 		})
 		if progress < 1 {
@@ -325,9 +325,21 @@ func (a *nativeApp) projectBranchRow(p palette, branch sidebarProjectBranch) {
 
 // sessionPageFooter renders one branch's pagination state. Loading/error rows
 // stay inside the branch so a failed project page never blanks the task tree.
-func (a *nativeApp) sessionPageFooter(p palette, page sessionPageStatus, loadMore func()) {
+// retryKey is the branch page key; a failure offers an explicit retry because
+// the automatic fill is disarmed after it (see loadSessionScopePage).
+func (a *nativeApp) sessionPageFooter(p palette, retryKey string, page sessionPageStatus, loadMore func()) {
 	if page.Err != "" {
 		ui.Text(T(page.Err)).Style(style.FontSize(9.5), style.TextColor(p.T.Danger), style.Padding(2, 24), style.LineHeight(1.3))
+		retry := ui.Button(T("重试")).Key("session-retry:" + retryKey).Label(T("重试加载会话分页"))
+		retry.Style(style.Height(22), style.Padding(0, 8), style.Radius(6), style.BorderWidth(1), style.BorderColor(p.T.Border), style.Align(style.Center))
+		retry.OnClick(func() {
+			a.retrySessionScopePage(retryKey)
+
+			a.repaint()
+		})
+		// The failure row replaces the paging row: the cursor the failed request
+		// was for must not also show as a "load more" action beside it.
+		return
 	}
 	if !page.Loaded && !page.Loading && page.NextCursor == "" {
 		return

@@ -182,9 +182,18 @@ func (a *nativeApp) loadMoreProjectSessions(projectID string) {
 // loadSessionScopePage fetches one listAll page. The UI state is updated on the
 // main thread; failures stay scoped to their branch so one project cannot make
 // the whole task tree unusable.
+//
+// A failed request is terminal for this page until the person asks again. The
+// sidebar's ensure* helpers run on every rebuilt frame, so leaving Loaded false
+// after a failure would make each frame start another request, and its failure
+// would repaint the shell into another frame: an unbounded repaint storm that
+// freezes the window. Marking the page loaded (with Err kept for display)
+// disarms that automatic path exactly like transcriptOlderFailed disarms older
+// paging; retrySessionScopePage re-arms it explicitly.
 func (a *nativeApp) loadSessionScopePage(key, scope, projectID, cursor string, appendPage bool) {
 	client := a.client()
 	if client == nil {
+		a.failSessionScopePage(key, scope, projectID, "尚未连接到 MothX ACP。")
 		return
 	}
 	scope, projectID = normalizeSessionPageScope(scope, projectID)
@@ -220,18 +229,54 @@ func (a *nativeApp) loadSessionScopePage(key, scope, projectID, cursor string, a
 		}
 		page.Loading = false
 		if err != nil {
+			page.Loaded = true
 			page.Err = "读取会话分页失败：" + err.Error()
 			a.setSessionPage(page)
 			return
 		}
 		var result sessionListResult
 		if err := json.Unmarshal(raw, &result); err != nil {
+			page.Loaded = true
 			page.Err = "会话分页响应无效：" + err.Error()
 			a.setSessionPage(page)
 			return
 		}
 		a.applySessionScopePage(page, result, appendPage)
 	})
+}
+
+// failSessionScopePage records one page's terminal failure so the sidebar's
+// per-frame ensure* helpers stop requesting it. The failure stays visible in
+// the branch; only an explicit retry clears it.
+func (a *nativeApp) failSessionScopePage(key, scope, projectID, message string) {
+	a.dispatch(func() {
+		page := a.sessionPages[key]
+		if page.Key == "" {
+			page = newSessionPage(key, scope, projectID)
+		}
+		page.Loading = false
+		page.Loaded = true
+		page.Err = message
+		a.setSessionPage(page)
+	})
+}
+
+// retrySessionScopePage re-arms one branch after a failure, then reloads it.
+// A failure that happened while appending retries that same cursor so the rows
+// already loaded stay; a first-page failure reloads the first page. The page
+// stays Loaded throughout: the automatic fill therefore cannot start a second
+// request beside this explicit one, and the in-flight guard backs that up.
+func (a *nativeApp) retrySessionScopePage(key string) {
+	page := a.sessionPageByKey(key)
+	if page.Key == "" || page.Loading {
+		return
+	}
+	cursor := strings.TrimSpace(page.NextCursor)
+	appendPage := cursor != "" && len(page.Sessions) > 0
+	page.Err = ""
+	a.setSessionPage(page)
+	scope, projectID := page.Scope, page.ProjectID
+	go a.loadSessionScopePage(key, scope, projectID, cursor, appendPage)
 }
 
 // applySessionScopePage merges one decoded listAll page into its branch and

@@ -1337,6 +1337,7 @@ var nativeEnglish = map[string]string{
 	"重试中…":       "Retrying…",
 	"重试中：{m}":    "Retrying: {m}",
 	"重试基础延迟（ms）": "Retry base delay (ms)",
+	"重试加载会话分页":   "Retry loading this session page",
 	"重试连接":       "Retry connection",
 	"附件处理失败：{e}": "Attachment failed: {e}",
 	"附加文件…":      "Attach files…",
