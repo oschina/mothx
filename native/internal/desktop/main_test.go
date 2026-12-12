@@ -196,6 +196,26 @@ func TestChatViewRendersMessages(t *testing.T) {
 	}
 }
 
+// TestChatViewPreservesSoftLineBreaks pins the transcript's markdown
+// options: a soft break inside a paragraph renders as its own line, as
+// the TUI's streaming renderer does, instead of collapsing into a space.
+func TestChatViewPreservesSoftLineBreaks(t *testing.T) {
+	a := testApp()
+	a.dark = true
+	a.currentSession = "s1"
+	a.messages = []*chatMessage{
+		{ID: "a", Kind: messageAssistant, Text: "First line\nSecond line", Done: true},
+	}
+	a.messageIndex = map[string]*chatMessage{"a": a.messages[0]}
+	tt := ui.NewTester(a.view, 1180, 760)
+	if !tt.HasText("First line\nSecond line") {
+		t.Fatalf("soft break collapsed: %q", tt.Texts())
+	}
+	if tt.HasText("First line Second line") {
+		t.Fatalf("soft break rendered as a space: %q", tt.Texts())
+	}
+}
+
 func TestNativeWindowOptionsHideSystemTitleBar(t *testing.T) {
 	oldMac, oldLinux := nativeIsMac, nativeIsLinux
 	t.Cleanup(func() { nativeIsMac, nativeIsLinux = oldMac, oldLinux })

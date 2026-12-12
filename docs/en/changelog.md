@@ -15,6 +15,8 @@
 
 ### 🔧 Improvements
 
+- **MothX Native runs on MyGo v1.0.0-beta.12.** The upgrade from v1.0.0-beta.10 brings the beta.11/beta.12 UI fixes (list scroll retention across rebuilds, arrow-key focus navigation and Escape focus handling, Linux PRIMARY selection with middle-click paste, glyph raster stability) into the Native client. Assistant transcript markdown now preserves soft line breaks like the TUI instead of collapsing them into spaces, and the Linux/macOS release builds carry `mygo_nowebview` — the tag now works on those platforms — so a Native-only binary no longer links or loads WebKit.
+
 - **`make npm-publish-all` reuses only a current local build.** Publishing no longer recompiles every platform unconditionally, and it can no longer ship stale binaries: `build-all` stamps `bin/.build-provenance` with the version (including `git describe`'s dirty marker) and git revision, and publishing reuses the artifacts only when that stamp matches the current release and no Go/embedded build input is newer than the oldest binary. A different commit, a new tag, a dirty tree that no longer matches the stamped version, source edited after the build, or a missing artifact triggers a full rebuild. Set `NPM_FORCE_BUILD=1` to force a rebuild before publishing.
 
 - **GoStreamingMarkdown v0.1.8**

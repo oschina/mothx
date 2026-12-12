@@ -73,13 +73,13 @@ dist: runtime-helper-host
 	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)"
 
 dist-linux: runtime-helper-linux-amd64
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/amd64
+	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/amd64
 
 dist-linux-arm64: runtime-helper-linux-arm64
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/arm64
+	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform linux/arm64
 
 dist-darwin: runtime-helper-darwin-universal
-	MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform darwin/universal
+	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform darwin/universal
 
 dist-windows: runtime-helper-windows-amd64
 	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform windows/amd64

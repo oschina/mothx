@@ -15,6 +15,8 @@
 
 ### 🔧 改进
 
+- **MothX Native 升级到 MyGo v1.0.0-beta.12。** 从 v1.0.0-beta.10 升级带来了 beta.11/beta.12 的 UI 修复（列表重建时保持滚动位置、方向键焦点组导航与 Escape 焦点处理、Linux PRIMARY 选区与中键粘贴、字形光栅稳定性）。助手消息的 Markdown 渲染现在与 TUI 一致保留软换行而不是折叠为空格；Linux/macOS 发行构建也带上 `mygo_nowebview`（该 tag 在这些平台已生效），纯原生 UI 的二进制不再链接或加载 WebKit。
+
 - **`make npm-publish-all` 只复用可证明属于当前发布的本地编译产物。** 发布不再无条件重新编译所有平台，也不会把旧二进制发出去：`build-all` 会把版本（含 `git describe` 的 dirty 标记）与 git revision 写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的二进制更新时才复用。不同 commit、新打的 tag、与标记版本不一致的 dirty 工作区、构建后又修改源码或产物缺失都会触发完整重建。设置 `NPM_FORCE_BUILD=1` 可在发布前强制重新构建。
 
 - **`GoStreamingMarkdown` 升级至 v0.1.8**
