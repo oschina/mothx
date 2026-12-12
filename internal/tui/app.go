@@ -219,13 +219,16 @@ type App struct {
 	auth                authDialogState
 	authFetchGeneration int // invalidates in-flight online-model discovery results
 	envDialog           envDialogState
-	modelDialog         modelDialogState
 	thinkDialog         thinkDialogState
-	defaultModelDialog  defaultModelDialogState
-	sessionsDialog      sessionsDialogState
-	toolResults         []toolResult // Store tool results for expansion
-	toolGroupSeq        int          // monotonic id source for parallel tool-call groups
-	isThinking          bool
+	// thinkPersistScope is the settings scope a chained /think confirmation
+	// persists its level to. Empty means in-process only (the /model chain and
+	// the standalone /think command).
+	thinkPersistScope  string
+	defaultModelDialog defaultModelDialogState
+	sessionsDialog     sessionsDialogState
+	toolResults        []toolResult // Store tool results for expansion
+	toolGroupSeq       int          // monotonic id source for parallel tool-call groups
+	isThinking         bool
 	// preparingSession marks the first submission of a session whose creation is
 	// running off the Bubble Tea update loop. The live view stays in the waiting
 	// state and later submissions queue locally until the Runtime can admit them.
@@ -1091,9 +1094,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if handled, cmd := a.handleDefaultModelKey(msg); handled {
 			return a, cmd
 		}
-		if handled, cmd := a.handleModelKey(msg); handled {
-			return a, cmd
-		}
 		if handled, cmd := a.handleThinkKey(msg); handled {
 			return a, cmd
 		}
@@ -1913,8 +1913,6 @@ func (a *App) View() string {
 		parts = append(parts, a.renderSessionsDialog())
 	} else if a.defaultModelDialog.Open {
 		parts = append(parts, a.renderDefaultModelDialog())
-	} else if a.modelDialog.Open {
-		parts = append(parts, a.renderModelDialog())
 	} else if a.thinkDialog.Open {
 		parts = append(parts, a.renderThinkDialog())
 	} else if a.envDialog.Open {

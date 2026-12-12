@@ -356,6 +356,7 @@ const (
 	MsgCommandRunningCannotOpen           MessageID = "commands.running.cannot_open"
 	MsgCommandNothingToCompact            MessageID = "commands.compact.empty"
 	MsgModelDialogTitle                   MessageID = "model_dialog.title"
+	MsgModelSessionSwitched               MessageID = "model_dialog.session_switched"
 	MsgModelDialogFilterPlaceholder       MessageID = "model_dialog.filter_placeholder"
 	MsgModelDialogEmpty                   MessageID = "model_dialog.empty"
 	MsgModelDialogShowing                 MessageID = "model_dialog.showing"
@@ -597,6 +598,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandRunningCannotOpen:           "Cannot open %s while the agent is running.",
 		MsgCommandNothingToCompact:            "Nothing to compact: no active conversation.",
 		MsgModelDialogTitle:                   "Switch Model",
+		MsgModelSessionSwitched:               "✅ Model switched (this run only): %s / %s",
 		MsgModelDialogFilterPlaceholder:       "filter models...",
 		MsgModelDialogEmpty:                   "No models match.",
 		MsgModelDialogShowing:                 "Showing %d-%d of %d",
@@ -1065,6 +1067,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandRunningCannotOpen:           "Agent 运行时不能打开 %s。",
 		MsgCommandNothingToCompact:            "没有可压缩内容：当前没有活动会话。",
 		MsgModelDialogTitle:                   "切换模型",
+		MsgModelSessionSwitched:               "✅ 已切换模型（仅本次运行）：%s / %s",
 		MsgModelDialogFilterPlaceholder:       "筛选模型...",
 		MsgModelDialogEmpty:                   "没有匹配的模型。",
 		MsgModelDialogShowing:                 "显示第 %d-%d 项，共 %d 项",

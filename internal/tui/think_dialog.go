@@ -79,12 +79,15 @@ func (a *App) openThinkDialog() {
 		}
 	}
 	a.thinkDialog = thinkDialogState{Open: true, Cursor: cursor, Current: string(current)}
+	// Standalone /think never persists defaults; a chained flow opts in below.
+	a.thinkPersistScope = ""
 	a.input = a.input.Blur()
 	a.scheduleRender()
 }
 
 func (a *App) closeThinkDialog() {
 	a.thinkDialog = thinkDialogState{}
+	a.thinkPersistScope = ""
 	a.input = a.input.Focus()
 	a.scheduleRender()
 }
@@ -113,9 +116,33 @@ func (a *App) confirmThinkDialog() {
 		a.closeThinkDialog()
 		return
 	}
+	a.commitChainedThink(level)
 	a.restartForThinkingLevelChange()
 	a.addCommandStatus(a.translator.Text(i18n.MsgCommandThinkingLevelSwitched, strings.ToUpper(level)))
 	a.closeThinkDialog()
+}
+
+// commitChainedThink persists the confirmed level when the /think flow was
+// chained from /defaultModel: the level becomes the scoped settings default
+// beside the provider/model default. The /model chain and the standalone
+// /think command leave settings.json untouched.
+func (a *App) commitChainedThink(level string) {
+	scope := a.thinkPersistScope
+	a.thinkPersistScope = ""
+	if scope == "" {
+		return
+	}
+	sparse, err := loadDefaultModelSettings(scope)
+	if err != nil {
+		a.addCommandError(a.translator.Text(i18n.MsgDefaultModelLoadFailed, scope, err))
+		return
+	}
+	sparse.DefaultThinkingLevel = level
+	if err := saveDefaultModelSettings(scope, sparse); err != nil {
+		a.addCommandError(a.translator.Text(i18n.MsgDefaultModelSaveFailed, scope, err))
+		return
+	}
+	a.settings.DefaultThinkingLevel = level
 }
 
 // applyThinkingLevelSelection is the adapter's only thinking-level write path.

@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -20,9 +21,21 @@ const (
 	defaultModelViewModel
 )
 
+// defaultModelTarget decides only what confirming a model does. The two
+// commands share one picker flow (/model and /defaultModel walk the same
+// provider → model selection); the default target persists the choice to
+// settings.json, the session target keeps it in this process only.
+type defaultModelTarget int
+
+const (
+	defaultModelTargetDefault defaultModelTarget = iota
+	defaultModelTargetSession
+)
+
 type defaultModelDialogState struct {
 	Open bool
 
+	Target     defaultModelTarget
 	Scope      string
 	View       defaultModelView
 	ProviderID string
@@ -32,17 +45,21 @@ type defaultModelDialogState struct {
 	Error      string
 }
 
-var defaultModelDialogStyle = lipgloss.NewStyle().
+var modelDialogStyle = lipgloss.NewStyle().
 	Border(lipgloss.RoundedBorder()).
 	BorderForeground(lipgloss.Color("63")).
 	Padding(1, 2)
 
-func (a *App) openDefaultModelDialog(scope string) {
-	if scope == "" {
+// openModelPicker opens the shared provider → model picker. Target decides
+// only what confirming a model does; both /model and /defaultModel walk this
+// same flow.
+func (a *App) openModelPicker(scope string, target defaultModelTarget) {
+	if target == defaultModelTargetDefault && scope == "" {
 		scope = "global"
 	}
 	a.defaultModelDialog = defaultModelDialogState{
 		Open:     true,
+		Target:   target,
 		Scope:    scope,
 		View:     defaultModelViewProvider,
 		Filtered: defaultModelProviderIDs(a.settings),
@@ -51,6 +68,16 @@ func (a *App) openDefaultModelDialog(scope string) {
 	a.input = a.input.Blur()
 	a.modelInput = a.modelInput.Focus()
 	a.scheduleRender()
+}
+
+func (a *App) openDefaultModelDialog(scope string) {
+	a.openModelPicker(scope, defaultModelTargetDefault)
+}
+
+// openModelDialog is the /model entry: the same picker as /defaultModel, but
+// the selection applies to this process only and is never written to config.
+func (a *App) openModelDialog() {
+	a.openModelPicker("", defaultModelTargetSession)
 }
 
 func (a *App) closeDefaultModelDialog() {
@@ -130,6 +157,10 @@ func (a *App) confirmDefaultModelDialog() {
 		a.modelInput = editor.New(max(20, a.width-8)).SetPlaceholder("filter models...").SetMaxLines(1).Focus()
 		a.scheduleRender()
 	case defaultModelViewModel:
+		if a.defaultModelDialog.Target == defaultModelTargetSession {
+			a.saveSessionModel(a.defaultModelDialog.ProviderID, id)
+			return
+		}
 		a.saveDefaultModel(a.defaultModelDialog.Scope, a.defaultModelDialog.ProviderID, id)
 	}
 }
@@ -188,6 +219,9 @@ func (a *App) renderDefaultModelDialog() string {
 	}
 
 	title := a.translator.Text(i18n.MsgDefaultModelTitle, a.defaultModelDialog.Scope)
+	if a.defaultModelDialog.Target == defaultModelTargetSession {
+		title = a.translator.Text(i18n.MsgModelDialogTitle)
+	}
 	if a.defaultModelDialog.View == defaultModelViewModel {
 		title += " · " + a.defaultModelDialog.ProviderID
 	}
@@ -208,23 +242,32 @@ func (a *App) renderDefaultModelDialog() string {
 				style = style.Foreground(lipgloss.Color("86")).Bold(true)
 			}
 			marker := "  "
-			if a.defaultModelDialog.View == defaultModelViewProvider && id == a.settings.DefaultProvider {
+			// The default flow marks the persisted default; the session
+			// flow marks what this process is running right now.
+			currentProvider, currentModel := a.settings.DefaultProvider, a.settings.DefaultModel
+			if a.defaultModelDialog.Target == defaultModelTargetSession {
+				currentProvider = a.activeProviderName()
+				if a.model != nil {
+					currentModel = a.model.ID
+				}
+			}
+			if a.defaultModelDialog.View == defaultModelViewProvider && id == currentProvider {
 				marker = "* "
 			}
-			if a.defaultModelDialog.View == defaultModelViewModel && id == a.settings.DefaultModel {
+			if a.defaultModelDialog.View == defaultModelViewModel && id == currentModel {
 				marker = "* "
 			}
 			lines = append(lines, style.Render(cursor+marker+id))
 		}
 		if len(a.defaultModelDialog.Filtered) > limit {
-			lines = append(lines, "", statusStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(a.defaultModelDialog.Filtered))))
+			lines = append(lines, "", statusStyle.Render(a.translator.Text(i18n.MsgModelDialogShowing, start+1, end, len(a.defaultModelDialog.Filtered))))
 		}
 	}
 	if a.defaultModelDialog.Error != "" {
 		lines = append(lines, "", errorStyle.Render(a.defaultModelDialog.Error))
 	}
 	lines = append(lines, "", a.translator.Text(i18n.MsgDefaultModelFooter))
-	return defaultModelDialogStyle.Width(width).Render(strings.Join(lines, "\n"))
+	return modelDialogStyle.Width(width).Render(strings.Join(lines, "\n"))
 }
 
 func buildDefaultModelSettingsFrom(base *config.Settings, providerID, modelID string) *config.Settings {
@@ -232,6 +275,47 @@ func buildDefaultModelSettingsFrom(base *config.Settings, providerID, modelID st
 	next.DefaultProvider = providerID
 	next.DefaultModel = modelID
 	return &next
+}
+
+// createModelRuntime validates a provider/model selection through the shared
+// provider factory and returns the runtime-patched settings beside the created
+// provider and model. The persisted-default flow and the in-process /model
+// flow both go through it and differ only in what happens afterwards.
+func createModelRuntime(base *config.Settings, providerID, modelID string) (*config.Settings, provider.Provider, *provider.Model, error) {
+	patched := buildDefaultModelSettingsFrom(base, providerID, modelID)
+	p, m, err := providerfactory.Create(patched, providerID, modelID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return patched, p, m, nil
+}
+
+// applyRuntimeModel installs the provider/model into the running app and
+// restarts the agent so the next message uses them. Every model switch —
+// dialog confirm or /model <id> — lands here; persistence is the callers'
+// decision.
+func (a *App) applyRuntimeModel(providerID string, p provider.Provider, m *provider.Model) {
+	a.provider = p
+	a.providerName = providerID
+	a.model = m
+	a.syncAgentManagerRuntime()
+	a.resetAgent(fmt.Errorf("model changed"))
+}
+
+// saveSessionModel applies a provider/model choice for this process only: the
+// same factory validation and runtime switch as saveDefaultModel, but nothing
+// is written to settings.json.
+func (a *App) saveSessionModel(providerID, modelID string) {
+	_, p, m, err := createModelRuntime(a.settings, providerID, modelID)
+	if err != nil {
+		a.defaultModelDialog.Error = a.translator.Text(i18n.MsgDefaultModelValidationFailed, err)
+		a.scheduleRender()
+		return
+	}
+	a.applyRuntimeModel(providerID, p, m)
+	a.closeDefaultModelDialog()
+	a.addCommandStatus(a.translator.Text(i18n.MsgModelSessionSwitched, providerID, modelID))
+	a.chainThinkAfterModel("")
 }
 
 func (a *App) saveDefaultModel(scope, providerID, modelID string) {
@@ -243,8 +327,7 @@ func (a *App) saveDefaultModel(scope, providerID, modelID string) {
 	}
 	nextScoped := buildDefaultModelSettingsFrom(sparse, providerID, modelID)
 
-	runtimePatched := buildDefaultModelSettingsFrom(a.settings, providerID, modelID)
-	p, m, err := providerfactory.Create(runtimePatched, providerID, modelID)
+	runtimePatched, p, m, err := createModelRuntime(a.settings, providerID, modelID)
 	if err != nil {
 		a.defaultModelDialog.Error = a.translator.Text(i18n.MsgDefaultModelValidationFailed, err)
 		a.scheduleRender()
@@ -257,13 +340,22 @@ func (a *App) saveDefaultModel(scope, providerID, modelID string) {
 	}
 
 	a.settings = runtimePatched
-	a.provider = p
-	a.providerName = providerID
-	a.model = m
-	a.syncAgentManagerRuntime()
-	a.resetAgent(fmt.Errorf("default model changed"))
+	a.applyRuntimeModel(providerID, p, m)
 	a.closeDefaultModelDialog()
 	a.addCommandStatus(a.translator.Text(i18n.MsgDefaultModelSaved, scope, providerID, modelID))
+	a.chainThinkAfterModel(scope)
+}
+
+// chainThinkAfterModel continues a completed model change into the /think
+// flow: /model and /defaultModel both pick a thinking level right after the
+// model. persistScope is the settings scope the confirmed level is saved to;
+// empty keeps it in this process, matching /model's in-memory semantics.
+func (a *App) chainThinkAfterModel(persistScope string) {
+	if a.isThinking || !a.thinkingLevelSupported() {
+		return
+	}
+	a.openThinkDialog()
+	a.thinkPersistScope = persistScope
 }
 
 func loadDefaultModelSettings(scope string) (*config.Settings, error) {

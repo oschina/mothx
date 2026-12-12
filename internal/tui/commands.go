@@ -788,11 +788,9 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 				a.addCommandError(a.translator.Text(i18n.MsgCommandModelNotFound, modelID, strings.Join(ids, ", ")))
 				return nil
 			}
-			a.model = newModel
-			a.syncAgentManagerRuntime()
-			// Reset agent so next message uses the new model
-			a.resetAgent(fmt.Errorf("model changed"))
+			a.applyRuntimeModel(a.providerName, a.provider, newModel)
 			a.addCommandStatus(a.translator.Text(i18n.MsgCommandModelSwitched, newModel.Name, newModel.ID))
+			a.chainThinkAfterModel("")
 		} else {
 			if a.isThinking {
 				a.addCommandError(a.translator.Text(i18n.MsgCommandRunningCannotOpen, "/model"))
