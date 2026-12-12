@@ -2,7 +2,7 @@
 
 > 由 `docs/scripts/generate-models.py` 依据 `internal/config/settings.go`（`defaultProviderConfigs`）与 `internal/provider/vendor_*.go` 生成，请勿手工编辑；运行 `make docs-models` 重新生成。
 
-本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**571 个模型**。
+本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**573 个模型**。
 
 ## API 类型说明
 
@@ -32,7 +32,7 @@
 
 | 供应商 | Provider | Vendor | API 协议 | Thinking 格式 | 模型数 |
 |--------|----------|--------|----------|--------------|--------|
-| Moark | `moark` | moark | openai-chat | - | 41 |
+| Moark | `moark` | moark | openai-chat | - | 42 |
 | DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 3 |
 | DeepSeek（官方） | `deepseek-openai` | - | openai-chat | - | 3 |
 | 小米 MiMo | `xiaomi` | - | openai-chat | xiaomi | 2 |
@@ -73,7 +73,7 @@
 | 京东智联云 JD Plan | `jd-plan` | jd-plan | openai-chat | - | 10 |
 | Kimi Coding | `kimi-coding` | - | openai-chat | kimi | 4 |
 | LongCat（龙猫） | `longcat` | longcat | openai-chat | - | 1 |
-| MiniMax | `minimax` | minimax | anthropic-messages | - | 6 |
+| MiniMax | `minimax` | minimax | anthropic-messages | - | 7 |
 | Mistral | `mistral` | mistral | openai-chat | - | 30 |
 | ModelScope（魔搭社区） | `modelscope` | - | openai-chat | - | 45 |
 | 月之暗面（Moonshot / Kimi） | `moonshotai` | - | openai-chat | - | 7 |
@@ -117,6 +117,7 @@ Vendor `moark` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API
 | `glm-5.3-flash` | 1M | 131K | **是** | text,image | - | - | - | - |
 | `glm-5.3` | 1M | 131K | **是** | text | - | - | - | - |
 | `glm-5.4` | 1M | 131K | **是** | text,image | - | - | - | - |
+| `MiniMax-M4` | 1M | 262K | **是** | text,image,video | - | - | - | - |
 | `MiniMax-M3.1-Flash` | 1M | - | **是** | text,image,video | - | - | - | - |
 | `step-3.7-flash` | 262K | 16K | 否 | text,image | - | - | - | - |
 | `step-5` | 1M | 66K | **是** | text,image,video | - | - | - | - |
@@ -844,6 +845,7 @@ Vendor `minimax` · BaseURL `https://api.minimaxi.com/anthropic` · API `anthrop
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
+| `MiniMax-M4` | 1M | 262K | **是** | text,image,video | - | - | - | - |
 | `MiniMax-M3.1-Flash` | 1M | 1M | **是** | text,image,video | - | - | - | - |
 | `MiniMax-M3` | 1M | 128K | **是** | text,image,video | - | - | - | - |
 | `MiniMax-M2.7` | 205K | 131K | **是** | text | - | - | - | - |
@@ -1268,13 +1270,13 @@ xhigh    // 最高
 
 ## 汇总统计
 
-- 支持推理（reasoning）的模型：**463**
+- 支持推理（reasoning）的模型：**465**
 
 ### 上下文长度分布
 
 | 区间 | 数量 |
 |------|------|
-| 1M+ | 238 |
+| 1M+ | 240 |
 | 500K-1M | 6 |
 | 200K-500K | 217 |
 | 100K-200K | 82 |
@@ -1288,5 +1290,5 @@ xhigh    // 最高
 |------|------|
 | text/image | 327 |
 | text | 211 |
-| text/image/video | 32 |
+| text/image/video | 34 |
 | text/image/audio/video | 1 |

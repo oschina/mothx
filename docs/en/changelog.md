@@ -15,6 +15,12 @@
 - **New Moark Model: `qwen4-35b-a3b`**
   - Added `qwen4-35b-a3b` to the `moark` provider: a multimodal reasoning model with a 1M context window, text+image input, a 65,536-token output ceiling, and the endpoint's thinking switch (no `reasoning_effort`) for thinking levels.
 
+- **New Moark Model: `MiniMax-M4`**
+  - Added `MiniMax-M4` to the `moark` provider: MiniMax's multimodal reasoning model with a live-verified 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking strength uses the verified `reasoning_effort` parameter with MiniMax's documented `low`/`medium`/`high`/`xhigh`/`max` scale (MothX's `minimal` folds onto `low`); MiniMax-M4 always reasons (adaptive thinking), so an explicit off leaves the endpoint's default enabled mode.
+
+- **New MiniMax Model: `MiniMax-M4`**
+  - Added `MiniMax-M4` to the official `minimax` provider (Anthropic-compatible endpoint) with the same model-side parameters verified live for the Moark entry: a 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking is enabled by default and intensity rides the adaptive `output_config.effort` format, whose `low`/`medium`/`high`/`xhigh`/`max` scale matches MiniMax-M4's documented effort levels (MothX's `minimal` folds onto `low`).
+
 ### 🔧 Improvements
 
 - **MothX Native runs on MyGo v1.0.0-beta.12.** The upgrade from v1.0.0-beta.10 brings the beta.11/beta.12 UI fixes (list scroll retention across rebuilds, arrow-key focus navigation and Escape focus handling, Linux PRIMARY selection with middle-click paste, glyph raster stability) into the Native client. Assistant transcript markdown now preserves soft line breaks like the TUI instead of collapsing them into spaces, and the Linux/macOS release builds carry `mygo_nowebview` — the tag now works on those platforms — so a Native-only binary no longer links or loads WebKit.

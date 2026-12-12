@@ -15,6 +15,12 @@
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 
+- **Moark 新增模型：`MiniMax-M4`**
+  - `moark` 供应商新增 `MiniMax-M4`：MiniMax 多模态推理模型，实测 1,048,576 tokens 上下文窗口、262,144 tokens 最大输出，支持文本+图片+视频输入。思考强度通过实测验证的 `reasoning_effort` 参数使用 MiniMax 官方 `low`/`medium`/`high`/`xhigh`/`max` 档位（MothX 的 `minimal` 映射为 `low`）；MiniMax-M4 始终思考（adaptive thinking），显式 off 会保留服务端默认开启状态。
+
+- **MiniMax 新增模型：`MiniMax-M4`**
+  - 官方 `minimax` 提供商（Anthropic 兼容端点）新增 `MiniMax-M4`，模型侧参数与 Moark 条目一致（实测 1,048,576 tokens 上下文窗口、262,144 tokens 输出上限，支持文本+图片+视频输入）。默认开启思考，思考强度沿用 adaptive `output_config.effort` 格式，其 `low`/`medium`/`high`/`xhigh`/`max` 档位与 MiniMax-M4 官方档位一一对应（MothX 的 `minimal` 映射为 `low`）。
+
 ### 🔧 改进
 
 - **MothX Native 升级到 MyGo v1.0.0-beta.12。** 从 v1.0.0-beta.10 升级带来了 beta.11/beta.12 的 UI 修复（列表重建时保持滚动位置、方向键焦点组导航与 Escape 焦点处理、Linux PRIMARY 选区与中键粘贴、字形光栅稳定性）。助手消息的 Markdown 渲染现在与 TUI 一致保留软换行而不是折叠为空格；Linux/macOS 发行构建也带上 `mygo_nowebview`（该 tag 在这些平台已生效），纯原生 UI 的二进制不再链接或加载 WebKit。

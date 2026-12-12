@@ -1056,8 +1056,9 @@ func kimiReasoningEffort(level provider.ThinkingLevel) string {
 }
 
 // stepfunReasoningEffort maps a thinking level onto StepFun's documented
-// low/medium/high/xhigh/max effort scale. Step 5 is always a reasoning model
-// and documents no off value; minimal folds onto the lowest accepted level.
+// low/medium/high/xhigh/max effort scale (also the verified MiniMax-M4 scale).
+// These models are always reasoning and document no off value; minimal folds
+// onto the lowest accepted level.
 func stepfunReasoningEffort(level provider.ThinkingLevel) string {
 	switch level {
 	case provider.ThinkingMinimal, provider.ThinkingLow:

@@ -234,6 +234,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"qwen3.7-plus":             65536,
 		"minimax-m2.7":             131072,
 		"minimax-m3":               128000,
+		"MiniMax-M4":               262144,
 		"MiniMax-M3.1-Flash":       0,
 		"mimo-v2.5-pro":            131072,
 		"mimo-v2.6-pro-ultraspeed": 131072,
@@ -698,6 +699,34 @@ func TestMoarkMiniMaxM31FlashDefaults(t *testing.T) {
 	}
 }
 
+func TestMoarkMiniMaxM4Defaults(t *testing.T) {
+	s := DefaultSettings()
+	for _, providerName := range []string{"moark"} {
+		model := s.GetModelConfig(providerName, "MiniMax-M4")
+		if model == nil {
+			t.Fatalf("%s missing MiniMax-M4", providerName)
+		}
+		if !model.Reasoning || model.ContextWindow != 1048576 {
+			t.Fatalf("%s MiniMax-M4 = %#v, want reasoning model with 1M context", providerName, model)
+		}
+		wantInput := []string{"text", "image", "video"}
+		if len(model.Input) != len(wantInput) {
+			t.Fatalf("%s MiniMax-M4 input = %#v, want %#v", providerName, model.Input, wantInput)
+		}
+		for i := range wantInput {
+			if model.Input[i] != wantInput[i] {
+				t.Fatalf("%s MiniMax-M4 input = %#v, want %#v", providerName, model.Input, wantInput)
+			}
+		}
+		if model.MaxTokens != 262144 {
+			t.Fatalf("%s MiniMax-M4 maxTokens = %d, want 262144 (live-verified output ceiling)", providerName, model.MaxTokens)
+		}
+		if model.Compat == nil || model.Compat.ThinkingFormat != "stepfun" {
+			t.Fatalf("%s MiniMax-M4 compat = %#v, want stepfun effort scale (low/medium/high/xhigh/max)", providerName, model.Compat)
+		}
+	}
+}
+
 func TestVolcengineChannelsDeepSeekV41FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
 	for _, providerName := range []string{"volcengine", "volcengine-agentplan", "volcengine-codingplan"} {
@@ -839,6 +868,37 @@ func TestMinimaxM31FlashDefaults(t *testing.T) {
 	// Thinking intensity rides the adaptive output_config.effort format.
 	if model.Compat == nil || model.Compat.ThinkingFormat != "adaptive" {
 		t.Fatalf("MiniMax-M3.1-Flash compat = %#v, want thinkingFormat adaptive", model.Compat)
+	}
+}
+
+func TestMinimaxMiniMaxM4Defaults(t *testing.T) {
+	s := DefaultSettings()
+	model := s.GetModelConfig("minimax", "MiniMax-M4")
+	if model == nil {
+		t.Fatal("minimax missing MiniMax-M4")
+	}
+	if !model.Reasoning || model.ContextWindow != 1048576 {
+		t.Fatalf("MiniMax-M4 = %#v, want reasoning model with 1M context", model)
+	}
+	wantInput := []string{"text", "image", "video"}
+	if len(model.Input) != len(wantInput) {
+		t.Fatalf("MiniMax-M4 input = %#v, want %#v", model.Input, wantInput)
+	}
+	for i := range wantInput {
+		if model.Input[i] != wantInput[i] {
+			t.Fatalf("MiniMax-M4 input = %#v, want %#v", model.Input, wantInput)
+		}
+	}
+	// Live-verified output ceiling: max_tokens 262144 passes on MiniMax-M4,
+	// 262145 is rejected with "does not support max tokens > 262144".
+	if model.MaxTokens != 262144 {
+		t.Fatalf("MiniMax-M4 MaxTokens = %d, want 262144 (verified output ceiling)", model.MaxTokens)
+	}
+	// Thinking intensity rides the adaptive output_config.effort format; M4
+	// requires adaptive thinking, so its documented effort scale
+	// low/medium/high/xhigh/max maps 1:1 through anthropicAdaptiveEffort.
+	if model.Compat == nil || model.Compat.ThinkingFormat != "adaptive" {
+		t.Fatalf("MiniMax-M4 compat = %#v, want thinkingFormat adaptive", model.Compat)
 	}
 }
 
@@ -1000,6 +1060,7 @@ func TestRoutedProviderModelMaxTokensAreExplicit(t *testing.T) {
 			"tencent/hy3": 38106,
 		},
 		"minimax": {
+			"MiniMax-M4":             262144,
 			"MiniMax-M3.1-Flash":     1000000,
 			"MiniMax-M3":             128000,
 			"MiniMax-M2.7":           131072,
@@ -1074,6 +1135,7 @@ func TestRoutedProviderModelMaxTokensAreExplicit(t *testing.T) {
 			"qwen3.7-plus":             65536,
 			"minimax-m2.7":             131072,
 			"minimax-m3":               128000,
+			"MiniMax-M4":               262144,
 			"MiniMax-M3.1-Flash":       0,
 			"deepseek-v4-flash":        384000,
 			"deepseek-v4-flash-0731":   0,
