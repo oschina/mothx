@@ -678,7 +678,7 @@ func TestAssistantRendersAGENTSMarkdownFixture(t *testing.T) {
 	for _, want := range []string{
 		"MothX",
 		"Project snapshot",
-		"Architecture notes",
+		"Architecture contract",
 		"AGENTS.md",
 		"make build",
 		"make test",
