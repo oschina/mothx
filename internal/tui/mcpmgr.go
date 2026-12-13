@@ -33,6 +33,14 @@ type mcpMgrState struct {
 	ConfirmDelete bool
 	Error         string
 	Message       string
+
+	// HeadersEditing is the nested request-header editor. It mirrors the
+	// provider headers settings view: a list of entries plus add/done, rather
+	// than one free-form NAME=value text box.
+	HeadersEditing bool
+	HeadersCursor  int
+	HeaderIndex    int
+	HeaderKey      string
 }
 
 var mcpMgrTransportOptions = []struct {
@@ -56,7 +64,7 @@ func (a *App) openMCPMgr(scope string) {
 		return
 	}
 	a.input = a.input.Blur()
-	a.mcpMgr = mcpMgrState{Open: true, Scope: scope, EditingIndex: -1}
+	a.mcpMgr = mcpMgrState{Open: true, Scope: scope, EditingIndex: -1, HeaderIndex: -1}
 	a.loadMCPMgrScope(scope)
 	a.scheduleRender()
 }
@@ -129,6 +137,8 @@ func (a *App) chooseMCPMgrType() {
 	}
 	a.mcpMgr.Editing = true
 	a.mcpMgr.EditingIndex = -1
+	a.mcpMgr.HeadersEditing = false
+	a.mcpMgr.HeaderIndex = -1
 	a.mcpMgr.Draft = config.MCPServer{Type: typeName, Enabled: mcpMgrBoolPtr(true)}
 	a.mcpMgr.FormCursor = 0
 	a.mcpMgr.Error = ""
@@ -140,7 +150,19 @@ func (a *App) beginMCPMgrEdit(index int) {
 	}
 	a.mcpMgr.Editing = true
 	a.mcpMgr.EditingIndex = index
-	a.mcpMgr.Draft = a.mcpMgr.Servers[index]
+	a.mcpMgr.HeadersEditing = false
+	a.mcpMgr.HeaderIndex = -1
+	draft := a.mcpMgr.Servers[index]
+	draft.Args = append([]string(nil), draft.Args...)
+	draft.Headers = append([]struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}(nil), draft.Headers...)
+	draft.Env = append([]struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}(nil), draft.Env...)
+	a.mcpMgr.Draft = draft
 	a.mcpMgr.FormCursor = 0
 	a.mcpMgr.InputField = ""
 	a.mcpMgr.Error = ""
@@ -155,6 +177,10 @@ func (a *App) closeMCPMgrForm() {
 	a.mcpMgr.InputField = ""
 	a.mcpMgr.Input = editor.Model{}
 	a.mcpMgr.Error = ""
+	a.mcpMgr.HeadersEditing = false
+	a.mcpMgr.HeadersCursor = 0
+	a.mcpMgr.HeaderIndex = -1
+	a.mcpMgr.HeaderKey = ""
 }
 
 type mcpMgrField struct {
@@ -199,6 +225,73 @@ func mcpMgrPairsSummary(pairs []struct {
 	return fmt.Sprintf("%d configured", len(pairs))
 }
 
+// --- Header list editor (mirrors the provider request-headers view) ---
+
+func (a *App) mcpMgrHeaderOptions() []mcpMgrField {
+	headers := a.mcpMgr.Draft.Headers
+	opts := make([]mcpMgrField, 0, len(headers)+2)
+	for i, header := range headers {
+		opts = append(opts, mcpMgrField{
+			Key:         fmt.Sprintf("edit:%d", i),
+			Title:       header.Name,
+			Description: valueOrDefault(header.Value, "(empty)"),
+		})
+	}
+	opts = append(opts,
+		mcpMgrField{Key: "add", Title: "+ Add Header", Description: "Add a request header"},
+		mcpMgrField{Key: "done", Title: "Done", Description: "Return to server settings"},
+	)
+	return opts
+}
+
+func (a *App) beginMCPMgrHeaderEdit(name string) {
+	a.mcpMgr.HeaderKey = name
+	a.mcpMgr.HeaderIndex = a.mcpMgrHeaderIndex(name)
+	a.beginMCPMgrFieldInput("headerValue")
+}
+
+func (a *App) mcpMgrHeaderIndex(name string) int {
+	for i, header := range a.mcpMgr.Draft.Headers {
+		if header.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func (a *App) deleteSelectedMCPMgrHeader() bool {
+	opts := a.mcpMgrHeaderOptions()
+	if a.mcpMgr.HeadersCursor < 0 || a.mcpMgr.HeadersCursor >= len(opts) {
+		return false
+	}
+	if !strings.HasPrefix(opts[a.mcpMgr.HeadersCursor].Key, "edit:") {
+		return false
+	}
+	headers := a.mcpMgr.Draft.Headers
+	a.mcpMgr.Draft.Headers = append(headers[:a.mcpMgr.HeadersCursor], headers[a.mcpMgr.HeadersCursor+1:]...)
+	a.mcpMgr.HeadersCursor = max(0, len(a.mcpMgr.Draft.Headers)-1)
+	return true
+}
+
+func (a *App) selectMCPMgrHeaderOption(key string) {
+	switch key {
+	case "done":
+		a.mcpMgr.HeadersEditing = false
+		a.mcpMgr.HeadersCursor = 0
+	case "add":
+		a.mcpMgr.HeaderKey = ""
+		a.mcpMgr.HeaderIndex = -1
+		a.beginMCPMgrFieldInput("headerKey")
+	default:
+		if name := strings.TrimPrefix(key, "edit:"); name != key {
+			index := a.mcpMgr.HeadersCursor
+			if index >= 0 && index < len(a.mcpMgr.Draft.Headers) {
+				a.beginMCPMgrHeaderEdit(a.mcpMgr.Draft.Headers[index].Name)
+			}
+		}
+	}
+}
+
 func (a *App) beginMCPMgrFieldInput(field string) {
 	a.mcpMgr.InputField = field
 	a.mcpMgr.Error = ""
@@ -209,8 +302,12 @@ func (a *App) mcpMgrFieldPlaceholder(field string) string {
 	switch field {
 	case "args":
 		return "space-separated command arguments"
-	case "env", "headers":
+	case "env":
 		return "NAME=value, one entry per line"
+	case "headerKey":
+		return "header name"
+	case "headerValue":
+		return "header value"
 	default:
 		return field
 	}
@@ -231,8 +328,13 @@ func (a *App) mcpMgrFieldValue(field string) string {
 		return strings.Join(draft.Args, " ")
 	case "env":
 		return mcpMgrPairsValue(draft.Env)
-	case "headers":
-		return mcpMgrPairsValue(draft.Headers)
+	case "headerValue":
+		if a.mcpMgr.HeaderIndex >= 0 && a.mcpMgr.HeaderIndex < len(draft.Headers) {
+			return draft.Headers[a.mcpMgr.HeaderIndex].Value
+		}
+		if index := a.mcpMgrHeaderIndex(a.mcpMgr.HeaderKey); index >= 0 {
+			return draft.Headers[index].Value
+		}
 	}
 	return ""
 }
@@ -274,13 +376,30 @@ func (a *App) submitMCPMgrFieldInput() {
 			return
 		}
 		draft.Env = pairs
-	case "headers":
-		pairs, err := parseMCPMgrPairs(value)
-		if err != nil {
-			a.mcpMgr.Error = "Headers: " + err.Error()
+	case "headerKey":
+		if value == "" {
+			a.mcpMgr.Error = "Header name is required"
 			return
 		}
-		draft.Headers = pairs
+		a.beginMCPMgrHeaderEdit(value)
+		return
+	case "headerValue":
+		index := a.mcpMgr.HeaderIndex
+		if index < 0 || index >= len(draft.Headers) {
+			if existing := a.mcpMgrHeaderIndex(a.mcpMgr.HeaderKey); existing >= 0 {
+				index = existing
+			}
+		}
+		if index >= 0 && index < len(draft.Headers) {
+			draft.Headers[index].Value = value
+		} else if a.mcpMgr.HeaderKey != "" {
+			draft.Headers = append(draft.Headers, struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			}{Name: a.mcpMgr.HeaderKey, Value: value})
+		}
+		a.mcpMgr.HeaderIndex = -1
+		a.mcpMgr.HeaderKey = ""
 	}
 	a.mcpMgr.InputField = ""
 	a.mcpMgr.Input = editor.Model{}
@@ -403,6 +522,28 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		a.scheduleRender()
 		return true, nil
 	}
+	if a.mcpMgr.HeadersEditing {
+		opts := a.mcpMgrHeaderOptions()
+		switch {
+		case msg.Type == tea.KeyEsc:
+			a.mcpMgr.HeadersEditing = false
+			a.mcpMgr.HeadersCursor = 0
+		case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+			a.mcpMgr.HeadersCursor = max(0, a.mcpMgr.HeadersCursor-1)
+		case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+			a.mcpMgr.HeadersCursor = min(len(opts)-1, a.mcpMgr.HeadersCursor+1)
+		case msg.Type == tea.KeyBackspace:
+			if a.deleteSelectedMCPMgrHeader() {
+				a.mcpMgr.Error = ""
+			}
+		case msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && string(msg.Runes) == "e"):
+			if a.mcpMgr.HeadersCursor >= 0 && a.mcpMgr.HeadersCursor < len(opts) {
+				a.selectMCPMgrHeaderOption(opts[a.mcpMgr.HeadersCursor].Key)
+			}
+		}
+		a.scheduleRender()
+		return true, nil
+	}
 	if a.mcpMgr.Editing {
 		fields := a.mcpMgrFormFields()
 		switch {
@@ -424,6 +565,10 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 						a.mcpMgr.TypeCursor = i
 					}
 				}
+			case "headers":
+				a.mcpMgr.HeadersEditing = true
+				a.mcpMgr.HeadersCursor = 0
+				a.mcpMgr.Error = ""
 			case "enabled":
 				a.mcpMgr.Draft.Enabled = mcpMgrBoolPtr(!config.MCPServerEnabled(a.mcpMgr.Draft))
 			case "save":
@@ -500,13 +645,34 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
+func (a *App) mcpMgrInputPrompt() string {
+	switch a.mcpMgr.InputField {
+	case "headerKey":
+		return "Header name:"
+	case "headerValue":
+		return "Header value for " + a.mcpMgr.HeaderKey + ":"
+	default:
+		return "Set " + a.mcpMgr.InputField + ":"
+	}
+}
+
 func (a *App) renderMCPMgr() string {
 	width := max(42, a.width-4)
 	height := max(8, a.height-lipgloss.Height(a.renderFooter())-5)
 	lines := []string{"MCP Manager", strings.Repeat("-", width)}
 	switch {
 	case a.mcpMgr.InputField != "":
-		lines = append(lines, "Set "+a.mcpMgr.InputField+":", a.mcpMgr.Input.View(), "", "Enter: confirm  Esc: back")
+		lines = append(lines, a.mcpMgrInputPrompt(), a.mcpMgr.Input.View(), "", "Enter: confirm  Esc: back")
+	case a.mcpMgr.HeadersEditing:
+		lines = append(lines, "Configure headers:")
+		for i, field := range a.mcpMgrHeaderOptions() {
+			cursor := " "
+			if i == a.mcpMgr.HeadersCursor {
+				cursor = ">"
+			}
+			lines = append(lines, xansi.Truncate(fmt.Sprintf("%s %-24s %s", cursor, field.Title, field.Description), width, "..."))
+		}
+		lines = append(lines, "", "Up/Down: choose  Enter: edit/add  Backspace: delete  Esc: back")
 	case a.mcpMgr.ChoosingType:
 		lines = append(lines, "Choose a transport:")
 		for i, option := range mcpMgrTransportOptions {

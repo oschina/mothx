@@ -61,6 +61,89 @@ func TestMCPMgrCRUDAndEnablement(t *testing.T) {
 	}
 }
 
+// TestMCPMgrHeadersEditorMirrorsProviderHeaders guards that MCP request
+// headers are edited as a list of entries with add/edit/delete, matching the
+// provider request-headers settings view instead of a free-form NAME=value box.
+func TestMCPMgrHeadersEditorMirrorsProviderHeaders(t *testing.T) {
+	workDir := t.TempDir()
+	app := &App{cwd: workDir, width: 100}
+	app.openMCPMgr("project")
+
+	app.beginMCPMgrCreate()
+	app.chooseMCPMgrType()
+	app.beginMCPMgrFieldInput("name")
+	app.mcpMgr.Input = app.mcpMgr.Input.SetValue("fixture")
+	app.submitMCPMgrFieldInput()
+	app.beginMCPMgrFieldInput("command")
+	app.mcpMgr.Input = app.mcpMgr.Input.SetValue("fixture-mcp")
+	app.submitMCPMgrFieldInput()
+
+	// The Headers form field opens the nested header list editor.
+	app.mcpMgr.FormCursor = 5
+	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if !app.mcpMgr.HeadersEditing {
+		t.Fatal("the headers field must open the header list editor")
+	}
+	opts := app.mcpMgrHeaderOptions()
+	if len(opts) != 2 || opts[0].Key != "add" || opts[1].Key != "done" {
+		t.Fatalf("empty header options = %#v", opts)
+	}
+
+	// Add a header: name first, then value.
+	app.mcpMgr.HeadersCursor = 0
+	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.mcpMgr.InputField != "headerKey" {
+		t.Fatalf("add header input field = %q", app.mcpMgr.InputField)
+	}
+	app.mcpMgr.Input = app.mcpMgr.Input.SetValue("Authorization")
+	app.submitMCPMgrFieldInput()
+	if app.mcpMgr.InputField != "headerValue" {
+		t.Fatalf("header value input field = %q", app.mcpMgr.InputField)
+	}
+	app.mcpMgr.Input = app.mcpMgr.Input.SetValue("Bearer token")
+	app.submitMCPMgrFieldInput()
+	if len(app.mcpMgr.Draft.Headers) != 1 || app.mcpMgr.Draft.Headers[0].Name != "Authorization" || app.mcpMgr.Draft.Headers[0].Value != "Bearer token" {
+		t.Fatalf("added headers = %#v", app.mcpMgr.Draft.Headers)
+	}
+
+	// Editing an existing entry pre-fills its value.
+	app.mcpMgr.HeadersCursor = 0
+	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.mcpMgr.InputField != "headerValue" || app.mcpMgr.Input.Value() != "Bearer token" {
+		t.Fatalf("edit prefill field=%q value=%q", app.mcpMgr.InputField, app.mcpMgr.Input.Value())
+	}
+	app.mcpMgr.Input = app.mcpMgr.Input.SetValue("Bearer updated")
+	app.submitMCPMgrFieldInput()
+	if app.mcpMgr.Draft.Headers[0].Value != "Bearer updated" {
+		t.Fatalf("edited headers = %#v", app.mcpMgr.Draft.Headers)
+	}
+
+	// Backspace on a selected entry deletes it, like the provider header view.
+	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	if len(app.mcpMgr.Draft.Headers) != 0 {
+		t.Fatalf("delete left headers = %#v", app.mcpMgr.Draft.Headers)
+	}
+
+	// Done returns to the server form and the headers survive the save.
+	app.mcpMgr.HeadersCursor = 1
+	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.mcpMgr.HeadersEditing {
+		t.Fatal("done must close the header list editor")
+	}
+	app.mcpMgr.Draft.Headers = append(app.mcpMgr.Draft.Headers, struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}{Name: "X-Api-Key", Value: "secret"})
+	app.saveMCPMgrDraft()
+	cfg, err := config.LoadMCPConfig(filepath.Join(workDir, config.ProjectMCPPath()))
+	if err != nil {
+		t.Fatalf("load saved config: %v", err)
+	}
+	if len(cfg.MCPServers) != 1 || len(cfg.MCPServers[0].Headers) != 1 || cfg.MCPServers[0].Headers[0].Name != "X-Api-Key" {
+		t.Fatalf("saved headers = %#v", cfg.MCPServers)
+	}
+}
+
 // TestMCPMgrSaveSchedulesHotReload guards that saving the MCP configuration
 // reconnects the servers in place instead of requiring a client restart. The
 // reconnect command must be scheduled so the caller can run it off the
