@@ -198,9 +198,23 @@ func (a *App) toolResultRunningAt(idx int) bool {
 	return false
 }
 
+// newMarkdownStream builds the streaming Markdown renderer used for assistant
+// and /btw answers.
+//
+// gsm's default theme sets LineSpacing to 1, which inserts a blank line between
+// the segments of a wrapped paragraph (or list item / block quote). Whenever a
+// single line exceeds the wrap width, that blank line reads as a spurious empty
+// row between the wrapped rows in the transcript, so wrapping must stay
+// contiguous. Viewport fitting is handled afterwards by renderutil.WrapANSI.
+func newMarkdownStream(width int) *gsm.Stream {
+	theme := gsm.DefaultTheme()
+	theme.LineSpacing = 0
+	return gsm.NewStream(width, theme)
+}
+
 func (a *App) configureMarkdownRenderer() {
 	width := renderutil.MarkdownStyleWrapWidth(a.assistantMarkdownWidth())
-	a.mdRenderer = gsm.NewStream(width, nil)
+	a.mdRenderer = newMarkdownStream(width)
 }
 
 func (a *App) assistantMarkdownWidth() int {

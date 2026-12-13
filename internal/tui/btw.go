@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/startvibecoding/GoStreamingMarkdown/gsm"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -363,7 +362,7 @@ func (a *App) btwAnswerBody(innerWidth int) string {
 	if renderutil.LooksLikeMarkdown(raw) {
 		mdWidth := renderutil.MarkdownStyleWrapWidth(innerWidth)
 		if a.btwRenderer == nil || a.btwRenderWidth != innerWidth {
-			a.btwRenderer = gsm.NewStream(mdWidth, nil)
+			a.btwRenderer = newMarkdownStream(mdWidth)
 		}
 		a.btwRenderer.Update(raw)
 		rendered := renderutil.TrimANSIBlankLines(a.btwRenderer.Output())

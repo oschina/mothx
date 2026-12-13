@@ -282,9 +282,17 @@ type App struct {
 	inputQueueMu         sync.Mutex
 	inputQueueTickActive bool
 	lastInputTime        time.Time
-	lastTextInputTime    time.Time
-	inputBatchSize       int
-	inputDelay           time.Duration
+	// lastInputEventTime is the arrival of the most recent input event. Unlike
+	// lastInputTime it survives a flush, so a deferred Enter can still tell
+	// whether it belongs to the burst that produced the text before it.
+	lastInputEventTime time.Time
+	// inputQueueTickLate is the worst lateness of an input-queue tick since the
+	// last flush. A late tick means the update loop stalled while key events
+	// piled up, so their arrival times are processing times instead of terminal
+	// times and can no longer separate a paste burst from typing.
+	inputQueueTickLate time.Duration
+	inputBatchSize     int
+	inputDelay         time.Duration
 
 	// Completed transcript blocks are printed above the live Bubble Tea view so
 	// the terminal owns scrollback, mouse scrolling, and text selection.
@@ -929,6 +937,14 @@ const spinnerInterval = 100 * time.Millisecond
 const mouseWheelScrollLines = 3
 const splitPasteIdleDelay = 120 * time.Millisecond
 
+// splitPasteBurstGap bounds the gap between two events of one pasted burst. A
+// terminal delivers a paste in one or more back-to-back writes, so the key
+// events of a split paste reach the input queue microseconds apart. A user who
+// presses Enter and keeps typing never types that fast, and coalescing those
+// keys into a paste would swallow the Enter and append the text that follows
+// to the still-unsubmitted input as a pasted newline.
+const splitPasteBurstGap = 30 * time.Millisecond
+
 var splitPasteCoalescingEnabled = func() bool {
 	return true
 }
@@ -986,6 +1002,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inputQueueTickMsg:
 		// Process queued input events after a short quiet period so
 		// terminals that split paste into key events can be coalesced.
+		a.inputQueueMu.Lock()
+		if late := time.Since(time.Time(msg)); late > a.inputQueueTickLate {
+			a.inputQueueTickLate = late
+		}
+		a.inputQueueMu.Unlock()
 		if a.inputQueueIdle() {
 			cmd := a.flushInputQueue()
 			cmds = append(cmds, cmd)
@@ -1590,9 +1611,7 @@ func (a *App) queueInput(msg tea.Msg) tea.Cmd {
 		arrived: now,
 	})
 	a.lastInputTime = now
-	if isTextInputMsg(msg) {
-		a.lastTextInputTime = now
-	}
+	a.lastInputEventTime = now
 	if a.inputQueueTickActive {
 		return nil
 	}
@@ -1610,13 +1629,17 @@ func (a *App) shouldQueueEnterForSplitPaste() bool {
 	if a.commandSuggestionsVisible() {
 		return false
 	}
-	if a.hasQueuedInput() {
+	a.inputQueueMu.Lock()
+	defer a.inputQueueMu.Unlock()
+	if len(a.inputQueue) > 0 {
 		return true
 	}
-	if strings.TrimSpace(a.input.Value()) == "" || a.lastTextInputTime.IsZero() {
-		return false
-	}
-	return time.Since(a.lastTextInputTime) < splitPasteIdleDelay
+	// A paste whose earlier chunks were already flushed still delivers its Enter
+	// inside the same burst, so the gap to the previous input event is what
+	// separates it from a user pressing Enter after typing. Deferring a human
+	// Enter is what lets the keystrokes that follow be coalesced into the
+	// still-unsubmitted input as a pasted newline.
+	return !a.lastInputEventTime.IsZero() && time.Since(a.lastInputEventTime) <= splitPasteBurstGap
 }
 
 func (a *App) stopInputQueueTickIfEmpty() bool {
@@ -1650,13 +1673,21 @@ func (a *App) flushInputQueue() tea.Cmd {
 	copy(events, a.inputQueue)
 	a.inputQueue = a.inputQueue[:0]
 	a.lastInputTime = time.Time{}
+	if len(events) > 0 {
+		a.lastInputEventTime = events[len(events)-1].arrived
+	}
+	// A stalled update loop makes the queued arrival times processing times, so
+	// this batch can no longer be told apart from a paste burst. Enter must then
+	// submit instead of being coalesced into the input.
+	timingReliable := a.inputQueueTickLate <= splitPasteBurstGap
+	a.inputQueueTickLate = 0
 	a.inputQueueMu.Unlock()
 
 	if len(events) == 0 {
 		return nil
 	}
 
-	if splitPasteCoalescingEnabled() {
+	if splitPasteCoalescingEnabled() && timingReliable {
 		if text, ok := coalescedSplitPaste(events); ok {
 			a.handlePaste(text)
 			a.updateCommandSuggestions()
@@ -1695,6 +1726,13 @@ func (a *App) flushInputQueue() tea.Cmd {
 }
 
 func coalescedSplitPaste(events []InputEvent) (string, bool) {
+	// Only one machine-speed burst can be a split paste. Slower gaps are the
+	// user typing, and coalescing those would swallow a real Enter and append
+	// the text that follows it to the still-unsubmitted input.
+	if !isSplitPasteBurst(events) {
+		return "", false
+	}
+
 	var b strings.Builder
 	enterCount := 0
 	sawEnter := false
@@ -1745,17 +1783,16 @@ func coalescedSplitPaste(events []InputEvent) (string, bool) {
 	return b.String(), true
 }
 
-func isTextInputMsg(msg tea.Msg) bool {
-	keyMsg, ok := msg.(tea.KeyMsg)
-	if !ok {
-		return false
+// isSplitPasteBurst reports whether the queued events arrived as one
+// machine-speed burst, which is the only way a split paste reaches the input
+// queue. A user typing produces human-speed gaps.
+func isSplitPasteBurst(events []InputEvent) bool {
+	for i := 1; i < len(events); i++ {
+		if events[i].arrived.Sub(events[i-1].arrived) > splitPasteBurstGap {
+			return false
+		}
 	}
-	switch keyMsg.Type {
-	case tea.KeyRunes, tea.KeySpace:
-		return true
-	default:
-		return false
-	}
+	return true
 }
 
 // queuedInputNeedsPasteWindow reports whether the queued events still look
@@ -1763,7 +1800,9 @@ func isTextInputMsg(msg tea.Msg) bool {
 // flushing. Newline-bearing rune chunks and Enter keys adjacent to text are
 // paste evidence; a lone deferred Enter (or a run of Enters) carries none —
 // any preceding chunks were already flushed into the input — so it keeps the
-// normal idle window and submits without the extra paste delay.
+// normal idle window and submits without the extra paste delay. Enter plus
+// text only counts as evidence when the batch arrived as one burst, otherwise
+// it is the user typing after a real Enter and must submit promptly.
 func queuedInputNeedsPasteWindow(events []InputEvent) bool {
 	hasEnter := false
 	hasText := false
@@ -1790,7 +1829,10 @@ func queuedInputNeedsPasteWindow(events []InputEvent) bool {
 			hasText = true
 		}
 	}
-	return hasEnter && hasText
+	if !hasEnter || !hasText {
+		return false
+	}
+	return isSplitPasteBurst(events)
 }
 
 // scheduleRender schedules a render update with throttling.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -46,6 +47,45 @@ func (a *App) addEventMessage(msg string, visibleInCompact bool) {
 	a.updateViewportContent()
 }
 
+// wrapPrintBlock hard-wraps a transcript block before it is queued for Bubble
+// Tea's unmanaged print path, one cell narrower than the terminal.
+//
+// The print path is the only one that does not clamp its lines to the terminal
+// width (the managed frame runs every line through ansi.Truncate), and Bubble
+// Tea only erases the rest of a printed row when the line is narrower than the
+// terminal. A row that reaches or exceeds the last column therefore depends on
+// the terminal: it may wrap in the terminal, which leaves the tail of the last
+// physical row holding stale content from the previously rendered frame (the
+// input box's own wrapped line, reading as the submitted input printed twice),
+// or leaves an extra row between the wrapped rows. Thinking and assistant
+// blocks hit this structurally, because their first row is the prefix plus a
+// full wrap width, i.e. exactly the terminal width.
+//
+// The one-cell margin keeps every printed row inside the terminal, so the
+// renderer always erases the rest of the row and nothing depends on the
+// terminal's last-column behaviour. It also absorbs the common case of a
+// character the terminal renders one cell wider than the width calculation
+// (East Asian Ambiguous punctuation such as … — “ ” · →).
+func (a *App) wrapPrintBlock(rendered string) string {
+	if a.width <= 1 || rendered == "" {
+		return rendered
+	}
+	limit := a.width - 1
+	lines := strings.Split(rendered, "\n")
+	changed := false
+	for i, line := range lines {
+		if xansi.StringWidth(line) <= limit {
+			continue
+		}
+		lines[i] = xansi.Hardwrap(line, limit, true)
+		changed = true
+	}
+	if !changed {
+		return rendered
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (a *App) printMessageOnce(idx int) {
 	if a.printedMessageIdx == nil {
 		a.printedMessageIdx = make(map[int]bool)
@@ -64,6 +104,7 @@ func (a *App) printMessageOnce(idx int) {
 	if strings.TrimSpace(rendered) == "" {
 		return
 	}
+	rendered = a.wrapPrintBlock(rendered)
 	if a.program == nil {
 		a.updateViewportContent()
 		return
@@ -96,6 +137,7 @@ func (a *App) printToolGroupOnce(groupID int) {
 	if strings.TrimSpace(rendered) == "" {
 		return
 	}
+	rendered = a.wrapPrintBlock(rendered)
 	if a.program == nil {
 		a.updateViewportContent()
 		return

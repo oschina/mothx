@@ -2565,6 +2565,89 @@ func TestInputDeferredEnterWithFollowingTextKeepsPasteWindow(t *testing.T) {
 	}
 }
 
+func TestInputEnterThenTypingSubmitsInsteadOfPasting(t *testing.T) {
+	withSplitPasteCoalescing(t, true)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+
+	a.Update(teaKeyMsgForTest("hello"))
+	a.flushInputQueue()
+	if got := a.input.Value(); got != "hello" {
+		t.Fatalf("input after typing = %q, want hello", got)
+	}
+
+	// A user pauses before pressing Enter, so the Enter is not part of a paste
+	// burst and must submit. Deferring it would let the keystrokes that follow
+	// be coalesced into the still-unsubmitted input as a pasted newline, which
+	// shows the previous input again on an extra line.
+	time.Sleep(splitPasteBurstGap + 10*time.Millisecond)
+
+	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(teaKeyMsgForTest("ello"))
+	a.flushInputQueue()
+
+	if got := a.input.Value(); got != "ello" {
+		t.Fatalf("input after enter + typing = %q, want %q", got, "ello")
+	}
+	if len(a.messages) == 0 || !strings.Contains(stripANSI(a.messages[0]), "hello") {
+		t.Fatalf("expected hello to be submitted, messages = %#v", a.messages)
+	}
+}
+
+// A transcript line wider than the terminal must be hard-wrapped before it is
+// queued for Bubble Tea's unmanaged print path: Bubble Tea only erases the rest
+// of a printed row for lines narrower than the terminal, so an unwrapped line
+// wraps in the terminal and leaves the tail of its last physical row showing
+// stale content from the previously rendered frame (the input box's own wrapped
+// line), which reads as the submitted input being printed twice.
+func TestPrintMessageOnceWrapsLinesToTerminalWidth(t *testing.T) {
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	a.program = tea.NewProgram(a)
+	a.width = 20
+
+	const body = "0123456789abcdefghijklmnopqrstuvwxyz"
+	a.addMessage(body)
+
+	a.printMu.Lock()
+	queued := append([]string(nil), a.printQueue...)
+	a.printMu.Unlock()
+
+	if len(queued) != 1 {
+		t.Fatalf("print queue len = %d, want 1: %#v", len(queued), queued)
+	}
+	for _, line := range strings.Split(queued[0], "\n") {
+		if w := lipgloss.Width(line); w > a.width {
+			t.Fatalf("printed line width = %d, want <= %d: %q", w, a.width, line)
+		}
+	}
+	if got := strings.ReplaceAll(queued[0], "\n", ""); got != body {
+		t.Fatalf("wrapped print = %q, want the original content %q", queued[0], body)
+	}
+}
+
+func TestInputStalledUpdateLoopDoesNotSwallowEnter(t *testing.T) {
+	withSplitPasteCoalescing(t, true)
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+
+	a.Update(teaKeyMsgForTest("hello"))
+	a.flushInputQueue()
+
+	// The update loop stalls while the Enter and the next keystrokes pile up, so
+	// they are processed back-to-back and look like a paste burst. A late input
+	// queue tick marks the batch timing as unreliable, so Enter must still
+	// submit instead of turning the following text into a pasted newline.
+	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(teaKeyMsgForTest("ello"))
+	a.Update(inputQueueTickMsg(time.Now().Add(-time.Second)))
+	a.flushInputQueue()
+
+	if got := a.input.Value(); got != "ello" {
+		t.Fatalf("input after stalled enter + typing = %q, want %q", got, "ello")
+	}
+	if len(a.messages) == 0 || !strings.Contains(stripANSI(a.messages[0]), "hello") {
+		t.Fatalf("expected hello to be submitted, messages = %#v", a.messages)
+	}
+}
+
 func TestInputLoneDeferredEnterSubmitsWithinNormalIdleWindow(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	workDir := t.TempDir()
