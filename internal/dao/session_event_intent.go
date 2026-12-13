@@ -147,8 +147,8 @@ func (d *SessionEventIntentDAO) DeleteSession(ctx context.Context, executor bun.
 // half of the append write gate: with a single fenced writer and an unchanged
 // physical revision, "no non-committed intents and committed count equals the
 // physical batch count" is exactly the healthy reconciliation state.
-func (d *SessionEventIntentDAO) CommittedStateCounts(ctx context.Context, executor bun.IDB, sessionID string) (committed, nonCommitted int, err error) {
-	committed, err = executor.NewSelect().Model((*SessionEventIntentRecord)(nil)).
+func (d *SessionEventIntentDAO) CommittedStateCounts(ctx context.Context, executor bun.IDB, sessionID string) (int, int, error) {
+	committed, err := executor.NewSelect().Model((*SessionEventIntentRecord)(nil)).
 		Where("session_id = ?", sessionID).
 		Where("state = ?", "committed").
 		Count(ctx)
@@ -161,7 +161,7 @@ func (d *SessionEventIntentDAO) CommittedStateCounts(ctx context.Context, execut
 	if err != nil {
 		return 0, 0, err
 	}
-	return committed, total - committed, nil
+	return int(committed), int(total - committed), nil
 }
 
 func (d *SessionEventIntentDAO) list(ctx context.Context, executor bun.IDB, sessionID string, states []string) ([]SessionEventIntentRecord, error) {

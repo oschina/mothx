@@ -96,7 +96,7 @@ func (d *RunDAO) FindRun(ctx context.Context, executor bun.IDB, runID string) (*
 
 func (d *RunDAO) ListRuns(ctx context.Context, sessionID string, limit int) ([]SessionRunRecord, error) {
 	var records []SessionRunRecord
-	err := d.db.NewSelect().Model(&records).Where("session_id = ?", sessionID).OrderExpr("started_at DESC").Limit(limit).Scan(ctx)
+	err := d.db.NewSelect().Model(&records).Where("session_id = ?", sessionID).OrderExpr("started_at DESC").Limit(int64(limit)).Scan(ctx)
 	return records, err
 }
 

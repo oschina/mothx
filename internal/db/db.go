@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
-	"github.com/uptrace/bun/dialect/sqlitedialect"
 )
 
 // Migrator initializes or validates a database. It is intentionally kept
@@ -156,7 +155,7 @@ func OpenReadOnlyStandalone(path string) (*bun.DB, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("initialize read-only sqlite connection: %w", err)
 	}
-	return bun.NewDB(sqlDB, sqlitedialect.New()), nil
+	return bun.NewDB(sqlDB, newSQLiteDialect()), nil
 }
 
 // Query runs a read operation through the process-wide connection.
@@ -402,7 +401,7 @@ func openOnce(path string, migrate Migrator, opts Options, mode StartupCheckMode
 				}
 				if outcome.repaired {
 					if err := migrate(sqlDB); err == nil {
-						return bun.NewDB(sqlDB, sqlitedialect.New()), check, nil
+						return bun.NewDB(sqlDB, newSQLiteDialect()), check, nil
 					}
 				}
 			}
@@ -410,7 +409,7 @@ func openOnce(path string, migrate Migrator, opts Options, mode StartupCheckMode
 			return nil, nil, &migrationFailedError{sqlDB: sqlDB, err: migrationErr}
 		}
 	}
-	return bun.NewDB(sqlDB, sqlitedialect.New()), check, nil
+	return bun.NewDB(sqlDB, newSQLiteDialect()), check, nil
 }
 
 // indexRepairBudget bounds how long opening a database keeps retrying a lost

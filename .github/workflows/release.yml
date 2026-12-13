@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  GOTOOLCHAIN: auto
+
 jobs:
   release:
     name: Build release artifacts

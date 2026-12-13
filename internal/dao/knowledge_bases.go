@@ -420,7 +420,7 @@ func (d *KnowledgeBaseDAO) ListRunsForBase(ctx context.Context, baseID string, l
 	}
 	var records []KnowledgeSnapshotRecord
 	err := d.db.NewSelect().Model(&records).Where("knowledge_base_id = ?", baseID).
-		OrderExpr("started_at DESC, id DESC").Limit(limit).Scan(ctx)
+		OrderExpr("started_at DESC, id DESC").Limit(int64(limit)).Scan(ctx)
 	return records, err
 }
 

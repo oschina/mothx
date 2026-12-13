@@ -420,10 +420,10 @@ func (d *SessionDAO) List(ctx context.Context, filter SessionListFilter) ([]Sess
 	// the same last-active value must not move between pages.
 	q.OrderExpr("last_active_at DESC, s.id ASC")
 	if filter.Limit > 0 {
-		q.Limit(filter.Limit)
+		q.Limit(int64(filter.Limit))
 	}
 	if filter.Offset > 0 {
-		q.Offset(filter.Offset)
+		q.Offset(int64(filter.Offset))
 	}
 	if err := q.Scan(ctx, &rows); err != nil {
 		return nil, err
@@ -462,10 +462,10 @@ func (d *SessionDAO) ListCatalogPage(ctx context.Context, filter SessionListFilt
 	}
 	q.OrderExpr("last_active_at DESC, s.id ASC")
 	if limit > 0 {
-		q.Limit(limit)
+		q.Limit(int64(limit))
 	}
 	if offset > 0 {
-		q.Offset(offset)
+		q.Offset(int64(offset))
 	}
 	if err := q.Scan(ctx, &rows); err != nil {
 		return nil, err
@@ -660,24 +660,24 @@ func (d *SessionDAO) SimpleEntries(ctx context.Context, sessionID string) ([]Ent
 }
 func (d *SessionDAO) MessagesAfter(ctx context.Context, sessionID string, after int64, limit int) ([]EntryRecord, error) {
 	var rows []EntryRecord
-	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ? AND seq > ?", sessionID, "message", after).OrderExpr("seq ASC").Limit(limit)
+	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ? AND seq > ?", sessionID, "message", after).OrderExpr("seq ASC").Limit(int64(limit))
 	return rows, q.Scan(ctx, &rows)
 }
 func (d *SessionDAO) MessagesLatest(ctx context.Context, sessionID string, limit int) ([]EntryRecord, error) {
 	var rows []EntryRecord
-	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ?", sessionID, "message").OrderExpr("seq DESC").Limit(limit)
+	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ?", sessionID, "message").OrderExpr("seq DESC").Limit(int64(limit))
 	return rows, q.Scan(ctx, &rows)
 }
 func (d *SessionDAO) MessagesBefore(ctx context.Context, sessionID string, before int64, limit int) ([]EntryRecord, error) {
 	var rows []EntryRecord
-	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ? AND seq < ?", sessionID, "message", before).OrderExpr("seq DESC").Limit(limit)
+	q := d.db.NewSelect().Table("entries").Column("seq", "data").Where("session_id = ? AND type = ? AND seq < ?", sessionID, "message", before).OrderExpr("seq DESC").Limit(int64(limit))
 	return rows, q.Scan(ctx, &rows)
 }
 func (d *SessionDAO) RunEventsAfter(ctx context.Context, sessionID string, after int64, limit int) ([]SessionRunEventRecord, error) {
 	var rows []SessionRunEventRecord
 	q := d.db.NewSelect().Model(&rows).Where("session_id = ? AND seq > ?", sessionID, after).OrderExpr("seq ASC")
 	if limit > 0 {
-		q.Limit(limit)
+		q.Limit(int64(limit))
 	}
 	return rows, q.Scan(ctx)
 }
@@ -685,7 +685,7 @@ func (d *SessionDAO) CapabilityEventsAfter(ctx context.Context, sessionID string
 	var rows []SessionCapabilityEventRecord
 	q := d.db.NewSelect().Model(&rows).Where("session_id = ? AND seq > ?", sessionID, after).OrderExpr("seq ASC")
 	if limit > 0 {
-		q.Limit(limit)
+		q.Limit(int64(limit))
 	}
 	return rows, q.Scan(ctx)
 }

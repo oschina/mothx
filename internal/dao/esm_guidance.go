@@ -34,7 +34,7 @@ func (d *ESMGuidanceDAO) List(ctx context.Context, sessionID, status string, lim
 	if status != "" {
 		query.Where("status = ?", status)
 	}
-	err := query.OrderExpr("created_at ASC").Limit(limit).Scan(ctx)
+	err := query.OrderExpr("created_at ASC").Limit(int64(limit)).Scan(ctx)
 	return records, err
 }
 

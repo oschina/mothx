@@ -89,3 +89,53 @@ native 模块：`egoist/mygo v1.0.0-beta.12` 已是最新；间接依赖可升 `
 - **P4（长期）**：charm.land v2 迁移评估。
 
 升级落地时按 AGENTS.md §7 的要求跑最小相关检查：涉及生产构造、Run 持久化、DAO 访问等边界时跑 `go test ./internal/architecture`；涉及 native 时跑 `make native-test`、`make native-vet`。
+
+## 实施结果（2026-12-13）
+
+按 P0→P3 顺序完成升级，未提交 git。工作区改动：根与 native 的 `go.mod`/`go.sum`，`internal/dao` 9 个文件的 `int64` 适配，`internal/db/db.go` 的方言接入，以及新增的 `internal/db/dialect.go`、`internal/db/dialect_test.go`。
+
+### 实装版本
+
+| 依赖 | 升级后 |
+| --- | --- |
+| Go 工具链 | 1.27.5（根与 native 的 `go` 指令同步） |
+| golang.org/x/net / image / text / sys / term / mod | 0.65.0 / 0.49.0 / 0.45.0 / 0.51.0 / 0.49.0 / 0.44.0 |
+| larksuite/oapi-sdk-go/v3 | 3.14.0 |
+| dop251/goja | v0.0.0-20261212152308-d06156346660 |
+| charmbracelet/bubbletea | 1.3.11 |
+| charmbracelet/x/ansi | 0.12.0 |
+| charmbracelet/x/cellbuf / colorprofile / x/term | 0.0.15 / 0.4.3 / 0.2.2（随 x/ansi 连带） |
+| dlclark/regexp2/v2 | 2.14.0 |
+| spf13/pflag | 1.0.10 |
+| uptrace/bun（含 sqlitedialect） | 1.3.0 |
+| native：purego / compress / circl / go-crypto / xz | 0.11.3 / 1.20.5 / 1.6.5 / 1.5.2 / 0.5.18 |
+| native：x/crypto / image / net / sys / text | 0.61.0 / 0.49.0 / 0.65.0 / 0.51.0 / 0.45.0（x/mod、x/sync、x/term、x/tools 经 tidy 后不再需要，已移除） |
+
+未升级：`bubbles`（名义发布，收益为零）、`lipgloss`（只多一条弃用说明）、`modernc.org/libc`（需与 `sqlite` 成对验证，`sqlite` 已是最新）、`pflag` 1.1.0（先停在 1.0.10）。`mygo v1.0.0-beta.12` 已是最新。
+
+### 代码改动
+
+1. **x/ansi 0.12.0 的连带依赖**：单独升 x/ansi 会让 `x/cellbuf v0.0.13` 编译失败（`ansi.Style` 的 `SlowBlink`、`Underline` 等方法签名/名称已变）。同时升到 cellbuf 0.0.15、colorprofile 0.4.3、x/term 0.2.2 后构建通过。这说明 v1 TUI 生态里 x/ansi 已接近 v2 契约，后续再动要留意。
+2. **bun 1.3.0 的 `int64` 变更**：`internal/dao` 共 20 处编译错误，全部改为在 DAO 边界显式转换（`Limit`/`Offset` 传 `int64`，`Count`/`ScanAndCount` 返回值转回 `int`）。对外 DAO 方法签名保持不变，调用方无需改动。涉及文件：`conversation_turn.go`、`delivery.go`、`esm_guidance.go`、`knowledge_bases.go`、`response.go`、`run.go`、`session.go`、`session_event_intent.go`、`stats.go`。
+3. **bun 1.3.0 的 NUL 拒绝**：升级后 `TestKnowledgeGraphReusePlanClonesOnlyUnchangedFileSubgraph` 失败，报 `unrecognized token: "!"`。原因是 bun 1.3 对含 NUL 的字符串注入 `?!(...)` 错误片段。仓库确实会持久化含 NUL 的文本：知识图谱的 `normalized_label` 用 `\x00` 连接路径与标题（`internal/agentruntime/knowledgebase.go`），会话搜索索引也原样写入消息/工具文本。bun 1.2.x 过去会静默剥离 NUL，因此新增 `internal/db/dialect.go` 的 SQLite 方言包装，在 `AppendString` 中恢复"剥离 NUL"的行为，其余 bun 1.3 行为不变。新增 `internal/db/dialect_test.go` 覆盖单元与真实写入两条路径。
+4. **migration ID 唯一性**：本仓库不使用 bun 的 `Migrations.Discover`，迁移由 `internal/session/migrations.go` 的自有切片按版本号执行，因此 bun 1.3 的"重复 migration ID 报错"不适用。
+5. **`golang.org/x/sync` 退出根模块依赖图**：bun 1.3.0 之后构建依赖里不再出现 `x/sync`，`go mod tidy` 已移除该 require；当前代码没有直接 import，构建通过。
+
+### CI 与容器
+
+- 根与 native 的 `go 1.27.5` 指令由 `actions/setup-go` 的 `go-version-file` 读取并安装；三条涉及 Go 的 workflow（`release.yml`、`github-npm-publish.yml`、`native-release.yml`）已在 workflow 级显式设置 `GOTOOLCHAIN: auto`，避免工具链补丁落后时直接失败。
+- `Dockerfile` 的基础镜像从 `golang:1.27.0-bookworm` 对齐到 `1.27.5-bookworm`（已确认 Docker Hub 存在该标签），并在 go-builder 阶段设置 `GOTOOLCHAIN=auto`。golang 官方镜像默认 `GOTOOLCHAIN=local`，不覆盖会在 `go.mod` 要求更高补丁版本时构建失败；`ghcr-publish.yml` 通过 Dockerfile 构建，自动继承该设置。
+
+### 验证
+
+- `go build ./...`（根与 native）通过；`go vet ./...` 通过。
+- 根模块 `go test ./...` 与 `go test -race ./...` 全绿。
+- 重点包：`internal/db`、`internal/dao`、`internal/session`、`internal/agentruntime`、`internal/architecture`、`internal/tui/...`、`internal/messaging/...`、`internal/workflow/...` 全绿。
+- native：`make native-test`、`make native-vet` 全绿（含 `go tool mygo vet .`）。
+
+### 遗留与后续
+
+- **TUI 宽度目测**：x/ansi 改用 `displaywidth` 并调整 CJK 宽度策略，自动测试未覆盖真实终端的换行/截断观感，建议在中文路径、emoji、组合字符场景手工复测一次。
+- **pflag 1.1.0**：官方声明可能有非预期破坏，本轮停在 1.0.10，等有明确需要再评估。
+- **modernc.org/libc**：`sqlite` 已是最新 1.64.0，libc 1.83.2 / memory 1.13.2 未单独升级，避免破坏 SQLite 驱动构建；若后续升级需成对验证。
+- **charm.land v2 迁移**：bubbletea v2.3.0、bubbles v2.2.2、lipgloss v2.1.1 均已正式发布，v1 生态整体弃用；属于 API 级迁移，仍建议单独立项。

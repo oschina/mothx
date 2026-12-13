@@ -15,6 +15,9 @@ permissions:
   contents: read
   packages: write
 
+env:
+  GOTOOLCHAIN: auto
+
 jobs:
   publish:
     name: Publish GitHub Packages npm artifacts

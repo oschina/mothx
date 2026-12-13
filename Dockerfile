@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG GO_VERSION=1.27.0
+ARG GO_VERSION=1.27.5
 ARG NODE_VERSION=24
 ARG VERSION=unknown
 
@@ -16,6 +16,9 @@ WORKDIR /src
 ARG VERSION
 ARG TARGETARCH
 ENV CGO_ENABLED=0
+# Keep CI aligned with go.mod's toolchain requirement: allow Go to fetch the
+# exact patch release instead of failing when the base image is older.
+ENV GOTOOLCHAIN=auto
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .

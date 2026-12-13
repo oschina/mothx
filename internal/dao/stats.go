@@ -141,12 +141,12 @@ func (d *StatsDAO) Recent(ctx context.Context, filter StatsFilter, page, pageSiz
 		return nil, 0, err
 	}
 	var records []StatsRecord
-	query := d.db.NewSelect().Model(&records).ModelTableExpr("request_stats").ColumnExpr("id, timestamp, session_id, provider, protocol, model, input_tokens, output_tokens, total_tokens, duration_ms").OrderExpr("id DESC").Limit(pageSize).Offset((page - 1) * pageSize)
+	query := d.db.NewSelect().Model(&records).ModelTableExpr("request_stats").ColumnExpr("id, timestamp, session_id, provider, protocol, model, input_tokens, output_tokens, total_tokens, duration_ms").OrderExpr("id DESC").Limit(int64(pageSize)).Offset(int64((page - 1) * pageSize))
 	applyStatsFilter(query, filter)
 	if err := query.Scan(ctx); err != nil {
 		return nil, 0, err
 	}
-	return records, total, nil
+	return records, int(total), nil
 }
 
 func applyStatsFilter(query *bun.SelectQuery, filter StatsFilter) {

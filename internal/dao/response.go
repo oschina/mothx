@@ -147,7 +147,7 @@ func (d *ResponseDAO) ListItems(ctx context.Context, sessionID, localTurnID stri
 
 func (d *ResponseDAO) ListReplayItems(ctx context.Context, sessionID string, limit int) ([]ResponseReplayItemRecord, error) {
 	var records []ResponseReplayItemRecord
-	err := d.db.NewSelect().TableExpr("response_items AS ri").Column("ri.sanitized_json").Join("JOIN response_turns AS rt ON rt.session_id = ri.session_id AND rt.local_turn_id = ri.local_turn_id").Where("ri.session_id = ? AND rt.status IN (?)", sessionID, bun.In([]string{"completed", "incomplete"})).OrderExpr("rt.created_at ASC, ri.output_index ASC, ri.id ASC").Limit(limit).Scan(ctx, &records)
+	err := d.db.NewSelect().TableExpr("response_items AS ri").Column("ri.sanitized_json").Join("JOIN response_turns AS rt ON rt.session_id = ri.session_id AND rt.local_turn_id = ri.local_turn_id").Where("ri.session_id = ? AND rt.status IN (?)", sessionID, bun.In([]string{"completed", "incomplete"})).OrderExpr("rt.created_at ASC, ri.output_index ASC, ri.id ASC").Limit(int64(limit)).Scan(ctx, &records)
 	return records, err
 }
 
@@ -235,7 +235,7 @@ func (d *ResponseDAO) GetRun(ctx context.Context, sessionID, localRunID string) 
 
 func (d *ResponseDAO) ListRunsForSession(ctx context.Context, sessionID string, limit int) ([]ResponseRunRecord, error) {
 	var records []ResponseRunRecord
-	err := d.db.NewSelect().Model(&records).Where("session_id = ?", sessionID).OrderExpr("created_at ASC").Limit(limit).Scan(ctx)
+	err := d.db.NewSelect().Model(&records).Where("session_id = ?", sessionID).OrderExpr("created_at ASC").Limit(int64(limit)).Scan(ctx)
 	return records, err
 }
 

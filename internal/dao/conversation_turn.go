@@ -73,7 +73,8 @@ func (d *ConversationTurnDAO) State(ctx context.Context, executor bun.IDB, sessi
 }
 
 func (d *ConversationTurnDAO) OpenCount(ctx context.Context, executor bun.IDB, sessionID string) (int, error) {
-	return executor.NewSelect().Table("conversation_turns").Where("session_id = ? AND status = ?", sessionID, "open").Count(ctx)
+	count, err := executor.NewSelect().Table("conversation_turns").Where("session_id = ? AND status = ?", sessionID, "open").Count(ctx)
+	return int(count), err
 }
 
 func (d *ConversationTurnDAO) Reopen(ctx context.Context, executor bun.IDB, turn *ConversationTurnRecord) error {

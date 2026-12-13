@@ -268,7 +268,7 @@ func (d *DeliveryDAO) ListFailureRows(ctx context.Context, executor bun.IDB, ses
 		query = query.Where("i.session_id = ?", sessionID)
 	}
 	var rows []DeliveryFailureRecord
-	err := query.OrderExpr("o.updated_at DESC").Limit(limit).Scan(ctx, &rows)
+	err := query.OrderExpr("o.updated_at DESC").Limit(int64(limit)).Scan(ctx, &rows)
 	return rows, err
 }
 

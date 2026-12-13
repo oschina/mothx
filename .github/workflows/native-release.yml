@@ -17,6 +17,9 @@ on:
 permissions:
   contents: write
 
+env:
+  GOTOOLCHAIN: auto
+
 jobs:
   test:
     name: Native tests
