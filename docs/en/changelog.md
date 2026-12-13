@@ -4,6 +4,8 @@
 
 ### 💥 Behavior Changes
 
+- **SQLite connections now take Linux OFD locks and open in defensive mode.** A POSIX record lock belongs to the (process, inode) pair, so any `close(2)` of any descriptor of a database file drops every lock this process holds on it; MothX opens the session database with a plain `os.OpenFile` (the write-permission probe on the entry-write path and the migration-failure snapshot copy), which silently stripped SQLite's writer lock and left the database unprotected against the other MothX processes sharing one session directory. Database files now use Open File Description locks, which survive such a close, and a process still using POSIX locks keeps conflicting with them, so a directory shared with an older build stays mutually exclusive. The driver also rejects a `_pragma` DSN value holding more than one SQL statement, and every connection opens with SQLite's defensive mode, which turns `PRAGMA writable_schema=ON`, `PRAGMA journal_mode=OFF` and `PRAGMA schema_version=N` into no-ops and refuses direct writes to a virtual table's shadow tables and to `sqlite_dbpage`; FTS5 content written through the virtual table, WAL, `REINDEX`, `quick_check` and `VACUUM INTO` are unaffected. Set `MOTHX_SQLITE_OFD_LOCK=0`, `MOTHX_SQLITE_STRICT_PRAGMAS=0` or `MOTHX_SQLITE_DEFENSIVE=0` to fall back, and `MOTHX_SQLITE_FDATASYNC=1` to opt into committing with `fdatasync(2)`; `mothx doctor` reports the modes in effect.
+
 - **The `gitee` provider preset is removed; use `moark`.** Gitee AI's endpoint now redirects to Moark, so the duplicate `gitee` preset is gone and `moark` is the single Gitee-hosted gateway. Existing `gitee` entries in `settings.json` still work as custom provider configurations, `ai.gitee.com` base URLs are still detected as the `moark` vendor, and the shared vendor adapter is renamed from `gitee` to `moark`.
 
 ### ✨ New Features
@@ -22,6 +24,8 @@
   - Added `MiniMax-M4` to the official `minimax` provider (Anthropic-compatible endpoint) with the same model-side parameters verified live for the Moark entry: a 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking is enabled by default and intensity rides the adaptive `output_config.effort` format, whose `low`/`medium`/`high`/`xhigh`/`max` scale matches MiniMax-M4's documented effort levels (MothX's `minimal` folds onto `low`).
 
 ### 🔧 Improvements
+
+- **`modernc.org/sqlite` upgraded from v1.55.0 to v1.64.0** (SQLite 3.53.3 → 3.54.1, with `modernc.org/libc` v1.74.1 → v1.80.1). Connections open with `SQLITE_OPEN_NOMUTEX`, statements prepared with `Prepare` use `SQLITE_PREPARE_PERSISTENT`, and on Go 1.27 numbers scan straight into their destinations instead of boxing every value; prepared statements are no longer re-planned on every execution, and binding many parameters is no longer quadratic. A zero-length BLOB now reads as an empty `[]byte` instead of nil, and closing a connection finalizes the statements it still has open.
 
 - **MothX Native runs on MyGo v1.0.0-beta.12.** The upgrade from v1.0.0-beta.10 brings the beta.11/beta.12 UI fixes (list scroll retention across rebuilds, arrow-key focus navigation and Escape focus handling, Linux PRIMARY selection with middle-click paste, glyph raster stability) into the Native client. Assistant transcript markdown now preserves soft line breaks like the TUI instead of collapsing them into spaces, and the Linux/macOS release builds carry `mygo_nowebview` — the tag now works on those platforms — so a Native-only binary no longer links or loads WebKit.
 

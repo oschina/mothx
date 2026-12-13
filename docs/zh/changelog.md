@@ -4,6 +4,8 @@
 
 ### 💥 行为变更
 
+- **SQLite 连接改用 Linux OFD 文件锁，并以防御模式打开。** POSIX 记录锁属于（进程, inode）对，因此进程内对某个数据库文件的任意描述符执行 `close(2)` 都会丢掉该进程在该文件上持有的全部锁；MothX 会用普通 `os.OpenFile` 打开 session 数据库（写入路径上的可写性探测、迁移失败时的快照拷贝），这会静默剥离 SQLite 的写锁，使数据库对共享同一 session 目录的其他 MothX 进程失去保护。数据库文件现在使用 Open File Description 锁，可以跨越这类 close 存活；仍使用 POSIX 锁的进程与 OFD 锁依然互相冲突，因此与旧版本共享目录时互斥仍然成立。驱动同时拒绝包含多条语句的 `_pragma` DSN 值，并且所有连接以 SQLite 防御模式打开：`PRAGMA writable_schema=ON`、`PRAGMA journal_mode=OFF`、`PRAGMA schema_version=N` 变为空操作，直接写入虚拟表的影子表与 `sqlite_dbpage` 会被拒绝；通过虚拟表写入的 FTS5 内容、WAL、`REINDEX`、`quick_check` 与 `VACUUM INTO` 不受影响。设置 `MOTHX_SQLITE_OFD_LOCK=0`、`MOTHX_SQLITE_STRICT_PRAGMAS=0` 或 `MOTHX_SQLITE_DEFENSIVE=0` 可回退，`MOTHX_SQLITE_FDATASYNC=1` 可选择改用 `fdatasync(2)` 提交；`mothx doctor` 会报告当前生效的模式。
+
 - **移除 `gitee` 供应商预设，统一使用 `moark`。** Gitee AI 的端点现在会自动重定向到 Moark，因此删除重复的 `gitee` 预设，`moark` 成为唯一的 Gitee 托管网关。`settings.json` 中已有的 `gitee` 条目仍可作为自定义供应商配置继续使用，`ai.gitee.com` 基础地址仍会被识别为 `moark` 厂商，共享厂商适配器也由 `gitee` 重命名为 `moark`。
 
 ### ✨ 新功能
@@ -22,6 +24,8 @@
   - 官方 `minimax` 提供商（Anthropic 兼容端点）新增 `MiniMax-M4`，模型侧参数与 Moark 条目一致（实测 1,048,576 tokens 上下文窗口、262,144 tokens 输出上限，支持文本+图片+视频输入）。默认开启思考，思考强度沿用 adaptive `output_config.effort` 格式，其 `low`/`medium`/`high`/`xhigh`/`max` 档位与 MiniMax-M4 官方档位一一对应（MothX 的 `minimal` 映射为 `low`）。
 
 ### 🔧 改进
+
+- **`modernc.org/sqlite` 从 v1.55.0 升级到 v1.64.0**（SQLite 3.53.3 → 3.54.1，`modernc.org/libc` v1.74.1 → v1.80.1）。连接以 `SQLITE_OPEN_NOMUTEX` 打开，`Prepare` 出的语句使用 `SQLITE_PREPARE_PERSISTENT`，在 Go 1.27 上数值直接扫描进目标类型而不再逐个装箱；预编译语句不再每次执行都重新生成计划，绑定大量参数也不再是二次方复杂度。零长度 BLOB 现在读为空 `[]byte` 而不是 nil，关闭连接时会 finalize 其仍未关闭的语句。
 
 - **MothX Native 升级到 MyGo v1.0.0-beta.12。** 从 v1.0.0-beta.10 升级带来了 beta.11/beta.12 的 UI 修复（列表重建时保持滚动位置、方向键焦点组导航与 Escape 焦点处理、Linux PRIMARY 选区与中键粘贴、字形光栅稳定性）。助手消息的 Markdown 渲染现在与 TUI 一致保留软换行而不是折叠为空格；Linux/macOS 发行构建也带上 `mygo_nowebview`（该 tag 在这些平台已生效），纯原生 UI 的二进制不再链接或加载 WebKit。
 

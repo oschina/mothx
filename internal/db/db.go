@@ -20,12 +20,6 @@ import (
 
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
-
-	// This package registers the SQLite driver for the whole process: every
-	// managed and standalone connection it opens uses the "sqlite" DSN, and no
-	// other production package imports the driver. Keep the blank import even when
-	// no symbol from it is referenced.
-	_ "modernc.org/sqlite"
 )
 
 // Migrator initializes or validates a database. It is intentionally kept
@@ -557,8 +551,17 @@ func readOnlyDSN(path string) string {
 	q := u.Query()
 	q.Set("mode", "ro")
 	q.Set("_pragma", fmt.Sprintf("busy_timeout(%d)", BusyTimeout.Milliseconds()))
+	applyDefensive(q)
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// applyDefensive adds the defensive-mode DSN parameter when the switch is on.
+// The parameter must appear at most once, so it is set rather than added.
+func applyDefensive(q url.Values) {
+	if defensiveMode() {
+		q.Set("_defensive", "1")
+	}
 }
 
 // DSNForOS returns the configured SQLite file URI with foreign key enforcement
@@ -629,6 +632,7 @@ func dsnForOS(path string, windows bool, foreignKeys bool) string {
 	// failing once busy_timeout elapses.
 	q.Set("_txlock", "immediate")
 	q.Set("_dqs", "false")
+	applyDefensive(q)
 	u.RawQuery = q.Encode()
 	return u.String()
 }

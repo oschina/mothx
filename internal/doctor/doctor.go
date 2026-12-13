@@ -107,6 +107,7 @@ func RunWithOptions(opts Options) Response {
 	checks = append(checks, checkSessionIntegrity(settings))
 	checks = append(checks, checkSessionContentStore(settings))
 	checks = append(checks, checkSessionTurnBoundaries(settings))
+	checks = append(checks, checkSQLiteDriver())
 	checks = append(checks, checkSkills(cwd, settings)...)
 	checks = append(checks, checkContext(cwd, settings)...)
 
@@ -131,6 +132,22 @@ func RunWithOptions(opts Options) Response {
 		result.Summary = "All checks passed"
 	}
 	return result
+}
+
+// checkSQLiteDriver reports the driver capabilities internal/db enables for
+// every SQLite connection, so an operator can see whether the cross-process
+// locking hardening is actually in effect.
+func checkSQLiteDriver() Check {
+	features := database.DriverFeatureStatus()
+	detail := fmt.Sprintf("ofd_locks=%v, strict_pragmas=%v, defensive=%v, fdatasync=%v",
+		features.OFDLocking, features.StrictPragmas, features.Defensive, features.Fdatasync)
+	check := Check{ID: "sqlite.driver", Status: StatusOK, Title: "SQLite driver", Detail: detail}
+	if runtime.GOOS == "linux" && !features.OFDLocking {
+		check.Status = StatusWarn
+		check.Detail = detail + " (POSIX record locks: closing any descriptor of the database file strips SQLite's writer lock)"
+		check.Fix = "Set " + database.EnvOFDLocking + "=1, or check that the kernel and filesystem support OFD locks"
+	}
+	return check
 }
 
 func checkEnvironment(cwd string) []Check {
