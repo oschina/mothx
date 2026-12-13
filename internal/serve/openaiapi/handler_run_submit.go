@@ -886,7 +886,6 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Context, runID, intentID string, runtimeRelease, handOffRelease func(), runProvider provider.Provider, model *provider.Model, providerName, source, mode string, msg provider.Message, transcript bool) {
 	terminalStatus := "failed"
 	terminalErrMsg := ""
-	firstTurn := len(sess.Manager.GetMessages()) == 0
 
 	// Run completion always finalizes the run, releases the session lock and
 	// releases the runtime pin, even on panic paths. The explicit success path
@@ -1051,8 +1050,11 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 	finalized = true
 
 	// Session title generation is best-effort and must not delay the run
-	// completion events published above.
-	if firstTurn && terminalStatus == "completed" {
+	// completion events published above. Every completed titleless turn retries
+	// it: the first turn may fail, be cancelled, or return no usable title,
+	// and a later turn must still be able to name the session. The generator
+	// re-checks the durable title before and after its provider call.
+	if shouldScheduleSessionTitle(runProvider, terminalStatus) && !s.sessionTitleKnown(sess) {
 		// The task must be pool-tracked even when this Server has no pool at all:
 		// an untracked goroutine outlives the run that spawned it, so it appends
 		// its title entry into the session database and EventStore after the
@@ -1066,14 +1068,32 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 		// GoCtx also hands the task the shutdown context: a title call parked in
 		// the provider is cancelled by the very drain waiting for it, instead of
 		// holding Shutdown hostage until its own internal timeout expires.
-		if native, ok := runProvider.(provider.NativeTitleProvider); ok && native.SupportsNativeTitle() {
-			// Agent Core requested the title inside the first model response and
-			// the Runtime persisted it (or its local fallback) during the run, so
-			// an extra title request is unnecessary.
-		} else {
-			_ = s.pool.GoCtx(func(ctx context.Context) { s.generateSessionTitle(ctx, sess, model) })
+		if !s.claimSessionTitleGeneration(sess.ID) {
+			return
+		}
+		if !s.pool.GoCtx(func(ctx context.Context) {
+			defer s.releaseSessionTitleGeneration(sess.ID)
+			s.generateSessionTitleOnce(ctx, sess, model)
+		}) {
+			s.releaseSessionTitleGeneration(sess.ID)
 		}
 	}
+}
+
+// shouldScheduleSessionTitle reports whether a completed run should schedule
+// the detached title model call. Native-title providers already request the
+// title in-band on every titleless run through Agent Core, so an extra call
+// would duplicate that path. Non-native providers retry after every completed
+// run until a title exists; generateSessionTitle performs the durable no-title
+// check before doing any provider work.
+func shouldScheduleSessionTitle(runProvider provider.Provider, terminalStatus string) bool {
+	if terminalStatus != "completed" || runProvider == nil {
+		return false
+	}
+	if native, ok := runProvider.(provider.NativeTitleProvider); ok && native.SupportsNativeTitle() {
+		return false
+	}
+	return true
 }
 
 func (s *Server) finishExecutedBackgroundRun(sess *APISession, runID, source string, model *provider.Model, mode string, transcript bool, executor *RunExecutor, result *RunResult, terminalStatus, terminalErrMsg string, durableLifecycle bool) {
@@ -1151,22 +1171,71 @@ func (s *Server) runRetriesPersistedMessage(runID string, sess *APISession, mess
 	return false
 }
 
-// generateSessionTitle writes the optional display title for a freshly started
+// sessionTitleKnown avoids scheduling an optional provider call for a session
+// that is already titled. The in-memory Manager view is cheapest; the durable
+// projection covers titles written by another process or adapter.
+func (s *Server) sessionTitleKnown(sess *APISession) bool {
+	if s == nil || sess == nil || sess.Manager == nil {
+		return false
+	}
+	if info, ok := sess.Manager.GetLatestSessionInfo(); ok && strings.TrimSpace(info.Name) != "" {
+		return true
+	}
+	if s.settings == nil {
+		return false
+	}
+	title, _, err := session.LatestSessionTitle(s.settings.GetSessionDir(), sess.ID)
+	return err == nil && strings.TrimSpace(title) != ""
+}
+
+func (s *Server) claimSessionTitleGeneration(sessionID string) bool {
+	if s == nil || strings.TrimSpace(sessionID) == "" {
+		return false
+	}
+	s.titleGenerationMu.Lock()
+	defer s.titleGenerationMu.Unlock()
+	if s.titleGeneration == nil {
+		s.titleGeneration = make(map[string]struct{})
+	}
+	if _, running := s.titleGeneration[sessionID]; running {
+		return false
+	}
+	s.titleGeneration[sessionID] = struct{}{}
+	return true
+}
+
+func (s *Server) releaseSessionTitleGeneration(sessionID string) {
+	if s == nil {
+		return
+	}
+	s.titleGenerationMu.Lock()
+	delete(s.titleGeneration, sessionID)
+	s.titleGenerationMu.Unlock()
+}
+
+// generateSessionTitle is the direct-call entry point used by tests and other
+// callers that already own task tracking. It serializes one provider attempt
+// per session; executeBackgroundRun claims the same slot before handing the
+// attempt to its drainable pool.
+func (s *Server) generateSessionTitle(ctx context.Context, sess *APISession, model *provider.Model) {
+	if sess == nil {
+		s.generateSessionTitleOnce(ctx, sess, model)
+		return
+	}
+	if !s.claimSessionTitleGeneration(sess.ID) {
+		return
+	}
+	defer s.releaseSessionTitleGeneration(sess.ID)
+	s.generateSessionTitleOnce(ctx, sess, model)
+}
+
+// generateSessionTitleOnce writes the optional display title for a titleless
 // session. ctx is the pool's shutdown-derived context when called through
 // GoCtx: cancelling it must stop the provider call, because the drain that
 // cancels it is simultaneously waiting for this task to return.
-func (s *Server) generateSessionTitle(ctx context.Context, sess *APISession, model *provider.Model) {
+func (s *Server) generateSessionTitleOnce(ctx context.Context, sess *APISession, model *provider.Model) {
 	if s == nil {
 		log.Printf("[serve] session title generation skipped: server is nil")
-		return
-	}
-	if s.pool.Draining() {
-		// The pool accepts this task and then drains; being handed over after
-		// Shutdown began still means the process is leaving. Appending the title
-		// entry now would write into the session database and EventStore once no
-		// caller is left to observe it, which is exactly the untracked late write
-		// this task exists to avoid.
-		log.Printf("[serve] session title generation skipped: session=%s pool is draining", sess.ID)
 		return
 	}
 	if sess == nil {
@@ -1179,6 +1248,19 @@ func (s *Server) generateSessionTitle(ctx context.Context, sess *APISession, mod
 	}
 	if model == nil {
 		log.Printf("[serve] session title generation skipped: session=%s model is nil", sess.ID)
+		return
+	}
+	if s.settings == nil {
+		log.Printf("[serve] session title generation skipped: session=%s settings are nil", sess.ID)
+		return
+	}
+	if s.pool.Draining() {
+		// The pool accepts this task and then drains; being handed over after
+		// Shutdown began still means the process is leaving. Appending the title
+		// entry now would write into the session database and EventStore once no
+		// caller is left to observe it, which is exactly the untracked late write
+		// this task exists to avoid.
+		log.Printf("[serve] session title generation skipped: session=%s pool is draining", sess.ID)
 		return
 	}
 	if title, _, err := session.LatestSessionTitle(s.settings.GetSessionDir(), sess.ID); err != nil || strings.TrimSpace(title) != "" {

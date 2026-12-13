@@ -3,7 +3,6 @@ package agentruntime
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 
 	agentpkg "github.com/oschina/mothx/agent"
@@ -68,6 +67,11 @@ type AgentBuildOptions struct {
 	// mailbox hooks: it must not wait for the session's members nor consume
 	// member notifications that belong to the lead.
 	AuxiliaryRole bool
+	// MinimalContext omits Runtime-owned project context, rules, and expert
+	// identity for a narrowly-scoped transient role. The title subagent uses it
+	// so its prompt contains only its role instructions, the bounded
+	// conversation, and its restricted tool set.
+	MinimalContext bool
 	// OnTitle, when set, is invoked after the Runtime persists an
 	// automatically generated session title. The title is already durable when
 	// the hook runs; adapters may use it only to project (for example publish a
@@ -168,6 +172,14 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	expertBinding := r.Expert
 	mailbox := r.Mailbox
 	r.mu.RUnlock()
+	if opts.MinimalContext {
+		// A minimal transient role must not inherit the session's project rules,
+		// active-skill context, or expert identity. Its own ExtraContext is the
+		// complete role instruction supplied by the Runtime owner.
+		extraContext = ""
+		ruleContent = ""
+		expertBinding = nil
+	}
 	expertIdentity, expertRoster := projectExpertBuild(expertBinding, &opts)
 	// Only the session's conversational lead owns the team mailbox. Transient
 	// builds (side questions, knowledge-base indexing) pass a nil session
@@ -274,7 +286,9 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 						return
 					}
 					if _, err := manager.AppendSessionTitle(title, "auto"); err != nil {
-						log.Printf("[agentruntime] persist automatic session title: %v", err)
+						// Title generation is best-effort. Shared Runtime code may run
+						// behind a terminal UI, so persistence diagnostics must not be
+						// written to the process log and corrupt its managed output.
 						return
 					}
 					if opts.OnTitle != nil {

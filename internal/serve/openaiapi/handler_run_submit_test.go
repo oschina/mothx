@@ -275,6 +275,69 @@ func (p *releaseOnCancelTitleProvider) GetModel(id string) *provider.Model {
 	return nil
 }
 
+type nativeTitleSchedulingProvider struct {
+	*provider.MockProvider
+}
+
+func (nativeTitleSchedulingProvider) SupportsNativeTitle() bool { return true }
+
+// TestShouldScheduleSessionTitleUsesEveryCompletedTitlelessRun pins the retry
+// contract: the detached title generator is not limited to the first turn.
+// Failed/cancelled turns do not spend a provider call, and native-title
+// providers stay in Agent Core's in-band path instead of getting a duplicate
+// request.
+func TestShouldScheduleSessionTitleUsesEveryCompletedTitlelessRun(t *testing.T) {
+	mock := provider.NewMockProvider("title-schedule", []*provider.Model{{ID: "m1"}}, nil)
+	if !shouldScheduleSessionTitle(mock, "completed") {
+		t.Fatal("non-native completed turn did not schedule title generation")
+	}
+	if shouldScheduleSessionTitle(mock, "failed") {
+		t.Fatal("failed turn scheduled title generation")
+	}
+	if shouldScheduleSessionTitle(mock, "cancelled") {
+		t.Fatal("cancelled turn scheduled title generation")
+	}
+	if shouldScheduleSessionTitle(nativeTitleSchedulingProvider{mock}, "completed") {
+		t.Fatal("native-title provider scheduled a duplicate detached generation")
+	}
+	if shouldScheduleSessionTitle(nil, "completed") {
+		t.Fatal("missing provider scheduled title generation")
+	}
+}
+
+func TestSessionTitleGenerationIsSerializedPerSession(t *testing.T) {
+	srv := &Server{}
+	if !srv.claimSessionTitleGeneration("session-1") {
+		t.Fatal("first title attempt was not claimed")
+	}
+	if srv.claimSessionTitleGeneration("session-1") {
+		t.Fatal("duplicate in-flight title attempt was claimed")
+	}
+	if !srv.claimSessionTitleGeneration("session-2") {
+		t.Fatal("another session could not claim its own title attempt")
+	}
+
+	srv.releaseSessionTitleGeneration("session-1")
+	if !srv.claimSessionTitleGeneration("session-1") {
+		t.Fatal("released title attempt could not be retried")
+	}
+
+	// A direct caller that loses the claim must not reach the provider while the
+	// earlier attempt is still in flight.
+	blocked := &releaseOnCancelTitleProvider{
+		models:   []*provider.Model{{ID: "m1"}},
+		called:   make(chan struct{}),
+		released: make(chan struct{}),
+	}
+	srv.provider = blocked
+	srv.generateSessionTitle(context.Background(), &APISession{ID: "session-1"}, blocked.models[0])
+	select {
+	case <-blocked.called:
+		t.Fatal("duplicate direct title attempt reached the provider")
+	default:
+	}
+}
+
 func TestSessionTitleTaskIsDrainable(t *testing.T) {
 	srv := newTestServer(t)
 	srv.cfg.DefaultMode = "yolo"

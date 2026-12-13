@@ -352,6 +352,12 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.updateViewportContent()
 			return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil), nextPrompt)
 		case agent.TaskSuccess:
+			// Only a successful canonical terminal event permits a detached title
+			// request. The submission completion barrier starts it after durable
+			// terminalization, so title generation cannot delay the next prompt.
+			if completedRun != nil {
+				completedRun.markTitleEligible(a.agent)
+			}
 			if isOutputTruncationStopReason(event.StopReason) {
 				a.addMessage(warningStyle.Render(a.translator.Text(i18n.MsgOutputTruncated)))
 			}

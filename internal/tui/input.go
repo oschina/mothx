@@ -880,6 +880,8 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 	run.id = msg.submission.handle.RunID
 	run.coordinator = a.runtime.SubmissionCoordinator()
 	run.submission = msg.submission.handle
+	run.projection = msg.submission
+	msg.submission.captureTitleResources(a.provider, a.model)
 	run.admitted = true
 	run.submissionDone = make(chan error, 1)
 	run.model = ""

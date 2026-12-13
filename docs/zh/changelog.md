@@ -50,6 +50,7 @@
 - **修复任务监控“变更”误报“当前工作目录不是 Git 仓库”。** 监控此前把 git status 跑在启动时的 quick-start 草稿目录（永远不是仓库）上，而不是会话的真实工作目录；现在工作目录统一由共享解析器裁定（打开会话的 canonical cwd > 可见工作区 > 启动目录，与 worktree 隔离同一优先级），“变更”读取、技能/MCP 查询与环境信息显示都跟会话真实工作目录对齐，真实仓库不再被误判。
 - **移除任务监控的“来源”与“网页查阅”分区。** 任务监控精简为会话信息、对话摘要、环境信息、子智能体、后台进程、技能与 MCP、制品与变更；“来源”的附件列表拉取与“网页查阅”的工具投影一并移除，不再为已删分区发起管理请求。
 - **MothX Native 任务监控改为直接读取 Git 工作区变更。** 移除了按会话记录的文件效果台账及其 `mothx/session/file-effects` ACP 投影；“变更”分区现在直接执行会话工作目录内的 `git status --porcelain`，显示实时工作区变更（含 shell 命令生成的文件），不再依赖持久化 Run 快照。
+- **TUI 会话现在可为所有供应商生成并显示标题。** 成功 Run 越过 submission completion barrier 后，会使用实际执行该 Run 的供应商与模型发起一次由 Runtime 统一拥有的 best-effort 标题请求；DeepSeek 的带内标题仍然优先，没有该扩展的供应商改用由 Runtime 构建的 transient 标题 subagent：它不绑定 session manager，不持久化消息、思考内容或工具结果，只注册 `read`、`ls` 和仅内存的 `set_title` 工具，只接受通过 `set_title` tool call 提交的标题，并继承主 Agent 的 thinking level 与实际 max tokens。原生标题缺失、只有 assistant 文本而未调用 `set_title`，或 subagent 失败时，会保持会话无标题并等待后续重试，不再把第一条用户消息冒充 AI 生成标题持久化。已有标题永不覆盖，每个会话只串行一个请求，取消时不会留下迟到的持久化写入。footer 只有在完整的 `mode | model | path | title` 首行超过终端宽度时才截断；先截断（必要时省略）title，仍不够时才截断 path，第二行状态列不再压缩首行可用宽度。TUI 标题链路不输出任何进程日志，best-effort 标题任务不会破坏受管终端 UI。
 
 ## v1.3.109
 

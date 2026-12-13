@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/oschina/mothx/internal/agentruntime"
+	"github.com/oschina/mothx/internal/provider"
 )
 
 // tuiSubmission is the TUI projection of one Runtime-owned submission. It is
@@ -23,6 +24,21 @@ type tuiSubmission struct {
 	text      string
 	resources []agentruntime.PreparedInput
 	runtime   *agentruntime.SessionRuntime
+
+	// provider and model are captured when the submission actually starts, so
+	// a queued prompt is titled with the resources that executed it rather than
+	// a model selected after it was accepted.
+	provider provider.Provider
+	model    *provider.Model
+	// thinkingLevel and maxTokens are snapshotted from the main Agent when its
+	// canonical terminal event succeeds. The transient title subagent inherits
+	// both verbatim.
+	thinkingLevel provider.ThinkingLevel
+	maxTokens     int
+	maxTokensSet  bool
+	// titleEligible is set only by a successful canonical terminal event. The
+	// Runtime completion barrier later starts the detached title request.
+	titleEligible atomic.Bool
 
 	// handle is published by the coordinator runner before the admission
 	// hand-off message is sent.
@@ -48,6 +64,24 @@ func (s *tuiSubmission) markStarted() {
 	if s != nil {
 		s.started.Store(true)
 	}
+}
+
+func (s *tuiSubmission) captureTitleResources(titleProvider provider.Provider, model *provider.Model) {
+	if s == nil {
+		return
+	}
+	s.provider = titleProvider
+	s.model = model
+}
+
+func (s *tuiSubmission) markTitleEligible(thinkingLevel provider.ThinkingLevel, maxTokens int) {
+	if s == nil {
+		return
+	}
+	s.thinkingLevel = thinkingLevel
+	s.maxTokens = maxTokens
+	s.maxTokensSet = true
+	s.titleEligible.Store(true)
 }
 
 // waitingBehindRun reports whether the shared coordinator is holding this
@@ -176,6 +210,9 @@ func (a *App) handleSubmissionCompleted(msg tuiSubmissionCompletedMsg) tea.Cmd {
 	}
 	a.refreshIdleStateAfterSubmission()
 	a.scheduleRender()
+	if msg.completion.Error == nil && msg.submission.titleEligible.Load() {
+		return a.generateSessionTitleCommand(msg.submission)
+	}
 	return nil
 }
 

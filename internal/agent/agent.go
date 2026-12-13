@@ -184,10 +184,11 @@ type Config struct {
 	ThinkingLevel    provider.ThinkingLevel
 	MaxTokens        int
 	MaxTokensUserSet bool
-	// RequestTitle enables in-band conversation-title generation on the first
-	// model request of this Agent. OnTitle receives the normalized title once;
-	// when the provider omits a title, Agent Core falls back to the first user
-	// message so the session still gets a useful display name.
+	// RequestTitle enables in-band conversation-title generation while the
+	// session has no title. OnTitle receives the normalized provider-native
+	// title once per run. When the provider omits it, Agent Core leaves the
+	// session untitled so the Runtime can request a strict AI title after the
+	// Run instead of persisting the first user message as a fallback.
 	RequestTitle bool
 	OnTitle      func(string)
 	SandboxMgr   *sandbox.Manager
@@ -482,9 +483,10 @@ type Agent struct {
 	// Force compaction flag, consumed before the next request is built.
 	forceCompact int32 // atomic: 0=false, 1=true
 
-	// titleRequested guards one native-title request per Agent lifetime. The
-	// Runtime only enables RequestTitle while the session has no title, and the
-	// first response (or its local fallback) supplies the durable title.
+	// titleRequested guards one native-title request per run. The Runtime only
+	// enables RequestTitle while the session has no title, so a later run of a
+	// reused Agent retries when an earlier run could not produce one; once a
+	// title exists, the claim declines even though the config flag stays set.
 	titleRequested atomic.Bool
 }
 
@@ -514,28 +516,61 @@ func (a *Agent) SetConversationTurn(turnID, intentID, runID string) {
 	a.mu.Unlock()
 }
 
-// claimTitleRequest reserves the single native-title request for this Agent.
-// It returns true only for the first model request of the first run; providers
-// without the extension simply ignore the flag, and the local fallback still
-// yields a display title.
+// beginTitleRequestForRun re-arms the one-per-run native title request. A
+// reused TUI/ACP Agent can execute several turns; each turn must be able to
+// retry while the durable session still has no title.
+func (a *Agent) beginTitleRequestForRun() {
+	if a != nil {
+		a.titleRequested.Store(false)
+	}
+}
+
+// claimTitleRequest reserves the single native-title request for this run.
+// It returns true only for the first model request while the session is still
+// titleless; providers without the extension simply ignore the flag, and the
+// post-completion Runtime path can then run the transient title subagent.
 func (a *Agent) claimTitleRequest(iteration int) bool {
 	if a == nil || iteration != 0 || !a.config.RequestTitle {
 		return false
 	}
+	if a.config.Session != nil {
+		if info, ok := a.config.Session.GetLatestSessionInfo(); ok && strings.TrimSpace(info.Name) != "" {
+			return false
+		}
+	}
 	return a.titleRequested.CompareAndSwap(false, true)
 }
 
-// deliverTitle hands one normalized title to the Runtime hook. A provider may
-// omit the title even after opting in (refusals, errors), so fall back to the
-// first user message as the API documentation recommends.
-func (a *Agent) deliverTitle(raw string, messages []provider.Message) {
+// GenerationSettings is the effective request configuration a transient role
+// must inherit from its main Agent.
+type GenerationSettings struct {
+	ThinkingLevel provider.ThinkingLevel
+	MaxTokens     int
+}
+
+// GenerationSettings returns the main Agent's current thinking level and
+// resolved output-token limit. The snapshot is taken under the Agent lock so a
+// post-completion transient role observes the same values the completed Run
+// used, including an output-limit escalation.
+func (a *Agent) GenerationSettings() GenerationSettings {
+	if a == nil {
+		return GenerationSettings{}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return GenerationSettings{ThinkingLevel: a.config.ThinkingLevel, MaxTokens: a.config.MaxTokens}
+}
+
+// deliverTitle hands one normalized provider-native title to the Runtime hook.
+// An endpoint may omit the title even after opting in. Agent Core deliberately
+// does not substitute the first user message: the post-completion Runtime path
+// can then make a strict AI title request instead of persisting a local
+// fallback that would prevent it.
+func (a *Agent) deliverTitle(raw string) {
 	if a == nil || a.config.OnTitle == nil {
 		return
 	}
 	name := titlepkg.Normalize(raw)
-	if name == "" {
-		name = titlepkg.Fallback(messages)
-	}
 	if name == "" {
 		return
 	}
@@ -977,6 +1012,7 @@ func (a *Agent) RunWithUserMessage(ctx context.Context, msg provider.Message) <-
 		}()
 		a.setRunContext(ctx)
 		defer a.setRunContext(nil)
+		a.beginTitleRequestForRun()
 		a.mu.Lock()
 		a.lastAssistantEntryID = ""
 		a.lastAssistantMessage = provider.Message{}
@@ -1181,6 +1217,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, messages []provider.Message
 		for i, message := range messages {
 			normalizedMessages[i], _ = provider.NormalizeMessage(message)
 		}
+		a.beginTitleRequestForRun()
 		a.mu.Lock()
 		a.messages = normalizedMessages
 		a.messageIDs = make([]string, len(normalizedMessages))
@@ -1205,6 +1242,7 @@ func (a *Agent) RunWithLoadedHistory(ctx context.Context) <-chan Event {
 			sink.seal()
 			close(ch)
 		}()
+		a.beginTitleRequestForRun()
 		turnStore, turnStarted := a.beginConversationTurnForRun()
 		if turnStore != nil && !turnStarted {
 			a.emitRunFinished(ch, TaskFailed, "turn_start", fmt.Errorf("failed to start conversation turn"), nil, nil)
@@ -1770,7 +1808,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		}
 
 		if titleEnabled {
-			a.deliverTitle(nativeTitle, allMessages)
+			a.deliverTitle(nativeTitle)
 		}
 
 		if streamErr != nil {

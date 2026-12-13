@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 	xansi "github.com/charmbracelet/x/ansi"
@@ -274,6 +275,150 @@ func (a *App) renderExternalFooter() string {
 	return strings.Join(lines, "\n")
 }
 
+const (
+	maxFooterSessionWidth = 30
+	footerSessionIDWidth  = 8
+)
+
+// footerSessionLabel returns the current session's persisted title, falling
+// back to a short session ID while no title exists. Control characters are
+// flattened and the result is capped to a fixed terminal-cell width so
+// untrusted session metadata can never break or overflow the footer layout.
+func (a *App) footerSessionLabel() string {
+	if a == nil || a.session == nil {
+		return ""
+	}
+
+	label := ""
+	if info, ok := a.session.GetLatestSessionInfo(); ok {
+		label = strings.TrimSpace(info.Name)
+	}
+	if label == "" {
+		if header := a.session.GetHeader(); header != nil {
+			label = strings.TrimSpace(header.ID)
+			if id := []rune(label); len(id) > footerSessionIDWidth {
+				label = string(id[:footerSessionIDWidth])
+			}
+		}
+	}
+	if label == "" {
+		return ""
+	}
+
+	label = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, label)
+	label = strings.Join(strings.Fields(label), " ")
+	return xansi.Truncate(label, maxFooterSessionWidth, "…")
+}
+
+// truncateFooterSegment keeps a useful prefix even in a one- or two-cell slot.
+// An ellipsis alone is worse than a short prefix: it hides exactly the value
+// the footer is trying to identify.
+func truncateFooterSegment(value string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	tail := "…"
+	if width <= xansi.StringWidth(tail)+1 {
+		tail = ""
+	}
+	return xansi.Truncate(value, width, tail)
+}
+
+// fitFooterLeftSegments allocates one footer row between mode, model, path,
+// and session title. Values are returned unchanged when the complete row fits.
+// Once it does not fit, truncation follows the display contract:
+//
+//   - mode and model are preserved first;
+//   - the title is truncated (and, if necessary, omitted) before the path;
+//   - only the space still missing after removing the title truncates the path.
+//
+// The returned segments keep their display order. Zero-width segments are
+// omitted together with their separator.
+func fitFooterLeftSegments(width int, mode, model, cwd, session string) []string {
+	segments := []string{mode, model, cwd}
+	if session != "" {
+		segments = append(segments, session)
+	}
+
+	contentWidth := width - 1 // leading space
+	if contentWidth <= 0 {
+		return nil
+	}
+
+	desired := make([]int, len(segments))
+	totalDesired := 0
+	for i, segment := range segments {
+		desired[i] = xansi.StringWidth(segment)
+		totalDesired += desired[i]
+	}
+	separatorWidth := 3 * (len(segments) - 1)
+	if totalDesired+separatorWidth <= contentWidth {
+		return segments
+	}
+
+	allocated := make([]int, len(segments))
+	fit := func(indices []int, separators int) {
+		remaining := contentWidth - separators
+		for _, index := range indices {
+			if remaining <= 0 {
+				return
+			}
+			allocated[index] = min(desired[index], remaining)
+			remaining -= allocated[index]
+		}
+	}
+
+	// The title is the first value sacrificed. Keep mode, model, and the full
+	// path whenever those three plus their separators fit; give only the cells
+	// left after them (minus the title separator) to the title.
+	const titleSeparatorWidth = 3
+	metadataWidth := desired[0] + desired[1] + desired[2] + 2*titleSeparatorWidth
+	if metadataWidth <= contentWidth {
+		fit([]int{0, 1, 2}, 2*titleSeparatorWidth)
+		if len(segments) == 4 {
+			remaining := contentWidth - metadataWidth - titleSeparatorWidth
+			if remaining > 0 {
+				allocated[3] = min(desired[3], remaining)
+			}
+		}
+		return fittedFooterSegments(segments, allocated)
+	}
+
+	// The title is already gone. Truncate the path next, preserving mode and
+	// model in that order. Recompute the separator budget whenever a segment is
+	// omitted so an empty path does not consume three cells.
+	fit([]int{0, 1, 2}, 2*titleSeparatorWidth)
+	if allocated[2] == 0 {
+		allocated[0], allocated[1] = 0, 0
+		fit([]int{0, 1}, titleSeparatorWidth)
+	}
+	if allocated[1] == 0 {
+		allocated[0] = 0
+		fit([]int{0}, 0)
+	}
+	return fittedFooterSegments(segments, allocated)
+}
+
+func fittedFooterSegments(segments []string, allocated []int) []string {
+	fitted := make([]string, 0, len(segments))
+	for i, segment := range segments {
+		if i >= len(allocated) || allocated[i] <= 0 {
+			continue
+		}
+		fittedSegment := truncateFooterSegment(segment, allocated[i])
+		if fittedSegment == "" {
+			continue
+		}
+		fitted = append(fitted, fittedSegment)
+	}
+	return fitted
+}
+
 func (a *App) renderBuiltinFooter() string {
 	modelName := "unknown"
 	if a.model != nil {
@@ -342,12 +487,12 @@ func (a *App) renderBuiltinFooter() string {
 	rightStr := strings.Join(rightParts, " | ")
 	rightWidth := lipgloss.Width(rightStr)
 
-	// Build left column: mode | model | path (single line)
-	// Color each text segment explicitly so the styled separator's ANSI reset
-	// does not strip the footer color from following segments.
+	// Build left column: mode | model | path | session (single line). The
+	// segments stay plain until width allocation is known; styling them first
+	// would make the title's real terminal width harder to preserve.
 	sep := footerSepStyle.Render("|")
 	text := footerTextStyle.Render
-	leftLine1 := fmt.Sprintf(" %s %s %s %s %s", text(modeStr), sep, text(modelName), sep, text(cwd))
+	sessionName := a.footerSessionLabel()
 
 	// Second line: dynamic hints
 	var leftLine2 string
@@ -370,11 +515,11 @@ func (a *App) renderBuiltinFooter() string {
 		}
 	}
 
-	leftContent := leftLine1 + "\n" + leftLine2
-
-	// Calculate left width (total width minus right column minus separator).
-	// On narrow terminals the right column is truncated so the footer keeps
-	// its two lines instead of wrapping underneath the left column.
+	// Calculate the second row's left width (total width minus the right column
+	// and its separator). The right column is appended only to that row, so it
+	// must not reduce the width available to mode | model | path | title above.
+	// On narrow terminals the right column is truncated so the footer keeps its
+	// two lines instead of wrapping underneath the left column.
 	sepWidth := 2 // " |" separator
 	const minLeftWidth = 10
 	leftWidth := a.width - rightWidth - sepWidth
@@ -397,12 +542,26 @@ func (a *App) renderBuiltinFooter() string {
 		}
 	}
 
-	// Truncate left lines to fit
-	leftLines := strings.Split(leftContent, "\n")
-	for i, line := range leftLines {
-		if xansi.StringWidth(line) > leftWidth {
-			leftLines[i] = xansi.Truncate(line, leftWidth, "…")
-		}
+	// The first row owns the complete terminal width. It is truncated only when
+	// mode | model | path | title (including separators and the leading space)
+	// does not fit; the second-row status column cannot cause first-row
+	// truncation.
+	firstLineWidth := a.width
+	if firstLineWidth <= 0 {
+		firstLineWidth = leftWidth
+	}
+	fitted := fitFooterLeftSegments(firstLineWidth, modeStr, modelName, cwd, sessionName)
+	leftParts := make([]string, 0, len(fitted))
+	for _, segment := range fitted {
+		leftParts = append(leftParts, text(segment))
+	}
+	leftLine1 := " " + strings.Join(leftParts, " "+sep+" ")
+	leftLines := []string{leftLine1, leftLine2}
+	if xansi.StringWidth(leftLines[0]) > firstLineWidth {
+		leftLines[0] = xansi.Truncate(leftLines[0], firstLineWidth, "…")
+	}
+	if xansi.StringWidth(leftLines[1]) > leftWidth {
+		leftLines[1] = xansi.Truncate(leftLines[1], leftWidth, "…")
 	}
 
 	// Build footer: left lines + right-aligned last line

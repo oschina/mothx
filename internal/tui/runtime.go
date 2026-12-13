@@ -156,6 +156,10 @@ func (a *App) buildRuntimeAgent() (*agent.Agent, error) {
 		MultiAgent: a.multiAgent, Workflows: a.workflows,
 		ConversationTurn:    true,
 		GetSteeringMessages: a.nextESMSteeringMessages,
+		// The Runtime persists an automatic title before invoking this hook.
+		// Only project the redraw onto the Bubble Tea loop; the callback itself
+		// runs on the Agent goroutine and must not mutate view state directly.
+		OnTitle: func(string) { a.notifyAsync(renderRequestMsg{}) },
 	})
 }
 

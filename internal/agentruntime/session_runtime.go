@@ -96,6 +96,13 @@ type SessionRuntime struct {
 	mailboxWakeCancel context.CancelFunc
 	mailboxWakeDone   chan struct{}
 
+	// titleMu serializes the optional transient title subagent for this session.
+	// Close cancels the in-flight attempt so it cannot persist a late title
+	// after Runtime resources have been released.
+	titleMu         sync.Mutex
+	titleGenerating bool
+	titleCancel     context.CancelFunc
+
 	// resourceSettings and the two capability flags record the shared resource
 	// assembly policy used to create this runtime. They let a lazily-bound
 	// session rebuild context and package skills after its persisted identity is
@@ -289,8 +296,22 @@ func (r *SessionRuntime) Close() {
 	r.Submissions = nil
 	r.mu.Unlock()
 	r.cancelMailboxWake()
+	r.cancelTitleGeneration()
 	releaseSubmissionCoordinator(submissions)
 	mcp.CloseClients(clients)
+}
+
+func (r *SessionRuntime) cancelTitleGeneration() {
+	if r == nil {
+		return
+	}
+	r.titleMu.Lock()
+	cancel := r.titleCancel
+	r.titleCancel = nil
+	r.titleMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (r *SessionRuntime) ensureOpen() error {

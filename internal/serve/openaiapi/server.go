@@ -99,6 +99,12 @@ type Server struct {
 	recoveryCoordinator *agentruntime.RecoveryCoordinator
 	responsesRuns       serviceruntime.BackgroundRunDriver
 	esmCoordinator      *esmCoordinator
+
+	// titleGenerationMu serializes the optional detached title model call per
+	// session. Later completed turns may retry, but a slow in-flight attempt
+	// must not fan out into duplicate provider requests.
+	titleGenerationMu sync.Mutex
+	titleGeneration   map[string]struct{}
 }
 
 // IsWebSearchAvailable reports whether the local web search tools can actually
