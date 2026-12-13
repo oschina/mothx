@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -168,6 +169,48 @@ func TestTaskMonitorSubagentRowFromCanonicalEvent(t *testing.T) {
 	}
 }
 
+// TestTaskMonitorCloseSpringsTheDock pins the dock's motion: hiding it keeps
+// the panel in the clipped column while the width springs away, so the content
+// slides out instead of vanishing in one frame, and it leaves once the column
+// rests at zero.
+func TestTaskMonitorCloseSpringsTheDock(t *testing.T) {
+	a := taskMonitorTestApp(t)
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.Advance(time.Second)
+	before, ok := tt.Find("环境信息")
+	if !ok {
+		t.Fatalf("dock section missing while open: %q", tt.Texts())
+	}
+
+	a.taskMonitor = false
+	repaintAll()
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("hiding the dock started no width motion")
+	}
+	first, ok := tt.Find("环境信息")
+	if !ok {
+		t.Fatal("the panel left before the dock finished closing")
+	}
+	if first.X <= before.X || first.X >= before.X+nativeTaskMonitorWidth-1 {
+		t.Fatalf("the first frame x = %.1f, want a dock on its way out of %.1f", first.X, before.X)
+	}
+
+	tt.Advance(80 * time.Millisecond)
+	mid, ok := tt.Find("环境信息")
+	if !ok {
+		t.Fatal("the panel left while the dock still had width")
+	}
+	if mid.X <= first.X {
+		t.Fatalf("mid-spring x = %.1f, want further out than %.1f", mid.X, first.X)
+	}
+
+	tt.Advance(time.Second)
+	if tt.HasText("环境信息") {
+		t.Fatalf("dock sections still rendered after closing: %q", tt.Texts())
+	}
+}
+
 func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.prefsPath = filepath.Join(t.TempDir(), "native-preferences.json")
@@ -180,6 +223,9 @@ func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
 	}
 	repaintAll()
 	tt.Frame()
+	// The dock springs closed: its panel stays in the tree while the clip
+	// still covers it, then leaves.
+	tt.Advance(time.Second)
 	if a.taskMonitor {
 		t.Fatal("toggle did not close the dock")
 	}

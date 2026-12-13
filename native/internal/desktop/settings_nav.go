@@ -141,6 +141,50 @@ func (a *nativeApp) enabledSections(cat settingsCategory) []settingsSection {
 	return out
 }
 
+// settingsCategoryIndex returns the rail position of a category, -1 when it
+// is not a known category.
+func settingsCategoryIndex(id string) int {
+	for i, cat := range settingsCategories() {
+		if cat.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// settingsSectionIndex returns the position of id in cat's visible section
+// list, the same order the section rail draws.
+func settingsSectionIndex(a *nativeApp, cat settingsCategory, id string) int {
+	for i, sec := range a.enabledSections(cat) {
+		if sec.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// settingsMarkerY is the top of a rail row at index, in DIPs.
+func settingsMarkerY(index int) float32 {
+	if index < 0 {
+		return 0
+	}
+	return float32(index) * (settingsNavRowHeight + settingsNavRowGap)
+}
+
+// settingsCategoryMarkerTarget is the pill position for the active category.
+func (a *nativeApp) settingsCategoryMarkerTarget() float32 {
+	return settingsMarkerY(settingsCategoryIndex(a.settingsCategory))
+}
+
+// settingsSectionMarkerTarget is the pill position for the active section.
+func (a *nativeApp) settingsSectionMarkerTarget() float32 {
+	cat, ok := a.settingsCategoryByID(a.settingsCategory)
+	if !ok {
+		return 0
+	}
+	return settingsMarkerY(settingsSectionIndex(a, cat, a.settingsTab))
+}
+
 // ensureSettingsTabVisible falls back to the first visible section of the
 // current category when the selected tab is hidden by capability gating. It
 // never issues an ACP call.
@@ -472,6 +516,11 @@ func (a *nativeApp) retryLoadSettings() {
 func (a *nativeApp) settingsPage(p palette) {
 	right := float32(12)
 	left := float32(18)
+	if a.settingsPaneAnim == nil {
+		a.settingsPaneAnim = ui.NewAnimated(1, settingsPaneAnimation)
+	}
+	a.ensureSettingsTabVisible()
+	a.syncSettingsPaneTransition()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.T.Background)).Children(func() {
 		a.settingsPageHeader(p, left, right)
 		ui.Row().Style(style.Grow(1)).Children(func() {
@@ -501,15 +550,35 @@ func (a *nativeApp) settingsPageHeader(p palette, left, right float32) {
 	})
 }
 
+// settingsSelectionPill draws the sliding active-row highlight behind a
+// rail's buttons. The marker follows index changes on a spring, so selecting
+// another category or section reads as one continuous move instead of two
+// rows swapping backgrounds.
+func (a *nativeApp) settingsSelectionPill(p palette, marker *ui.Animated, index int) {
+	if marker == nil || index < 0 {
+		return
+	}
+	if target := settingsMarkerY(index); marker.Target() != target {
+		marker.Set(target)
+	}
+	ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Height(settingsNavRowHeight), style.Radius(8), style.Background(p.Active), style.ZIndex(-1)).
+		Style(style.Dynamic(func() style.Attr { return style.Top(marker.Get()) }))
+}
+
 func (a *nativeApp) settingsCategoryRail(p palette) {
 	a.ensureSettingsTabVisible()
 	currentCat, _ := a.settingsCategoryByID(a.settingsCategory)
+	activeIndex := settingsCategoryIndex(currentCat.ID)
+	if a.settingsCategoryMarker == nil {
+		a.settingsCategoryMarker = ui.NewAnimated(settingsMarkerY(activeIndex), settingsSelectionAnimation)
+	}
 	ui.Column().Style(style.Width(130), style.Height(style.Fill), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.Padding(8, 6), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 		a.settingsRailHeader(p, "分类")
-		ui.Column().Style(style.Gap(3)).Children(func() {
-			for _, entry := range settingsCategories() {
+		ui.Column().Style(style.Gap(settingsNavRowGap)).Children(func() {
+			a.settingsSelectionPill(p, a.settingsCategoryMarker, activeIndex)
+			for i, entry := range settingsCategories() {
 				entry := entry
-				a.settingsNavButton(p, "settings-cat:"+entry.ID, entry.Label, entry.Icon, entry.ID == currentCat.ID, func() {
+				a.settingsNavButton(p, "settings-cat:"+entry.ID, entry.Label, entry.Icon, entry.ID == currentCat.ID, a.settingsCategoryMarker, i, func() {
 					a.setSettingsCategory(entry.ID)
 				})
 			}
@@ -520,12 +589,26 @@ func (a *nativeApp) settingsCategoryRail(p palette) {
 func (a *nativeApp) settingsSectionRail(p palette) {
 	currentCat, _ := a.settingsCategoryByID(a.settingsCategory)
 	active := a.activeSettingsSection()
+	activeIndex := settingsSectionIndex(a, currentCat, active.ID)
+	if a.settingsSectionMarker == nil {
+		a.settingsSectionMarker = ui.NewAnimated(settingsMarkerY(activeIndex), settingsSelectionAnimation)
+	}
 	ui.Column().Style(style.Width(150), style.Height(style.Fill), style.Background(p.Canvas), style.BorderColor(p.T.Border), style.Padding(8, 6), style.BorderWidth(0, 1, 0, 0)).Children(func() {
 		a.settingsRailHeader(p, "条目")
-		ui.Column().Style(style.Gap(3)).Children(func() {
-			for _, sec := range a.enabledSections(currentCat) {
+		ui.Column().Style(style.Gap(settingsNavRowGap), style.Dynamic(func() style.Attr {
+			// A new category replaces the whole list. Fade and slide it in with
+			// the same curve as the detail pane; a section change within one
+			// category leaves the list alone.
+			t := float32(1)
+			if a.settingsCategoryChanged && a.settingsPaneAnim != nil {
+				t = a.settingsPaneAnim.Get()
+			}
+			return style.Of(style.Opacity(0.70+0.30*t), style.Y(settingsPaneSlide*float32(a.settingsPaneDir)*(1-t)))
+		})).Children(func() {
+			a.settingsSelectionPill(p, a.settingsSectionMarker, activeIndex)
+			for i, sec := range a.enabledSections(currentCat) {
 				sec := sec
-				a.settingsNavButton(p, "settings-sec:"+sec.ID, sec.Label, sec.Icon, sec.ID == active.ID, func() {
+				a.settingsNavButton(p, "settings-sec:"+sec.ID, sec.Label, sec.Icon, sec.ID == active.ID, a.settingsSectionMarker, i, func() {
 					a.setSettingsTab(sec.ID)
 				})
 			}
@@ -537,24 +620,46 @@ func (a *nativeApp) settingsRailHeader(p palette, title string) {
 	ui.Text(T(title)).Style(style.FontSize(10), style.FontWeight(700), style.LetterSpacing(0.5), style.TextColor(p.T.TextMuted), style.Padding(6, 4, 8, 4))
 }
 
-func (a *nativeApp) settingsNavButton(p palette, key, label string, icon *ui.SVG, active bool, action func()) {
+// settingsMarkerPull is how strongly the sliding pill marks a row: 1 while it
+// rests on the row, fading to 0 one row away, so the accent text and the pill
+// travel together rather than switching in one frame.
+func settingsMarkerPull(markerY, rowY float32) float32 {
+	d := markerY - rowY
+	if d < 0 {
+		d = -d
+	}
+	pull := 1 - d/(settingsNavRowHeight+settingsNavRowGap)
+	if pull < 0 {
+		return 0
+	}
+	if pull > 1 {
+		return 1
+	}
+	return pull
+}
+
+func (a *nativeApp) settingsNavButton(p palette, key, label string, icon *ui.SVG, active bool, marker *ui.Animated, index int, action func()) {
 	// 扁平导航行（沿用旧版参考设计）：无边框、无卡片底、无渐变条与图标芯片；
-	// 激活态只是淡染底色 + 强调文字，悬停仅换底色，保持轻量列表质感。
-	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(5, 7), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
-	if active {
-		b.Style(style.Background(p.Active))
-	} else {
+	// 激活态由滑动的 pill 提供，图标与文字随 pill 的远近渐变强调色，悬停只换底色。
+	b := ui.ButtonBase().Key(key).Style(style.Height(settingsNavRowHeight), style.Padding(5, 7), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Start))
+	if !active {
 		b.Style(style.Hover(style.Background(p.Hover)))
 	}
 	b.Children(func() {
-		color := p.T.TextMuted
-		textColor := p.T.Text
-		if active {
-			color = p.T.Accent
-			textColor = p.T.Accent
+		rowY := settingsMarkerY(index)
+		color := func(base style.Color) style.Attr {
+			if marker == nil {
+				if active {
+					return style.TextColor(p.T.Accent)
+				}
+				return style.TextColor(base)
+			}
+			return style.Dynamic(func() style.Attr {
+				return style.TextColor(base.Mix(p.T.Accent, settingsMarkerPull(marker.Get(), rowY)))
+			})
 		}
-		ui.Icon(icon).Style(style.FontSize(15), style.TextColor(color))
-		ui.Text(T(label)).Style(style.FontSize(11.5), style.TextColor(textColor), style.SingleLine(true), style.Grow(1))
+		ui.Icon(icon).Style(style.FontSize(15), color(p.T.TextMuted))
+		ui.Text(T(label)).Style(style.FontSize(11.5), style.SingleLine(true), style.Grow(1), color(p.T.Text))
 	})
 	b.Label(T(label)).Tooltip(T(label))
 	b.OnClick(func() {
@@ -564,54 +669,104 @@ func (a *nativeApp) settingsNavButton(p palette, key, label string, icon *ui.SVG
 	})
 }
 
+// knownRowDirection is rowDirection with unknown rows (-1) measuring as no
+// direction.
+func knownRowDirection(from, to int) int {
+	if from < 0 || to < 0 {
+		return 0
+	}
+	return rowDirection(from, to)
+}
+
+// syncSettingsPaneTransition records the direction of a category or section
+// change in the frame it happens, before the detail pane is built.
+func (a *nativeApp) syncSettingsPaneTransition() {
+	sec := a.activeSettingsSection()
+	key := a.settingsCategory + "/" + sec.ID
+	if key == a.settingsPaneKey {
+		return
+	}
+	had := a.settingsPaneKey != ""
+	dir := 0
+	categoryChanged := false
+	if had {
+		if a.settingsPaneCategory == a.settingsCategory {
+			if cat, ok := a.settingsCategoryByID(a.settingsCategory); ok {
+				dir = knownRowDirection(settingsSectionIndex(a, cat, a.settingsPaneSection), settingsSectionIndex(a, cat, sec.ID))
+			}
+		} else {
+			categoryChanged = true
+			dir = knownRowDirection(settingsCategoryIndex(a.settingsPaneCategory), settingsCategoryIndex(a.settingsCategory))
+		}
+	}
+	a.settingsCategoryChanged = categoryChanged
+	a.settingsPaneKey = key
+	a.settingsPaneCategory = a.settingsCategory
+	a.settingsPaneSection = sec.ID
+	a.settingsPaneDir = dir
+	if had && a.settingsPaneAnim != nil {
+		a.settingsPaneAnim.Jump(0)
+		a.settingsPaneAnim.Set(1)
+	}
+}
+
 func (a *nativeApp) settingsDetailPane(p palette) {
 	sec := a.activeSettingsSection()
-	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(p.Canvas)).Children(func() {
-		ui.Column().Style(style.Padding(16, 20, 14, 20), style.Gap(2), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
-			ui.Text(T(sec.Label)).Style(style.FontSize(18), style.FontWeight(700), style.TextColor(p.T.Text))
-			ui.Text(T(sec.Description)).Style(style.FontSize(11.5), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
-		})
-		if a.settingsScroll == nil {
-			a.settingsScroll = ui.NewScrollState()
-		}
-		ui.ScrollView().TrackScroll(a.settingsScroll).Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Padding(16, 20, 24, 20), style.Gap(18), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
-				switch sec.ID {
-				case "application":
-					a.settingsApplicationPane(p)
-				case "providers":
-					a.settingsProvidersPane(p)
-				case "knowledge":
-					a.settingsKnowledgePane(p)
-				case "mcp":
-					a.settingsMCPPane(p)
-				case "skills":
-					a.settingsSkillsPane(p)
-				case "skillhub":
-					a.settingsSkillHubPane(p)
-				case "experts":
-					a.settingsExpertsPane(p)
-				case "env":
-					a.settingsEnvPane(p)
-				case "stats":
-					a.settingsStatsPane(p)
-				case "memory":
-					a.settingsMemoryPane(p)
-				case "cron":
-					a.settingsCronPane(p)
-				case "channels":
-					a.settingsChannelsPane(p)
-				case "serve":
-					a.settingsServePane(p)
-				case "appearance":
-					a.settingsAppearancePane(p)
-				case "runtime":
-					a.settingsRuntimePane(p)
-				case "about":
-					a.settingsAboutPane(p)
-				default:
-					a.settingsManagedPane(p, sec)
-				}
+	host := ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(p.Canvas), style.Overflow(style.ClipY))
+	host.Children(func() {
+		pane := ui.Column().Key("settings-detail:"+a.settingsPaneKey).Style(
+			style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill),
+			style.Dynamic(func() style.Attr {
+				t := a.settingsPaneAnim.Get()
+				return style.Of(style.Opacity(0.90+0.10*t), style.Y(settingsPaneSlide*float32(a.settingsPaneDir)*(1-t)))
+			}))
+		pane.Children(func() {
+			ui.Column().Style(style.Padding(16, 20, 14, 20), style.Gap(2), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
+				ui.Text(T(sec.Label)).Style(style.FontSize(18), style.FontWeight(700), style.TextColor(p.T.Text))
+				ui.Text(T(sec.Description)).Style(style.FontSize(11.5), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
+			})
+			if a.settingsScroll == nil {
+				a.settingsScroll = ui.NewScrollState()
+			}
+			ui.ScrollView().TrackScroll(a.settingsScroll).Style(style.Grow(1)).Children(func() {
+				ui.Column().Style(style.Padding(16, 20, 24, 20), style.Gap(18), style.MaxWidth(860), style.Width(style.Percent(96)), style.Margin(0, style.AutoMargin)).Children(func() {
+					switch sec.ID {
+					case "application":
+						a.settingsApplicationPane(p)
+					case "providers":
+						a.settingsProvidersPane(p)
+					case "knowledge":
+						a.settingsKnowledgePane(p)
+					case "mcp":
+						a.settingsMCPPane(p)
+					case "skills":
+						a.settingsSkillsPane(p)
+					case "skillhub":
+						a.settingsSkillHubPane(p)
+					case "experts":
+						a.settingsExpertsPane(p)
+					case "env":
+						a.settingsEnvPane(p)
+					case "stats":
+						a.settingsStatsPane(p)
+					case "memory":
+						a.settingsMemoryPane(p)
+					case "cron":
+						a.settingsCronPane(p)
+					case "channels":
+						a.settingsChannelsPane(p)
+					case "serve":
+						a.settingsServePane(p)
+					case "appearance":
+						a.settingsAppearancePane(p)
+					case "runtime":
+						a.settingsRuntimePane(p)
+					case "about":
+						a.settingsAboutPane(p)
+					default:
+						a.settingsManagedPane(p, sec)
+					}
+				})
 			})
 		})
 	})

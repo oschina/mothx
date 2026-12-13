@@ -14,7 +14,7 @@ import (
 const (
 	// nativeSurfaceSlide is how far, in DIPs, a surface starts from when it
 	// enters: the outgoing one leaves as far the other way.
-	nativeSurfaceSlide float32 = 8
+	nativeSurfaceSlide float32 = 10
 )
 
 var (
@@ -26,22 +26,49 @@ var (
 	nativeSidebarAnimation = ui.Animation{
 		Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0, Precision: 0.5},
 	}
-	// nativeSidebarContentAnimation fades the expanded sidebar and the rail
-	// through each other while the column changes width.
+	// nativeSidebarContentAnimation fades the full sidebar out as the rail
+	// takes over the column. The rail itself enters opaque: the outgoing
+	// projection fades over it, so the handoff never shows an empty strip.
 	nativeSidebarContentAnimation = ui.Animation{
-		Duration: 180 * time.Millisecond,
+		Duration: 140 * time.Millisecond,
 		Ease:     ui.EaseInOut,
 	}
+	// nativeSidebarContentTransition leaves the full sidebar by fading out.
+	// It has no Enter: expanding reveals it with the growing clip, a wipe that
+	// never waits for an opacity ramp.
 	nativeSidebarContentTransition = s.Of(
-		s.Enter(s.Opacity(0)),
 		s.Exit(s.Opacity(0)),
 		ui.Animate(&ui.Transition{Animation: nativeSidebarContentAnimation, Opacity: true}),
 	)
 	// nativeSurfaceAnimation is the curve of a surface entering and leaving.
 	nativeSurfaceAnimation = ui.Animation{
-		Duration: 200 * time.Millisecond,
+		Duration: 220 * time.Millisecond,
 		Ease:     ui.EaseOut,
 	}
+	// settingsPaneAnimation carries the Settings detail pane in when a
+	// category or section changes. It is a curve, like the surface change it
+	// sits inside, and intentionally shorter than the shell's springs.
+	settingsPaneAnimation = ui.Animation{
+		Duration: 180 * time.Millisecond,
+		Ease:     ui.EaseOut,
+	}
+	// settingsSelectionAnimation slides the active-row pill in the two
+	// Settings rails. A small bounce keeps a long jump from reading as a
+	// teleport without overshooting past the row's clip.
+	settingsSelectionAnimation = ui.Animation{
+		Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.1, Precision: 0.5},
+	}
+)
+
+const (
+	// settingsPaneSlide is how far, in DIPs, a Settings detail pane starts
+	// from when it enters; the leaving one is not kept, so it does not slide
+	// the other way.
+	settingsPaneSlide float32 = 9
+	// The two Settings rails share one row rhythm so the active pill can be
+	// placed by index without measuring the laid-out rows.
+	settingsNavRowHeight float32 = 30
+	settingsNavRowGap    float32 = 3
 )
 
 // nativeSurfaceOrder lists the sidebar's navigation entries from top to
@@ -138,28 +165,59 @@ func (a *nativeApp) syncSurfaceTransition() {
 	a.navPress = 0
 }
 
-// sidebarHost animates the shell's sidebar column. The expanded sidebar and
-// the rail are separate keyed children: one enters as the other leaves, while
-// the column width springs between 220 and 52 DIPs.
-func (a *nativeApp) sidebarHost(p palette) {
-	target := float32(nativeSidebarRailWidth)
+// nativeSidebarSwapWidth is the column width where the full sidebar hands
+// over to the rail. It sits just past the rail so the swap happens near the
+// end of the collapse, when little of the outgoing content is still visible,
+// and at the start of the expand, so the full content is revealed by the
+// growing clip instead of popping in at once.
+const nativeSidebarSwapWidth float32 = nativeSidebarRailWidth + 16
+
+// sidebarTargetWidth is where the column rests: the full sidebar or the rail.
+func (a *nativeApp) sidebarTargetWidth() float32 {
 	if a.sidebar {
-		target = nativeSidebarWidth
+		return nativeSidebarWidth
+	}
+	return nativeSidebarRailWidth
+}
+
+// sidebarExpandedVisible reports which sidebar projection the current column
+// width shows. It follows the motion rather than the open flag so the
+// content swaps while the clip is already mostly closed.
+func (a *nativeApp) sidebarExpandedVisible() bool {
+	if a.sidebarAnim == nil {
+		return a.sidebar
+	}
+	return a.sidebarAnim.Get() > nativeSidebarSwapWidth
+}
+
+// sidebarHost animates the shell's sidebar column. The expanded sidebar and
+// the rail are separate children: one enters as the other leaves, while the
+// column width springs between 220 and 52 DIPs. The width is an Animated value
+// rather than a style transition because the host's children are fixed-width
+// absolute panels: only the column is clipped, never reflowed.
+func (a *nativeApp) sidebarHost(p palette) {
+	target := a.sidebarTargetWidth()
+	if a.sidebarAnim != nil && a.sidebarAnim.Target() != target {
+		a.sidebarAnim.Set(target)
 	}
 	host := ui.Column().Key("shell-sidebar").Style(s.Height(s.Fill), s.Overflow(s.ClipX), s.Background(p.Sidebar), s.BorderColor(p.T.Border), s.BorderWidth(0, 1, 0, 0))
-	host.Style(s.Width(target))
+	host.Style(s.Width(func() float32 {
+		if a.sidebarAnim == nil {
+			return target
+		}
+		return a.sidebarAnim.Get()
+	}))
 	host.Children(func() {
-		if a.sidebar {
+		ui.Show(a.sidebarExpandedVisible, func() {
 			full := ui.Column().Key("shell-sidebar-expanded").
 				Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(nativeSidebarWidth))
 			full.Style(nativeSidebarContentTransition)
 			full.Children(func() { a.sidebarView(p) })
-			return
-		}
-		rail := ui.Column().Key("shell-sidebar-rail").
-			Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(nativeSidebarRailWidth))
-		rail.Style(nativeSidebarContentTransition)
-		rail.Children(func() { a.sidebarRail(p) })
+		}, func() {
+			rail := ui.Column().Key("shell-sidebar-rail").
+				Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(nativeSidebarRailWidth))
+			rail.Children(func() { a.sidebarRail(p) })
+		})
 	})
 }
 
@@ -170,7 +228,7 @@ func (a *nativeApp) surfaceHost(p palette, progress *ui.Animated) {
 	host.Children(func() {
 		page := ui.Column().Key(a.surfaceKey).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
 			t := progress.Get()
-			return s.Of(s.Opacity(0.92+0.08*t), s.Y(nativeSurfaceSlide*dir*(1-t)))
+			return s.Of(s.Opacity(0.88+0.12*t), s.Y(nativeSurfaceSlide*dir*(1-t)))
 		}))
 		page.Children(func() { a.renderSurface(p) })
 	})

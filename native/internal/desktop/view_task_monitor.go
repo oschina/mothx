@@ -14,27 +14,58 @@ import (
 // between it and zero exactly like the shell sidebar.
 const nativeTaskMonitorWidth float32 = 320
 
+// nativeTaskMonitorSwapWidth is where the dock's content joins the motion:
+// just past zero, so opening wipes the panel in from its left edge and
+// closing fades it once almost all of it is already clipped away.
+const nativeTaskMonitorSwapWidth float32 = 24
+
+// taskMonitorTargetWidth is where the dock column rests.
+func (a *nativeApp) taskMonitorTargetWidth() float32 {
+	if a.taskMonitor {
+		return nativeTaskMonitorWidth
+	}
+	return 0
+}
+
 // taskMonitorHost mirrors sidebarHost: a keyed column whose width springs
 // between 0 and the dock width. The panel is a fixed-width absolute child so
 // the spring clips it instead of reflowing its rows.
 func (a *nativeApp) taskMonitorHost(p palette) {
-	target := float32(0)
-	border := float32(0)
-	if a.taskMonitor {
-		target = nativeTaskMonitorWidth
-		border = 1
+	target := a.taskMonitorTargetWidth()
+	if a.taskMonitorAnim != nil && a.taskMonitorAnim.Target() != target {
+		a.taskMonitorAnim.Set(target)
 	}
-	host := ui.Column().Key("shell-task-monitor").Style(style.Height(style.Fill), style.Overflow(style.ClipX), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.BorderWidth(0, 0, 0, border))
-	host.Style(style.Width(target))
-	host.Children(func() {
-		if !a.taskMonitor {
-			return
+	host := ui.Column().Key("shell-task-monitor").Style(style.Height(style.Fill), style.Overflow(style.ClipX), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.Dynamic(func() style.Attr {
+		border := float32(0)
+		if a.taskMonitorVisible() {
+			border = 1
 		}
-		panel := ui.Column().Key("shell-task-monitor-panel").
-			Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(nativeTaskMonitorWidth))
-		panel.Style(nativeSidebarContentTransition)
-		panel.Children(func() { a.taskMonitorView(p) })
+		return style.BorderWidth(0, 0, 0, border)
+	}))
+	host.Style(style.Width(func() float32 {
+		if a.taskMonitorAnim == nil {
+			return target
+		}
+		return a.taskMonitorAnim.Get()
+	}))
+	host.Children(func() {
+		ui.Show(a.taskMonitorVisible, func() {
+			panel := ui.Column().Key("shell-task-monitor-panel").
+				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(nativeTaskMonitorWidth))
+			panel.Style(nativeSidebarContentTransition)
+			panel.Children(func() { a.taskMonitorView(p) })
+		})
 	})
+}
+
+// taskMonitorVisible reports whether the dock is wide enough to show its
+// content. It follows the motion so closing keeps the panel in the tree while
+// the clip still has room for it.
+func (a *nativeApp) taskMonitorVisible() bool {
+	if a.taskMonitorAnim == nil {
+		return a.taskMonitor
+	}
+	return a.taskMonitorAnim.Get() > nativeTaskMonitorSwapWidth
 }
 
 func (a *nativeApp) taskMonitorView(p palette) {

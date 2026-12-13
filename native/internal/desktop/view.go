@@ -14,6 +14,13 @@ func (a *nativeApp) view() {
 		bar      ui.TitleBar
 	}
 	progress := ui.NewAnimated(1, nativeSurfaceAnimation)
+	// The sidebar column owns its spring for the window's lifetime, so a
+	// click mid-flight changes the target instead of restarting from a snap.
+	a.sidebarAnim = ui.NewAnimated(a.sidebarTargetWidth(), nativeSidebarAnimation)
+	a.taskMonitorAnim = ui.NewAnimated(a.taskMonitorTargetWidth(), nativeSidebarAnimation)
+	a.settingsPaneAnim = ui.NewAnimated(1, settingsPaneAnimation)
+	a.settingsCategoryMarker = ui.NewAnimated(a.settingsCategoryMarkerTarget(), settingsSelectionAnimation)
+	a.settingsSectionMarker = ui.NewAnimated(a.settingsSectionMarkerTarget(), settingsSelectionAnimation)
 	previous := ""
 	bar := ui.Current().TitleBar()
 	ui.DynamicOn(func() shellState { return shellState{kit.RepaintSignal().Get(), bar.Get()} }, func(state shellState) {

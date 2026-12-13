@@ -24,8 +24,11 @@ var projectBranchAnimation = ui.Animation{
 	Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0, Precision: 0.001},
 }
 
+// sidebarView is the expanded sidebar content. The host owns the column's
+// background and right border, so the content stays transparent at the edges
+// and the border moves with the clip instead of drawing a second line.
 func (a *nativeApp) sidebarView(p palette) {
-	ui.Column().Style(style.Width(nativeSidebarWidth), style.Height(style.Fill), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+	ui.Column().Style(style.Width(nativeSidebarWidth), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Padding(10, 12, 8, 12), style.Grow(1)).Children(func() {
 			a.newChatButton(p)
 			a.navRow(p, "search", iconSearch, "搜索会话", a.searching, func() {
@@ -71,12 +74,11 @@ func (a *nativeApp) sidebarView(p palette) {
 // sidebarRail is the collapsed projection of the sidebar: the same navigation
 // as compact icon buttons, minus search. The expand control shares the bottom
 // footer with the locale, appearance, and connection indicators, mirroring where
-// the expanded sidebar keeps its collapse control.
+// the expanded sidebar keeps its collapse control. The host decides when this
+// projection shows; the rail does not consult the open flag, so it can stay
+// visible while the column is still opening.
 func (a *nativeApp) sidebarRail(p palette) {
-	if a.sidebar {
-		return
-	}
-	ui.Column().Style(style.Width(nativeSidebarRailWidth), style.Height(style.Fill), style.Background(p.Sidebar), style.BorderColor(p.T.Border), style.Padding(8, 6), style.Gap(3), style.BorderWidth(0, 1, 0, 0)).Children(func() {
+	ui.Column().Style(style.Width(nativeSidebarRailWidth), style.Height(style.Fill), style.Padding(8, 6), style.Gap(3)).Children(func() {
 		a.railNewChatButton(p)
 		a.railButton(p, "home", iconSpark, "首页", a.homeNavActive(), a.openHome)
 		a.railButton(p, "skills", iconZap, "技能", a.page == "skills" && !a.settingsOpen, func() { a.openPage("skills") })

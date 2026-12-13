@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -141,6 +142,84 @@ func TestSettingsCapabilityGatesAndFallbacks(t *testing.T) {
 	b.ensureSettingsTabVisible()
 	if b.settingsCategory != "appearance" || b.settingsTab != "appearance" {
 		t.Fatalf("empty-category fallback = category %q tab %q", b.settingsCategory, b.settingsTab)
+	}
+}
+
+func TestSettingsCategorySwitchSlidesRailAndPane(t *testing.T) {
+	a := settingsTestApp(t, map[string]bool{
+		"manageApplicationSettings": true,
+		"manageProviders":           true,
+		"manageKnowledgeBases":      true,
+		"manageSkills":              true,
+		"manageSkillHub":            true,
+		"manageExperts":             true,
+		"manageEnv":                 true,
+	}, "appearance", "appearance")
+	tt := ui.NewTester(a.view, 860, 760)
+	tt.Advance(time.Second)
+
+	if got := a.settingsCategoryMarker.Peek(); got != settingsMarkerY(0) {
+		t.Fatalf("appearance pill rests at %.1f, want %.1f", got, settingsMarkerY(0))
+	}
+	if err := tt.Click("Agent"); err != nil {
+		t.Fatalf("open Agent category: %v", err)
+	}
+	if a.settingsCategory != "agent" || a.settingsPaneDir != 1 {
+		t.Fatalf("Agent switch = category %q dir %d, want agent and 1", a.settingsCategory, a.settingsPaneDir)
+	}
+	if !a.settingsCategoryChanged {
+		t.Fatal("the section rail did not join the category motion")
+	}
+	if !tt.Animating() {
+		t.Fatal("changing category started no animation")
+	}
+
+	tt.Advance(40 * time.Millisecond)
+	mid := a.settingsCategoryMarker.Peek()
+	if mid <= settingsMarkerY(0) || mid >= settingsMarkerY(1) {
+		t.Fatalf("mid-slide pill = %.1f, want between %.1f and %.1f", mid, settingsMarkerY(0), settingsMarkerY(1))
+	}
+	if progress := a.settingsPaneAnim.Peek(); progress <= 0 || progress >= 1 {
+		t.Fatalf("mid-slide pane progress = %.2f, want between 0 and 1", progress)
+	}
+
+	tt.Advance(time.Second)
+	if got := a.settingsCategoryMarker.Peek(); got != settingsMarkerY(1) {
+		t.Fatalf("Agent pill rests at %.1f, want %.1f", got, settingsMarkerY(1))
+	}
+	if got := a.settingsPaneAnim.Peek(); got != 1 {
+		t.Fatalf("pane rests at %.2f, want 1", got)
+	}
+	if tt.Animating() {
+		t.Fatal("settings kept moving after it settled")
+	}
+}
+
+func TestSettingsSectionSwitchSlidesPaneBothWays(t *testing.T) {
+	a := settingsTestApp(t, nil, "system", "runtime")
+	tt := ui.NewTester(a.view, 860, 760)
+	tt.Advance(time.Second)
+
+	if err := tt.Click("关于"); err != nil {
+		t.Fatalf("open About section: %v", err)
+	}
+	if a.settingsTab != "about" || a.settingsPaneDir != 1 {
+		t.Fatalf("About switch = tab %q dir %d, want about and 1", a.settingsTab, a.settingsPaneDir)
+	}
+	if a.settingsCategoryChanged {
+		t.Fatal("a section switch must not reanimate the section rail")
+	}
+	tt.Advance(40 * time.Millisecond)
+	if progress := a.settingsPaneAnim.Peek(); progress <= 0 || progress >= 1 {
+		t.Fatalf("mid-slide pane progress = %.2f, want between 0 and 1", progress)
+	}
+	tt.Advance(time.Second)
+
+	if err := tt.Click("运行时"); err != nil {
+		t.Fatalf("open Runtime section: %v", err)
+	}
+	if a.settingsTab != "runtime" || a.settingsPaneDir != -1 {
+		t.Fatalf("Runtime switch = tab %q dir %d, want runtime and -1", a.settingsTab, a.settingsPaneDir)
 	}
 }
 

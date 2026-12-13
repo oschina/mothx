@@ -199,10 +199,17 @@ type nativeApp struct {
 	subagentRosters   map[string][]subagentInfoView
 	subagentRosterSeq map[string]int64
 	sidebar           bool
+	// sidebarAnim springs the column between the full sidebar and the rail.
+	// It is made by the root view for the window's lifetime, and is
+	// presentation state only: sidebar remains the authority.
+	sidebarAnim *ui.Animated
 	// taskMonitor is the right task-monitor dock's visibility; it persists as
 	// a native presentation preference. The expanded process list and the
 	// manage-list catalogs below are transient panel projections only.
-	taskMonitor              bool
+	taskMonitor bool
+	// taskMonitorAnim springs the right dock between its width and zero, as
+	// sidebarAnim does for the left column. It is presentation state only.
+	taskMonitorAnim          *ui.Animated
 	taskMonitorProcsExpanded bool
 	taskMonitorCatalogs      taskMonitorCatalogs
 	// surfaceKey is the navigation surface the last frame projected,
@@ -269,13 +276,27 @@ type nativeApp struct {
 	settingsOpen     bool
 	settingsCategory string
 	settingsTab      string
-	settingsLoading  bool
-	settingsSaving   bool
-	settingsErr      string
-	settingsStatus   string
-	settingsSeq      int64
-	settingsView     *applicationSettingsView
-	settingsForm     applicationSettingsForm
+	// settingsPaneAnim slides and fades the detail pane when a category or
+	// section changes. The key and direction are presentation bookkeeping.
+	settingsPaneAnim     *ui.Animated
+	settingsPaneKey      string
+	settingsPaneCategory string
+	settingsPaneSection  string
+	settingsPaneDir      int
+	// settingsCategoryChanged marks the pane motion as a category change, so
+	// the section rail's new list fades in with the same curve.
+	settingsCategoryChanged bool
+	// settingsCategoryMarker and settingsSectionMarker slide the active-row
+	// pill in the two settings rails.
+	settingsCategoryMarker *ui.Animated
+	settingsSectionMarker  *ui.Animated
+	settingsLoading        bool
+	settingsSaving         bool
+	settingsErr            string
+	settingsStatus         string
+	settingsSeq            int64
+	settingsView           *applicationSettingsView
+	settingsForm           applicationSettingsForm
 
 	providers providers.Panel
 	mcp       mcp.Panel
