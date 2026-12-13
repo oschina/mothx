@@ -23,6 +23,9 @@
 - **MiniMax 新增模型：`MiniMax-M4`**
   - 官方 `minimax` 提供商（Anthropic 兼容端点）新增 `MiniMax-M4`，模型侧参数与 Moark 条目一致（实测 1,048,576 tokens 上下文窗口、262,144 tokens 输出上限，支持文本+图片+视频输入）。默认开启思考，思考强度沿用 adaptive `output_config.effort` 格式，其 `low`/`medium`/`high`/`xhigh`/`max` 档位与 MiniMax-M4 官方档位一一对应（MothX 的 `minimal` 映射为 `low`）。
 
+- **火山引擎新增模型：`minimax-m4`**
+  - `volcengine`、`volcengine-agentplan` 与 `volcengine-codingplan` 预设新增 `minimax-m4`：MiniMax 推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入。标准版声明实测 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
+
 ### 🔧 改进
 
 - **`modernc.org/sqlite` 从 v1.55.0 升级到 v1.64.0**（SQLite 3.53.3 → 3.54.1，`modernc.org/libc` v1.74.1 → v1.80.1）。连接以 `SQLITE_OPEN_NOMUTEX` 打开，`Prepare` 出的语句使用 `SQLITE_PREPARE_PERSISTENT`，在 Go 1.27 上数值直接扫描进目标类型而不再逐个装箱；预编译语句不再每次执行都重新生成计划，绑定大量参数也不再是二次方复杂度。零长度 BLOB 现在读为空 `[]byte` 而不是 nil，关闭连接时会 finalize 其仍未关闭的语句。

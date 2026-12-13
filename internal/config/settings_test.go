@@ -778,6 +778,35 @@ func TestVolcengineChannelsDeepSeekV41FlashEconomyDefaults(t *testing.T) {
 	}
 }
 
+func TestVolcengineChannelsMiniMaxM4Defaults(t *testing.T) {
+	s := DefaultSettings()
+	for _, providerName := range []string{"volcengine", "volcengine-agentplan", "volcengine-codingplan"} {
+		model := s.GetModelConfig(providerName, "minimax-m4")
+		if model == nil {
+			t.Fatalf("%s missing minimax-m4", providerName)
+		}
+		if !model.Reasoning || model.ContextWindow != 1048576 {
+			t.Fatalf("%s minimax-m4 = %#v, want reasoning model with 1M context", providerName, model)
+		}
+		wantInput := []string{"text", "image"}
+		if len(model.Input) != len(wantInput) {
+			t.Fatalf("%s minimax-m4 input = %#v, want %#v", providerName, model.Input, wantInput)
+		}
+		for i := range wantInput {
+			if model.Input[i] != wantInput[i] {
+				t.Fatalf("%s minimax-m4 input = %#v, want %#v", providerName, model.Input, wantInput)
+			}
+		}
+		wantMaxTokens := 100000
+		if providerName == "volcengine" {
+			wantMaxTokens = 262144
+		}
+		if model.MaxTokens != wantMaxTokens {
+			t.Fatalf("%s minimax-m4 maxTokens = %d, want %d", providerName, model.MaxTokens, wantMaxTokens)
+		}
+	}
+}
+
 func TestVolcenginePlanModelsUseSharedMaxTokens(t *testing.T) {
 	s := DefaultSettings()
 	for _, providerName := range []string{"volcengine-agentplan", "volcengine-codingplan"} {

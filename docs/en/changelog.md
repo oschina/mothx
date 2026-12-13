@@ -23,6 +23,9 @@
 - **New MiniMax Model: `MiniMax-M4`**
   - Added `MiniMax-M4` to the official `minimax` provider (Anthropic-compatible endpoint) with the same model-side parameters verified live for the Moark entry: a 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking is enabled by default and intensity rides the adaptive `output_config.effort` format, whose `low`/`medium`/`high`/`xhigh`/`max` scale matches MiniMax-M4's documented effort levels (MothX's `minimal` folds onto `low`).
 
+- **New Volcengine Model: `minimax-m4`**
+  - Added `minimax-m4` to the `volcengine`, `volcengine-agentplan`, and `volcengine-codingplan` presets: MiniMax's reasoning model with a 1,048,576-token context window and text+image input. The standard channel declares the verified 262,144-token output ceiling, while the plan channels use their shared 100,000-token output cap.
+
 ### 🔧 Improvements
 
 - **`modernc.org/sqlite` upgraded from v1.55.0 to v1.64.0** (SQLite 3.53.3 → 3.54.1, with `modernc.org/libc` v1.74.1 → v1.80.1). Connections open with `SQLITE_OPEN_NOMUTEX`, statements prepared with `Prepare` use `SQLITE_PREPARE_PERSISTENT`, and on Go 1.27 numbers scan straight into their destinations instead of boxing every value; prepared statements are no longer re-planned on every execution, and binding many parameters is no longer quadratic. A zero-length BLOB now reads as an empty `[]byte` instead of nil, and closing a connection finalizes the statements it still has open.
