@@ -421,8 +421,8 @@ func TestExpertsPanelSequenceGuards(t *testing.T) {
 		t.Fatal("a stale experts response must be rejected")
 	}
 	a.settingsOpen = false
-	if a.expertsPanelCurrent(atomic.LoadInt64(&a.experts.Seq), atomic.LoadInt64(&a.reloadSeq)) {
-		t.Fatal("a response after leaving settings must be rejected")
+	if !a.expertsPanelCurrent(atomic.LoadInt64(&a.experts.Seq), atomic.LoadInt64(&a.reloadSeq)) {
+		t.Fatal("a still-current response must apply after leaving settings, or its busy flag latches")
 	}
 }
 
@@ -457,6 +457,9 @@ func TestExpertsOfflineAndReadonlyActions(t *testing.T) {
 		t.Fatalf("offline save status = %+v", a.experts)
 	}
 
+	// The failed save left a dirty new-team draft; discard it so the following
+	// checks exercise their own paths instead of the unsaved-changes guard.
+	a.experts.CancelEditor()
 	a.experts.Status = ""
 	a.experts.StatusIsError = false
 	a.openExpertEditor("software-company")

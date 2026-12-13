@@ -1,6 +1,8 @@
 package env
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/i18n"
@@ -130,7 +132,7 @@ func (p *Panel) variableRow(pal kit.Palette, name string, draft *Draft, busy boo
 			input.Placeholder(i18n.T("已配置，不显示原值")).Key("env-value:"+name).Style(s.FontSize(11.5), s.Height(32), s.Padding(0, 8), s.Background(kit.FieldTint(pal)), s.Radius(8), s.BorderWidth(1), s.BorderColor(pal.T.Border)).Label(i18n.T("环境变量 ") + name + i18n.T(" 的值"))
 			input.Disabled(busy)
 			input.OnChange(func() {
-				draft.Touched = true
+				draft.Touched = strings.TrimSpace(draft.Value) != ""
 				kit.Repaint()
 			})
 		})

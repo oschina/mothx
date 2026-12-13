@@ -276,6 +276,12 @@ type State struct {
 	MCPServers []mcp.ServerView
 	Busy       map[string]string
 
+	// SetupErrors projects optional read failures (settings/providers) instead
+	// of presenting an empty selector as if nothing were configured. MCPErr is
+	// the same for the MCP server list shown in the card.
+	SetupErrors []string
+	MCPErr      string
+
 	PendingDeleteID   string
 	PendingDeleteName string
 	PendingDeleteRoot string
@@ -338,9 +344,14 @@ func (p *Panel) MCPCapable(h host.Base) bool {
 	return h.FeatureEnabled("manageMcp")
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the page, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.PanelVisible("library", "knowledge") &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -361,6 +372,8 @@ func (p *Panel) Invalidate() {
 	p.Insights = make(map[string]*InsightsState)
 	p.Schedules = make(map[string]ScheduleView)
 	p.MCPServers = nil
+	p.SetupErrors = nil
+	p.MCPErr = ""
 	p.Busy = make(map[string]string)
 	p.PendingDeleteID = ""
 	p.PendingDeleteName = ""
@@ -395,6 +408,7 @@ func (p *Panel) StartLoad(h Host) {
 	// their answers are about to be dropped, and a mark left behind would keep
 	// every action disabled until the panel was reopened.
 	p.Busy = make(map[string]string)
+	p.releaseInsightOperations()
 	p.Err = ""
 	startReloadSeq := h.ReloadSequence()
 	go p.load(h, seq, startReloadSeq)
@@ -435,10 +449,11 @@ func (p *Panel) load(h Host, seq, startReloadSeq int64) {
 		return
 	}
 
-	defaults := p.loadDefaults(h, client)
+	defaults, setupErrors := p.loadDefaults(h, client)
 	var servers []mcp.ServerView
+	mcpErr := ""
 	if p.MCPCapable(h) {
-		servers = p.loadMCPServers(client)
+		servers, mcpErr = p.loadMCPServers(client)
 	}
 	schedules := make(map[string]ScheduleView, len(list.KnowledgeBases))
 	insights := make(map[string]InsightsData, len(list.KnowledgeBases))
@@ -461,27 +476,40 @@ func (p *Panel) load(h Host, seq, startReloadSeq int64) {
 		}
 		p.Loading = false
 		p.ApplyPanel(list.KnowledgeBases, defaults, servers, schedules, insights)
+		p.SetupErrors = setupErrors
+		p.MCPErr = mcpErr
 		p.Err = ""
 		p.StartPolling(h)
 	})
 }
 
-func (p *Panel) loadDefaults(h Host, client *acp.Client) *BaseDefaults {
+func (p *Panel) loadDefaults(h Host, client *acp.Client) (*BaseDefaults, []string) {
 	defaults := &BaseDefaults{Mode: "yolo"}
+	var setupErrors []string
 	var settings *SettingsView
 	if h.FeatureEnabled("manageSettings") {
-		if raw, err := client.Call("mothx/manage/settings/get", map[string]any{}); err == nil {
+		raw, err := client.Call("mothx/manage/settings/get", map[string]any{})
+		if err != nil {
+			setupErrors = append(setupErrors, "读取默认设置失败："+err.Error())
+		} else {
 			var view SettingsView
-			if json.Unmarshal(raw, &view) == nil {
+			if err := json.Unmarshal(raw, &view); err != nil {
+				setupErrors = append(setupErrors, "默认设置响应无效："+err.Error())
+			} else {
 				settings = &view
 			}
 		}
 	}
 	var catalog *providers.CatalogView
 	if h.FeatureEnabled("manageProviders") {
-		if raw, err := client.Call("mothx/manage/providers/list", map[string]any{}); err == nil {
+		raw, err := client.Call("mothx/manage/providers/list", map[string]any{})
+		if err != nil {
+			setupErrors = append(setupErrors, "读取供应商目录失败："+err.Error())
+		} else {
 			var view providers.CatalogView
-			if json.Unmarshal(raw, &view) == nil {
+			if err := json.Unmarshal(raw, &view); err != nil {
+				setupErrors = append(setupErrors, "供应商目录响应无效："+err.Error())
+			} else {
 				catalog = &view
 			}
 		}
@@ -526,22 +554,22 @@ func (p *Panel) loadDefaults(h Host, client *acp.Client) *BaseDefaults {
 	if defaults.Mode == "" {
 		defaults.Mode = "yolo"
 	}
-	return defaults
+	return defaults, setupErrors
 }
 
-func (p *Panel) loadMCPServers(client *acp.Client) []mcp.ServerView {
+func (p *Panel) loadMCPServers(client *acp.Client) ([]mcp.ServerView, string) {
 	raw, err := client.Call("mothx/manage/mcp/list", map[string]any{})
 	if err != nil {
-		return nil
+		return nil, "读取 MCP 配置失败：" + err.Error()
 	}
 	var view mcp.ListView
 	if json.Unmarshal(raw, &view) != nil {
-		return nil
+		return nil, "MCP 配置响应无效："
 	}
 	if view.Servers == nil {
-		return []mcp.ServerView{}
+		return []mcp.ServerView{}, ""
 	}
-	return view.Servers
+	return view.Servers, ""
 }
 
 func (p *Panel) loadSchedule(client *acp.Client, id string) (ScheduleView, bool) {
@@ -916,6 +944,20 @@ func (p *Panel) SetBusy(key, action string) {
 
 func (p *Panel) ClearBusy(key string) {
 	delete(p.Busy, key)
+}
+
+// releaseInsightOperations drops the per-base query and run-detail busy marks.
+// A new load (or mutation) bumps the shared sequence, which makes their
+// in-flight responses stale; the flags must be released here or the query and
+// run-detail controls would stay disabled forever.
+func (p *Panel) releaseInsightOperations() {
+	for _, state := range p.Insights {
+		if state == nil {
+			continue
+		}
+		state.QueryBusy = false
+		state.RunDetailBusy = false
+	}
 }
 
 func (p *Panel) ViewByID(id string) *BaseView {

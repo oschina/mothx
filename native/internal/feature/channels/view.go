@@ -66,8 +66,12 @@ func (p *Panel) View(h Host, pal kit.Palette) {
 			autoTyping.Disabled(busy)
 			p.secretField(pal, "channels-wechat-credential", "凭据文件路径",
 				p.WechatCredentialConfigured, "凭据已配置（留空保持）", "未配置凭据",
-				"输入新的凭据文件路径…", &p.WechatCredential, busy)
-			clear := kit.BoolCheckbox(&p.WechatClearCredential, i18n.T("清除凭据")).Style(s.FontSize(11.5))
+				"输入新的凭据文件路径…", &p.WechatCredential, busy || p.WechatClearCredential)
+			clear := kit.BoolCheckboxWith(&p.WechatClearCredential, i18n.T("清除凭据"), func() {
+				if p.WechatClearCredential {
+					p.WechatCredential = ""
+				}
+			}).Style(s.FontSize(11.5))
 			clear.Disabled(busy)
 			ui.Text(i18n.T("凭据只写入服务端，不会回显或保存在 Native 状态输出中。")).
 				Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted))
@@ -83,13 +87,21 @@ func (p *Panel) View(h Host, pal kit.Palette) {
 				"例如 /home/user/feishu-workspace", &p.FeishuWorkDir, false, busy)
 			p.secretField(pal, "channels-feishu-appid", "App ID",
 				p.FeishuAppIDConfigured, "App ID 已配置（留空保持）", "未配置 App ID",
-				"输入新的 App ID…", &p.FeishuAppID, busy)
-			clearAppID := kit.BoolCheckbox(&p.FeishuClearAppID, i18n.T("清除 App ID")).Style(s.FontSize(11.5))
+				"输入新的 App ID…", &p.FeishuAppID, busy || p.FeishuClearAppID)
+			clearAppID := kit.BoolCheckboxWith(&p.FeishuClearAppID, i18n.T("清除 App ID"), func() {
+				if p.FeishuClearAppID {
+					p.FeishuAppID = ""
+				}
+			}).Style(s.FontSize(11.5))
 			clearAppID.Disabled(busy)
 			p.secretField(pal, "channels-feishu-appsecret", "App Secret",
 				p.FeishuAppSecretConfigured, "App Secret 已配置（留空保持）", "未配置 App Secret",
-				"输入新的 App Secret…", &p.FeishuAppSecret, busy)
-			clearSecret := kit.BoolCheckbox(&p.FeishuClearSecret, i18n.T("清除 App Secret")).Style(s.FontSize(11.5))
+				"输入新的 App Secret…", &p.FeishuAppSecret, busy || p.FeishuClearSecret)
+			clearSecret := kit.BoolCheckboxWith(&p.FeishuClearSecret, i18n.T("清除 App Secret"), func() {
+				if p.FeishuClearSecret {
+					p.FeishuAppSecret = ""
+				}
+			}).Style(s.FontSize(11.5))
 			clearSecret.Disabled(busy)
 			ui.Text(i18n.T("App ID 与 App Secret 只写入服务端，不会回显或保存在 Native 状态输出中。")).
 				Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted))

@@ -31,15 +31,28 @@ func (a *nativeApp) applyTranscriptPage(sessionID string, page *transcriptPageRe
 	if sessionID == "" {
 		sessionID = a.currentSession
 	}
+	if sessionID != a.currentSession {
+		return
+	}
 	if !prepend {
-		a.mergeInitialTranscriptPage(sessionID, page)
-		a.transcriptNextCursor = page.NextCursor
+		existing := len(a.messages) > 0
+		added := a.mergeInitialTranscriptPage(sessionID, page)
+		if !existing || added > 0 {
+			// A fresh transcript, or one the newest page extended, takes the
+			// page's older boundary.
+			a.transcriptNextCursor = page.NextCursor
+		}
+		// A fully overlapping reload says nothing about older history: keeping
+		// the cursor avoids re-fetching already-loaded pages one gesture at a
+		// time (the page boundary would otherwise rewind to the newest page's
+		// start on every task switch).
 		a.transcriptOlderArmed = true
 		return
 	}
 	temp := &nativeApp{
 		currentSession:   sessionID,
 		messageIndex:     make(map[string]*chatMessage),
+		sessionStates:    make(map[string]sessionSnapshot),
 		replayingHistory: true,
 	}
 	for _, update := range page.Updates {
@@ -89,13 +102,14 @@ func transcriptMessageUpdate(kind string) bool {
 // (stream ids the page never reuses, adopted under their canonical id). Only
 // messages the transcript has never seen are appended, so switching back to a
 // task never shows a turn twice.
-func (a *nativeApp) mergeInitialTranscriptPage(sessionID string, page *transcriptPageResult) {
+func (a *nativeApp) mergeInitialTranscriptPage(sessionID string, page *transcriptPageResult) int {
 	if sessionID != a.currentSession {
-		return
+		return 0
 	}
 	temp := &nativeApp{
 		currentSession:   sessionID,
 		messageIndex:     make(map[string]*chatMessage),
+		sessionStates:    make(map[string]sessionSnapshot),
 		replayingHistory: true,
 	}
 	a.replayingHistory = true
@@ -128,6 +142,7 @@ func (a *nativeApp) mergeInitialTranscriptPage(sessionID string, page *transcrip
 	for _, message := range added {
 		a.appendMessage(message)
 	}
+	return len(added)
 }
 
 // messagePosition is the position of one transcript message.

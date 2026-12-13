@@ -318,15 +318,20 @@ func (p *Panel) Capable(h Host) bool {
 	return p.ConfigCapable(h) || p.CatalogCapable(h)
 }
 
+// ConfigCurrent reports whether an async config response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the guard:
+// a still-current response must be applied (and release its busy flags) even
+// after the user leaves the page, or the abandoned request would leave the
+// panel loading forever. Invalidate is the only path that abandons a
+// generation.
 func (p *Panel) ConfigCurrent(h Host, seq, reloadSeq int64) bool {
-	return h.PanelVisible("skills", "skillhub") &&
-		seq == atomic.LoadInt64(&p.ConfigSeq) &&
+	return seq == atomic.LoadInt64(&p.ConfigSeq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
+// CatalogCurrent is ConfigCurrent's sibling for the browser generation.
 func (p *Panel) CatalogCurrent(h Host, seq, reloadSeq int64) bool {
-	return h.PanelVisible("skills", "skillhub") &&
-		seq == atomic.LoadInt64(&p.CatalogSeq) &&
+	return seq == atomic.LoadInt64(&p.CatalogSeq) &&
 		reloadSeq == h.ReloadSequence()
 }
 

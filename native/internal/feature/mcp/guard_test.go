@@ -6,7 +6,7 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := hosttest.New()
 	h.SettingsVisible = true
@@ -21,8 +21,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale response accepted")
 	}
 	h.SettingsVisible = false
-	if panel.Current(h, 5, 7) {
-		t.Fatal("closed settings accepted")
+	if !panel.Current(h, 5, 7) {
+		t.Fatalf("a still-current response must still apply after the surface closes; otherwise its busy flag latches")
 	}
 }
 
@@ -79,5 +79,31 @@ func TestBuildScopeParamsBindsProjectScopeToASession(t *testing.T) {
 	}
 	if _, err := BuildScopeParams("workspace", "s1"); err == nil {
 		t.Fatal("unknown scope must be rejected")
+	}
+}
+
+func TestSwitchScopeReleasesAbandonedWrite(t *testing.T) {
+	panel := NewPanel()
+	h := hosttest.New()
+	h.Features["manageMcp"] = true
+	h.SettingsVisible = true
+	h.SettingsTabName = "mcp"
+	panel.Scope = ScopeGlobal
+	panel.Saving = true
+	panel.Deleting = true
+	panel.EditorOpen = true
+	panel.PendingDelete = true
+	seq := panel.Seq
+
+	panel.SwitchScope(h, ScopeProject)
+
+	if panel.Scope != ScopeProject {
+		t.Fatalf("scope = %q", panel.Scope)
+	}
+	if panel.Saving || panel.Deleting || panel.EditorOpen || panel.PendingDelete {
+		t.Fatalf("scope switch must abandon the previous scope's in-flight write: %+v", panel.State)
+	}
+	if panel.Seq <= seq {
+		t.Fatal("scope switch must bump the generation")
 	}
 }

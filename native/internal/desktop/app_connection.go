@@ -180,7 +180,20 @@ func (a *nativeApp) connect() {
 		// A reconnect invalidates the management projection as well as ordinary
 		// session requests. Leave the settings page so an in-flight response
 		// can neither render stale values nor leave its spinner active.
+		//
+		// Page-hosted panels are invalidated too: their in-flight requests are
+		// abandoned by the reloadSeq bump, and without a reset their loading and
+		// action flags would latch. closeSettings re-requests the visible page
+		// once capabilities are known (see reloadVisiblePagePanels).
+		a.invalidateHistoryPanel()
+		a.invalidateKnowledgePanel()
+		a.invalidateCronPanel()
+		a.invalidateSkillsPanel()
+		a.invalidateSkillHubPanel()
 		a.closeSettings()
+		if a.historyOpen {
+			a.startHistoryLoad(false)
+		}
 		a.projects = nil
 		a.projectsLoaded = false
 		a.projectsErr = ""
@@ -366,6 +379,9 @@ func (a *nativeApp) setFeatures(features map[string]bool) {
 		a.historyPanel.Loading = false
 		a.startHistoryLoad(false)
 	}
+	// The same applies to a page left open across initialize or a reconnect:
+	// its panel load was deferred until the capability snapshot existed.
+	a.reloadVisiblePagePanels()
 }
 
 func (a *nativeApp) featuresInitialized() bool {

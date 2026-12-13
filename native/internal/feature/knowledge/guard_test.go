@@ -6,7 +6,7 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := hosttest.New()
 	h.Panels["library|knowledge"] = true
@@ -20,8 +20,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale response accepted")
 	}
 	h.Panels["library|knowledge"] = false
-	if panel.Current(h, 5, 7) {
-		t.Fatal("hidden library page accepted")
+	if !panel.Current(h, 5, 7) {
+		t.Fatalf("a still-current response must still apply after leaving the page; otherwise its busy flag latches")
 	}
 }
 
@@ -59,5 +59,20 @@ func TestCapabilityFlagsFollowFeatureKeys(t *testing.T) {
 		if !tc.check(h) {
 			t.Fatalf("%s: capability false with feature key", tc.key)
 		}
+	}
+}
+
+func TestStartLoadReleasesAbandonedInsightOperations(t *testing.T) {
+	panel := NewPanel()
+	h := hosttest.New()
+	h.Features["manageKnowledgeBases"] = true
+	h.Panels["library|knowledge"] = true
+	panel.Insights["kb-1"] = &InsightsState{QueryBusy: true, RunDetailBusy: true}
+
+	panel.StartLoad(h)
+
+	state := panel.Insights["kb-1"]
+	if state == nil || state.QueryBusy || state.RunDetailBusy {
+		t.Fatalf("a new load must release the query/run-detail marks it abandons: %+v", state)
 	}
 }

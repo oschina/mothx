@@ -476,7 +476,7 @@ func TestWorktreeConfirmLifecycle(t *testing.T) {
 		t.Fatalf("remove confirm state = %+v", a.worktree)
 	}
 	tt := ui.NewTester(a.view, 1180, 900)
-	for _, want := range []string{"移除工作树？", "确认移除", "feature-login"} {
+	for _, want := range []string{"移除工作树？", "确认移除", "feature-login", "整个目录", "未跟踪文件", "删除对应分支"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("remove dialog missing %q: %q", want, tt.Texts())
 		}
@@ -489,6 +489,12 @@ func TestWorktreeConfirmLifecycle(t *testing.T) {
 	a.askResetWorktree(tree)
 	if a.worktree.ConfirmKind != worktreeConfirmReset {
 		t.Fatalf("reset kind = %q", a.worktree.ConfirmKind)
+	}
+	resetTT := ui.NewTester(a.view, 1180, 900)
+	for _, want := range []string{"重置工作树？", "未提交的改动", "未跟踪文件"} {
+		if !textPresent(resetTT, want) {
+			t.Fatalf("reset dialog missing %q: %q", want, resetTT.Texts())
+		}
 	}
 	a.closeWorktreePanel()
 	if a.worktree.Open || a.worktree.ConfirmOpen {

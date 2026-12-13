@@ -493,9 +493,14 @@ func (p *Panel) Capable(h host.Base) bool {
 	return h.FeatureEnabled("manageServeConfig")
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h host.Base, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "serve" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 

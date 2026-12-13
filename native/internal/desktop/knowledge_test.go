@@ -415,3 +415,21 @@ func TestKnowledgeQueryProjectionDecodesBoundedEvidence(t *testing.T) {
 		t.Fatalf("query = %+v", query)
 	}
 }
+
+// Optional reads (settings/providers/MCP) failing must surface as a warning
+// instead of rendering "no provider configured" / "MCP not configured".
+func TestKnowledgeSetupReadFailuresAreProjected(t *testing.T) {
+	a := knowledgeTestApp(t, fullKnowledgeFeatures())
+	a.knowledge.SetupErrors = []string{"读取供应商目录失败：boom"}
+	a.knowledge.MCPErr = "读取 MCP 配置失败：boom"
+	tt := ui.NewTester(a.view, 1180, 760)
+	for _, want := range []string{
+		"读取供应商目录失败：boom",
+		"读取 MCP 配置失败：boom",
+		"MCP 状态：未知",
+	} {
+		if !textPresent(tt, want) {
+			t.Fatalf("knowledge panel missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+}

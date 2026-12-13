@@ -360,9 +360,14 @@ func (p *Panel) Busy() bool {
 	return p.Saving || p.Deleting || p.TogglingID != "" || p.RunningJobID != ""
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the page, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.PanelVisible("automation", "cron") &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 

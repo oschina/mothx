@@ -5,6 +5,7 @@ package experts
 import (
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -173,6 +174,11 @@ type State struct {
 	Saving        bool
 	Deleting      bool
 
+	// original is the bundle the editor was opened with (or the fresh new-team
+	// draft). It lets a switch to another bundle/editor be refused while the
+	// current draft has unsaved edits instead of silently discarding them.
+	original *Draft
+
 	PendingDeleteOpen bool
 	PendingDeleteName string
 
@@ -226,9 +232,14 @@ func (p *Panel) RequestCwd(h Host) string {
 	return cwd
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "experts" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -437,13 +448,20 @@ func (p *Panel) StartNew(h Host) {
 	if p.Saving || p.LoadingBundle || p.Deleting {
 		return
 	}
+	if p.Draft != nil && !p.draftClean() {
+		p.Status = "当前团队有未保存的修改；请先保存或取消编辑。"
+		p.StatusIsError = true
+		return
+	}
 	p.Draft = NewDraft(p.Scope)
+	p.original = cloneDraft(p.Draft)
 	p.Status = "正在编辑新团队；保存后才会出现在目录中。"
 	p.StatusIsError = false
 }
 
 func (p *Panel) CancelEditor() {
 	p.Draft = nil
+	p.original = nil
 	p.LoadingBundle = false
 	p.Status = ""
 	p.StatusIsError = false
@@ -463,6 +481,7 @@ func (p *Panel) Invalidate() {
 	p.Status = ""
 	p.StatusIsError = false
 	p.Draft = nil
+	p.original = nil
 	p.LoadingBundle = false
 	p.Saving = false
 	p.Deleting = false
@@ -612,6 +631,11 @@ func (p *Panel) OpenEditor(h Host, name string) {
 		p.StatusIsError = true
 		return
 	}
+	if p.Draft != nil && !p.draftClean() && !p.draftIsBundle(name) {
+		p.Status = "当前团队有未保存的修改；请先保存或取消编辑。"
+		p.StatusIsError = true
+		return
+	}
 	client := h.ACP()
 	if client == nil {
 		p.Status = "读取团队失败：尚未连接到 MothX ACP。"
@@ -654,6 +678,7 @@ func (p *Panel) OpenEditor(h Host, name string) {
 				draft.Scope = p.Scope
 			}
 			p.Draft = draft
+			p.original = cloneDraft(draft)
 			p.Status = ""
 			p.StatusIsError = false
 		})
@@ -924,6 +949,7 @@ func (p *Panel) Save(h Host) {
 			// Desktop closes the editor after a successful save and reloads the
 			// authoritative catalog.
 			p.Draft = nil
+			p.original = nil
 			if listView != nil {
 				p.ApplyListView(h, listView)
 			}
@@ -1038,6 +1064,44 @@ func (p *Panel) ConfirmDelete(h Host) {
 
 // AddMember appends the transient member-id input to the draft. IDs are
 // immutable once added, matching the Desktop editor.
+// draftIsBundle reports whether the open draft stands for the named bundle, so
+// re-opening what is already being edited is not blocked by the dirty guard.
+func (p *Panel) draftIsBundle(name string) bool {
+	if p.Draft == nil {
+		return false
+	}
+	name = strings.TrimSpace(name)
+	return strings.TrimSpace(p.Draft.OriginalName) == name
+}
+
+// draftClean reports whether the editor still matches the bundle it was opened
+// with. Transient add-row inputs are ignored.
+func (p *Panel) draftClean() bool {
+	if p.Draft == nil {
+		return true
+	}
+	if p.original == nil {
+		return false
+	}
+	current, original := *p.Draft, *p.original
+	current.NewMemberID, current.NewAgentID = "", ""
+	original.NewMemberID, original.NewAgentID = "", ""
+	return reflect.DeepEqual(current, original)
+}
+
+// cloneDraft copies a draft deeply enough that editing the live draft cannot
+// mutate the remembered clean original.
+func cloneDraft(draft *Draft) *Draft {
+	if draft == nil {
+		return nil
+	}
+	clone := *draft
+	clone.Members = append([]MemberDraft(nil), draft.Members...)
+	clone.Agents = append([]AgentDraft(nil), draft.Agents...)
+	clone.QuickPrompts = append([]LocalizedText(nil), draft.QuickPrompts...)
+	return &clone
+}
+
 func (p *Panel) AddMember() {
 	if p.Draft == nil {
 		return

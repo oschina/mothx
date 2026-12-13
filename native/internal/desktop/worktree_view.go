@@ -182,11 +182,11 @@ func (a *nativeApp) worktreeRow(p palette, tree worktreeView) {
 func (a *nativeApp) worktreeConfirmDialog(p palette) {
 	panel := &a.worktree
 	title := T("移除工作树？")
-	desc := T("将删除该隔离工作树的目录登记；正在运行的会话需要 Runtime 允许后才会被强制停止。")
+	desc := T("将删除该工作树的整个目录（含未提交的改动和未跟踪文件）并删除对应分支；正在运行的会话需要 Runtime 允许后才会被强制停止。")
 	label := T("确认移除")
 	if panel.ConfirmKind == worktreeConfirmReset {
 		title = T("重置工作树？")
-		desc = T("将把工作树恢复到干净状态；未提交的本地改动可能丢失。")
+		desc = T("将把工作树硬重置到默认分支并清理未跟踪文件；未提交的改动和未跟踪文件会被删除。")
 		label = T("确认重置工作树")
 	}
 	kit.Dialog("worktree-confirm", &panel.ConfirmOpen, a.closeWorktreeConfirm, func(backdrop, dialog ui.Element) {

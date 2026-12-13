@@ -3,7 +3,6 @@ package mcp
 import (
 	"fmt"
 	"strings"
-	"sync/atomic"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -241,7 +240,11 @@ func (p *Panel) DeleteDialog(h Host, pal kit.Palette) {
 			if p.PendingDeleteIndex >= 0 && p.PendingDeleteIndex < len(p.Servers) {
 				name = p.Servers[p.PendingDeleteIndex].Name
 			}
-			ui.Text(i18n.Tf("将从全局配置中删除 %q。保存会完整替换服务器列表，其余服务器保持不变。", name)).
+			deleteDesc := "将从全局配置中删除 %q。保存会完整替换服务器列表，其余服务器保持不变。"
+			if p.Scope == ScopeProject {
+				deleteDesc = "将从项目配置中删除 %q。保存会完整替换服务器列表，其余服务器保持不变。"
+			}
+			ui.Text(i18n.Tf(deleteDesc, name)).
 				Style(s.FontSize(11.5), s.TextColor(pal.T.TextMuted)).Selectable()
 			ui.Row().Style(s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
 				cancel := kit.PillButtonE(pal, "mcp-delete-cancel", i18n.T("取消"))
@@ -281,7 +284,11 @@ func (p *Panel) EditorDialog(h Host, pal kit.Palette) {
 				}
 				ui.Text(i18n.T(title)).Style(s.FontSize(14), s.FontWeight(650), s.TextColor(pal.T.Text), s.Grow(1))
 			})
-			ui.Text(i18n.T("保存会通过 mothx/manage/mcp/set 完整替换全局服务器列表。")).
+			editorDesc := "保存会通过 mothx/manage/mcp/set 完整替换全局服务器列表。"
+			if p.Scope == ScopeProject {
+				editorDesc = "保存会通过 mothx/manage/mcp/set 完整替换项目服务器列表。"
+			}
+			ui.Text(i18n.T(editorDesc)).
 				Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
 			ui.ScrollView().Style(s.Height(430)).Children(func() {
 				ui.Column().Style(s.Gap(10)).Children(func() {
@@ -398,18 +405,7 @@ func (p *Panel) ScopeButton(h Host, pal kit.Palette, scope, label string) {
 	})
 	b.Label(i18n.T(label))
 	b.OnClick(func() {
-		if !active {
-			atomic.AddInt64(&m.Seq, 1)
-			m.Scope = scope
-			m.Path = ""
-			m.Servers = nil
-			m.Loaded = false
-			m.Loading = false
-			m.Err = ""
-			m.Status = ""
-			p.StartLoad(h)
-
-		}
+		p.SwitchScope(h, scope)
 
 		kit.Repaint()
 	})

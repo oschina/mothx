@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -409,5 +410,115 @@ func TestHistoryRowShowsAnotherProcessExecution(t *testing.T) {
 	a.setSessionRunLocal("s2", "completed", false)
 	if a.historyPanel.Sessions[1].Meta.Execution != nil {
 		t.Fatal("terminal runs must clear the stale execution snapshot")
+	}
+}
+
+func TestHistoryPageResponseKeepsOwnershipAfterNavigation(t *testing.T) {
+	a := historyTestApp(t)
+	atomic.AddInt64(&a.historyPanel.Seq, 1)
+	seq := atomic.LoadInt64(&a.historyPanel.Seq)
+	a.historyPanel.Loading = true
+
+	// Leaving History for another surface must not abandon the generation: the
+	// in-flight response still owns its loading flags, so it has to be applied
+	// (and clear them) even while the view is hidden.
+	a.openPage("skills")
+	if a.historyOpen {
+		t.Fatal("page navigation must leave the history view")
+	}
+	if !a.historyPanelCurrent(seq) {
+		t.Fatal("a page response that is still current must be applied after navigation, or its loading flag latches")
+	}
+
+	// Invalidating the panel is the only path that abandons a generation.
+	a.invalidateHistoryPanel()
+	if a.historyPanelCurrent(seq) {
+		t.Fatal("invalidate must abandon the in-flight page")
+	}
+}
+
+func TestHistoryScopeChangeCancelsTheInFlightPage(t *testing.T) {
+	a := historyTestApp(t)
+	a.historyPanel.Loading = true
+	a.historyPanel.LoadingMore = true
+	seq := atomic.AddInt64(&a.historyPanel.Seq, 1)
+
+	a.setHistoryScope("ungrouped", "")
+
+	if a.historyPanel.Seq <= seq {
+		t.Fatal("a scope change must abandon the in-flight page")
+	}
+	// The new scope's request owns Loading now; the abandoned page's
+	// "load more" mark must already be released.
+	if a.historyPanel.LoadingMore {
+		t.Fatalf("abandoned page left its loading-more flag: %+v", a.historyPanel)
+	}
+	if a.historyPanel.Scope != "ungrouped" {
+		t.Fatalf("scope = %q", a.historyPanel.Scope)
+	}
+}
+
+func TestHistoryAppendDeduplicatesSessions(t *testing.T) {
+	a := historyTestApp(t)
+	a.historyPanel.Sessions = []listedSession{{SessionID: "s1"}, {SessionID: "s2"}}
+	a.applyHistoryPage(&sessionListResult{
+		Sessions: []listedSession{{SessionID: "s2"}, {SessionID: "s3"}},
+	}, true)
+	if len(a.historyPanel.Sessions) != 3 {
+		t.Fatalf("appended page = %+v", a.historyPanel.Sessions)
+	}
+	seen := make(map[string]bool)
+	for _, session := range a.historyPanel.Sessions {
+		if seen[session.SessionID] {
+			t.Fatalf("duplicate session row after append: %+v", a.historyPanel.Sessions)
+		}
+		seen[session.SessionID] = true
+	}
+}
+
+func TestSessionLocalUpdatesSurvivePageRebuild(t *testing.T) {
+	a := historyTestApp(t)
+	a.sessionPages["all"] = sessionPage{
+		Key:      "all",
+		Scope:    "all",
+		Sessions: []listedSession{{SessionID: "s1", Cwd: "/work/alpha", Title: "old", Meta: sessionMeta{ProjectID: "p1", Pinned: true}}},
+	}
+	a.rebuildSessionCatalog()
+
+	a.updateSessionTitleLocal("s1", "renamed")
+	a.setSessionPinnedLocal("s1", false)
+	a.updateSessionProject("s1", "p2")
+	a.rebuildSessionCatalog()
+
+	if len(a.sessions) != 1 {
+		t.Fatalf("catalog = %+v", a.sessions)
+	}
+	r := a.sessions[0]
+	if r.Title != "renamed" || r.Meta.Pinned || sessionProjectID(r) != "p2" {
+		t.Fatalf("local row changes were lost by the page rebuild: %+v", r)
+	}
+}
+
+func TestHistoryFallbackHonorsScopeAndProject(t *testing.T) {
+	a := testApp()
+	a.setFeatures(map[string]bool{"projects": true})
+	a.sessions = []listedSession{
+		{SessionID: "p1-a", Meta: sessionMeta{ProjectID: "p1"}},
+		{SessionID: "p2-a", Meta: sessionMeta{ProjectID: "p2"}},
+		{SessionID: "loose"},
+	}
+	a.historyPanel.Scope = "project"
+	a.historyPanel.ProjectID = "p1"
+	if got := a.historyVisibleSessions(); len(got) != 1 || got[0].SessionID != "p1-a" {
+		t.Fatalf("project fallback = %+v", got)
+	}
+	a.historyPanel.Scope = "ungrouped"
+	a.historyPanel.ProjectID = ""
+	if got := a.historyVisibleSessions(); len(got) != 1 || got[0].SessionID != "loose" {
+		t.Fatalf("ungrouped fallback = %+v", got)
+	}
+	a.historyPanel.Scope = "all"
+	if got := a.historyVisibleSessions(); len(got) != 3 {
+		t.Fatalf("all fallback = %+v", got)
 	}
 }

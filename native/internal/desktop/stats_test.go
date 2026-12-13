@@ -39,15 +39,15 @@ func TestStatsWindowAndGroupNormalization(t *testing.T) {
 	}
 
 	now := time.Date(2026, 11, 11, 15, 4, 5, 0, time.UTC)
-	if got := statsWindowFrom(14, now); got != "2026-10-28" {
+	if got := statsWindowFrom(14, now); got != "2026-10-29" {
 		t.Fatalf("window from = %q", got)
 	}
 	summary := buildStatsSummaryRequest(7, now)
-	if summary["from"] != "2026-11-04" {
+	if summary["from"] != "2026-11-05" {
 		t.Fatalf("summary request = %#v", summary)
 	}
 	series := buildStatsTimeseriesRequest(30, "week", now)
-	if series["from"] != "2026-10-12" || series["group"] != "week" {
+	if series["from"] != "2026-10-13" || series["group"] != "week" {
 		t.Fatalf("timeseries request = %#v", series)
 	}
 }

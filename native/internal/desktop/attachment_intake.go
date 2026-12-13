@@ -188,9 +188,18 @@ func (a *nativeApp) buildAttachmentFile(abs, root, name string, embedded *int64)
 			a.status = "无法读取附件：" + name
 			return attachment{}, false
 		}
+		// Credit the budget with the bytes actually read: a file that grew
+		// between Stat and the read would otherwise under-count the base64
+		// payload and let session/prompt exceed the ACP request limit.
+		embeddedBytes := int64(len(data))
+		if *embedded+embeddedBytes > nativeMaxEmbeddedAttachment {
+			a.status = "内嵌附件总大小超出上限，未附加：" + name
+			return attachment{}, false
+		}
+		entry.Size = embeddedBytes
 		entry.Data = base64.StdEncoding.EncodeToString(data)
 		entry.Embedded = true
-		*embedded += info.Size()
+		*embedded += embeddedBytes
 	}
 	return entry, true
 }

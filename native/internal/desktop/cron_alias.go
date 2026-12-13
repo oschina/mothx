@@ -34,8 +34,13 @@ func (a *nativeApp) cronBusy() bool    { return a.cron.Busy() }
 func (a *nativeApp) cronPanelCurrent(seq, reloadSeq int64) bool {
 	return a.cron.Current(a, seq, reloadSeq)
 }
-func (a *nativeApp) invalidateCronPanel()                  { a.cron.Invalidate() }
-func (a *nativeApp) startCronPanelLoad()                   { a.cron.StartLoad(a) }
+func (a *nativeApp) invalidateCronPanel() { a.cron.Invalidate() }
+func (a *nativeApp) startCronPanelLoad() {
+	if !a.featuresInitialized() {
+		return
+	}
+	a.cron.StartLoad(a)
+}
 func (a *nativeApp) startCronPanelRefresh()                { a.cron.StartRefresh(a) }
 func (a *nativeApp) applyCronListView(view *cron.ListView) { a.cron.ApplyListView(view) }
 func (a *nativeApp) openCronNewDraft()                     { a.cron.OpenNewDraft() }

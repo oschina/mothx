@@ -39,6 +39,9 @@ func (a *nativeApp) invalidateSkillsPanel() {
 }
 
 func (a *nativeApp) startSkillsPanelLoad() {
+	if !a.featuresInitialized() {
+		return
+	}
 	a.skills.StartLoad(a)
 }
 

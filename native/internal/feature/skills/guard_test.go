@@ -6,7 +6,7 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := hosttest.New()
 	h.Panels["skills|skills"] = true
@@ -20,8 +20,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale response accepted")
 	}
 	h.Panels["skills|skills"] = false
-	if panel.Current(h, 5, 7) {
-		t.Fatal("hidden skills page accepted")
+	if !panel.Current(h, 5, 7) {
+		t.Fatalf("a still-current response must still apply after leaving the page; otherwise its busy flag latches")
 	}
 }
 
@@ -61,5 +61,20 @@ func TestPanelNotifiesHostAfterWrite(t *testing.T) {
 	panel.notifyChanged()
 	if notify != 1 {
 		t.Fatalf("nil OnChanged must be ignored, got %d", notify)
+	}
+}
+
+func TestStartLoadReleasesAbandonedToggle(t *testing.T) {
+	panel := NewPanel()
+	h := hosttest.New()
+	h.Features["manageSkills"] = true
+	h.Panels["skills|skills"] = true
+	h.SelectedCwd = "/work/project"
+	panel.Toggling = "alpha"
+
+	panel.StartLoad(h)
+
+	if panel.Toggling != "" {
+		t.Fatalf("a new load must release the toggle mark it abandons: %q", panel.Toggling)
 	}
 }

@@ -82,8 +82,13 @@ func (a *nativeApp) skillHubConfigCurrent(seq, reloadSeq int64) bool {
 func (a *nativeApp) skillHubCatalogCurrent(seq, reloadSeq int64) bool {
 	return a.skillhub.CatalogCurrent(a, seq, reloadSeq)
 }
-func (a *nativeApp) invalidateSkillHubPanel()                       { a.skillhub.Invalidate() }
-func (a *nativeApp) startSkillHubPanelLoad()                        { a.skillhub.StartPanelLoad(a) }
+func (a *nativeApp) invalidateSkillHubPanel() { a.skillhub.Invalidate() }
+func (a *nativeApp) startSkillHubPanelLoad() {
+	if !a.featuresInitialized() {
+		return
+	}
+	a.skillhub.StartPanelLoad(a)
+}
 func (a *nativeApp) applySkillHubConfigView(v *skillhub.ConfigView) { a.skillhub.ApplyConfigView(v) }
 func (a *nativeApp) openSkillHubAddMarket()                         { a.skillhub.OpenAddMarket(a) }
 func (a *nativeApp) confirmSkillHubAddMarket()                      { a.skillhub.ConfirmAddMarket() }

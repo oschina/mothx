@@ -65,6 +65,20 @@ func BoolCheckbox(p *bool, label string) ui.Element {
 	})
 }
 
+// BoolCheckboxWith is BoolCheckbox with a dependent update: onChange runs after
+// the bound value changed, so a caller can keep a write-only input in sync with
+// its clear toggle.
+func BoolCheckboxWith(p *bool, label string, onChange func()) ui.Element {
+	sig := ui.NewSignal(*p)
+	return ui.Checkbox(sig, label).OnChange(func() {
+		*p = sig.Get()
+		if onChange != nil {
+			onChange()
+		}
+		Repaint()
+	})
+}
+
 func BoolSwitch(p *bool, label string) ui.Element {
 	sig := ui.NewSignal(*p)
 	return ui.Switch(sig, label).OnChange(func() {

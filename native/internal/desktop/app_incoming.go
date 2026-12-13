@@ -34,13 +34,23 @@ func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
 		if err := json.Unmarshal(msg.Params, &payload); err != nil {
 			return
 		}
-		a.dispatch(func() { a.applyWorktreeStatus(payload) })
+		a.dispatch(func() {
+			if client != a.client() {
+				return
+			}
+			a.applyWorktreeStatus(payload)
+		})
 	case "mothx/database/integrity":
 		var payload databaseIntegrityPayload
 		if err := json.Unmarshal(msg.Params, &payload); err != nil {
 			return
 		}
-		a.dispatch(func() { a.applyDatabaseIntegrity(payload) })
+		a.dispatch(func() {
+			if client != a.client() {
+				return
+			}
+			a.applyDatabaseIntegrity(payload)
+		})
 	case "$/cancel_request":
 		return
 	default:

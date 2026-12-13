@@ -27,6 +27,25 @@ func (a *nativeApp) openPage(page string) {
 	}
 }
 
+// reloadVisiblePagePanels re-requests the page-hosted panels after the
+// capability snapshot becomes available (or after a reconnect invalidated
+// them). Page panels load on entry, so a page that stays open across initialize
+// or a reconnect would otherwise render an empty shell forever.
+func (a *nativeApp) reloadVisiblePagePanels() {
+	if a.settingsOpen || a.client() == nil || !a.featuresInitialized() {
+		return
+	}
+	switch a.page {
+	case "skills":
+		a.startSkillsPanelLoad()
+		a.startSkillHubPanelLoad()
+	case "automation":
+		a.startCronPanelLoad()
+	case "library":
+		a.startKnowledgePanelLoad()
+	}
+}
+
 // openHome starts the same new-session draft as the New Task action so the
 // home surface never continues the previous conversation. Unlike New Task it
 // keeps the visible working directory and never opens the directory picker.

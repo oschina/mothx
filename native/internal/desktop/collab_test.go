@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -92,5 +93,26 @@ func TestSubagentCapabilityGating(t *testing.T) {
 	a.closeSubagentPanel()
 	if a.subagent.Open {
 		t.Fatalf("subagent panel did not close")
+	}
+}
+
+func TestSubagentSelectionAbandonsInFlightTranscript(t *testing.T) {
+	a := testApp()
+	a.subagent.Open = true
+	a.subagent.SessionID = "s1"
+	a.subagent.Selected = "a1"
+	a.subagent.LoadingMsg = true
+	seq := atomic.LoadInt64(&a.subagent.MessagesSeq)
+
+	a.selectSubagent("a2")
+
+	if a.subagent.Selected != "a2" {
+		t.Fatalf("selected = %q", a.subagent.Selected)
+	}
+	if a.subagent.LoadingMsg {
+		t.Fatal("selecting another child must release the previous transcript load mark")
+	}
+	if atomic.LoadInt64(&a.subagent.MessagesSeq) == seq {
+		t.Fatal("selecting another child must bump the transcript generation")
 	}
 }

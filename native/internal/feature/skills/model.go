@@ -150,9 +150,14 @@ func (p *Panel) notifyChanged() {
 	}
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the page, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.PanelVisible("skills", "skills") &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -191,6 +196,10 @@ func (p *Panel) StartLoad(h Host) {
 		return
 	}
 	seq := atomic.AddInt64(&p.Seq, 1)
+	// A toggle in flight belongs to the previous generation; its response is
+	// dropped by the sequence bump, so release its mark here instead of leaving
+	// the row disabled forever.
+	p.Toggling = ""
 	p.Loading = true
 	p.Err = ""
 	p.Status = ""

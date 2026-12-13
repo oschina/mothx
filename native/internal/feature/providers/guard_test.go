@@ -45,12 +45,17 @@ func TestPanelCurrentRejectsStaleResponses(t *testing.T) {
 	publishRejected("older sequence", panel.Current(h, 4, 7))
 	publishRejected("older connection", panel.Current(h, 5, 6))
 
+	// Visibility is not part of the generation check: a still-current response
+	// must apply after the user leaves the tab, or its busy flag latches.
 	h.settingsTab = "mcp"
-	publishRejected("closed settings tab", panel.Current(h, 5, 7))
-
+	if !panel.Current(h, 5, 7) {
+		t.Fatal("current response must apply after leaving the tab")
+	}
 	h.settingsTab = "providers"
 	h.settingsOpen = false
-	publishRejected("closed settings", panel.Current(h, 5, 7))
+	if !panel.Current(h, 5, 7) {
+		t.Fatal("current response must apply after closing settings")
+	}
 }
 
 func TestPanelInvalidateBumpsSequence(t *testing.T) {

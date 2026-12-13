@@ -98,7 +98,13 @@ func (a *nativeApp) reconnectACP() {
 	a.conn = connStarting
 	a.connErr = ""
 	a.stderr = nil
-	a.setFeatures(map[string]bool{})
+	// Reset the capability snapshot without publishing an empty one: the new
+	// child has not advertised anything yet, and an "initialized" empty set
+	// would make panels render their unsupported fallback.
+	a.featuresMu.Lock()
+	a.features = make(map[string]bool)
+	a.featuresReady = false
+	a.featuresMu.Unlock()
 	a.sessions = nil
 	a.sessionsLoaded = false
 	a.sessionsErr = ""
@@ -116,6 +122,10 @@ func (a *nativeApp) reconnectACP() {
 	a.clearPendingWorktreeOpen()
 	a.resetTranscript()
 	a.invalidateHistoryPanel()
+	a.invalidateKnowledgePanel()
+	a.invalidateCronPanel()
+	a.invalidateSkillsPanel()
+	a.invalidateSkillHubPanel()
 	a.invalidateSubagentPanel()
 	a.subagentRosters = make(map[string][]subagentInfoView)
 	a.closeArtifactPreview()

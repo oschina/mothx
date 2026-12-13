@@ -317,6 +317,9 @@ func TestSkillHubPanelGatesInvalidationAndBusyTransitions(t *testing.T) {
 	a := testApp()
 	a.settingsOpen = true
 	a.settingsTab = "skillhub"
+	// Simulate a completed initialize that advertises no SkillHub capability;
+	// page-panel loads wait for a real snapshot before rendering fallbacks.
+	a.setFeatures(map[string]bool{})
 	a.startSkillHubPanelLoad()
 	if a.skillHubConfigCapable() || a.skillHubCatalogCapable() {
 		t.Fatal("capabilities must default to disabled")

@@ -449,9 +449,14 @@ func (p *Panel) notifyChanged() {
 	}
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the page, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "mcp" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -491,12 +496,49 @@ func (p *Panel) StartLoad(h Host) {
 		return
 	}
 	seq := atomic.AddInt64(&p.Seq, 1)
+	// A save/delete in flight belongs to the previous generation; its response
+	// is dropped by the sequence bump, so release its marks here instead of
+	// leaving every control disabled.
+	p.Saving = false
+	p.Deleting = false
 	p.Loading = true
 	p.Err = ""
 	p.Status = ""
 	p.StatusIsError = false
 	startReloadSeq := h.ReloadSequence()
 	go p.load(h, seq, startReloadSeq)
+}
+
+// SwitchScope abandons every in-flight operation that belongs to the current
+// scope and loads the selected one. Scope is part of the generation: a save or
+// delete started for the previous scope must not keep the new scope's controls
+// disabled when its response lands stale.
+func (p *Panel) SwitchScope(h Host, scope string) {
+	scope = strings.TrimSpace(scope)
+	if scope != ScopeGlobal && scope != ScopeProject {
+		return
+	}
+	if scope == p.Scope {
+		return
+	}
+	atomic.AddInt64(&p.Seq, 1)
+	p.Scope = scope
+	p.Path = ""
+	p.Servers = nil
+	p.Loaded = false
+	p.Loading = false
+	p.Saving = false
+	p.Deleting = false
+	p.Status = ""
+	p.StatusIsError = false
+	p.EditorOpen = false
+	p.EditingIndex = NewServerIdx
+	p.Draft = EmptyDraft()
+	p.DialogErr = ""
+	p.PendingDelete = false
+	p.PendingDeleteIndex = 0
+	p.Err = ""
+	p.StartLoad(h)
 }
 
 // BuildScopeParams projects the scope/session target shared by mcp/list and

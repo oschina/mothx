@@ -63,9 +63,12 @@ func (p *Panel) DeliveriesCapable(h host.Base) bool {
 	return h.FeatureEnabled("manageDeliveries")
 }
 
+// DeliveriesCurrent reports whether a deliveries response still owns this
+// panel generation. Visibility is deliberately not part of the guard: a
+// still-current response must apply (and release its busy flags) even after the
+// channels tab closes, or the abandoned request would latch the panel.
 func (p *Panel) DeliveriesCurrent(h Host, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "channels" &&
-		seq == atomic.LoadInt64(&p.DeliveriesSeq) &&
+	return seq == atomic.LoadInt64(&p.DeliveriesSeq) &&
 		reloadSeq == h.ReloadSequence()
 }
 

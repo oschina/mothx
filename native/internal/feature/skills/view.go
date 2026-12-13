@@ -166,12 +166,12 @@ func (p *Panel) row(h Host, pal kit.Palette, index int) {
 				}
 				ui.Text(description).Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted), s.SingleLine(true))
 			})
-			// Match the Desktop panel labels: the button shows the current
-			// state while clicking it flips that state through skills/set.
-			label := "停用"
+			// Label the button with the action it performs (skills/set flips the
+			// current state); a state label read as the opposite action.
+			label := "启用"
 			hint := "点击启用技能 "
 			if enabled {
-				label = "启用"
+				label = "停用"
 				hint = "点击停用技能 "
 			}
 			toggle := kit.PillButtonE(pal, fmt.Sprintf("skill-toggle:%d", index), i18n.T(label))

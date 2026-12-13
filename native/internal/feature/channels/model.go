@@ -111,9 +111,14 @@ func (p *Panel) Capable(h host.Base) bool {
 	return h.FeatureEnabled("manageChannels")
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h host.Base, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "channels" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -213,27 +218,61 @@ func (p *Panel) ApplyView(view *ConfigView) {
 	if view == nil {
 		return
 	}
-	p.Artifact = view.Artifact
-	p.WechatEnabled = view.Wechat.Enabled
-	p.WechatWorkDir = view.Wechat.WorkDir
-	p.WechatAutoTyping = true
-	if view.Wechat.AutoTyping != nil {
-		p.WechatAutoTyping = *view.Wechat.AutoTyping
+	p.applyArtifactView(view.Artifact)
+	p.applyWechatView(view.Wechat)
+	p.applyFeishuView(view.Feishu)
+}
+
+// ApplyViewSection hydrates only the card a save just wrote. A full ApplyView
+// would clear every write-only input, silently discarding a secret typed into
+// another card and reverting that card's unsaved edits.
+func (p *Panel) ApplyViewSection(view *ConfigView, section string) {
+	if view == nil {
+		return
 	}
-	p.WechatCredentialConfigured = view.Wechat.CredentialConfigured
+	switch section {
+	case "artifact":
+		p.applyArtifactView(view.Artifact)
+	case "wechat":
+		p.applyWechatView(view.Wechat)
+	case "feishu":
+		p.applyFeishuView(view.Feishu)
+	default:
+		return
+	}
+	p.Loaded = true
+	p.Loading = false
+	p.Err = ""
+}
+
+func (p *Panel) applyArtifactView(artifact bool) {
+	p.Artifact = artifact
+	p.Loaded = true
+	p.Loading = false
+	p.Err = ""
+}
+
+func (p *Panel) applyWechatView(view WechatView) {
+	p.WechatEnabled = view.Enabled
+	p.WechatWorkDir = view.WorkDir
+	p.WechatAutoTyping = true
+	if view.AutoTyping != nil {
+		p.WechatAutoTyping = *view.AutoTyping
+	}
+	p.WechatCredentialConfigured = view.CredentialConfigured
 	p.WechatCredential = ""
 	p.WechatClearCredential = false
-	p.FeishuEnabled = view.Feishu.Enabled
-	p.FeishuWorkDir = view.Feishu.WorkDir
-	p.FeishuAppIDConfigured = view.Feishu.AppIDConfigured
-	p.FeishuAppSecretConfigured = view.Feishu.AppSecretConfigured
+}
+
+func (p *Panel) applyFeishuView(view FeishuView) {
+	p.FeishuEnabled = view.Enabled
+	p.FeishuWorkDir = view.WorkDir
+	p.FeishuAppIDConfigured = view.AppIDConfigured
+	p.FeishuAppSecretConfigured = view.AppSecretConfigured
 	p.FeishuAppID = ""
 	p.FeishuAppSecret = ""
 	p.FeishuClearAppID = false
 	p.FeishuClearSecret = false
-	p.Loaded = true
-	p.Loading = false
-	p.Err = ""
 }
 
 // WorkDirValid mirrors the required-working-directory rule enforced by
@@ -365,7 +404,7 @@ func (p *Panel) SaveSection(h Host, section string) {
 				p.StatusIsError = true
 				return
 			}
-			p.ApplyView(&view)
+			p.ApplyViewSection(&view, section)
 			p.Status = "渠道配置已保存"
 			p.StatusIsError = false
 		})

@@ -30,7 +30,8 @@ type View struct {
 }
 
 // Draft is the local edit state of one variable. Value is empty until the
-// user types a replacement; Touched marks that replacement for the next patch.
+// user types a replacement; Touched marks a non-empty replacement for the next
+// patch, so clearing the field again falls back to "keep the stored value".
 type Draft struct {
 	Value   string
 	Deleted bool
@@ -76,9 +77,14 @@ func (p *Panel) Capable(h Host) bool {
 	return h.FeatureEnabled("manageEnv")
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h Host, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "env" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -255,7 +261,13 @@ func BuildPatchRequest(drafts map[string]*Draft) (map[string]any, error) {
 		switch {
 		case draft.Deleted:
 			unset = append(unset, trimmed)
-		case draft.IsNew || draft.Touched:
+		case draft.IsNew:
+			// A staged new variable may legitimately hold an empty value.
+			set = append(set, map[string]string{"name": trimmed, "value": draft.Value})
+		case draft.Touched && strings.TrimSpace(draft.Value) != "":
+			// The UI promises "leave empty to keep the stored value". Touched can
+			// remain set after the field is cleared again, so an empty replacement
+			// must never submit a set that wipes the stored secret.
 			set = append(set, map[string]string{"name": trimmed, "value": draft.Value})
 		}
 	}

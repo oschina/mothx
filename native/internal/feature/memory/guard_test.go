@@ -6,7 +6,7 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := hosttest.New()
 	h.SettingsVisible = true
@@ -21,8 +21,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale response accepted")
 	}
 	h.SettingsVisible = false
-	if panel.Current(h, 5, 7) {
-		t.Fatal("closed settings accepted")
+	if !panel.Current(h, 5, 7) {
+		t.Fatalf("a still-current response must still apply after the surface closes; otherwise its busy flag latches")
 	}
 }
 

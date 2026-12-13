@@ -110,7 +110,7 @@ func (a *nativeApp) saveNativePreferences() error {
 		HomeBackgroundBlur:       a.home.backgroundBlur,
 		HomeBackgroundFit:        a.home.backgroundFit,
 		HomeBackgroundPosition:   a.home.backgroundPosition,
-		RuntimeBinary:            runtimeBinaryPreference,
+		RuntimeBinary:            getRuntimeBinaryPreference(),
 		Locale:                   CurrentLocale(),
 		TaskMonitorVisible:       &a.taskMonitor,
 		LastWorkspace:            a.lastWorkspace,
@@ -376,9 +376,16 @@ func quickStartDirectoryTimestamp(now time.Time) string {
 	return now.Format("20060102_150405")
 }
 
-// createQuickStartDirectory creates the launch quick-start scratch directory
+// quickStartDirectoryPrefix marks the launch scratch directories this shell
+// creates under ~/MothX.
+const quickStartDirectoryPrefix = "mothx_projects_"
+
+// createQuickStartDirectory returns the launch quick-start scratch directory
 // under ~/MothX, matching Desktop's initialNewSessionDirectory. A failure
 // returns "" so startup keeps the process cwd instead of blocking.
+//
+// The scratch is reused while it stays empty: a launch that never wrote
+// anything used to leave another timestamped directory behind forever.
 func createQuickStartDirectory() string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -388,11 +395,47 @@ func createQuickStartDirectory() string {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return ""
 	}
-	dir, err := os.MkdirTemp(parent, "mothx_projects_"+quickStartDirectoryTimestamp(time.Now())+"_")
+	if reusable := reusableQuickStartDirectory(parent); reusable != "" {
+		return reusable
+	}
+	dir, err := os.MkdirTemp(parent, quickStartDirectoryPrefix+quickStartDirectoryTimestamp(time.Now())+"_")
 	if err != nil {
 		return ""
 	}
 	return dir
+}
+
+// reusableQuickStartDirectory returns the newest empty quick-start scratch in
+// parent, or "". A non-empty scratch holds the user's work (and may still be a
+// session's cwd), so it is never reused or removed.
+func reusableQuickStartDirectory(parent string) string {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return ""
+	}
+	newest := ""
+	var newestMod time.Time
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), quickStartDirectoryPrefix) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if newest == "" || info.ModTime().After(newestMod) {
+			newest = filepath.Join(parent, entry.Name())
+			newestMod = info.ModTime()
+		}
+	}
+	if newest == "" {
+		return ""
+	}
+	children, err := os.ReadDir(newest)
+	if err != nil || len(children) > 0 {
+		return ""
+	}
+	return newest
 }
 
 // initQuickStartWorkspace gives the first draft of a fresh process a private

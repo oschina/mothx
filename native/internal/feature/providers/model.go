@@ -198,11 +198,16 @@ type State struct {
 	DefaultsThinking string
 	DefaultsSaving   bool
 
-	ActiveID      string
-	OriginalID    string
-	Draft         *Draft
-	Secret        SecretDraft
-	EditorTab     int
+	ActiveID   string
+	OriginalID string
+	Draft      *Draft
+	Secret     SecretDraft
+	EditorTab  int
+	// drafts/secrets cache unsaved editor state per provider id. Selecting
+	// another catalog row replaces the visible draft, so without this a typed
+	// API key and unsaved edits disappeared on a click.
+	drafts        map[string]*Draft
+	secrets       map[string]SecretDraft
 	Scope         string
 	Search        string
 	Saving        bool
@@ -600,9 +605,14 @@ func (p *Panel) Capabilities(h host.Base) CapabilitySet {
 	}
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h host.Base, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "providers" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -647,6 +657,8 @@ func (p *Panel) Invalidate() {
 	p.OriginalID = ""
 	p.Status = ""
 	p.StatusIsError = false
+	p.drafts = nil
+	p.secrets = nil
 	p.CloseFallbackKey()
 }
 
@@ -846,10 +858,45 @@ func (p *Panel) SelectInitial(invalidate bool) {
 	p.SelectDraft(initial, invalidate)
 }
 
+// cacheActiveDraft keeps the editor's unsaved draft before it is replaced.
+func (p *Panel) cacheActiveDraft() {
+	if p.Draft == nil || p.ActiveID == "" {
+		return
+	}
+	if p.drafts == nil {
+		p.drafts = make(map[string]*Draft)
+	}
+	if p.secrets == nil {
+		p.secrets = make(map[string]SecretDraft)
+	}
+	p.drafts[p.ActiveID] = p.Draft
+	p.secrets[p.ActiveID] = p.Secret
+}
+
+func (p *Panel) dropCachedDraft(id string) {
+	delete(p.drafts, id)
+	delete(p.secrets, id)
+}
+
+func (p *Panel) cachedDraft(id string) (*Draft, SecretDraft, bool) {
+	draft, ok := p.drafts[id]
+	if !ok || draft == nil {
+		return nil, SecretDraft{}, false
+	}
+	return draft, p.secrets[id], true
+}
+
 func (p *Panel) SelectDraft(id string, invalidate bool) {
 	config := ConfigByID(p.Catalog, id)
 	if config == nil {
 		return
+	}
+	if invalidate && p.ActiveID == config.ID && p.Draft != nil {
+		// Re-clicking the row being edited must not throw the draft away.
+		return
+	}
+	if p.ActiveID != "" && p.ActiveID != config.ID {
+		p.cacheActiveDraft()
 	}
 	if invalidate {
 		atomic.AddInt64(&p.Seq, 1)
@@ -862,6 +909,16 @@ func (p *Panel) SelectDraft(id string, invalidate bool) {
 		p.DiscoverOpen = false
 		p.DiscoverCandidates = nil
 		p.DiscoverSelected = nil
+	}
+	if draft, secret, ok := p.cachedDraft(config.ID); ok {
+		p.ActiveID = config.ID
+		p.OriginalID = config.ID
+		p.Draft = draft
+		p.Secret = secret
+		p.EditorTab = providerEditorConnection
+		p.Status = ""
+		p.StatusIsError = false
+		return
 	}
 	draft := DraftFromConfig(*config)
 	p.ActiveID = config.ID
@@ -877,6 +934,14 @@ func (p *Panel) StartNewDraft() {
 	if p.Catalog == nil {
 		return
 	}
+	if p.Draft != nil && p.OriginalID == "" && p.Draft.ID != "" {
+		// A staged new provider already exists; make another one would collide
+		// on the generated id and quietly replace it.
+		p.Status = "已有未保存的新供应商草稿。"
+		p.StatusIsError = false
+		return
+	}
+	p.cacheActiveDraft()
 	atomic.AddInt64(&p.Seq, 1)
 	p.Loading = false
 	p.Saving = false
@@ -887,7 +952,7 @@ func (p *Panel) StartNewDraft() {
 	p.DiscoverOpen = false
 	p.DiscoverCandidates = nil
 	p.DiscoverSelected = nil
-	id := UniqueID(p.Catalog)
+	id := p.uniqueDraftID()
 	p.ActiveID = id
 	p.OriginalID = ""
 	p.Draft = &Draft{ID: id, API: "openai-chat", Models: []ModelDraft{}}
@@ -895,6 +960,27 @@ func (p *Panel) StartNewDraft() {
 	p.EditorTab = providerEditorConnection
 	p.Status = "正在编辑新供应商；保存后才会出现在目录中。"
 	p.StatusIsError = false
+}
+
+// uniqueDraftID is UniqueID plus the ids of cached unsaved new drafts, so two
+// staged drafts can never share an id.
+func (p *Panel) uniqueDraftID() string {
+	used := make(map[string]bool)
+	for _, id := range p.ConfigIDs() {
+		used[id] = true
+	}
+	for id := range p.drafts {
+		used[id] = true
+	}
+	if !used["provider"] {
+		return "provider"
+	}
+	for i := 2; ; i++ {
+		id := fmt.Sprintf("provider-%d", i)
+		if !used[id] {
+			return id
+		}
+	}
 }
 
 func (p *Panel) Save(h host.Base) {
@@ -950,6 +1036,7 @@ func (p *Panel) Save(h host.Base) {
 				p.Settings.DefaultProvider = catalog.DefaultProvider
 				p.Settings.DefaultModel = catalog.DefaultModel
 			}
+			p.dropCachedDraft(savedID)
 			p.SelectDraft(savedID, false)
 			p.Status = "供应商已保存"
 			p.StatusIsError = false
@@ -1043,6 +1130,7 @@ func (p *Panel) ConfirmDelete(h host.Base) {
 			p.Loaded = true
 			p.Err = ""
 			p.ApplyCatalogDefaults()
+			p.dropCachedDraft(id)
 			p.ActiveID = ""
 			p.OriginalID = ""
 			p.Draft = nil

@@ -78,16 +78,31 @@ func SignalFiles(t *testing.T) (got, release string) {
 	t.Setenv(EnvRelease, release)
 	t.Cleanup(func() {
 		_ = os.WriteFile(release, []byte("1"), 0o644)
-		done := got + ".done"
-		if _, statErr := os.Stat(got); statErr == nil {
-			if _, statErr = os.Stat(done); statErr != nil {
-				deadline := time.Now().Add(5 * time.Second)
-				for time.Now().Before(deadline) {
-					if _, statErr = os.Stat(done); statErr == nil {
-						break
-					}
-					time.Sleep(10 * time.Millisecond)
+		// A live child observes the release and writes its signal (and later
+		// its .done) right after; removing the directory first strands that
+		// write. Wait briefly for the child to show it received the request,
+		// then let a held one finish writing its answer.
+		deadline := time.Now().Add(time.Second)
+		signalled := false
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(got); err == nil {
+				signalled = true
+				break
+			}
+			if _, err := os.Stat(got + ".request"); err == nil {
+				signalled = true
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if signalled {
+			done := got + ".done"
+			deadline = time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := os.Stat(done); err == nil {
+					break
 				}
+				time.Sleep(10 * time.Millisecond)
 			}
 		}
 		_ = os.RemoveAll(dir)

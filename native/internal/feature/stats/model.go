@@ -70,6 +70,13 @@ type State struct {
 	// close, capability fallback, window changes, and reconnects prevent stale
 	// state from landing.
 	Seq int64
+
+	// reloadPending records a window/group change made while a load was in
+	// flight. Dropping it left the chart labelled with the new selection but
+	// populated from the previous one.
+	reloadPending bool
+	pendingDays   int
+	pendingGroup  string
 }
 
 type Panel struct {
@@ -84,9 +91,14 @@ func (p *Panel) Capable(h host.Base) bool {
 	return h.FeatureEnabled("manageStats")
 }
 
+// Current reports whether an async response still owns the panel
+// generation that issued it. Visibility is deliberately not part of the
+// guard: a still-current response must be applied (and release its busy
+// flags) even after the user leaves the tab, or the abandoned request
+// would leave the panel loading forever. Invalidate is the only path that
+// abandons a generation.
 func (p *Panel) Current(h host.Base, seq, reloadSeq int64) bool {
-	return h.SettingsOpen() && h.SettingsTab() == "stats" &&
-		seq == atomic.LoadInt64(&p.Seq) &&
+	return seq == atomic.LoadInt64(&p.Seq) &&
 		reloadSeq == h.ReloadSequence()
 }
 
@@ -100,6 +112,9 @@ func (p *Panel) Invalidate() {
 	p.Loading = false
 	p.Err = ""
 	p.Status = ""
+	p.reloadPending = false
+	p.pendingDays = 0
+	p.pendingGroup = ""
 }
 
 // NormalizeDays keeps a requested window inside the supported range. It is
@@ -127,9 +142,10 @@ func NormalizeGroup(group string) string {
 
 // WindowFrom formats the inclusive window start the ACP stats endpoints accept
 // (YYYY-MM-DD). Day math happens in the caller's local timezone so the chart
-// matches what the user calls "today".
+// matches what the user calls "today". The start is inclusive, so a "last N
+// days" window begins N-1 days ago; subtracting N would include N+1 dates.
 func WindowFrom(days int, now time.Time) string {
-	return now.AddDate(0, 0, -NormalizeDays(days)).Format("2006-01-02")
+	return now.AddDate(0, 0, -(NormalizeDays(days) - 1)).Format("2006-01-02")
 }
 
 func BuildSummaryRequest(days int, now time.Time) map[string]any {
@@ -157,6 +173,7 @@ func (p *Panel) StartLoad(h host.Base) {
 	}
 	p.Days = NormalizeDays(p.Days)
 	p.Group = NormalizeGroup(p.Group)
+	p.reloadPending = false
 	seq := atomic.AddInt64(&p.Seq, 1)
 	p.Loading = true
 	p.Err = ""
@@ -165,14 +182,32 @@ func (p *Panel) StartLoad(h host.Base) {
 	go p.load(h, seq, startReloadSeq, p.Days, p.Group)
 }
 
-// Reload re-reads the current window/group after a control change.
+// Reload re-reads the current window/group after a control change. A change
+// made while a load is in flight is queued and re-requested when that load
+// finishes instead of being silently dropped.
 func (p *Panel) Reload(h host.Base) {
 	if !h.SettingsOpen() || h.SettingsTab() != "stats" || !p.Capable(h) {
 		return
 	}
 	if p.Loading {
+		p.reloadPending = true
+		p.pendingDays = p.Days
+		p.pendingGroup = p.Group
 		return
 	}
+	p.StartLoad(h)
+}
+
+// flushPendingReload applies the selection made during an in-flight load. It
+// restores the user's days/group before requesting them, because the completed
+// response echoes the values that were in flight.
+func (p *Panel) flushPendingReload(h host.Base) {
+	if !p.reloadPending {
+		return
+	}
+	p.reloadPending = false
+	p.Days = NormalizeDays(p.pendingDays)
+	p.Group = NormalizeGroup(p.pendingGroup)
 	p.StartLoad(h)
 }
 
@@ -205,6 +240,7 @@ func (p *Panel) load(h host.Base, seq, startReloadSeq int64, days int, group str
 			}
 			p.Loading = false
 			p.Status = ""
+			p.reloadPending = false
 			p.Err = "尚未连接到 MothX ACP。"
 		})
 		return
@@ -220,23 +256,28 @@ func (p *Panel) load(h host.Base, seq, startReloadSeq int64, days int, group str
 		p.Status = ""
 		if summaryErr != nil {
 			p.Err = "读取使用统计失败：" + summaryErr.Error()
+			p.flushPendingReload(h)
 			return
 		}
 		var summary SummaryView
 		if err := json.Unmarshal(rawSummary, &summary); err != nil {
 			p.Err = "使用统计汇总响应无效：" + err.Error()
+			p.flushPendingReload(h)
 			return
 		}
 		if seriesErr != nil {
 			p.Err = "读取用量趋势失败：" + seriesErr.Error()
+			p.flushPendingReload(h)
 			return
 		}
 		var series TimeseriesView
 		if err := json.Unmarshal(rawSeries, &series); err != nil {
 			p.Err = "用量趋势响应无效：" + err.Error()
+			p.flushPendingReload(h)
 			return
 		}
 		p.ApplyViews(&summary, &series)
+		p.flushPendingReload(h)
 	})
 }
 

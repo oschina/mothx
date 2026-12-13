@@ -101,8 +101,13 @@ func (a *nativeApp) historyWorkDirCapable() bool {
 	return a.featureEnabled("sessionWorkDir")
 }
 
+// historyPanelCurrent reports whether an async page response still owns this
+// panel generation. Visibility is deliberately not part of the guard: a page
+// that finishes while the user is on another surface must still be applied and
+// release its loading flags, or returning to History would show a permanent
+// spinner. Invalidate/refreshHistory are the only paths that abandon a page.
 func (a *nativeApp) historyPanelCurrent(seq int64) bool {
-	return a.historyOpen && seq == atomic.LoadInt64(&a.historyPanel.Seq)
+	return seq == atomic.LoadInt64(&a.historyPanel.Seq)
 }
 
 func (a *nativeApp) historyActionCurrent(actionSeq int64) bool {
@@ -305,7 +310,10 @@ func (a *nativeApp) applyHistoryPage(result *sessionListResult, appendPage bool)
 	}
 	p := &a.historyPanel
 	if appendPage {
-		p.Sessions = append(p.Sessions, result.Sessions...)
+		// The listAll cursor is an offset over last-active order, so a session
+		// that moves between requests can reappear on the next page. Keep the
+		// first copy instead of rendering duplicate rows (and list keys).
+		p.Sessions, _ = mergeSessionRows(p.Sessions, result.Sessions)
 	} else {
 		p.Sessions = append([]listedSession(nil), result.Sessions...)
 	}
@@ -323,9 +331,10 @@ func (a *nativeApp) setHistoryScope(scope, projectID string) {
 		return
 	}
 	p.Scope, p.ProjectID = scope, projectID
-	// Reset the page projection first so a slow previous-scope response cannot
-	// append into the wrong list; the sequence bump in startHistoryLoad makes
-	// it stale anyway.
+	// Abandon the in-flight page first: startHistoryLoad refuses to start while
+	// one is loading, and a previous-scope response would otherwise land (or
+	// append) into the new filter's list.
+	a.cancelHistoryPageLoad()
 	p.NextCursor = ""
 	p.Sessions = nil
 	p.Loaded = false
@@ -338,6 +347,7 @@ func (a *nativeApp) applyHistoryQuery() {
 	if query == p.AppliedQuery {
 		return
 	}
+	a.cancelHistoryPageLoad()
 	p.NextCursor = ""
 	p.Sessions = nil
 	p.Loaded = false
@@ -350,24 +360,33 @@ func (a *nativeApp) clearHistoryQuery() {
 	}
 	a.historyQuery = ""
 	a.historyPanel.AppliedQuery = ""
+	a.cancelHistoryPageLoad()
 	a.historyPanel.NextCursor = ""
 	a.historyPanel.Sessions = nil
 	a.historyPanel.Loaded = false
 	a.startHistoryLoad(false)
 }
 
-func (a *nativeApp) refreshHistory() {
+// cancelHistoryPageLoad abandons the in-flight page so a changed scope, query,
+// or explicit refresh can request its own page immediately. The sequence bump
+// makes the abandoned response stale, so it can neither apply rows nor leave a
+// loading flag behind.
+func (a *nativeApp) cancelHistoryPageLoad() {
 	p := &a.historyPanel
-	// Cancel any in-flight page instead of refusing to refresh: the sequence
-	// bump makes its response stale, and a delete/fork/project change must not
-	// be hidden just because a previous page is still loading.
 	if p.Loading || p.LoadingMore {
 		atomic.AddInt64(&p.Seq, 1)
 		p.Loading = false
 		p.LoadingMore = false
 	}
-	p.NextCursor = ""
-	p.Loaded = false
+}
+
+func (a *nativeApp) refreshHistory() {
+	// Cancel any in-flight page instead of refusing to refresh: a
+	// delete/fork/project change must not be hidden just because a previous
+	// page is still loading.
+	a.cancelHistoryPageLoad()
+	a.historyPanel.NextCursor = ""
+	a.historyPanel.Loaded = false
 	a.startHistoryLoad(false)
 	a.refreshProjects()
 }
@@ -387,12 +406,29 @@ func (a *nativeApp) historyVisibleSessions() []listedSession {
 	query := strings.ToLower(strings.TrimSpace(p.AppliedQuery))
 	out := make([]listedSession, 0, len(a.sessions))
 	for _, s := range a.sessions {
+		if !historyScopeContains(p.Scope, p.ProjectID, s) {
+			continue
+		}
 		if query != "" && !strings.Contains(strings.ToLower(s.Title+" "+s.Cwd+" "+s.Provider+" "+s.Model), query) {
 			continue
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// historyScopeContains applies the selected scope/project to the fallback list
+// used when the runtime does not advertise sessionListAll. The scope chips stay
+// visible in that mode, so ignoring them showed every session under a filter
+// that claimed to narrow the list.
+func historyScopeContains(scope, projectID string, session listedSession) bool {
+	switch scope {
+	case "ungrouped":
+		return sessionProjectID(session) == ""
+	case "project":
+		return projectID != "" && sessionProjectID(session) == projectID
+	}
+	return true
 }
 
 // --- projects ---------------------------------------------------------------
@@ -420,35 +456,40 @@ func sessionProjectID(s listedSession) string {
 	}
 }
 
-func (a *nativeApp) updateSessionProject(sessionID, projectID string) {
-	for i := range a.historyPanel.Sessions {
-		if a.historyPanel.Sessions[i].SessionID != sessionID {
-			continue
-		}
-		if projectID == "" {
-			a.historyPanel.Sessions[i].Meta.ProjectID = nil
-		} else {
-			a.historyPanel.Sessions[i].Meta.ProjectID = projectID
+// updateSessionRowLocal applies one live or local mutation to every projection
+// of a session row: the merged sidebar catalog, the History page, and the page
+// snapshots rebuildSessionCatalog re-projects from. Patching only the merged
+// copy let a rename/pin revert as soon as another page was loaded.
+func (a *nativeApp) updateSessionRowLocal(sessionID string, apply func(*listedSession)) {
+	if sessionID == "" || apply == nil {
+		return
+	}
+	applyRows := func(rows []listedSession) {
+		for i := range rows {
+			if rows[i].SessionID == sessionID {
+				apply(&rows[i])
+			}
 		}
 	}
-	for i := range a.sessions {
-		if a.sessions[i].SessionID != sessionID {
-			continue
-		}
-		if projectID == "" {
-			a.sessions[i].Meta.ProjectID = nil
-		} else {
-			a.sessions[i].Meta.ProjectID = projectID
-		}
+	applyRows(a.sessions)
+	applyRows(a.historyPanel.Sessions)
+	for key, page := range a.sessionPages {
+		applyRows(page.Sessions)
+		a.sessionPages[key] = page
 	}
 }
 
-func (a *nativeApp) updateSessionTitleLocal(sessionID, title string) {
-	for i := range a.historyPanel.Sessions {
-		if a.historyPanel.Sessions[i].SessionID == sessionID {
-			a.historyPanel.Sessions[i].Title = title
+func (a *nativeApp) updateSessionProject(sessionID, projectID string) {
+	a.updateSessionRowLocal(sessionID, func(s *listedSession) {
+		if projectID == "" {
+			s.Meta.ProjectID = nil
+		} else {
+			s.Meta.ProjectID = projectID
 		}
-	}
+	})
+}
+
+func (a *nativeApp) updateSessionTitleLocal(sessionID, title string) {
 	a.updateSessionTitle(sessionID, title, "")
 	if a.currentSession == sessionID {
 		a.currentTitle = title
@@ -456,32 +497,14 @@ func (a *nativeApp) updateSessionTitleLocal(sessionID, title string) {
 }
 
 func (a *nativeApp) updateSessionCwdLocal(sessionID, cwd string) {
-	for i := range a.historyPanel.Sessions {
-		if a.historyPanel.Sessions[i].SessionID == sessionID {
-			a.historyPanel.Sessions[i].Cwd = cwd
-		}
-	}
-	for i := range a.sessions {
-		if a.sessions[i].SessionID == sessionID {
-			a.sessions[i].Cwd = cwd
-		}
-	}
+	a.updateSessionRowLocal(sessionID, func(s *listedSession) { s.Cwd = cwd })
 	if a.currentSession == sessionID {
 		a.workspace = cwd
 	}
 }
 
 func (a *nativeApp) setSessionPinnedLocal(sessionID string, pinned bool) {
-	for i := range a.historyPanel.Sessions {
-		if a.historyPanel.Sessions[i].SessionID == sessionID {
-			a.historyPanel.Sessions[i].Meta.Pinned = pinned
-		}
-	}
-	for i := range a.sessions {
-		if a.sessions[i].SessionID == sessionID {
-			a.sessions[i].Meta.Pinned = pinned
-		}
-	}
+	a.updateSessionRowLocal(sessionID, func(s *listedSession) { s.Meta.Pinned = pinned })
 }
 
 func (a *nativeApp) historySessionByID(id string) (listedSession, bool) {

@@ -6,7 +6,7 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := hosttest.New()
 	h.Panels["automation|cron"] = true
@@ -20,8 +20,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale response accepted")
 	}
 	h.Panels["automation|cron"] = false
-	if panel.Current(h, 5, 7) {
-		t.Fatal("hidden automation page accepted")
+	if !panel.Current(h, 5, 7) {
+		t.Fatalf("a still-current response must still apply after leaving the page; otherwise its busy flag latches")
 	}
 }
 

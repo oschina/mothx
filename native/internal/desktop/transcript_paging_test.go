@@ -410,3 +410,34 @@ func TestSelectSessionRestoresCacheOnlyWithTranscriptPaging(t *testing.T) {
 		t.Fatal("the stale cache must be dropped so a later switch cannot restore it")
 	}
 }
+
+// Re-selecting a task reloads its newest page. That page overlaps the cached
+// transcript, so it must not rewind the older cursor back to the newest page's
+// boundary: doing so made every already-loaded older page cost a full scroll
+// gesture that fetched nothing new.
+func TestReloadDoesNotRewindOlderCursor(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	newest := &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+		transcriptTextUpdate("agent_message_chunk", "m2", "newer"),
+	}, NextCursor: "older-1"}
+	a.applyTranscriptPage("s1", newest, false)
+	if a.transcriptNextCursor != "older-1" {
+		t.Fatalf("initial cursor = %q", a.transcriptNextCursor)
+	}
+
+	a.applyTranscriptPage("s1", &transcriptPageResult{SessionID: "s1", Updates: []sessionUpdate{
+		transcriptTextUpdate("agent_message_chunk", "m1", "older"),
+	}}, true)
+	if a.transcriptNextCursor != "" {
+		t.Fatalf("prepending the last page must clear the cursor: %q", a.transcriptNextCursor)
+	}
+
+	a.applyTranscriptPage("s1", newest, false)
+	if a.transcriptNextCursor != "" {
+		t.Fatalf("an overlapping reload rewound the older cursor to %q", a.transcriptNextCursor)
+	}
+	if len(a.messages) != 2 || a.messages[0].ID != "agent:m1" || a.messages[1].ID != "agent:m2" {
+		t.Fatalf("overlapping reload changed the transcript: %+v", a.messages)
+	}
+}

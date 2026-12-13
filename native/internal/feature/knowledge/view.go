@@ -273,6 +273,9 @@ func (p *Panel) RootField(h Host, pal kit.Palette, key string, draft *BaseDraft)
 }
 
 func (p *Panel) ProviderField(pal kit.Palette, key string, draft *BaseDraft) {
+	for _, warning := range p.SetupErrors {
+		ui.Text(i18n.T(warning)).Style(s.FontSize(10.5), s.TextColor(pal.T.Warning))
+	}
 	options := []string{}
 	if p.Defaults != nil {
 		options = p.Defaults.Providers
@@ -363,6 +366,10 @@ func (p *Panel) MCPCard(h Host, pal kit.Palette, id, key string, busy bool) {
 			status = "已停用"
 		}
 	}
+	if p.MCPErr != "" {
+		// The list read failed, so nothing here is known to be unconfigured.
+		status = "未知"
+	}
 	action := "快速添加 MCP"
 	if willEnable {
 		if exists {
@@ -373,6 +380,9 @@ func (p *Panel) MCPCard(h Host, pal kit.Palette, id, key string, busy bool) {
 	}
 	ui.Column().Style(s.Padding(10), s.Radius(10), s.Background(kit.FieldTint(pal)), s.BorderWidth(1), s.BorderColor(pal.T.Border), s.Gap(6)).Children(func() {
 		ui.Text(i18n.T("MCP 快速接入")).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(pal.T.Text))
+		if p.MCPErr != "" {
+			ui.Text(i18n.T(p.MCPErr)).Style(s.FontSize(10.5), s.TextColor(pal.T.Warning)).Selectable()
+		}
 		ui.Text(i18n.T("一键添加标准 MCP 工具，让新会话可搜索此知识库。无需填写命令或参数。")).
 			Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {

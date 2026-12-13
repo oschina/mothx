@@ -48,7 +48,14 @@ func knowledgeTruncate(text string, limit int) string          { return knowledg
 
 func (a *nativeApp) knowledgeCapable() bool    { return a.knowledge.Capable(a) }
 func (a *nativeApp) invalidateKnowledgePanel() { a.knowledge.Invalidate() }
-func (a *nativeApp) startKnowledgePanelLoad()  { a.knowledge.StartLoad(a) }
+func (a *nativeApp) startKnowledgePanelLoad() {
+	if !a.featuresInitialized() {
+		// Capabilities are still unknown; loading now would mark the panel
+		// unsupported. setFeatures re-requests the visible page afterwards.
+		return
+	}
+	a.knowledge.StartLoad(a)
+}
 func (a *nativeApp) normalizeKnowledgeDraft(draft *knowledge.BaseDraft) {
 	a.knowledge.NormalizeDraft(draft)
 }

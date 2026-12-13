@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // This file owns the Native task-tree projection shared by the sidebar and the
@@ -97,11 +98,23 @@ func buildSidebarTaskTree(sessions []listedSession, projects []projectView, quer
 
 func sortTaskSessions(sessions []listedSession) {
 	sort.SliceStable(sessions, func(i, j int) bool {
-		if sessions[i].UpdatedAt == sessions[j].UpdatedAt {
+		left, right := sessionUpdatedAt(sessions[i].UpdatedAt), sessionUpdatedAt(sessions[j].UpdatedAt)
+		if left.Equal(right) {
 			return sessions[i].SessionID < sessions[j].SessionID
 		}
-		return sessions[i].UpdatedAt > sessions[j].UpdatedAt
+		return left.After(right)
 	})
+}
+
+// sessionUpdatedAt parses the two timestamp shapes the Runtime emits (RFC3339
+// from the list projection, RFC3339Nano from a live session_info_update). A
+// plain string compare ordered "...:00Z" after "...:00.5Z" within one second.
+func sessionUpdatedAt(raw string) time.Time {
+	parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}
+	}
+	return parsed
 }
 
 func (a *nativeApp) taskTree() sidebarTaskTree {

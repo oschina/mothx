@@ -163,6 +163,10 @@ func (a *nativeApp) loadSubagents() {
 					p.Selected = ""
 					p.Updates = nil
 					p.Messages = nil
+					// The vanished child's transcript request must not keep the
+					// loading mark that blocks the next selection.
+					atomic.AddInt64(&p.MessagesSeq, 1)
+					p.LoadingMsg = false
 				}
 			}
 		})
@@ -177,6 +181,11 @@ func (a *nativeApp) selectSubagent(agentID string) {
 	p.Selected = agentID
 	p.Updates = nil
 	p.Messages = nil
+	// Abandon the previous selection's transcript request: bump its generation
+	// and release the loading mark. loadSubagentMessages refuses to start while
+	// the mark is set, so without this the newly selected child never loads.
+	atomic.AddInt64(&p.MessagesSeq, 1)
+	p.LoadingMsg = false
 	a.loadSubagentMessages()
 	a.startSubagentPoll(agentID)
 }

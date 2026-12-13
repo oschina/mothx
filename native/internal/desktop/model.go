@@ -592,15 +592,12 @@ func planMetaFromUpdate(meta map[string]json.RawMessage) (string, string) {
 }
 
 func (a *nativeApp) updateSessionTitle(sessionID, title, updatedAt string) {
-	for i := range a.sessions {
-		if a.sessions[i].SessionID == sessionID {
-			a.sessions[i].Title = title
-			if updatedAt != "" {
-				a.sessions[i].UpdatedAt = updatedAt
-			}
-			return
+	a.updateSessionRowLocal(sessionID, func(s *listedSession) {
+		s.Title = title
+		if updatedAt != "" {
+			s.UpdatedAt = updatedAt
 		}
-	}
+	})
 }
 
 func (a *nativeApp) syncModelState() {

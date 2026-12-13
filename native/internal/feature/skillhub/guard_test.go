@@ -43,7 +43,7 @@ func newFakeSkillHubHost() *fakeSkillHubHost {
 	return &fakeSkillHubHost{features: make(map[string]bool), panels: make(map[string]bool)}
 }
 
-func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
+func TestPanelCurrentGuardsGenerationNotVisibility(t *testing.T) {
 	panel := NewPanel()
 	h := newFakeSkillHubHost()
 	h.panels["skills|skillhub"] = true
@@ -64,8 +64,8 @@ func TestPanelCurrentGuardsVisibilityAndGeneration(t *testing.T) {
 		t.Fatal("stale catalog response accepted")
 	}
 	h.panels["skills|skillhub"] = false
-	if panel.ConfigCurrent(h, 5, 7) || panel.CatalogCurrent(h, 6, 7) {
-		t.Fatal("hidden marketplace page accepted")
+	if !panel.ConfigCurrent(h, 5, 7) || !panel.CatalogCurrent(h, 6, 7) {
+		t.Fatalf("a still-current response must still apply after leaving the page; otherwise its busy flag latches")
 	}
 }
 
