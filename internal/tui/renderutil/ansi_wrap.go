@@ -60,7 +60,17 @@ func normalizeTabs(s string) string {
 	return strings.ReplaceAll(s, "\t", "   ")
 }
 
+// hasEscape reports whether s carries an ANSI escape introducer. Plain lines
+// (the bulk of tool output) skip the ANSI parser in the trim/blank helpers
+// below, which is the dominant cost of wrapping a large detail view.
+func hasEscape(s string) bool {
+	return strings.IndexByte(s, 0x1b) >= 0
+}
+
 func trimRightVisibleASCIIWhitespace(s string) string {
+	if !hasEscape(s) {
+		return strings.TrimRight(s, " \t")
+	}
 	plain := xansi.Strip(s)
 	trimmed := strings.TrimRight(plain, " \t")
 	if len(trimmed) == len(plain) {
@@ -70,5 +80,8 @@ func trimRightVisibleASCIIWhitespace(s string) string {
 }
 
 func isANSIBlankLine(s string) bool {
+	if !hasEscape(s) {
+		return strings.TrimSpace(s) == ""
+	}
 	return strings.TrimSpace(xansi.Strip(s)) == ""
 }

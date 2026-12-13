@@ -35,12 +35,106 @@ func (a *App) closeToolModal() {
 	a.toolModalOffset = 0
 	a.toolModalPinnedBottom = false
 	a.toolModalActive = 0
+	a.dropToolModalCaches()
 }
 
-func (a *App) invalidateToolModalCache() {
-	a.toolModalVersion++
+// dropToolModalCaches releases every modal-owned rendering cache. The wrapped
+// detail lines duplicate the whole transcript, so they must not outlive the
+// modal itself.
+func (a *App) dropToolModalCaches() {
 	a.toolModalCacheValid = false
 	a.toolModalCacheLines = nil
+	a.toolModalBlockCache = nil
+	a.toolModalAgentBlock = nil
+	a.toolModalFallbackBlock = nil
+	a.toolModalResultIndexCache = nil
+	a.toolModalResultIndexVersion = -1
+	a.toolModalTargetsCache = nil
+}
+
+// invalidateToolModalCache marks the assembled detail view dirty. Content
+// mutations keep bumping toolModalVersion even while the modal is closed, so
+// the version-keyed caches (result index, tab targets) stay correct; the
+// expensive caches are only dropped while the modal can actually render them.
+func (a *App) invalidateToolModalCache() {
+	a.toolModalVersion++
+	if !a.toolModalOpen {
+		return
+	}
+	a.toolModalCacheValid = false
+	a.toolModalCacheLines = nil
+}
+
+// toolModalBlockCache memoizes the wrapped form of one detail block. Blocks are
+// content-addressed: a streaming delta only changes the block it appended to,
+// so re-wrapping the whole transcript on every event is avoided.
+type toolModalBlockCache struct {
+	// wrap memo
+	src   string
+	width int
+	lines []string
+	// composition memo for prefixed raw blocks (assistant / thinking text)
+	prefix   string
+	raw      string
+	composed string
+}
+
+func (c *toolModalBlockCache) wrapped(src string, width int) []string {
+	if c.lines != nil && c.width == width && c.src == src {
+		return c.lines
+	}
+	lines := strings.Split(renderutil.WrapANSI(src, width), "\n")
+	c.src = src
+	c.width = width
+	c.lines = lines
+	return lines
+}
+
+// prefixed memoizes prefix+"\n"+raw so an unchanged raw block keeps a
+// pointer-identical source string: the wrap memo then hits without rebuilding
+// (and re-comparing) a copy of the block on every frame.
+func (c *toolModalBlockCache) prefixed(prefix, raw string) string {
+	if c.composed != "" && c.prefix == prefix && c.raw == raw {
+		return c.composed
+	}
+	c.prefix = prefix
+	c.raw = raw
+	c.composed = prefix + "\n" + raw
+	return c.composed
+}
+
+func (a *App) toolModalBlock(idx int) *toolModalBlockCache {
+	if a.toolModalBlockCache == nil {
+		a.toolModalBlockCache = make(map[int]*toolModalBlockCache)
+	}
+	c, ok := a.toolModalBlockCache[idx]
+	if !ok {
+		c = &toolModalBlockCache{}
+		a.toolModalBlockCache[idx] = c
+	}
+	return c
+}
+
+// toolModalResultIndex maps a transcript message index to the first tool result
+// rendered in its place, replacing the per-message linear scan over
+// a.toolResults.
+func (a *App) toolModalResultIndex() map[int]int {
+	if a.toolModalResultIndexCache != nil &&
+		a.toolModalResultIndexVersion == a.toolModalVersion &&
+		a.toolModalResultIndexLen == len(a.toolResults) {
+		return a.toolModalResultIndexCache
+	}
+	index := make(map[int]int, len(a.toolResults))
+	for i := range a.toolResults {
+		msgIndex := a.toolResults[i].msgIndex
+		if _, exists := index[msgIndex]; !exists {
+			index[msgIndex] = i
+		}
+	}
+	a.toolModalResultIndexCache = index
+	a.toolModalResultIndexVersion = a.toolModalVersion
+	a.toolModalResultIndexLen = len(a.toolResults)
+	return index
 }
 
 func (a *App) formatToolModalContent(result toolResult) string {
@@ -66,27 +160,48 @@ func (a *App) renderExpandedTranscript() string {
 	return strings.Join(a.toolModalLines(a.toolModalTargets()), "\n")
 }
 
-func (a *App) buildToolModalLines(targets []toolModalTarget) []string {
+// buildToolModalLines returns the detail view already wrapped to width, reusing
+// the per-block caches for every block whose source text did not change.
+func (a *App) buildToolModalLines(targets []toolModalTarget, width int) []string {
 	if a.toolModalActive > 0 && a.toolModalActive < len(targets) {
-		return strings.Split(a.renderAgentActivity(targets[a.toolModalActive].AgentID), "\n")
-	}
-	var parts []string
-	for i := range a.messages {
-		msg := a.renderExpandedMessageAt(i)
-		if strings.TrimSpace(msg) != "" {
-			parts = append(parts, msg)
+		if a.toolModalAgentBlock == nil {
+			a.toolModalAgentBlock = &toolModalBlockCache{}
 		}
+		return a.toolModalAgentBlock.wrapped(a.renderAgentActivity(targets[a.toolModalActive].AgentID), width)
 	}
-	if len(parts) == 0 {
-		return []string{a.translator.Text(i18n.MsgToolModalNoConversation)}
+	var lines []string
+	if a.toolModalLineHint > 0 {
+		// Reuse the previous frame's size so reassembly does not regrow the slice.
+		lines = make([]string, 0, a.toolModalLineHint)
 	}
-	lines := make([]string, 0, len(parts)*2)
-	for i, part := range parts {
-		if i > 0 {
+	appended := false
+	prefixes := a.toolModalPrefixes()
+	for i := range a.messages {
+		block := a.toolModalBlock(i)
+		src := a.renderExpandedMessageSourceAt(i, block, prefixes)
+		if strings.TrimSpace(src) == "" {
+			continue
+		}
+		if appended {
 			lines = append(lines, "")
 		}
-		lines = append(lines, strings.Split(part, "\n")...)
+		appended = true
+		lines = append(lines, block.wrapped(src, width)...)
 	}
+	if len(a.toolModalBlockCache) > len(a.messages) {
+		for idx := range a.toolModalBlockCache {
+			if idx >= len(a.messages) {
+				delete(a.toolModalBlockCache, idx)
+			}
+		}
+	}
+	if !appended {
+		if a.toolModalFallbackBlock == nil {
+			a.toolModalFallbackBlock = &toolModalBlockCache{}
+		}
+		return a.toolModalFallbackBlock.wrapped(a.translator.Text(i18n.MsgToolModalNoConversation), width)
+	}
+	a.toolModalLineHint = len(lines)
 	return lines
 }
 
@@ -98,9 +213,7 @@ func (a *App) toolModalLines(targets []toolModalTarget) []string {
 		a.toolModalCacheWidth == width {
 		return a.toolModalCacheLines
 	}
-	lines := a.buildToolModalLines(targets)
-	content := strings.Join(lines, "\n")
-	lines = strings.Split(renderutil.WrapANSI(content, width), "\n")
+	lines := a.buildToolModalLines(targets, width)
 	a.toolModalCacheLines = lines
 	a.toolModalCacheActive = a.toolModalActive
 	a.toolModalCacheVersion = a.toolModalVersion
@@ -110,6 +223,24 @@ func (a *App) toolModalLines(targets []toolModalTarget) []string {
 }
 
 func (a *App) toolModalTargets() []toolModalTarget {
+	if a.toolModalTargetsCache == nil ||
+		a.toolModalTargetsVersion != a.toolModalVersion ||
+		a.toolModalTargetsOrderLen != len(a.agentActivityOrder) {
+		a.toolModalTargetsCache = a.buildToolModalTargets()
+		a.toolModalTargetsVersion = a.toolModalVersion
+		a.toolModalTargetsOrderLen = len(a.agentActivityOrder)
+	}
+	targets := a.toolModalTargetsCache
+	if a.toolModalActive >= len(targets) {
+		a.toolModalActive = len(targets) - 1
+	}
+	if a.toolModalActive < 0 {
+		a.toolModalActive = 0
+	}
+	return targets
+}
+
+func (a *App) buildToolModalTargets() []toolModalTarget {
 	targets := []toolModalTarget{{Label: a.translator.Text(i18n.MsgToolModalMain), Kind: "main"}}
 	seen := map[agentpkg.AgentID]bool{"": true}
 	if a.agent != nil {
@@ -130,12 +261,6 @@ func (a *App) toolModalTargets() []toolModalTarget {
 			targets = append(targets, a.toolModalTargetFor(id))
 			seen[id] = true
 		}
-	}
-	if a.toolModalActive >= len(targets) {
-		a.toolModalActive = len(targets) - 1
-	}
-	if a.toolModalActive < 0 {
-		a.toolModalActive = 0
 	}
 	return targets
 }
@@ -243,23 +368,42 @@ func (a *App) renderToolModalTabs(targets []toolModalTarget, width int) string {
 	return row
 }
 
+// toolModalPrefixes holds the translated block prefixes, resolved once per
+// rebuild instead of once per transcript block.
+type toolModalPrefixes struct {
+	assistant string
+	thinking  string
+}
+
+func (a *App) toolModalPrefixes() toolModalPrefixes {
+	return toolModalPrefixes{
+		assistant: strings.TrimSpace(a.translator.Text(i18n.MsgAssistantPrefix)),
+		thinking:  a.translator.Text(i18n.MsgActivityThinking),
+	}
+}
+
 func (a *App) renderExpandedMessageAt(idx int) string {
-	for i, tr := range a.toolResults {
-		if tr.msgIndex == idx {
-			return a.renderExpandedToolResultAt(i)
-		}
+	return a.renderExpandedMessageSourceAt(idx, a.toolModalBlock(idx), a.toolModalPrefixes())
+}
+
+// renderExpandedMessageSourceAt resolves the detail source of one transcript
+// message. block memoizes the prefix+raw composition so an unchanged raw block
+// is not rebuilt on every frame.
+func (a *App) renderExpandedMessageSourceAt(idx int, block *toolModalBlockCache, prefixes toolModalPrefixes) string {
+	if j, ok := a.toolModalResultIndex()[idx]; ok {
+		return a.renderExpandedToolResultAt(j)
 	}
 	if raw, ok := a.assistantRaw[idx]; ok {
 		if raw == "" {
 			return ""
 		}
-		return strings.TrimSpace(a.translator.Text(i18n.MsgAssistantPrefix)) + "\n" + raw
+		return block.prefixed(prefixes.assistant, raw)
 	}
 	if raw, ok := a.thinkRaw[idx]; ok {
 		if raw == "" {
 			return ""
 		}
-		return a.translator.Text(i18n.MsgActivityThinking) + "\n" + raw
+		return block.prefixed(prefixes.thinking, raw)
 	}
 	if idx >= 0 && idx < len(a.messages) {
 		return a.messages[idx]
@@ -325,6 +469,17 @@ func (a *App) renderToolModal() string {
 	footerHeight := 0
 	if a.height > 0 {
 		footerHeight = lipgloss.Height(a.renderFooter())
+	}
+	return a.renderToolModalWithAvailableHeight(a.height - footerHeight)
+}
+
+// renderToolModalWithFooter renders the modal against a footer the caller has
+// already rendered, so the footer is not rendered a second time just to measure
+// its height.
+func (a *App) renderToolModalWithFooter(footer string) string {
+	footerHeight := 0
+	if a.height > 0 {
+		footerHeight = lipgloss.Height(footer)
 	}
 	return a.renderToolModalWithAvailableHeight(a.height - footerHeight)
 }

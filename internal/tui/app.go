@@ -325,6 +325,21 @@ type App struct {
 	toolModalCacheWidth   int
 	toolModalVersion      int
 	toolModalCacheLines   []string
+	// Per-block wrapped-line caches keep a streaming delta from re-wrapping the
+	// whole detail transcript; blocks are content-addressed, so an unchanged
+	// block is reused as-is.
+	toolModalBlockCache    map[int]*toolModalBlockCache
+	toolModalAgentBlock    *toolModalBlockCache
+	toolModalFallbackBlock *toolModalBlockCache
+	toolModalLineHint      int
+	// toolModalResultIndex maps a transcript message index to the tool result
+	// rendered in its place.
+	toolModalResultIndexCache   map[int]int
+	toolModalResultIndexVersion int
+	toolModalResultIndexLen     int
+	toolModalTargetsCache       []toolModalTarget
+	toolModalTargetsVersion     int
+	toolModalTargetsOrderLen    int
 
 	// SkillHub marketplace overlay.
 	skillHubOpen           bool
@@ -1886,7 +1901,7 @@ func (a *App) View() string {
 
 	footer := a.renderFooter()
 	if !a.waitingForApproval && a.toolModalOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderToolModal(), footer))
+		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderToolModalWithFooter(footer), footer))
 	}
 	if !a.waitingForApproval && a.btwOpen {
 		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderBtwOverlay(), footer))
