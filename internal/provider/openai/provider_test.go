@@ -2850,6 +2850,53 @@ func TestConvertResponsesToolsDeduplicatesConfiguredAndNativeWebSearch(t *testin
 	}
 }
 
+func TestOpenAIResponsesDeepSeekUsesDeepSeekWebSearchWithTitle(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com", []*provider.Model{{ID: "deepseek-flash", Reasoning: true}})
+	p.SetUseResponsesAPI(true)
+	if err := p.SetResponsesConfig(config.ResponsesConfig{HostedTools: config.ResponsesHostedToolsConfig{
+		WebSearch: map[string]any{"type": "web_search"},
+	}}); err != nil {
+		t.Fatalf("set responses config: %v", err)
+	}
+	req, err := p.buildResponsesRequest(provider.ChatParams{
+		ModelID:      "deepseek-flash",
+		Messages:     []provider.Message{provider.NewUserMessage("hi")},
+		Tools:        []provider.ToolDefinition{{Name: provider.HostedToolOpenAIResponsesWebSearch, Kind: "hosted", ProviderType: "openai-responses"}},
+		TitleEnabled: true,
+	}, "deepseek-flash", p.GetModel("deepseek-flash"), false, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if req.Title == nil || !req.Title.Enabled {
+		t.Fatalf("title = %#v, want enabled", req.Title)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Type != "deepseek_web_search" {
+		t.Fatalf("tools = %#v, want one deepseek_web_search tool", req.Tools)
+	}
+	for _, tool := range req.Tools {
+		if tool.Type == "web_search" || tool.Type == "web_search_preview" {
+			t.Fatalf("tools = %#v, must not declare OpenAI web_search on DeepSeek", req.Tools)
+		}
+	}
+}
+
+func TestOpenAIResponsesNonDeepSeekKeepsWebSearchTool(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.openai.com/v1", []*provider.Model{{ID: "gpt-test", Reasoning: true}})
+	p.SetUseResponsesAPI(true)
+	req, err := p.buildResponsesRequest(provider.ChatParams{
+		ModelID:      "gpt-test",
+		Messages:     []provider.Message{provider.NewUserMessage("hi")},
+		Tools:        []provider.ToolDefinition{{Name: provider.HostedToolOpenAIResponsesWebSearch, Kind: "hosted", ProviderType: "openai-responses"}},
+		TitleEnabled: true,
+	}, "gpt-test", p.GetModel("gpt-test"), false, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Type != "web_search" {
+		t.Fatalf("tools = %#v, want web_search", req.Tools)
+	}
+}
+
 func TestOpenAIResponsesAPIStreamToolCall(t *testing.T) {
 	lines := []string{
 		`{"type":"response.output_text.delta","delta":"Working"}`,

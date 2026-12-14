@@ -10,7 +10,7 @@
 
 | Provider | Models | API Format |
 |----------|--------|------------|
-| **DeepSeek** (default) | deepseek-v4-flash, deepseek-v4-pro | OpenAI Chat / Anthropic Messages |
+| **DeepSeek** (default) | deepseek-flash, deepseek-v4-pro | OpenAI Responses / Anthropic Messages |
 | **OpenAI** | GPT-4o, o1, etc. | OpenAI Chat |
 | **Anthropic** | Claude Sonnet, Opus, etc. | Anthropic Messages |
 | **LongCat** | LongCat-2.0 (1M context, 128K output) | OpenAI Chat / Anthropic Messages |
@@ -21,7 +21,7 @@
 
 ```bash
 # Use DeepSeek
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # Use OpenAI
 mothx --provider openai --model gpt-4o

@@ -97,7 +97,7 @@ export HTTPS_PROXY=http://127.0.0.1:7890
   "providers": {
     "deepseek": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -187,7 +187,7 @@ mothx --provider openai --model gpt-4o
 | Claude Sonnet | $3-15 |
 
 **省钱技巧：**
-- 使用 `deepseek-v4-flash`（默认）最便宜
+- 使用 `deepseek-flash`（默认）最便宜
 - 开启缓存命中优化（自动）
 - 使用 `/compact` 压缩上下文
 - 避免发送过长的代码文件
@@ -208,7 +208,7 @@ mothx --debug
 
 **A:**
 
-1. **使用便宜的模型**：`deepseek-v4-flash` 性价比最高
+1. **使用便宜的模型**：`deepseek-flash` 性价比最高
 2. **开启缓存**：重复的 prompt 前缀会被缓存
 3. **压缩上下文**：使用 `/compact` 命令
 4. **限制输出长度**：为对应厂商的模型设置 `maxTokens`
@@ -296,7 +296,7 @@ mothx --provider openai --model o1 -t high
 mothx --provider anthropic --model claude-3-5-sonnet -t high
 
 # 不支持的模型会忽略思考参数
-mothx --model deepseek-v4-flash -t high  # 无效
+mothx --model deepseek-flash -t high  # 无效
 ```
 
 ### Q: 如何切换到其他模型？
@@ -557,7 +557,7 @@ mothx serve
 curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer your-secret-token" \
   -H "Content-Type: application/json" \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"hello"}]}'
+  -d '{"model":"deepseek-flash","messages":[{"role":"user","content":"hello"}]}'
 ```
 
 ### Q: Serve 支持哪些 API？

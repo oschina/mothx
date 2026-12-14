@@ -55,7 +55,7 @@ func TestInferFamilyFromDefaultVisionModelIDs(t *testing.T) {
 		},
 		{
 			name: "direct deepseek remains generic",
-			hint: Hint{ProviderID: "deepseek-openai", ModelID: "deepseek-v4-flash"},
+			hint: Hint{ProviderID: "deepseek-openai", ModelID: "deepseek-flash"},
 			want: FamilyGeneric,
 		},
 		{

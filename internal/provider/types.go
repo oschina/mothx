@@ -15,17 +15,19 @@ type CacheControl struct {
 
 // ContentBlock represents a block of content in a message.
 type ContentBlock struct {
-	Data         string         `json:"data,omitempty"`
-	Type         string         `json:"type"` // "text", "image", "file", "audio", "video", "thinking", "toolCall"
-	Text         string         `json:"text,omitempty"`
-	Thinking     string         `json:"thinking,omitempty"`
-	Signature    string         `json:"signature,omitempty"` // required for thinking block replay
-	Image        *ImageContent  `json:"image,omitempty"`
-	Audio        *AudioContent  `json:"audio,omitempty"`
-	Video        *VideoContent  `json:"video,omitempty"`
-	File         *FileContent   `json:"file,omitempty"`
-	ToolCall     *ToolCallBlock `json:"toolCall,omitempty"`
-	CacheControl *CacheControl  `json:"cache_control,omitempty"` // cache breakpoint marker
+	Data         string          `json:"data,omitempty"`
+	Type         string          `json:"type"` // "text", "image", "file", "audio", "video", "thinking", "toolCall"
+	Text         string          `json:"text,omitempty"`
+	ToolName     string          `json:"toolName,omitempty"`
+	Raw          json.RawMessage `json:"raw,omitempty"`
+	Thinking     string          `json:"thinking,omitempty"`
+	Signature    string          `json:"signature,omitempty"` // required for thinking block replay
+	Image        *ImageContent   `json:"image,omitempty"`
+	Audio        *AudioContent   `json:"audio,omitempty"`
+	Video        *VideoContent   `json:"video,omitempty"`
+	File         *FileContent    `json:"file,omitempty"`
+	ToolCall     *ToolCallBlock  `json:"toolCall,omitempty"`
+	CacheControl *CacheControl   `json:"cache_control,omitempty"` // cache breakpoint marker
 }
 
 // FileContent identifies an existing provider file or carries an inline file
@@ -261,13 +263,23 @@ func NewToolResultMessageWithContents(toolCallID, toolName, text string, content
 
 // Usage represents token usage and cost information.
 type Usage struct {
-	Input       int  `json:"input"`
-	Output      int  `json:"output"`
-	Reasoning   int  `json:"reasoning,omitempty"`
-	CacheRead   int  `json:"cacheRead"`
-	CacheWrite  int  `json:"cacheWrite"`
-	TotalTokens int  `json:"totalTokens"`
-	Cost        Cost `json:"cost"`
+	Input         int              `json:"input"`
+	Output        int              `json:"output"`
+	Reasoning     int              `json:"reasoning,omitempty"`
+	CacheRead     int              `json:"cacheRead"`
+	CacheWrite    int              `json:"cacheWrite"`
+	TotalTokens   int              `json:"totalTokens"`
+	Cost          Cost             `json:"cost"`
+	ServerToolUse *ServerToolUsage `json:"serverToolUse,omitempty"`
+}
+
+// ServerToolUsage reports provider-executed hosted-tool calls separately from
+// token usage. Anthropic-compatible endpoints omit the object when no hosted
+// tool was attempted.
+type ServerToolUsage struct {
+	WebSearchRequests int `json:"webSearchRequests"`
+	ToolSearch        int `json:"toolSearch"`
+	ToolFetchRequests int `json:"toolFetchRequests"`
 }
 
 // PromptTokens returns the provider-reported prompt token count for the turn.
@@ -581,6 +593,7 @@ type ToolDefinition struct {
 	Provider     string          `json:"provider,omitempty"`
 	ProviderType string          `json:"providerType,omitempty"`
 	Model        string          `json:"model,omitempty"`
+	DeferLoading bool            `json:"deferLoading,omitempty"`
 }
 
 // Attachment carries protocol-neutral generated files, citations, artifacts,
@@ -758,4 +771,7 @@ type ChatParams struct {
 	// it, so callers may set it unconditionally.
 	TitleEnabled    bool
 	ResponseOptions *ResponseOptions
+	StopSequences   []string
+	UserID          string
+	SafetyCheck     string
 }

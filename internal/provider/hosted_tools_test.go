@@ -11,6 +11,17 @@ func TestHostedToolTypeImageGeneration(t *testing.T) {
 	}
 }
 
+func TestIsDeepSeekReservedHostedToolName(t *testing.T) {
+	for _, name := range []string{"find", "search", "open", "open_page", "find_in_page"} {
+		if !IsDeepSeekReservedHostedToolName(name) {
+			t.Fatalf("%q should be reserved", name)
+		}
+	}
+	if IsDeepSeekReservedHostedToolName("read") {
+		t.Fatal("read must remain a valid client tool")
+	}
+}
+
 func TestHostedWebSearchToolType(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -24,6 +35,10 @@ func TestHostedWebSearchToolType(t *testing.T) {
 		{name: "anthropic messages web search", providerType: "anthropic-messages", toolName: HostedToolWebSearch, want: HostedToolWebSearchAnthropicMessages},
 		{name: "native OpenAI Responses web search", providerType: "openai-responses", toolName: HostedToolOpenAIResponsesWebSearch, want: HostedToolWebSearch},
 		{name: "native OpenAI web search is not an Anthropic tool", providerType: "anthropic-messages", toolName: HostedToolOpenAIResponsesWebSearch, want: ""},
+		{name: "DeepSeek Anthropic web search", providerType: "anthropic-messages", toolName: HostedToolDeepSeekWebSearch, want: HostedToolDeepSeekWebSearch},
+		{name: "DeepSeek Anthropic read URL", providerType: "anthropic-messages", toolName: HostedToolDeepSeekReadURL, want: HostedToolDeepSeekReadURL},
+		{name: "DeepSeek web search is a Responses tool", providerType: "openai-responses", toolName: HostedToolDeepSeekWebSearch, want: HostedToolDeepSeekWebSearch},
+		{name: "DeepSeek read URL is a Responses tool", providerType: "openai-responses", toolName: HostedToolDeepSeekReadURL, want: HostedToolDeepSeekReadURL},
 		{name: "unknown tool", providerType: "responses", toolName: "other", want: ""},
 		{name: "unknown provider type", providerType: "other", toolName: HostedToolWebSearch, want: ""},
 	}

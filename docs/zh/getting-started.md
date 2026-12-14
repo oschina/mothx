@@ -110,7 +110,7 @@ export DEEPSEEK_API_KEY=sk-...
   "providers": {
     "deepseek-openai": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -142,8 +142,8 @@ echo "写一个 Hello World" | mothx -P
 ### 指定模型
 
 ```bash
-# 使用 DeepSeek-V4-Flash
-mothx --provider deepseek-openai --model deepseek-v4-flash
+# 使用 DeepSeek-Flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 使用 DeepSeek-V4-Pro
 mothx --provider deepseek-openai --model deepseek-v4-pro

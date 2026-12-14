@@ -75,9 +75,10 @@ var responsesCodecCapabilities = struct {
 		"response.reasoning_text.delta", "response.reasoning_text.done",
 		"response.function_call_arguments.delta", "response.function_call_arguments.done",
 		"response.custom_tool_call_input.delta", "response.custom_tool_call_input.done",
+		"response.web_search_call.in_progress", "response.web_search_call.searching", "response.web_search_call.completed",
 		"response.completed", "response.incomplete", "response.failed", "error",
 	},
-	items:       append([]string{"message", "reasoning", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "item_reference"}, responsesHostedItemTypes...),
+	items:       append([]string{"message", "reasoning", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "item_reference", "tool_search_call", "tool_search_output"}, responsesHostedItemTypes...),
 	attachments: []string{"artifact", "citation", "file", "image"},
 	annotations: []string{"url_citation", "file_citation", "container_file_citation"},
 }
@@ -85,8 +86,9 @@ var responsesCodecCapabilities = struct {
 // ResponsesCapabilityReport returns the resolved capability profile for a
 // model without mutating provider configuration or global state.
 func (p *Provider) ResponsesCapabilityReport(modelID string) ResponsesCapabilityReport {
+	modelID = p.responsesModelID(modelID)
 	model := p.GetModel(modelID)
-	caps := resolveResponsesCapabilities(model)
+	caps := p.resolvedResponsesCapabilities(model)
 	report := ResponsesCapabilityReport{
 		ModelID:                    modelID,
 		Provider:                   p.Name(),
@@ -112,6 +114,7 @@ func (p *Provider) ResponsesCapabilityReport(modelID string) ResponsesCapability
 		report.SupportedInclude = append(report.SupportedInclude, include)
 	}
 	slices.Sort(report.SupportedInclude)
+	p.applyDeepSeekResponsesCapabilities(&report)
 	return report
 }
 
@@ -171,6 +174,29 @@ func resolveResponsesCapabilities(model *provider.Model) responsesCapabilities {
 			if value != "" {
 				caps.include[value] = true
 			}
+		}
+	}
+	return caps
+}
+
+// resolvedResponsesCapabilities applies endpoint compatibility overrides on top
+// of the model capability metadata so request validation rejects configured
+// features the DeepSeek endpoint silently ignores instead of letting them be
+// stripped after the caller already relied on them.
+func (p *Provider) resolvedResponsesCapabilities(model *provider.Model) responsesCapabilities {
+	caps := resolveResponsesCapabilities(model)
+	if p == nil || !p.isDeepSeekResponsesEndpoint() {
+		return caps
+	}
+	caps.supportsPreviousResponseID = false
+	caps.supportsConversation = false
+	caps.supportsBackground = false
+	caps.supportsServiceTier = false
+	caps.supportsParallelTools = false
+	caps.include = nil
+	for toolType := range deepSeekResponsesUnsupportedToolTypes {
+		if _, ok := caps.hostedTools[toolType]; ok {
+			caps.hostedTools[toolType] = false
 		}
 	}
 	return caps
@@ -420,7 +446,7 @@ func (p *Provider) validateResponsesCapabilitiesForRequest(model *provider.Model
 	if cfg == nil {
 		cfg = &responsesConfig{}
 	}
-	caps := resolveResponsesCapabilities(model)
+	caps := p.resolvedResponsesCapabilities(model)
 	if !caps.supportsResponses {
 		return fmt.Errorf("Responses capability error: model %q does not support the Responses API", modelID(model))
 	}
@@ -454,8 +480,9 @@ func (p *Provider) validateResponsesCapabilitiesForRequest(model *provider.Model
 		}
 	}
 	for _, tool := range cfg.hostedTools {
-		if supported, configured := caps.hostedTools[tool.Type]; configured && !supported {
-			return fmt.Errorf("Responses capability error: model %q does not support hosted tool %q", modelID(model), tool.Type)
+		toolType := p.responsesToolType(tool.Type)
+		if supported, configured := caps.hostedTools[toolType]; configured && !supported {
+			return fmt.Errorf("Responses capability error: model %q does not support hosted tool %q", modelID(model), toolType)
 		}
 	}
 	for _, tool := range params.Tools {
@@ -472,6 +499,7 @@ func (p *Provider) validateResponsesCapabilitiesForRequest(model *provider.Model
 		if toolType == "" {
 			toolType = strings.TrimSpace(tool.ProviderType)
 		}
+		toolType = p.responsesToolType(toolType)
 		if supported, configured := caps.hostedTools[toolType]; configured && !supported {
 			return fmt.Errorf("Responses capability error: model %q does not support hosted tool %q", modelID(model), toolType)
 		}
@@ -733,8 +761,9 @@ func (p *Provider) mergeResponsesTools(explicit []responsesTool) []responsesTool
 	}
 	result := append([]responsesTool(nil), explicit...)
 	for _, tool := range p.responsesConfig.hostedTools {
+		tool.Type = p.responsesToolType(tool.Type)
 		index := slices.IndexFunc(result, func(existing responsesTool) bool {
-			return existing.Type == tool.Type && (tool.Type == "web_search" || tool.Type == "web_search_preview")
+			return existing.Type == tool.Type && (tool.Type == "web_search" || tool.Type == "web_search_preview" || tool.Type == "deepseek_web_search" || tool.Type == "deepseek_read_url")
 		})
 		if index >= 0 {
 			result[index] = tool

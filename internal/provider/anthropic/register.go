@@ -83,7 +83,12 @@ func init() {
 		if cfg == nil {
 			return NewProvider("", ""), nil
 		}
-		return NewProviderWithModelsAndProxy(cfg.APIKey, cfg.BaseURL, cfg.HTTPProxy, resolveAnthropicModels(cfg))
+		p, err := NewProviderWithModelsAndProxy(cfg.APIKey, cfg.BaseURL, cfg.HTTPProxy, resolveAnthropicModels(cfg))
+		if err != nil {
+			return nil, err
+		}
+		provider.ApplyRequestDefaults(p, cfg)
+		return p, nil
 	}
 	provider.Register("anthropic", factory)
 	provider.Register("anthropic-messages", factory)

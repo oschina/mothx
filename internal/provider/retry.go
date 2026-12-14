@@ -41,6 +41,11 @@ func IsRetryable(err error, statusCode int) bool {
 
 	// Check HTTP status codes
 	if statusCode >= http.StatusBadRequest && statusCode < 600 {
+		// DeepSeek Responses rejects deterministic tool/schema combinations with
+		// a 400. Retrying the identical request cannot succeed.
+		if isDeterministicProviderRequestError(err) {
+			return false
+		}
 		return true
 	}
 
@@ -59,6 +64,12 @@ func IsRetryable(err error, statusCode int) bool {
 			return true
 		}
 		return false
+	}
+	// A provider-reported wait-for-generation-start timeout before any visible
+	// output is retryable. Match it by type rather than by a broad "timeout"
+	// substring that could classify deterministic errors as transient.
+	if errors.Is(err, ErrStreamStartTimeout) {
+		return true
 	}
 	// A truncated HTTP/SSE response is retryable. JSON/SSE decoders
 	// commonly return io.ErrUnexpectedEOF when the upstream closes the
@@ -113,6 +124,28 @@ func IsRetryable(err error, statusCode int) bool {
 }
 
 var retryableHTTPStatusPattern = regexp.MustCompile(`(?:http|api error|status)\s*[:=]?\s*([45][0-9]{2})`)
+
+// isDeterministicProviderRequestError identifies request-shape failures that
+// repeat identically on every attempt. DeepSeek's Responses API returns these
+// as HTTP 400 when a tool name or tool combination is invalid.
+func isDeterministicProviderRequestError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{
+		"is reserved when",
+		"can only be declared once",
+		"cannot be used together with",
+		"cannot be forced",
+		"must have `file_id`",
+	} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
+}
 
 // RetryDelay calculates the delay before the next retry attempt using
 // exponential backoff with jitter, capped at 30 seconds.

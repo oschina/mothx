@@ -469,6 +469,9 @@ type Agent struct {
 	frozenSystemPrompt string
 	frozenToolDefs     []provider.ToolDefinition
 	frozenToolNames    []string
+	// toolAliases maps provider-safe wire tool names back to canonical tool
+	// names for execution, events, and session history.
+	toolAliases map[string]string
 
 	// Approval mechanism for agent mode
 	pendingApprovals map[string]chan bool // approvalID -> response channel
@@ -585,32 +588,78 @@ func (a *Agent) buildFrozenPrompt() {
 		a.frozenSystemPrompt = ""
 		a.frozenToolDefs = nil
 		a.frozenToolNames = nil
+		a.toolAliases = nil
 		return
 	}
 	toolDefs := a.registry.ModeTools(a.config.Mode)
-	hostedSearch, hasHostedSearch := nativeWebSearchToolDefinition(a.config.Settings, a.config.Provider)
-	if hasHostedSearch {
+	hostedTools, hasHostedTools := nativeWebToolDefinitions(a.config.Settings, a.config.Provider)
+	aliasToCanonical := make(map[string]string)
+	canonicalToAlias := make(map[string]string)
+	if hasHostedTools {
 		// Provider-native search takes precedence: omit the local DeepSeek
-		// web_search function so the model receives one search capability while
-		// retaining web_fetch for full-page retrieval.
-		filtered := make([]provider.ToolDefinition, 0, len(toolDefs)+1)
+		// web_search function so the model receives one search capability. When
+		// the provider declares a hosted read-URL tool, the local web_fetch is
+		// superseded as well. Tools whose names collide with hosted web actions
+		// are renamed to a provider-safe alias (keeping the capability), and only
+		// dropped when no safe alias exists. The prompt, tool list, and execution
+		// mapping all use the same alias plan.
+		reserved := make(map[string]bool)
+		if providerCaps, ok := a.config.Provider.(provider.HostedToolReservedNamesProvider); ok {
+			for _, name := range providerCaps.HostedToolReservedNames(hostedTools) {
+				reserved[name] = true
+			}
+		}
+		effective := append(append([]provider.ToolDefinition(nil), toolDefs...), hostedTools...)
+		var aliases map[string]string
+		if aliasProvider, ok := a.config.Provider.(provider.HostedToolAliasProvider); ok {
+			aliases = aliasProvider.HostedToolAliases(effective)
+		}
+		hasHostedReadURL := false
+		for _, tool := range hostedTools {
+			if tool.Kind == "hosted" && tool.Name == provider.HostedToolDeepSeekReadURL {
+				hasHostedReadURL = true
+				break
+			}
+		}
+		filtered := make([]provider.ToolDefinition, 0, len(toolDefs)+len(hostedTools))
 		for _, def := range toolDefs {
-			if def.Kind != "hosted" && def.Name == "web_search" {
-				continue
+			if def.Kind != "hosted" {
+				if def.Name == "web_search" || (hasHostedReadURL && def.Name == "web_fetch") {
+					continue
+				}
+				if alias := aliases[def.Name]; alias != "" {
+					aliasToCanonical[alias] = def.Name
+					canonicalToAlias[def.Name] = alias
+					def.Name = alias
+				} else if reserved[def.Name] {
+					continue
+				}
 			}
 			filtered = append(filtered, def)
 		}
-		toolDefs = append(filtered, hostedSearch)
+		toolDefs = append(filtered, hostedTools...)
 	}
 	toolNames := make([]string, 0, len(toolDefs))
+	canonicalNames := make([]string, 0, len(toolDefs))
 	for _, t := range toolDefs {
 		if t.Kind == "hosted" {
 			continue
 		}
 		toolNames = append(toolNames, t.Name)
+		if canonical, ok := aliasToCanonical[t.Name]; ok {
+			canonicalNames = append(canonicalNames, canonical)
+		} else {
+			canonicalNames = append(canonicalNames, t.Name)
+		}
 	}
-	toolSnippets := a.registry.ToolSnippets(toolNames)
-	toolGuidelines := a.registry.ToolGuidelines(toolNames)
+	rawSnippets := a.registry.ToolSnippets(canonicalNames)
+	toolSnippets := make(map[string]string, len(toolNames))
+	for i, wireName := range toolNames {
+		if snippet := rawSnippets[canonicalNames[i]]; snippet != "" {
+			toolSnippets[wireName] = snippet
+		}
+	}
+	toolGuidelines := a.registry.ToolGuidelines(canonicalNames)
 	a.frozenSystemPrompt = BuildSystemPromptWithOptions(
 		a.config.Mode,
 		toolNames,
@@ -627,10 +676,24 @@ func (a *Agent) buildFrozenPrompt() {
 			Authored:           a.config.Settings != nil && a.config.Settings.Authored,
 			ExpertIdentity:     a.config.ExpertIdentity,
 			ExpertRoster:       a.config.ExpertRoster,
+			ToolAliases:        canonicalToAlias,
 		},
 	)
 	a.frozenToolDefs = toolDefs
-	a.frozenToolNames = toolNames
+	a.frozenToolNames = canonicalNames
+	a.toolAliases = aliasToCanonical
+}
+
+func (a *Agent) canonicalToolName(name string) string {
+	if a == nil {
+		return name
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if canonical, ok := a.toolAliases[name]; ok {
+		return canonical
+	}
+	return name
 }
 
 // isToolRegisteredForRun is the execution-side half of tool registration.
@@ -645,6 +708,9 @@ func (a *Agent) isToolRegisteredForRun(name string) bool {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if canonical, ok := a.toolAliases[name]; ok {
+		name = canonical
+	}
 	for _, registered := range a.frozenToolNames {
 		if registered == name {
 			return true
@@ -682,33 +748,49 @@ func imageGenerationToolDefinition(settings *config.Settings, providerName strin
 	}, true
 }
 
-func nativeWebSearchToolDefinition(settings *config.Settings, p provider.Provider) (provider.ToolDefinition, bool) {
+func nativeWebToolDefinitions(settings *config.Settings, p provider.Provider) ([]provider.ToolDefinition, bool) {
 	if p == nil {
-		return provider.ToolDefinition{}, false
+		return nil, false
 	}
 	switch p.API() {
 	case "responses", "openai-responses":
-		return provider.ToolDefinition{
+		if capability, ok := p.(provider.NativeHostedWebSearchProvider); ok && !capability.SupportsNativeHostedWebSearch() {
+			return nil, false
+		}
+		if capability, ok := p.(provider.NativeDeepSeekWebToolsProvider); ok && capability.SupportsDeepSeekNativeWebTools() {
+			return []provider.ToolDefinition{
+				{Name: provider.HostedToolDeepSeekWebSearch, Kind: "hosted", Provider: p.Name(), ProviderType: p.API()},
+				{Name: provider.HostedToolDeepSeekReadURL, Kind: "hosted", Provider: p.Name(), ProviderType: p.API()},
+			}, true
+		}
+		return []provider.ToolDefinition{{
 			Name:         provider.HostedToolOpenAIResponsesWebSearch,
 			Kind:         "hosted",
 			Provider:     p.Name(),
 			ProviderType: p.API(),
-		}, true
+		}}, true
 	case "messages", "anthropic-messages":
-		// Anthropic exposes provider-native web search, but only opt in when
-		// local web search is enabled; otherwise the provider would bill a
-		// hosted tool the user never asked for.
-		if settings == nil || !settings.IsWebSearchEnabled() {
-			return provider.ToolDefinition{}, false
+		if capability, ok := p.(provider.NativeDeepSeekWebToolsProvider); ok && capability.SupportsDeepSeekNativeWebTools() {
+			// DeepSeek's official Anthropic channel exposes hosted search by
+			// default; the local web-search toggle controls local search tools,
+			// not this provider-native capability.
+			return []provider.ToolDefinition{
+				{Name: provider.HostedToolDeepSeekWebSearch, Kind: "hosted", Provider: p.Name(), ProviderType: "anthropic-messages"},
+				{Name: provider.HostedToolDeepSeekReadURL, Kind: "hosted", Provider: p.Name(), ProviderType: "anthropic-messages"},
+			}, true
 		}
-		return provider.ToolDefinition{
+		// Other Anthropic-compatible endpoints opt in through local web search.
+		if settings == nil || !settings.IsWebSearchEnabled() {
+			return nil, false
+		}
+		return []provider.ToolDefinition{{
 			Name:         provider.HostedToolWebSearch,
 			Kind:         "hosted",
 			Provider:     p.Name(),
 			ProviderType: "anthropic-messages",
-		}, true
+		}}, true
 	default:
-		return provider.ToolDefinition{}, false
+		return nil, false
 	}
 }
 
@@ -828,7 +910,13 @@ func (a *Agent) FrozenSurface() (string, []string) {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.frozenSystemPrompt, append([]string(nil), a.frozenToolNames...)
+	advertised := make([]string, 0, len(a.frozenToolDefs))
+	for _, def := range a.frozenToolDefs {
+		if def.Kind != "hosted" {
+			advertised = append(advertised, def.Name)
+		}
+	}
+	return a.frozenSystemPrompt, advertised
 }
 
 func configureRegistryImageHint(cfg Config, registry *tools.Registry) {
@@ -1741,6 +1829,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 				}
 			case provider.StreamToolCall:
 				if event.ToolCall != nil {
+					event.ToolCall.Name = a.canonicalToolName(event.ToolCall.Name)
 					if event.ToolCall.ID == "" {
 						event.ToolCall.ID = provider.NextToolCallFallbackID("agent_toolcall")
 					}
@@ -2705,6 +2794,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	// batch, otherwise a call that fails before reporting its start would park
 	// the rest of the batch.
 	defer launch.Release()
+	tc.Name = a.canonicalToolName(tc.Name)
 	toolResult := func(content string, contents []provider.ContentBlock, isError bool) provider.Message {
 		message := provider.NewToolResultMessageWithContents(tc.ID, tc.Name, content, contents, isError)
 		message.ToolKind = tc.Kind

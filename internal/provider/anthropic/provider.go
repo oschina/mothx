@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,8 +28,20 @@ type Provider struct {
 	thinkingFormat      string // "", "anthropic", "deepseek", "xiaomi"
 	cacheControlEnabled *bool  // nil=off (must be explicitly enabled), true=on, false=off
 
+	// Request defaults configured on the provider preset.
+	stopSequences []string
+	userID        string
+	safetyCheck   string
+
 	// Retry configuration
 	retryConfig *provider.RetryConfig
+}
+
+// SetRequestDefaults implements provider.RequestDefaultsProvider.
+func (p *Provider) SetRequestDefaults(defaults provider.RequestDefaults) {
+	p.stopSequences = append([]string(nil), defaults.StopSequences...)
+	p.userID = strings.TrimSpace(defaults.UserID)
+	p.safetyCheck = strings.TrimSpace(defaults.SafetyCheck)
 }
 
 // DefaultModels returns the default Anthropic model list.
@@ -146,18 +159,29 @@ func (p *Provider) IsCacheControlEnabled() bool {
 }
 
 type anthropicRequest struct {
-	Model        string                 `json:"model"`
-	Messages     []anthropicMessage     `json:"messages"`
-	System       interface{}            `json:"system,omitempty"` // string or []anthropicContentBlock for cache_control
-	Tools        []anthropicTool        `json:"tools,omitempty"`
-	ToolChoice   *anthropicToolChoice   `json:"tool_choice,omitempty"`
-	MaxTokens    *int                   `json:"max_tokens,omitempty"`
-	Temperature  *float64               `json:"temperature,omitempty"`
-	TopP         *float64               `json:"top_p,omitempty"`
-	Stream       bool                   `json:"stream"`
-	Thinking     *anthropicThinking     `json:"thinking,omitempty"`
-	OutputConfig *anthropicOutputConfig `json:"output_config,omitempty"`
-	Title        *anthropicTitle        `json:"title,omitempty"`
+	Model         string                 `json:"model"`
+	Messages      []anthropicMessage     `json:"messages"`
+	System        interface{}            `json:"system,omitempty"` // string or []anthropicContentBlock for cache_control
+	Tools         []anthropicTool        `json:"tools,omitempty"`
+	ToolChoice    *anthropicToolChoice   `json:"tool_choice,omitempty"`
+	MaxTokens     *int                   `json:"max_tokens,omitempty"`
+	Temperature   *float64               `json:"temperature,omitempty"`
+	TopP          *float64               `json:"top_p,omitempty"`
+	Stream        bool                   `json:"stream"`
+	Thinking      *anthropicThinking     `json:"thinking,omitempty"`
+	OutputConfig  *anthropicOutputConfig `json:"output_config,omitempty"`
+	Title         *anthropicTitle        `json:"title,omitempty"`
+	StopSequences []string               `json:"stop_sequences,omitempty"`
+	Metadata      *anthropicMetadata     `json:"metadata,omitempty"`
+	SafetyCheck   *anthropicSafetyCheck  `json:"safety_check,omitempty"`
+}
+
+type anthropicMetadata struct {
+	UserID string `json:"user_id"`
+}
+
+type anthropicSafetyCheck struct {
+	Level string `json:"level"`
 }
 
 // anthropicTitle enables provider-native conversation-title generation for
@@ -171,6 +195,7 @@ type anthropicTitle struct {
 // compatible gateway from silently changing that default.
 type anthropicToolChoice struct {
 	Type                   string `json:"type"`
+	Name                   string `json:"name,omitempty"`
 	DisableParallelToolUse *bool  `json:"disable_parallel_tool_use,omitempty"`
 }
 
@@ -199,9 +224,16 @@ type anthropicContentBlock struct {
 	Text         string                  `json:"text,omitempty"`
 	Thinking     *string                 `json:"thinking,omitempty"`
 	Signature    string                  `json:"signature,omitempty"`
-	Source       *anthropicImage         `json:"source,omitempty"`
+	Source       interface{}             `json:"source,omitempty"`
+	Title        string                  `json:"title,omitempty"`
+	Context      string                  `json:"context,omitempty"`
 	ID           string                  `json:"id,omitempty"`
 	Name         string                  `json:"name,omitempty"`
+	ToolName     string                  `json:"tool_name,omitempty"`
+	Tool         *anthropicContentBlock  `json:"tool,omitempty"`
+	Caller       json.RawMessage         `json:"caller,omitempty"`
+	Kind         string                  `json:"kind,omitempty"`
+	Raw          json.RawMessage         `json:"-"`
 	Input        *map[string]interface{} `json:"input,omitempty"`
 	ToolUseID    string                  `json:"tool_use_id,omitempty"`
 	Content      interface{}             `json:"content,omitempty"`
@@ -215,11 +247,58 @@ type anthropicImage struct {
 	Data      string `json:"data"`
 }
 
+// MarshalJSON preserves a provider-native replay block byte-for-byte when Raw
+// is set; typed fields are used for blocks MothX constructs itself.
+func (b anthropicContentBlock) MarshalJSON() ([]byte, error) {
+	if len(b.Raw) > 0 {
+		return append([]byte(nil), b.Raw...), nil
+	}
+	type alias anthropicContentBlock
+	return json.Marshal(alias(b))
+}
+
+// withAnthropicCacheControl attaches a cache breakpoint even to a preserved
+// provider-native replay block, whose MarshalJSON would otherwise ignore typed
+// fields assigned after the raw bytes were captured.
+func withAnthropicCacheControl(block anthropicContentBlock, control *anthropicCacheControl) anthropicContentBlock {
+	if control == nil {
+		return block
+	}
+	if len(block.Raw) == 0 {
+		block.CacheControl = control
+		return block
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(block.Raw, &fields); err != nil {
+		return block
+	}
+	encodedControl, err := json.Marshal(control)
+	if err != nil {
+		return block
+	}
+	fields["cache_control"] = encodedControl
+	merged, err := json.Marshal(fields)
+	if err != nil {
+		return block
+	}
+	block.Raw = merged
+	return block
+}
+
+type anthropicDocumentSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data,omitempty"`
+	URL       string `json:"url,omitempty"`
+	FileID    string `json:"file_id,omitempty"`
+}
+
 type anthropicTool struct {
-	Type        string          `json:"type,omitempty"`
-	Name        string          `json:"name,omitempty"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	Type         string          `json:"type,omitempty"`
+	Name         string          `json:"name,omitempty"`
+	Description  string          `json:"description,omitempty"`
+	InputSchema  json.RawMessage `json:"input_schema,omitempty"`
+	DeferLoading bool            `json:"defer_loading,omitempty"`
 }
 
 type anthropicResponse struct {
@@ -253,6 +332,18 @@ type contentBlock struct {
 	ID    string          `json:"id,omitempty"`
 	Name  string          `json:"name,omitempty"`
 	Input json.RawMessage `json:"input,omitempty"`
+	Raw   json.RawMessage `json:"-"`
+}
+
+func (b *contentBlock) UnmarshalJSON(data []byte) error {
+	type alias contentBlock
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*b = contentBlock(decoded)
+	b.Raw = append(json.RawMessage(nil), data...)
+	return nil
 }
 
 type anthropicMsg struct {
@@ -263,10 +354,19 @@ type anthropicMsg struct {
 }
 
 type anthropicUsage struct {
-	InputTokens              int `json:"input_tokens"`
-	OutputTokens             int `json:"output_tokens"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	// Pointer fields distinguish an omitted value from an explicit zero. The
+	// final message_delta usage is authoritative for DeepSeek, while some
+	// Anthropic-compatible gateways only report output tokens there.
+	InputTokens              *int                      `json:"input_tokens"`
+	OutputTokens             *int                      `json:"output_tokens"`
+	CacheCreationInputTokens *int                      `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     *int                      `json:"cache_read_input_tokens"`
+	ServerToolUse            *anthropicServerToolUsage `json:"server_tool_use,omitempty"`
+}
+
+type anthropicServerToolUsage struct {
+	WebSearchRequests int `json:"web_search_requests"`
+	ToolSearch        int `json:"tool_search"`
 }
 
 // Chat implements the streaming chat interface.
@@ -288,6 +388,10 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			}
 		}
 		model := p.GetModel(modelID)
+		requestModelID := p.requestModelID(modelID)
+		if requestModelID != modelID && model == nil {
+			model = p.GetModel(requestModelID)
+		}
 
 		maxTokens := params.MaxTokens
 		if maxTokens <= 0 {
@@ -297,17 +401,48 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			// context window size; fall back to the default.
 			maxTokens = 16384
 		}
+		stopSequenceInput := params.StopSequences
+		if len(stopSequenceInput) == 0 {
+			stopSequenceInput = p.stopSequences
+		}
+		stopSequences, err := normalizeStopSequences(stopSequenceInput)
+		if err != nil {
+			ch <- provider.StreamEvent{Type: provider.StreamError, Error: err}
+			return
+		}
 
 		reqBody := anthropicRequest{
-			Model:       modelID,
-			Messages:    p.convertMessages(params),
-			Tools:       p.convertTools(params.Tools),
-			Temperature: params.Temperature,
-			TopP:        params.TopP,
-			Stream:      true,
+			Model:         requestModelID,
+			Messages:      p.convertMessages(params),
+			Tools:         p.convertTools(params.Tools),
+			Temperature:   params.Temperature,
+			TopP:          params.TopP,
+			Stream:        true,
+			StopSequences: stopSequences,
 		}
-		reqBody.ToolChoice = anthropicToolChoiceFor(model, reqBody.Tools, params.ResponseOptions)
 		reqBody.MaxTokens = &maxTokens
+		userID := strings.TrimSpace(params.UserID)
+		if userID == "" {
+			userID = p.userID
+		}
+		if userID != "" {
+			reqBody.Metadata = &anthropicMetadata{UserID: userID}
+		}
+		safetyCheck := params.SafetyCheck
+		if strings.TrimSpace(safetyCheck) == "" {
+			safetyCheck = p.safetyCheck
+		}
+		if p.isDeepSeekEndpoint() {
+			switch strings.ToLower(strings.TrimSpace(safetyCheck)) {
+			case "high":
+				reqBody.SafetyCheck = &anthropicSafetyCheck{Level: "high"}
+			case "", "low":
+				// Omitted and low both leave the extension disabled.
+			default:
+				ch <- provider.StreamEvent{Type: provider.StreamError, Error: fmt.Errorf("unsupported DeepSeek safety_check level %q (use high or low)", safetyCheck)}
+				return
+			}
+		}
 		if params.TitleEnabled && p.SupportsNativeTitle() {
 			reqBody.Title = &anthropicTitle{Enabled: true}
 		}
@@ -326,10 +461,13 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			}
 		}
 
+		thinkingActive := false
+		thinkingFormat := ""
 		if params.ThinkingLevel != provider.ThinkingOff && model != nil && model.Reasoning {
 			// Determine thinking format: explicit config > URL auto-detect > default
-			format := p.thinkingFormatForModel(model)
-			switch format {
+			thinkingActive = true
+			thinkingFormat = p.thinkingFormatForModel(model)
+			switch thinkingFormat {
 			case "deepseek":
 				reqBody.Thinking = &anthropicThinking{Type: "enabled"}
 				reqBody.OutputConfig = &anthropicOutputConfig{Effort: deepseekReasoningEffort(params.ThinkingLevel)}
@@ -367,9 +505,18 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			}
 		}
 
+		reqBody.ToolChoice = anthropicToolChoiceFor(model, reqBody.Tools, params.ResponseOptions, thinkingActive, p.deepSeekToolChoiceAliases(params.Tools))
+
 		// The Anthropic API rejects temperature/top_p when thinking is enabled,
 		// and some models reject sampling parameters entirely (compat flag).
-		if (reqBody.Thinking != nil && reqBody.Thinking.Type != "disabled") || provider.SamplingParamsDisabled(model) {
+		// DeepSeek is the exception: its flash model documents an effective
+		// top_p in thinking mode, while temperature is fixed to 1.0.
+		if thinkingActive {
+			reqBody.Temperature = nil
+			if thinkingFormat != "deepseek" {
+				reqBody.TopP = nil
+			}
+		} else if provider.SamplingParamsDisabled(model) {
 			reqBody.Temperature = nil
 			reqBody.TopP = nil
 		}
@@ -407,6 +554,11 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			req.Header.Set("anthropic-version", "2023-06-01")
 			req.Header.Set("Accept", "text/event-stream")
 			req.Header.Set("User-Agent", ua.ProviderUserAgent())
+			if bytes.Contains(body, []byte(`"file_id"`)) {
+				// File-referenced documents require the Files API beta header on
+				// DeepSeek. Other /messages fields ignore this header.
+				req.Header.Set("anthropic-beta", "files-api-2025-04-14")
+			}
 			provider.ApplyHeaders(req, p.headers)
 
 			resp, err := p.client.Do(req)
@@ -470,7 +622,7 @@ func modelSupportsToolChoice(model *provider.Model) bool {
 	return *model.Compat.SupportsToolChoice
 }
 
-func anthropicToolChoiceFor(model *provider.Model, tools []anthropicTool, opts *provider.ResponseOptions) *anthropicToolChoice {
+func anthropicToolChoiceFor(model *provider.Model, tools []anthropicTool, opts *provider.ResponseOptions, thinkingActive bool, toolAliases map[string]string) *anthropicToolChoice {
 	if len(tools) == 0 || !modelSupportsParallelToolCalls(model) || !modelSupportsToolChoice(model) {
 		// When compatibility metadata says explicit parallel controls or
 		// tool-choice controls are unsupported, omit the entire tool_choice
@@ -482,7 +634,74 @@ func anthropicToolChoiceFor(model *provider.Model, tools []anthropicTool, opts *
 	if opts != nil && opts.ParallelTools != nil {
 		disableParallel = !*opts.ParallelTools
 	}
-	return &anthropicToolChoice{Type: "auto", DisableParallelToolUse: &disableParallel}
+	choiceType := "auto"
+	choiceName := ""
+	if opts != nil && opts.ToolChoice != nil {
+		switch opts.ToolChoice.Type {
+		case "none":
+			// tool_choice=none is valid with tools and is the documented way to
+			// disable tool use for this turn. It has no parallel flag.
+			return &anthropicToolChoice{Type: "none"}
+		case "auto":
+			choiceType = "auto"
+		case "required", "any":
+			// DeepSeek rejects any/tool while thinking is enabled. Keep the
+			// request valid there instead of turning a capability preference into
+			// a 400; non-thinking requests can force a tool call.
+			choiceType = "any"
+			if thinkingActive {
+				choiceType = "auto"
+			}
+		case "function", "tool":
+			choiceType = "tool"
+			choiceName = opts.ToolChoice.Name
+			if alias := toolAliases[choiceName]; alias != "" {
+				choiceName = alias
+			}
+			available := false
+			for _, tool := range tools {
+				if tool.Type == "" && tool.Name == choiceName {
+					available = true
+					break
+				}
+			}
+			if thinkingActive || choiceName == "" || !available {
+				choiceType = "auto"
+				choiceName = ""
+			}
+		}
+	}
+	return &anthropicToolChoice{Type: choiceType, Name: choiceName, DisableParallelToolUse: &disableParallel}
+}
+
+func isAnthropicReplayBlock(blockType string) bool {
+	switch blockType {
+	case "server_tool_use", "web_search_tool_result", "web_fetch_tool_result", "tool_search_tool_result", "tool_reference", "tool_addition":
+		return true
+	default:
+		return false
+	}
+}
+
+func mergeAnthropicBlockInput(raw, streamed []byte) []byte {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return append([]byte(nil), raw...)
+	}
+	streamed = bytes.TrimSpace(streamed)
+	if len(streamed) == 0 {
+		return append([]byte(nil), raw...)
+	}
+	var input json.RawMessage
+	if err := json.Unmarshal(streamed, &input); err != nil {
+		return append([]byte(nil), raw...)
+	}
+	fields["input"] = input
+	merged, err := json.Marshal(fields)
+	if err != nil {
+		return append([]byte(nil), raw...)
+	}
+	return merged
 }
 
 func mergeToolCallInput(initial, streamed []byte) json.RawMessage {
@@ -569,6 +788,8 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		toolCalls        []provider.ToolCallBlock
 		toolCallBuffers  = make(map[int]*strings.Builder)
 		toolCallInitial  = make(map[int]json.RawMessage)
+		serverBlockRaw   json.RawMessage
+		serverBlockInput strings.Builder
 		stopReason       string
 		title            string
 		usage            *provider.Usage
@@ -578,6 +799,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		messageStopped   bool
 	)
 
+	wireAliases := p.deepSeekWireToolCallAliases(params.Tools)
 	ch <- provider.StreamEvent{Type: provider.StreamStart}
 	defer func() {
 		provider.DebugCompleteResponse(provider.DebugResponse{
@@ -609,20 +831,41 @@ stream:
 			continue
 		}
 
+		// DeepSeek documents a nameless error frame when waiting for generation
+		// times out: data: {"error":{"message":"..."}} with no SSE event name
+		// and no top-level type. Return it as a classifier input so the caller
+		// can retry before any visible output and preserve the real diagnostic.
+		if event.Type == "" {
+			if event.Error != nil {
+				message := anthropicStreamErrorMessage(event.Error)
+				if isAnthropicStreamStartTimeoutMessage(message) {
+					// DeepSeek documents a nameless error frame for the
+					// wait-for-generation-start timeout. Mark it with a typed
+					// sentinel so only that condition enters the retry path.
+					return visibleOutput, fmt.Errorf("%w: %s", provider.ErrStreamStartTimeout, message)
+				}
+				return visibleOutput, fmt.Errorf("%s", message)
+			}
+			continue
+		}
+
 		switch event.Type {
 		case "message_stop":
 			messageStopped = true
 			break stream
 		case "message_start":
 			if event.Message != nil && event.Message.Usage != nil {
-				usage = &provider.Usage{
-					Input: event.Message.Usage.InputTokens, Output: event.Message.Usage.OutputTokens,
-					CacheRead: event.Message.Usage.CacheReadInputTokens, CacheWrite: event.Message.Usage.CacheCreationInputTokens,
-				}
+				usage = applyAnthropicUsage(usage, event.Message.Usage, p.isDeepSeekEndpoint())
 			}
 		case "content_block_start":
 			if event.ContentBlock != nil {
 				currentBlockType = event.ContentBlock.Type
+				serverBlockRaw = nil
+				serverBlockInput.Reset()
+				if isAnthropicReplayBlock(currentBlockType) {
+					visibleOutput = true
+					serverBlockRaw = append(json.RawMessage(nil), event.ContentBlock.Raw...)
+				}
 				if currentBlockType == "redacted_thinking" {
 					visibleOutput = true
 					ch <- provider.StreamEvent{Type: provider.StreamReplayBlock, ReplayBlock: &provider.ContentBlock{Type: currentBlockType, Data: event.ContentBlock.Data}}
@@ -660,6 +903,8 @@ stream:
 					if buf, ok := toolCallBuffers[toolCallIndex]; ok {
 						buf.WriteString(event.Delta.PartialJSON)
 					}
+				} else if isAnthropicReplayBlock(currentBlockType) {
+					serverBlockInput.WriteString(event.Delta.PartialJSON)
 				}
 			}
 		case "content_block_stop":
@@ -672,10 +917,23 @@ stream:
 			if currentBlockType == "tool_use" && toolCallIndex >= 0 && toolCallIndex < len(toolCalls) {
 				if buf, ok := toolCallBuffers[toolCallIndex]; ok {
 					toolCalls[toolCallIndex].Arguments = mergeToolCallInput(toolCallInitial[toolCallIndex], []byte(buf.String()))
+					if canonical, ok := wireAliases[toolCalls[toolCallIndex].Name]; ok {
+						toolCalls[toolCallIndex].Name = canonical
+					}
 					visibleOutput = true
 					ch <- provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &toolCalls[toolCallIndex]}
 				}
 			}
+			if isAnthropicReplayBlock(currentBlockType) && len(serverBlockRaw) > 0 {
+				raw := append([]byte(nil), serverBlockRaw...)
+				if serverBlockInput.Len() > 0 {
+					raw = mergeAnthropicBlockInput(raw, []byte(serverBlockInput.String()))
+				}
+				visibleOutput = true
+				ch <- provider.StreamEvent{Type: provider.StreamReplayBlock, ReplayBlock: &provider.ContentBlock{Type: currentBlockType, Raw: raw}}
+			}
+			serverBlockRaw = nil
+			serverBlockInput.Reset()
 			toolCallIndex = -1
 			blockThinking.Reset()
 		case "message_delta":
@@ -686,36 +944,17 @@ stream:
 				title = event.Delta.Title
 			}
 			if event.Usage != nil {
-				if usage == nil {
-					usage = &provider.Usage{}
-				}
-				// Some proxies send all usage data in message_delta instead of message_start.
-				// Only update values if they haven't been set yet (to avoid overwriting with partial values).
-				if event.Usage.OutputTokens > 0 {
-					usage.Output = event.Usage.OutputTokens
-				}
-				if event.Usage.InputTokens > 0 && usage.Input == 0 {
-					usage.Input = event.Usage.InputTokens
-				}
-				if event.Usage.CacheReadInputTokens > 0 && usage.CacheRead == 0 {
-					usage.CacheRead = event.Usage.CacheReadInputTokens
-				}
-				if event.Usage.CacheCreationInputTokens > 0 && usage.CacheWrite == 0 {
-					usage.CacheWrite = event.Usage.CacheCreationInputTokens
-				}
+				// DeepSeek requires the final message_delta usage to be used as-is.
+				// Other Anthropic-compatible gateways may serialize zero-valued
+				// placeholders for fields they report only in message_start, so
+				// keep the first non-zero value for those endpoints.
+				usage = applyAnthropicUsage(usage, event.Usage, p.isDeepSeekEndpoint())
 			}
 		case "error":
-			errMsg := "stream error"
-			if event.Error != nil {
-				errMsg = event.Error.Message
-				if event.Error.Type != "" {
-					errMsg = event.Error.Type + ": " + errMsg
-				}
-			}
 			// Return the error instead of emitting a terminal StreamError so the
 			// caller's retry loop can classify it (e.g. overloaded_error) and
 			// retry while no visible output has been produced yet.
-			return visibleOutput, fmt.Errorf("%s", errMsg)
+			return visibleOutput, fmt.Errorf("%s", anthropicStreamErrorMessage(event.Error))
 		}
 	}
 
@@ -733,6 +972,66 @@ stream:
 	}
 	ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: stopReason, Title: title}
 	return visibleOutput, nil
+}
+
+func anthropicStreamErrorMessage(streamErr *anthropicStreamError) string {
+	if streamErr == nil || streamErr.Message == "" {
+		return "stream error"
+	}
+	if streamErr.Type != "" {
+		return streamErr.Type + ": " + streamErr.Message
+	}
+	return streamErr.Message
+}
+
+func isAnthropicStreamStartTimeoutMessage(message string) bool {
+	lower := strings.ToLower(message)
+	return strings.Contains(lower, "timeout") ||
+		strings.Contains(lower, "timed out") ||
+		strings.Contains(message, "超时")
+}
+
+func applyAnthropicUsage(dst *provider.Usage, src *anthropicUsage, finalWins bool) *provider.Usage {
+	if dst == nil {
+		dst = &provider.Usage{}
+	}
+	if finalWins {
+		if src.InputTokens != nil {
+			dst.Input = *src.InputTokens
+		}
+		if src.OutputTokens != nil {
+			dst.Output = *src.OutputTokens
+		}
+		if src.CacheReadInputTokens != nil {
+			dst.CacheRead = *src.CacheReadInputTokens
+		}
+		if src.CacheCreationInputTokens != nil {
+			dst.CacheWrite = *src.CacheCreationInputTokens
+		}
+	} else {
+		// Preserve the historical merge for non-DeepSeek Anthropic gateways:
+		// message_start carries input/cache counts, message_delta adds output.
+		// Explicit zero placeholders must not erase real message_start values.
+		if src.InputTokens != nil && *src.InputTokens > 0 && dst.Input == 0 {
+			dst.Input = *src.InputTokens
+		}
+		if src.OutputTokens != nil && *src.OutputTokens > 0 {
+			dst.Output = *src.OutputTokens
+		}
+		if src.CacheReadInputTokens != nil && *src.CacheReadInputTokens > 0 && dst.CacheRead == 0 {
+			dst.CacheRead = *src.CacheReadInputTokens
+		}
+		if src.CacheCreationInputTokens != nil && *src.CacheCreationInputTokens > 0 && dst.CacheWrite == 0 {
+			dst.CacheWrite = *src.CacheCreationInputTokens
+		}
+	}
+	if src.ServerToolUse != nil {
+		dst.ServerToolUse = &provider.ServerToolUsage{
+			WebSearchRequests: src.ServerToolUse.WebSearchRequests,
+			ToolSearch:        src.ServerToolUse.ToolSearch,
+		}
+	}
+	return dst
 }
 
 func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessage {
@@ -758,7 +1057,17 @@ func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessag
 					block = anthropicContentBlock{Type: "text", Text: c.Text}
 				case "image":
 					if c.Image != nil {
-						block = anthropicContentBlock{Type: "image", Source: &anthropicImage{Type: "base64", MediaType: c.Image.MimeType, Data: c.Image.Data}}
+						if msg.Role == "assistant" && p.isDeepSeekEndpoint() {
+							// DeepSeek rejects assistant images with 400. Preserve the
+							// reference without turning the whole replay into a failed request.
+							block = anthropicContentBlock{Type: "text", Text: "[Unsupported Image]"}
+						} else {
+							block = anthropicContentBlock{Type: "image", Source: &anthropicImage{Type: "base64", MediaType: c.Image.MimeType, Data: c.Image.Data}}
+						}
+					}
+				case "file":
+					if c.File != nil {
+						block = p.convertDocumentBlock(c.File)
 					}
 				case "audio", "video":
 					// Anthropic messages have no audio/video wire shape. Replace the
@@ -769,6 +1078,18 @@ func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessag
 					block = anthropicContentBlock{Type: "thinking", Thinking: &c.Thinking, Signature: c.Signature}
 				case "redacted_thinking":
 					block = anthropicContentBlock{Type: c.Type, Data: c.Data}
+				case "tool_reference", "toolReference":
+					if len(c.Raw) > 0 {
+						block = anthropicContentBlock{Raw: append(json.RawMessage(nil), c.Raw...)}
+					} else if c.ToolName != "" {
+						block = anthropicContentBlock{Type: "tool_reference", ToolName: c.ToolName}
+					}
+				case "tool_addition", "toolAddition":
+					if len(c.Raw) > 0 {
+						block = anthropicContentBlock{Raw: append(json.RawMessage(nil), c.Raw...)}
+					} else if c.ToolName != "" {
+						block = anthropicContentBlock{Type: "tool_addition", Tool: &anthropicContentBlock{Type: "tool_reference", ToolName: c.ToolName}}
+					}
 				case "toolCall":
 					if c.ToolCall != nil {
 						input := make(map[string]interface{})
@@ -778,12 +1099,20 @@ func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessag
 								input = make(map[string]interface{})
 							}
 						}
-						block = anthropicContentBlock{Type: "tool_use", ID: c.ToolCall.ID, Name: c.ToolCall.Name, Input: &input}
+						name := p.deepSeekHistoryToolName(params.Tools, c.ToolCall.Name)
+						block = anthropicContentBlock{Type: "tool_use", ID: c.ToolCall.ID, Name: name, Input: &input}
 					}
+				default:
+					if len(c.Raw) > 0 {
+						block = anthropicContentBlock{Raw: append(json.RawMessage(nil), c.Raw...)}
+					}
+				}
+				if block.Type == "" && len(block.Raw) == 0 {
+					continue
 				}
 				// Pass through cache_control from provider content blocks (only if enabled)
 				if c.CacheControl != nil && cacheEnabled {
-					block.CacheControl = &anthropicCacheControl{Type: c.CacheControl.Type}
+					block = withAnthropicCacheControl(block, &anthropicCacheControl{Type: c.CacheControl.Type})
 				}
 				blocks = append(blocks, block)
 			}
@@ -798,6 +1127,159 @@ func (p *Provider) convertMessages(params provider.ChatParams) []anthropicMessag
 		messages = append(messages, am)
 	}
 	return messages
+}
+
+func (p *Provider) isDeepSeekEndpoint() bool {
+	return provider.IsDeepSeekBaseURL(p.baseURL)
+}
+
+// SupportsDeepSeekNativeWebTools implements provider.NativeDeepSeekWebToolsProvider.
+func (p *Provider) SupportsDeepSeekNativeWebTools() bool {
+	return p.isDeepSeekEndpoint()
+}
+
+// HostedToolAliases implements provider.HostedToolAliasProvider. DeepSeek
+// reserves action names such as find; renaming the local tool keeps the
+// capability available while avoiding the reserved client declaration.
+func (p *Provider) HostedToolAliases(tools []provider.ToolDefinition) map[string]string {
+	if !p.isDeepSeekEndpoint() || !p.deepSeekHostedWebToolsDeclared(tools) {
+		return nil
+	}
+	return provider.DeepSeekReservedClientToolAliases(tools, true)
+}
+
+func (p *Provider) deepSeekHostedWebToolsDeclared(tools []provider.ToolDefinition) bool {
+	if !p.isDeepSeekEndpoint() {
+		return false
+	}
+	for _, tool := range tools {
+		if tool.Kind != "hosted" {
+			continue
+		}
+		switch tool.Name {
+		case provider.HostedToolWebSearch, provider.HostedToolDeepSeekWebSearch, provider.HostedToolDeepSeekReadURL:
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Provider) deepSeekToolChoiceAliases(tools []provider.ToolDefinition) map[string]string {
+	if !p.deepSeekHostedWebToolsDeclared(tools) {
+		return nil
+	}
+	aliases := provider.DeepSeekReservedClientToolAliases(tools, true)
+	if aliases == nil {
+		aliases = make(map[string]string)
+	}
+	names := make(map[string]bool)
+	for _, tool := range tools {
+		if tool.Kind != "hosted" {
+			names[strings.TrimSpace(tool.Name)] = true
+		}
+	}
+	for _, reserved := range provider.DeepSeekReservedHostedToolNames() {
+		alias, ok := provider.DeepSeekReservedToolAlias(reserved)
+		if ok && names[alias] && !names[reserved] {
+			if _, exists := aliases[reserved]; !exists {
+				aliases[reserved] = alias
+			}
+		}
+	}
+	if len(aliases) == 0 {
+		return nil
+	}
+	return aliases
+}
+
+func (p *Provider) deepSeekHistoryToolName(tools []provider.ToolDefinition, name string) string {
+	if !p.deepSeekHostedWebToolsDeclared(tools) {
+		return name
+	}
+	if alias, ok := provider.DeepSeekReservedToolAlias(name); ok {
+		return alias
+	}
+	return name
+}
+
+func (p *Provider) deepSeekWireToolCallAliases(tools []provider.ToolDefinition) map[string]string {
+	aliases := provider.DeepSeekReservedClientToolAliases(tools, p.deepSeekHostedWebToolsDeclared(tools))
+	if len(aliases) == 0 {
+		return nil
+	}
+	inverse := make(map[string]string, len(aliases))
+	for canonical, wire := range aliases {
+		inverse[wire] = canonical
+	}
+	return inverse
+}
+
+// HostedToolReservedNames implements provider.HostedToolReservedNamesProvider.
+// DeepSeek rejects client functions whose names collide with the hosted web
+// tools' action names, so callers must omit them from the prompt as well as
+// from the request tool list.
+func (p *Provider) HostedToolReservedNames(tools []provider.ToolDefinition) []string {
+	if !p.isDeepSeekEndpoint() {
+		return nil
+	}
+	for _, tool := range tools {
+		if tool.Kind != "hosted" {
+			continue
+		}
+		switch tool.Name {
+		case provider.HostedToolWebSearch, provider.HostedToolDeepSeekWebSearch, provider.HostedToolDeepSeekReadURL:
+			return provider.DeepSeekReservedHostedToolNames()
+		}
+	}
+	return nil
+}
+
+// requestModelID maps retired DeepSeek Anthropic model ids to the canonical ids
+// documented by the official compatibility guide. The endpoint rejects unknown
+// non-Claude model names with HTTP 400, so keeping a named migration avoids
+// breaking sessions created before the catalog was aligned.
+func (p *Provider) requestModelID(modelID string) string {
+	if !p.isDeepSeekEndpoint() {
+		return modelID
+	}
+	return provider.NormalizeDeepSeekModelID(modelID)
+}
+
+func (p *Provider) convertDocumentBlock(file *provider.FileContent) anthropicContentBlock {
+	if file == nil {
+		return anthropicContentBlock{}
+	}
+	block := anthropicContentBlock{Type: "document", Title: file.Title, Context: file.Description}
+	if file.ID != "" {
+		block.Source = &anthropicDocumentSource{Type: "file", FileID: file.ID}
+		return block
+	}
+	mimeType := strings.TrimSpace(file.MimeType)
+	if mimeType == "" {
+		mimeType = "application/pdf"
+	}
+	if file.Data != "" {
+		if p.isDeepSeekEndpoint() {
+			// DeepSeek documents only file and text document sources. Text can be
+			// supplied inline as decoded plain text; other inline media needs the
+			// Files API and a stable file id.
+			if strings.HasPrefix(strings.ToLower(mimeType), "text/") {
+				if decoded, err := base64.StdEncoding.DecodeString(file.Data); err == nil {
+					block.Source = &anthropicDocumentSource{Type: "text", MediaType: mimeType, Data: string(decoded)}
+					return block
+				}
+			}
+			return anthropicContentBlock{Type: "text", Text: fmt.Sprintf("[document unavailable: DeepSeek requires a Files API file_id for %s attachments]", mimeType)}
+		}
+		block.Source = &anthropicDocumentSource{Type: "base64", MediaType: mimeType, Data: file.Data}
+		return block
+	}
+	if file.URL != "" && !p.isDeepSeekEndpoint() {
+		block.Source = &anthropicDocumentSource{Type: "url", URL: file.URL}
+		return block
+	}
+	// Never emit a zero-type content block for an unrepresentable file.
+	return anthropicContentBlock{Type: "text", Text: fmt.Sprintf("[document unavailable: no inline data or Files API reference for %s]", mimeType)}
 }
 
 func (p *Provider) convertToolResultRun(messages []provider.Message, start int, cacheEnabled bool) ([]anthropicContentBlock, int) {
@@ -815,7 +1297,10 @@ func (p *Provider) convertToolResultRun(messages []provider.Message, start int, 
 
 func (p *Provider) convertToolResultMessage(msg provider.Message, cacheEnabled bool) (anthropicContentBlock, []anthropicContentBlock) {
 	textContent := msg.Content
+	var contentBlocks []anthropicContentBlock
 	var imageBlocks []anthropicContentBlock
+	var fileBlocks []anthropicContentBlock
+	deepSeek := p.isDeepSeekEndpoint()
 	var hasCacheControl bool
 
 	if len(msg.Contents) > 0 {
@@ -831,7 +1316,25 @@ func (p *Provider) convertToolResultMessage(msg provider.Message, cacheEnabled b
 				}
 			case "image":
 				if c.Image != nil {
-					imageBlocks = append(imageBlocks, anthropicContentBlock{Type: "image", Source: &anthropicImage{Type: "base64", MediaType: c.Image.MimeType, Data: c.Image.Data}})
+					block := anthropicContentBlock{Type: "image", Source: &anthropicImage{Type: "base64", MediaType: c.Image.MimeType, Data: c.Image.Data}}
+					if deepSeek {
+						// DeepSeek expects media attached to the tool result itself.
+						contentBlocks = append(contentBlocks, block)
+					} else {
+						// Other Anthropic-compatible endpoints keep the historical
+						// shape: tool_result blocks first, media blocks after them.
+						imageBlocks = append(imageBlocks, block)
+					}
+				}
+			case "tool_reference", "toolReference":
+				if c.ToolName != "" {
+					contentBlocks = append(contentBlocks, anthropicContentBlock{Type: "tool_reference", ToolName: c.ToolName})
+				}
+			case "file":
+				if c.File != nil {
+					if block := p.convertDocumentBlock(c.File); block.Type != "" {
+						fileBlocks = append(fileBlocks, block)
+					}
 				}
 			}
 		}
@@ -840,31 +1343,113 @@ func (p *Provider) convertToolResultMessage(msg provider.Message, cacheEnabled b
 		}
 	}
 
-	if strings.TrimSpace(textContent) == "" {
+	if strings.TrimSpace(textContent) == "" && len(contentBlocks) == 0 {
 		textContent = "Tool completed with no output."
 	}
 
-	resultBlock := anthropicContentBlock{Type: "tool_result", ToolUseID: msg.ToolCallID, Content: textContent, IsError: msg.IsError}
+	var content interface{} = textContent
+	if len(contentBlocks) > 0 {
+		blocks := make([]anthropicContentBlock, 0, len(contentBlocks)+1)
+		if textContent != "" {
+			blocks = append(blocks, anthropicContentBlock{Type: "text", Text: textContent})
+		}
+		blocks = append(blocks, contentBlocks...)
+		content = blocks
+	}
+
+	resultBlock := anthropicContentBlock{Type: "tool_result", ToolUseID: msg.ToolCallID, Content: content, IsError: msg.IsError}
 	if hasCacheControl && cacheEnabled {
 		resultBlock.CacheControl = &anthropicCacheControl{Type: "ephemeral"}
 	}
-	return resultBlock, imageBlocks
+	extraBlocks := fileBlocks
+	if !deepSeek {
+		extraBlocks = append(imageBlocks, fileBlocks...)
+	}
+	return resultBlock, extraBlocks
 }
 
 func (p *Provider) convertTools(tools []provider.ToolDefinition) []anthropicTool {
-	var result []anthropicTool
+	var serverTools, clientTools []anthropicTool
+	allDeferred := true
+	deepSeek := p.isDeepSeekEndpoint()
+	seenServerTypes := make(map[string]bool)
 	for _, t := range tools {
 		if t.Kind == "hosted" {
+			if deepSeek {
+				switch t.Name {
+				case provider.HostedToolWebSearch, provider.HostedToolDeepSeekWebSearch:
+					if !seenServerTypes[provider.HostedToolDeepSeekWebSearch] {
+						seenServerTypes[provider.HostedToolDeepSeekWebSearch] = true
+						serverTools = append(serverTools, anthropicTool{Type: provider.HostedToolDeepSeekWebSearch, Name: provider.HostedToolDeepSeekWebSearch})
+					}
+				case provider.HostedToolDeepSeekReadURL:
+					if !seenServerTypes[provider.HostedToolDeepSeekReadURL] {
+						seenServerTypes[provider.HostedToolDeepSeekReadURL] = true
+						serverTools = append(serverTools, anthropicTool{Type: provider.HostedToolDeepSeekReadURL, Name: provider.HostedToolDeepSeekReadURL})
+					}
+				}
+				// DeepSeek forbids mixing its hosted web tools with any other
+				// server tool in the same request.
+				continue
+			}
+			if t.Name == provider.HostedToolDeepSeekWebSearch || t.Name == provider.HostedToolDeepSeekReadURL {
+				continue
+			}
 			toolType := provider.HostedWebSearchToolType(t.ProviderType, t.Name)
 			if toolType == "" {
 				continue
 			}
-			result = append(result, anthropicTool{Type: toolType, Name: t.Name})
+			serverTools = append(serverTools, anthropicTool{Type: toolType, Name: t.Name})
 			continue
 		}
-		result = append(result, anthropicTool{Name: t.Name, Description: t.Description, InputSchema: t.Parameters})
+		if !t.DeferLoading {
+			allDeferred = false
+		}
+		clientTools = append(clientTools, anthropicTool{Name: t.Name, Description: t.Description, InputSchema: t.Parameters, DeferLoading: t.DeferLoading})
 	}
-	return result
+	if deepSeek && len(serverTools) > 0 {
+		// The hosted web tools reserve action names such as "find". Rename the
+		// local tool to a safe wire name when possible; only drop declarations
+		// whose alias would collide with another tool.
+		aliases := provider.DeepSeekReservedClientToolAliases(tools, true)
+		filtered := make([]anthropicTool, 0, len(clientTools))
+		for _, tool := range clientTools {
+			if alias := aliases[tool.Name]; alias != "" {
+				tool.Name = alias
+			} else if provider.IsDeepSeekReservedHostedToolName(tool.Name) {
+				continue
+			}
+			filtered = append(filtered, tool)
+		}
+		clientTools = filtered
+		// DeepSeek does not allow deferred tools together with its hosted web tools.
+		for i := range clientTools {
+			clientTools[i].DeferLoading = false
+		}
+	}
+	// At least one tool must be immediately visible. A hosted server tool is
+	// already loaded; otherwise load the first client tool when all deferred.
+	if len(serverTools) == 0 && len(clientTools) > 0 && allDeferred {
+		clientTools[0].DeferLoading = false
+	}
+	return append(serverTools, clientTools...)
+}
+
+func normalizeStopSequences(values []string) ([]string, error) {
+	var result []string
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if len([]byte(value)) > 512 {
+			return nil, fmt.Errorf("stop sequence exceeds the 512-byte API limit")
+		}
+		result = append(result, value)
+	}
+	if len(result) > 16 {
+		return nil, fmt.Errorf("too many stop sequences: %d (maximum 16)", len(result))
+	}
+	return result, nil
 }
 
 // deepseekReasoningEffort maps a thinking level onto the DeepSeek effort scale.

@@ -305,7 +305,7 @@ mothx speedtest [flags]
 
 ```bash
 mothx speedtest
-mothx speedtest -p deepseek-openai -m deepseek-v4-flash
+mothx speedtest -p deepseek-openai -m deepseek-flash
 mothx speedtest --concurrency 4 --runs 2
 ```
 
@@ -380,10 +380,10 @@ Sample output:
 
   Providers & Models
     ✅ Default provider — deepseek-openai
-    ✅ Default model — deepseek-v4-flash
-    ✅ Provider: deepseek-openai — api=openai-chat, base=https://api.deepseek.com, key=sk-a****xyz
-    ✅   └─ deepseek-v4-flash — ctx=1M, max=384K ★ default
-    ✅ Provider init — deepseek-openai/deepseek-v4-flash created successfully
+    ✅ Default model — deepseek-flash
+    ✅ Provider: deepseek-openai — api=openai-responses, base=https://api.deepseek.com, key=sk-a****xyz
+    ✅   └─ deepseek-flash — ctx=1M, max=384K ★ default
+    ✅ Provider init — deepseek-openai/deepseek-flash created successfully
 
   Result: All 15 checks passed
 ```
@@ -422,10 +422,10 @@ mothx -P --json "Summarize this repo" | jq -s '.'
 
 ```bash
 # Use DeepSeek (OpenAI API)
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # Use DeepSeek (Anthropic API)
-mothx -p deepseek-anthropic -m deepseek-v4-flash
+mothx -p deepseek-anthropic -m deepseek-flash
 
 # Use custom provider
 mothx --provider my-custom-provider
@@ -532,7 +532,7 @@ mothx -p "Explain this file: main.go"
 mothx acp
 
 # ACP with specific model
-mothx acp --provider deepseek-openai --model deepseek-v4-flash
+mothx acp --provider deepseek-openai --model deepseek-flash
 
 # ACP with sandbox
 mothx acp --sandbox --mode agent

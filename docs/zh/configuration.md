@@ -39,8 +39,10 @@ MothX 使用两个配置文件:
       "cacheControl": false,
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -58,11 +60,13 @@ MothX 使用两个配置文件:
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -79,7 +83,7 @@ MothX 使用两个配置文件:
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash",
+  "defaultModel": "deepseek-flash",
   "defaultMode": "yolo",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
@@ -148,7 +152,7 @@ MothX 使用两个配置文件:
 |------|------|--------|------|
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
-| `defaultModel` | string | `"deepseek-v4-flash"` | 默认使用的模型 ID |
+| `defaultModel` | string | `"deepseek-flash"` | 默认使用的模型 ID |
 | `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。旧版本遗留的 `router` 值会被当作 `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
@@ -234,6 +238,9 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
 | `headers` | object | — | `{}` | 可选自定义 HTTP 请求头，会附加到每次 provider 请求；值支持与 `apiKey` 相同的 `${ENV}` 和 `!cmd` 解析 |
 | `thinkingFormat` | string | — | 自动检测 | 思考参数格式 (见下文) |
 | `cacheControl` | bool | — | `false` | 启用 Anthropic 提示缓存；使用 Claude 模型时设为 `true` |
+| `stopSequences` | array | — | `[]` | 可选的停止序列（Anthropic Messages 最多 16 条，单条 512 字节） |
+| `userId` | string | — | `""` | 可选元数据用户标识，作为 Anthropic `metadata.user_id` 发送 |
+| `safetyCheck` | string | — | `""` | 可选内容安全审核级别；DeepSeek 支持 `"high"`（`""` 或 `"low"` 表示关闭） |
 | `models` | array | — | `[]` | 可用模型列表 |
 
 #### vendor 字段
@@ -255,13 +262,13 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "headers": {
         "X-Request-Source": "mothx",
         "X-Gateway-Token": "${MY_GATEWAY_TOKEN}"
       },
       "models": [
-        { "id": "deepseek-v4-flash", "name": "DeepSeek-V4-Flash", "contextWindow": 1000000 }
+        { "id": "deepseek-flash", "name": "DeepSeek-Flash", "contextWindow": 1000000 }
       ]
     }
   }
@@ -527,7 +534,7 @@ MothX 也会在运行时学习该能力：当 OpenAI 兼容网关拒绝 `reasoni
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-...",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "thinkingFormat": "deepseek"
     }
   }
@@ -613,8 +620,8 @@ MothX 也会在运行时学习该能力：当 OpenAI 兼容网关拒绝 `reasoni
 
 ```json
 {
-  "id": "deepseek-v4-flash",
-  "name": "DeepSeek-V4-Flash",
+  "id": "deepseek-flash",
+  "name": "DeepSeek-Flash",
   "contextWindow": 1000000,
   "maxTokens": 384000,
   "reasoning": false,
@@ -690,7 +697,7 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 默认使用的模型 ID。必须对应所选提供商 `models` 列表中的一个 `id`。
 
 ```json
-{ "defaultModel": "deepseek-v4-flash" }
+{ "defaultModel": "deepseek-flash" }
 ```
 
 ### defaultMode
@@ -1487,7 +1494,7 @@ settings.json.bak_20260715-143000
 ```json
 {
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -1508,7 +1515,7 @@ settings.json.bak_20260715-143000
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat"
+      "api": "openai-responses"
     },
     "anthropic": {
       "vendor": "anthropic",
@@ -1528,7 +1535,7 @@ settings.json.bak_20260715-143000
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 

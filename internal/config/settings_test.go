@@ -16,8 +16,8 @@ func TestDefaultSettings(t *testing.T) {
 		t.Errorf("expected default provider 'deepseek-openai', got '%s'", s.DefaultProvider)
 	}
 
-	if s.DefaultModel != "deepseek-v4-flash" {
-		t.Errorf("expected default model 'deepseek-v4-flash', got '%s'", s.DefaultModel)
+	if s.DefaultModel != "deepseek-flash" {
+		t.Errorf("expected default model 'deepseek-flash', got '%s'", s.DefaultModel)
 	}
 
 	if s.DefaultMode != "yolo" {
@@ -159,17 +159,63 @@ func TestAuthoredSettingRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDeepSeekAnthropicModelsMatchOfficialCatalog(t *testing.T) {
+	pc := DefaultProviderConfig("deepseek-anthropic")
+	if pc == nil {
+		t.Fatal("deepseek-anthropic defaults missing")
+	}
+	if pc.BaseURL != "https://api.deepseek.com/anthropic" || pc.API != "anthropic-messages" {
+		t.Fatalf("endpoint = %s API = %s", pc.BaseURL, pc.API)
+	}
+	assertDeepSeekOfficialModelCatalog(t, pc, "official Anthropic provider")
+}
+
+func TestDeepSeekOpenAIModelsMatchOfficialCatalog(t *testing.T) {
+	pc := DefaultProviderConfig("deepseek-openai")
+	if pc == nil {
+		t.Fatal("deepseek-openai defaults missing")
+	}
+	if pc.BaseURL != "https://api.deepseek.com" || pc.API != "openai-responses" {
+		t.Fatalf("endpoint = %s API = %s", pc.BaseURL, pc.API)
+	}
+	assertDeepSeekOfficialModelCatalog(t, pc, "official Responses provider")
+}
+
+func assertDeepSeekOfficialModelCatalog(t *testing.T, pc *ProviderConfig, providerLabel string) {
+	t.Helper()
+	models := map[string]ModelConfig{}
+	for _, model := range pc.Models {
+		models[model.ID] = model
+	}
+	flash, ok := models["deepseek-flash"]
+	if !ok || !slices.Contains(flash.Input, "image") {
+		t.Fatalf("deepseek-flash = %#v, want image input", flash)
+	}
+	pro, ok := models["deepseek-v4-pro"]
+	if !ok || slices.Contains(pro.Input, "image") {
+		t.Fatalf("deepseek-v4-pro = %#v, want text-only", pro)
+	}
+	if len(models) != 2 {
+		t.Fatalf("%s models = %#v, want exactly deepseek-flash and deepseek-v4-pro", providerLabel, pc.Models)
+	}
+	for _, obsolete := range []string{"deepseek-v4-flash", "deepseek-v4-flash-vision-exp"} {
+		if _, ok := models[obsolete]; ok {
+			t.Fatalf("undocumented model %q remains in the %s", obsolete, providerLabel)
+		}
+	}
+}
+
 func TestGetProviderConfig(t *testing.T) {
 	s := DefaultSettings()
 
-	// Test existing provider (openai format)
+	// Test existing provider (OpenAI Responses format by default)
 	pc := s.GetProviderConfig("deepseek-openai")
 	if pc == nil {
 		t.Fatal("expected provider config, got nil")
 	}
 
-	if pc.API != "openai-chat" {
-		t.Errorf("expected API 'openai-chat', got '%s'", pc.API)
+	if pc.API != "openai-responses" {
+		t.Errorf("expected API 'openai-responses', got '%s'", pc.API)
 	}
 
 	// Test non-existing provider
@@ -183,13 +229,13 @@ func TestGetModelConfig(t *testing.T) {
 	s := DefaultSettings()
 
 	// Test existing model
-	mc := s.GetModelConfig("deepseek-openai", "deepseek-v4-flash")
+	mc := s.GetModelConfig("deepseek-openai", "deepseek-flash")
 	if mc == nil {
 		t.Fatal("expected model config, got nil")
 	}
 
-	if mc.Name != "DeepSeek V4 Flash" {
-		t.Errorf("expected name 'DeepSeek V4 Flash', got '%s'", mc.Name)
+	if mc.Name != "DeepSeek Flash" {
+		t.Errorf("expected name 'DeepSeek Flash', got '%s'", mc.Name)
 	}
 
 	// Test non-existing model
@@ -2380,5 +2426,22 @@ func TestProviderConfigUnmarshalKeepsDefaultModelsWhenOmitted(t *testing.T) {
 	}
 	if len(pc.Models) != 1 || pc.Models[0].ID != "builtin-model" {
 		t.Fatalf("models = %#v, want built-in model preserved", pc.Models)
+	}
+}
+
+func TestResolveProviderConfigMergesRequestDefaults(t *testing.T) {
+	s := &Settings{Providers: map[string]*ProviderConfig{
+		"deepseek-anthropic": {
+			StopSequences: []string{"END"},
+			UserID:        "user-1",
+			SafetyCheck:   "high",
+		},
+	}}
+	pc := ResolveProviderConfig("deepseek-anthropic", s)
+	if len(pc.StopSequences) != 1 || pc.StopSequences[0] != "END" {
+		t.Fatalf("StopSequences = %#v, want [END]", pc.StopSequences)
+	}
+	if pc.UserID != "user-1" || pc.SafetyCheck != "high" {
+		t.Fatalf("UserID=%q SafetyCheck=%q, want request defaults", pc.UserID, pc.SafetyCheck)
 	}
 }

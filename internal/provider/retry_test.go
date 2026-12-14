@@ -27,6 +27,9 @@ func TestIsRetryable_NetworkErrors(t *testing.T) {
 		{"524", nil, httpStatusOriginTimeout, true},
 		{"500", nil, http.StatusInternalServerError, true},
 		{"400 retryable", nil, http.StatusBadRequest, true},
+		{"DeepSeek reserved tool name not retryable", errors.New("API error 400: tools[3]: the name `find` is reserved when `deepseek_web_search` is used"), http.StatusBadRequest, false},
+		{"DeepSeek conflicting tools not retryable", errors.New("API error 400: tools: other tools cannot be used together with `deepseek_web_search`"), http.StatusBadRequest, false},
+		{"DeepSeek forced web tool not retryable", errors.New("API error 400: tool_choice: `deepseek_web_search` cannot be forced"), http.StatusBadRequest, false},
 		{"401 retryable", nil, http.StatusUnauthorized, true},
 		{"499 retryable", nil, 499, true},
 		{"599 retryable", nil, 599, true},
@@ -51,6 +54,8 @@ func TestIsRetryable_NetworkErrors(t *testing.T) {
 		{"unexpected EOF", io.ErrUnexpectedEOF, 0, true},
 		{"wrapped unexpected EOF", fmt.Errorf("stream read error: %w", io.ErrUnexpectedEOF), 0, true}, {"SSE HTTP 524 error", errors.New("upstream returned HTTP 524"), 0, true},
 		{"context canceled", context.Canceled, 0, false},
+		{"generic timeout wording is not retryable", errors.New("invalid timeout parameter"), 0, false},
+		{"stream start timeout sentinel", fmt.Errorf("%w: wait timeout", ErrStreamStartTimeout), 0, true},
 		{"generic error", errors.New("something"), 0, false},
 	}
 

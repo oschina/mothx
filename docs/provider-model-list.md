@@ -2,7 +2,7 @@
 
 > 由 `docs/scripts/generate-models.py` 依据 `internal/config/settings.go`（`defaultProviderConfigs`）与 `internal/provider/vendor_*.go` 生成，请勿手工编辑；运行 `make docs-models` 重新生成。
 
-本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**576 个模型**。
+本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**574 个模型**。
 
 ## API 类型说明
 
@@ -33,8 +33,8 @@
 | 供应商 | Provider | Vendor | API 协议 | Thinking 格式 | 模型数 |
 |--------|----------|--------|----------|--------------|--------|
 | Moark | `moark` | moark | openai-chat | - | 42 |
-| DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 3 |
-| DeepSeek（官方） | `deepseek-openai` | - | openai-chat | - | 3 |
+| DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 2 |
+| DeepSeek（官方） | `deepseek-openai` | - | openai-responses | - | 2 |
 | 小米 MiMo | `xiaomi` | - | openai-chat | xiaomi | 2 |
 | 小米 MiMo Token Plan（AMS） | `xiaomi-token-plan-ams` | - | openai-chat | - | 3 |
 | 小米 MiMo Token Plan（CN） | `xiaomi-token-plan-cn` | - | openai-chat | - | 3 |
@@ -157,21 +157,19 @@ BaseURL `https://api.deepseek.com/anthropic` · API `anthropic-messages` · API 
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `deepseek-v4-flash` | 1M | 384K | **是** | text | 0.14 | 0.28 | 0.003 | 0 |
+| `deepseek-flash` | 1M | 384K | **是** | text,image | 0.14 | 0.28 | 0.003 | 0 |
 | `deepseek-v4-pro` | 1M | 384K | **是** | text | 0.435 | 0.87 | 0.004 | 0 |
-| `deepseek-v4-flash-vision-exp` | 1M | - | **是** | text,image | - | - | - | - |
 
 ---
 
 ### DeepSeek（官方）（`deepseek-openai`） <a id="deepseek-openai"></a>
 
-BaseURL `https://api.deepseek.com` · API `openai-chat` · API Key `${DEEPSEEK_API_KEY}`
+BaseURL `https://api.deepseek.com` · API `openai-responses` · API Key `${DEEPSEEK_API_KEY}`
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `deepseek-v4-flash` | 1M | 384K | **是** | text | 0.14 | 0.28 | 0.003 | 0 |
+| `deepseek-flash` | 1M | 384K | **是** | text,image | 0.14 | 0.28 | 0.003 | 0 |
 | `deepseek-v4-pro` | 1M | 384K | **是** | text | 0.435 | 0.87 | 0.004 | 0 |
-| `deepseek-v4-flash-vision-exp` | 1M | - | **是** | text,image | - | - | - | - |
 
 ---
 
@@ -1273,13 +1271,13 @@ xhigh    // 最高
 
 ## 汇总统计
 
-- 支持推理（reasoning）的模型：**468**
+- 支持推理（reasoning）的模型：**466**
 
 ### 上下文长度分布
 
 | 区间 | 数量 |
 |------|------|
-| 1M+ | 243 |
+| 1M+ | 241 |
 | 500K-1M | 6 |
 | 200K-500K | 217 |
 | 100K-200K | 82 |
@@ -1292,6 +1290,6 @@ xhigh    // 最高
 | 模态 | 数量 |
 |------|------|
 | text/image | 330 |
-| text | 211 |
+| text | 209 |
 | text/image/video | 34 |
 | text/image/audio/video | 1 |

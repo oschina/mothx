@@ -135,7 +135,7 @@ export DEEPSEEK_API_KEY=sk-...
   "providers": {
     "deepseek-openai": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -156,7 +156,7 @@ mothx "解释这个代码库"
 mothx -P "用 Go 写一个 hello world"
 
 # 指定提供商和模型
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 启用子 Agent 工具和多 Agent 命令
 mothx --subagent
@@ -193,7 +193,7 @@ MothX 只从上述 `.mothx` 位置读取配置，不会读取或迁移旧的 `.v
 ```json
 {
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash",
+  "defaultModel": "deepseek-flash",
   "defaultThinkingLevel": "medium",
   "defaultMode": "yolo",
   "enablePlanTool": true,

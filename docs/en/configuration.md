@@ -39,8 +39,10 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
       "cacheControl": false,
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -58,11 +60,13 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -79,7 +83,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash",
+  "defaultModel": "deepseek-flash",
   "defaultMode": "yolo",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
@@ -148,7 +152,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 |-------|------|---------|-------------|
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
-| `defaultModel` | string | `"deepseek-v4-flash"` | Which model ID to use by default |
+| `defaultModel` | string | `"deepseek-flash"` | Which model ID to use by default |
 | `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. Legacy `router` values from older builds are treated as `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
@@ -234,6 +238,9 @@ Multi-provider configuration. Each provider is an object keyed by a user-chosen 
 | `headers` | object | — | `{}` | Optional custom HTTP headers applied to every provider request; values support the same `${ENV}` and `!cmd` resolution as `apiKey` |
 | `thinkingFormat` | string | — | auto-detect | Thinking parameter format (see below) |
 | `cacheControl` | bool | — | `false` | Enable Anthropic prompt caching; set `true` when using Claude models |
+| `stopSequences` | array | — | `[]` | Optional stop sequences for providers that support them (Anthropic Messages: at most 16 sequences, 512 bytes each) |
+| `userId` | string | — | `""` | Optional metadata user identifier sent as Anthropic `metadata.user_id` |
+| `safetyCheck` | string | — | `""` | Optional content-safety review level; DeepSeek supports `"high"` (`""` or `"low"` leaves it disabled) |
 | `models` | array | — | `[]` | List of available models |
 
 #### vendor field
@@ -255,13 +262,13 @@ Built-in vendor adapters include `openai`, `anthropic`, `claude`, `deepseek`, `a
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "headers": {
         "X-Request-Source": "mothx",
         "X-Gateway-Token": "${MY_GATEWAY_TOKEN}"
       },
       "models": [
-        { "id": "deepseek-v4-flash", "name": "DeepSeek-V4-Flash", "contextWindow": 1000000 }
+        { "id": "deepseek-flash", "name": "DeepSeek-Flash", "contextWindow": 1000000 }
       ]
     }
   }
@@ -527,7 +534,7 @@ MothX also learns this at runtime: when an OpenAI-compatible gateway rejects `re
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-...",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "thinkingFormat": "deepseek"
     }
   }
@@ -613,8 +620,8 @@ The `compat` object is optional and should only be set when a model needs protoc
 
 ```json
 {
-  "id": "deepseek-v4-flash",
-  "name": "DeepSeek-V4-Flash",
+  "id": "deepseek-flash",
+  "name": "DeepSeek-Flash",
   "contextWindow": 1000000,
   "maxTokens": 384000,
   "reasoning": false,
@@ -690,7 +697,7 @@ Default provider name. Must match a key in `providers`.
 Default model ID. Must match an `id` in the chosen provider's `models` list.
 
 ```json
-{ "defaultModel": "deepseek-v4-flash" }
+{ "defaultModel": "deepseek-flash" }
 ```
 
 ### defaultMode
@@ -1492,7 +1499,7 @@ Only need to set the default provider and model. Everything else uses sensible d
 ```json
 {
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -1513,7 +1520,7 @@ Switch between providers at runtime using `/provider` or `--provider`:
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat"
+      "api": "openai-responses"
     },
     "anthropic": {
       "vendor": "anthropic",
@@ -1533,7 +1540,7 @@ Switch between providers at runtime using `/provider` or `--provider`:
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 

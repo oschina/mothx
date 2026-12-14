@@ -607,6 +607,22 @@ func TestResolvedModelsMatchesFactoryProviderList(t *testing.T) {
 	}
 }
 
+func TestDefaultDeepSeekOpenAIProviderUsesResponsesAPI(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Providers["deepseek-openai"] = &config.ProviderConfig{APIKey: "fake-key"}
+
+	p, model, err := Create(settings, "deepseek-openai", "deepseek-flash")
+	if err != nil {
+		t.Fatalf("create provider: %v", err)
+	}
+	if got := p.API(); got != "openai-responses" {
+		t.Fatalf("API = %q, want openai-responses", got)
+	}
+	if model == nil || model.ID != "deepseek-flash" {
+		t.Fatalf("model = %#v, want deepseek-flash", model)
+	}
+}
+
 func TestSortProviderIDsUsesSharedPriority(t *testing.T) {
 	ids := []string{"zz-custom", "openai", "moark", "anthropic", "aa-custom"}
 	SortProviderIDs(ids)

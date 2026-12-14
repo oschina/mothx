@@ -161,7 +161,7 @@ mothx serve
     "token": "your-secret-token"
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -175,7 +175,7 @@ response = requests.post(
     "http://localhost:8080/v1/chat/completions",
     headers={"Authorization": "Bearer your-secret-token"},
     json={
-        "model": "deepseek-v4-flash",
+        "model": "deepseek-flash",
         "messages": [{"role": "user", "content": "Hello, MothX!"}]
     }
 )
@@ -225,7 +225,7 @@ mothx serve
   "appId": "your-app-id",
   "appSecret": "your-app-secret",
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -238,7 +238,7 @@ mothx serve
   "appId": "your-app-id",
   "appSecret": "your-app-secret",
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -250,7 +250,7 @@ mothx serve
   "platform": "websocket",
   "port": 8080,
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 

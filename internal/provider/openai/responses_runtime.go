@@ -38,6 +38,9 @@ func (m *ResponsesRunManager) Start(ctx context.Context, sessionID, localTurnID 
 	if m.provider.apiKey == "" {
 		return nil, fmt.Errorf("OPENAI_API_KEY not set")
 	}
+	if m.provider.isDeepSeekResponsesEndpoint() {
+		return nil, fmt.Errorf("Responses background runs are not supported by the DeepSeek endpoint")
+	}
 	modelID := params.ModelID
 	if modelID == "" {
 		models := m.provider.Models()
@@ -46,6 +49,7 @@ func (m *ResponsesRunManager) Start(ctx context.Context, sessionID, localTurnID 
 		}
 		modelID = models[0].ID
 	}
+	modelID = m.provider.responsesModelID(modelID)
 	model := m.provider.GetModel(modelID)
 	if err := m.provider.validateResponsesCapabilities(model, params); err != nil {
 		return nil, err

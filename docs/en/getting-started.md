@@ -112,7 +112,7 @@ Or add keys directly to your settings.json:
   "providers": {
     "deepseek-openai": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -144,8 +144,8 @@ echo "Write a Hello World" | mothx -P
 ### Specify Model
 
 ```bash
-# Use DeepSeek-V4-Flash
-mothx --provider deepseek-openai --model deepseek-v4-flash
+# Use DeepSeek-Flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # Use DeepSeek-V4-Pro
 mothx --provider deepseek-openai --model deepseek-v4-pro

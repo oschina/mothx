@@ -49,7 +49,7 @@ JetBrains IDE 也支持 ACP 代理。在你的 IDE 设置中配置：
 mothx acp
 
 # 指定提供商和模型
-mothx acp --provider deepseek-openai --model deepseek-v4-flash
+mothx acp --provider deepseek-openai --model deepseek-flash
 
 # 启用沙箱
 mothx acp --sandbox

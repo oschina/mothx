@@ -108,6 +108,7 @@ func init() {
 			return nil, err
 		}
 		p.SetMaxImagesPerRequest(cfg.MaxImagesPerRequest)
+		provider.ApplyRequestDefaults(p, cfg)
 		if cfg.API == "openai-responses" || cfg.API == "responses" {
 			p.SetUseResponsesAPI(true)
 			if err := p.SetResponsesConfig(cfg.Responses); err != nil {

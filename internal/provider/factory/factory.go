@@ -161,6 +161,7 @@ func CreateWithOptions(settings *config.Settings, providerName, modelID string, 
 		return nil, nil, fmt.Errorf("unsupported API type: %s (use 'openai-chat', 'openai-responses', 'anthropic-messages', 'google-gemini', or 'google-vertex')", resolved.API)
 	}
 
+	provider.ApplyRequestDefaults(p, pc)
 	ConfigureHeaders(p, settings, providerName)
 	var model *provider.Model
 	if modelID == "" {

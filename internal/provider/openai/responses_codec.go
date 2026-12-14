@@ -169,7 +169,8 @@ func (n *responsesNormalizer) apply(event responsesSSEEvent, raw []byte) error {
 		"response.reasoning_summary_part.added", "response.reasoning_summary_text.delta",
 		"response.reasoning_summary_part.done", "response.reasoning_summary_text.done", "response.reasoning_text.delta",
 		"response.reasoning_text.done", "response.completed", "response.incomplete",
-		"response.failed", "error":
+		"response.failed", "error", "response.web_search_call.in_progress",
+		"response.web_search_call.searching", "response.web_search_call.completed":
 		// These events are handled by the stream parser or response envelope;
 		// keeping them explicit prevents them from being reported as unknown.
 	case "response.output_item.added", "response.output_item.done":
@@ -783,6 +784,7 @@ func isKnownResponsesItemType(itemType string) bool {
 	switch itemType {
 	case "message", "reasoning", "function_call", "function_call_output",
 		"custom_tool_call", "custom_tool_call_output", "item_reference",
+		"tool_search_call", "tool_search_output",
 		"web_search_call", "file_search_call", "code_interpreter_call", "image_generation_call",
 		"mcp_call", "mcp_call_output":
 		return true

@@ -30,6 +30,14 @@ type ChatParams struct {
 	// TitleEnabled requests an in-band conversation title from endpoints that
 	// support native title generation. Providers without the extension ignore it.
 	TitleEnabled bool
+	// StopSequences asks the provider to stop generation when one of the
+	// sequences is produced. Anthropic-compatible endpoints cap count and size.
+	StopSequences []string
+	// UserID is the provider metadata user identifier used for abuse isolation.
+	UserID string
+	// SafetyCheck requests the provider's optional content-safety review. Only
+	// extensions that document it, such as DeepSeek's high level, honor it.
+	SafetyCheck string
 }
 
 // ThinkingLevel represents the thinking/reasoning level.

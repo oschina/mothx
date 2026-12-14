@@ -48,6 +48,18 @@ func TestChatParamsBridgePreservesModelID(t *testing.T) {
 	}
 }
 
+func TestUsageBridgePreservesServerToolUse(t *testing.T) {
+	internalUsage := &provider.Usage{Input: 10, Output: 2, ServerToolUse: &provider.ServerToolUsage{WebSearchRequests: 3, ToolSearch: 1, ToolFetchRequests: 2}}
+	public := UsageToPublic(internalUsage)
+	if public == nil || public.ServerToolUse == nil || public.ServerToolUse.WebSearchRequests != 3 || public.ServerToolUse.ToolSearch != 1 || public.ServerToolUse.ToolFetchRequests != 2 {
+		t.Fatalf("public usage = %#v, want hosted-tool counters", public)
+	}
+	back := ServerToolUsageFromPublic(public.ServerToolUse)
+	if back == nil || back.WebSearchRequests != 3 || back.ToolSearch != 1 || back.ToolFetchRequests != 2 {
+		t.Fatalf("internal usage = %#v, want hosted-tool counters", back)
+	}
+}
+
 func TestToolResultImagesExtractionAndPublicProjection(t *testing.T) {
 	contents := []provider.ContentBlock{
 		{Type: "text", Text: "screenshot captured"},
@@ -83,6 +95,42 @@ func TestToolResultImagesExtractionAndPublicProjection(t *testing.T) {
 	}
 	if empty := EventToPublic(Event{Type: EventToolExecutionEnd}); empty.ToolImages != nil {
 		t.Fatalf("public ToolImages without payloads = %#v, want nil", empty.ToolImages)
+	}
+}
+
+func TestChatParamsExtensionsRoundTrip(t *testing.T) {
+	pub := agentpkg.ChatParams{
+		StopSequences: []string{"END"},
+		UserID:        "user-1",
+		SafetyCheck:   "high",
+		Tools:         []agentpkg.ToolDefinition{{Name: "read", DeferLoading: true}},
+	}
+	internal := ChatParamsFromPublic(pub)
+	if len(internal.StopSequences) != 1 || internal.StopSequences[0] != "END" || internal.UserID != "user-1" || internal.SafetyCheck != "high" {
+		t.Fatalf("internal params = %#v", internal)
+	}
+	if len(internal.Tools) != 1 || !internal.Tools[0].DeferLoading {
+		t.Fatalf("internal tool = %#v, want defer_loading", internal.Tools)
+	}
+	back := ChatParamsToPublic(internal)
+	if len(back.StopSequences) != 1 || back.StopSequences[0] != "END" || back.UserID != "user-1" || back.SafetyCheck != "high" {
+		t.Fatalf("public params = %#v", back)
+	}
+	if len(back.Tools) != 1 || !back.Tools[0].DeferLoading {
+		t.Fatalf("public tool = %#v, want defer_loading", back.Tools)
+	}
+}
+
+func TestContentBlockProviderReplayRoundTrip(t *testing.T) {
+	raw := []byte(`{"type":"server_tool_use","id":"srv-1","name":"web_search"}`)
+	block := provider.ContentBlock{Type: "server_tool_use", ToolName: "web_search", Raw: raw}
+	pub := ContentBlockToPublic(block)
+	if pub.ToolName != "web_search" || string(pub.Raw) != string(raw) {
+		t.Fatalf("public block = %#v, want tool name and raw block", pub)
+	}
+	back := ContentBlockFromPublic(pub)
+	if back.ToolName != "web_search" || string(back.Raw) != string(raw) {
+		t.Fatalf("internal block = %#v, want tool name and raw block", back)
 	}
 }
 

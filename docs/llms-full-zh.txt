@@ -727,7 +727,7 @@ JetBrains IDE 也支持 ACP 代理。在你的 IDE 设置中配置：
 mothx acp
 
 # 指定提供商和模型
-mothx acp --provider deepseek-openai --model deepseek-v4-flash
+mothx acp --provider deepseek-openai --model deepseek-flash
 
 # 启用沙箱
 mothx acp --sandbox
@@ -1620,18 +1620,41 @@ Source: https://mothx.net/zh/changelog.md
 
 ### 💥 行为变更
 
+- **内置 `deepseek-openai` 供应商默认改用 OpenAI Responses API。** 其预设的 `api` 从 Chat Completions 改为 `"openai-responses"`，仍指向 `https://api.deepseek.com`，因此新建与默认配置会直接使用 Responses 原生端点（`/responses`）。MothX 会按 DeepSeek 文档应用其无状态兼容配置：省略 `store`、`conversation`、`previous_response_id`、`include`、prompt cache 字段、`service_tier`、`safety_identifier`、`truncation` 与后台运行，移除输入中的 assistant 图片和不支持的文件引用，只发送 function、`apply_patch` 与受支持的联网工具。两个官方预设（`deepseek-openai` 与 `deepseek-anthropic`）现在都只列出当前文档中的 `deepseek-flash`（文本与图片输入）和 `deepseek-v4-pro`（文本）；`deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已移除，默认模型改为 `deepseek-flash`。仍在使用这些旧 Responses 模型 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。官方 Responses 端点现在默认启用托管网页搜索。当服务端工具与 DeepSeek 保留的函数名（例如 `find`）或 custom 工具冲突时，sanitizer 会保留托管搜索并移除冲突的客户端声明，而不是静默丢掉托管能力；本地 `web_fetch` 仍然可用。如需继续使用 Chat Completions 端点，请在配置中显式设置 `api: "openai-chat"`。
+
+- **SQLite 连接改用 Linux OFD 文件锁，并以防御模式打开。** POSIX 记录锁属于（进程, inode）对，因此进程内对某个数据库文件的任意描述符执行 `close(2)` 都会丢掉该进程在该文件上持有的全部锁；MothX 会用普通 `os.OpenFile` 打开 session 数据库（写入路径上的可写性探测、迁移失败时的快照拷贝），这会静默剥离 SQLite 的写锁，使数据库对共享同一 session 目录的其他 MothX 进程失去保护。数据库文件现在使用 Open File Description 锁，可以跨越这类 close 存活；仍使用 POSIX 锁的进程与 OFD 锁依然互相冲突，因此与旧版本共享目录时互斥仍然成立。驱动同时拒绝包含多条语句的 `_pragma` DSN 值，并且所有连接以 SQLite 防御模式打开：`PRAGMA writable_schema=ON`、`PRAGMA journal_mode=OFF`、`PRAGMA schema_version=N` 变为空操作，直接写入虚拟表的影子表与 `sqlite_dbpage` 会被拒绝；通过虚拟表写入的 FTS5 内容、WAL、`REINDEX`、`quick_check` 与 `VACUUM INTO` 不受影响。设置 `MOTHX_SQLITE_OFD_LOCK=0`、`MOTHX_SQLITE_STRICT_PRAGMAS=0` 或 `MOTHX_SQLITE_DEFENSIVE=0` 可回退，`MOTHX_SQLITE_FDATASYNC=1` 可选择改用 `fdatasync(2)` 提交；`mothx doctor` 会报告当前生效的模式。
+
 - **移除 `gitee` 供应商预设，统一使用 `moark`。** Gitee AI 的端点现在会自动重定向到 Moark，因此删除重复的 `gitee` 预设，`moark` 成为唯一的 Gitee 托管网关。`settings.json` 中已有的 `gitee` 条目仍可作为自定义供应商配置继续使用，`ai.gitee.com` 基础地址仍会被识别为 `moark` 厂商，共享厂商适配器也由 `gitee` 重命名为 `moark`。
 
+- **DeepSeek 的 Anthropic 端点改用官方模型目录。** 内置 `deepseek-anthropic` 预设现在提供 `deepseek-flash`（文本+图片输入）与 `deepseek-v4-pro`（仅文本），不再列出未见于官方文档的 `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp`。仍在使用旧 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。
+
 ### ✨ 新功能
+
+- **TUI `/model` 与 `/defaultModel` 走同一个选择流程并继续进入 `/think`。** 两个命令使用同一个 provider → model 选择器（factory 解析的统一模型目录），`/model` 因此也能切换 provider：确认后 `/model` 只作用于当前进程，`/defaultModel [project|global]` 则落盘到对应 scope 的 `settings.json`；`/model <id>` 保留直接切换。只要所选模型支持 reasoning，每次模型变更后都会进入思考等级对话框：`/model` 的等级只保留在本进程，`/defaultModel` 将其保存为对应 scope 的 `defaultThinkingLevel`；在思考步骤按 Esc 跳过等级、模型变更照常生效；不支持 reasoning 的模型在模型步骤后直接结束。旧的单级 `/model` 对话框已移除。
 
 - **`mothx acp` 现在在同一端点上同时支持 ACP v1 与 ACP v2。** 连接在 `initialize` 阶段协商协议版本：v1 客户端保持现有行为不变；v2 客户端获得 v2 握手结构（`capabilities`/`info`，版本不匹配返回 `-32022`）、v2 会话建立响应（`configId` 配置项、带 `type` 的斜杠命令）、v2 Prompt 生命周期（`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告，插入后的失败使用 `error`）、审批/提问阻塞时的 `requires_action` 状态、`session/cancel`/`session/close` 对待决决策发送 `$/cancel_request`、`session/resume` 支持 `replayFrom` 历史重放（含 `replay_complete` 与当前状态快照），以及 v2 工具调用/计划/Diff/配置/权限投影。v2 Prompt 支持 `idempotencyKey`，复用共享持久化提交存储，重试返回原始 `messageId` 而不是重复插入。MothX 制品投影在 v2 连接上改为 `_mothx_artifact` 自定义更新。工具内容以 `tool_call_content_chunk` 流式追加，execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`）并通过 `ToolCallContent.terminal` 引用，子代理在父会话使用标准 `subagent_update`，尚未插入用户消息的 prompt 在取消/关闭时以 `-32800` 结束。v2 下会话不存在返回 `-32002` + `data.sessionId`，带 `id: null` 的 `method` 消息以 `-32600` 拒绝，重放的用户消息复用 prompt 返回的 `messageId`。子代理的内容事件投递到其 announce 的子会话 `sessionId`，`state_update.background` 列出会话前台 idle 时仍在运行的子代理，以及投影为 Agent 自有 terminal 的异步 bash job。各类会话请求的会话不存在统一返回 `-32002` + `data.sessionId`，未完成的监督目标（ESM）以合成 `esm_<id>` tool-call 出现在后台列表，能力门控方法在未 advertise 对应能力时返回 `-32601`。内置 ACP v1/v2 schema fixture 与 wire 一致性测试固化两套编码。
 
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
 
+- **Moark 新增模型：`MiniMax-M4`**
+  - `moark` 供应商新增 `MiniMax-M4`：MiniMax 多模态推理模型，实测 1,048,576 tokens 上下文窗口、262,144 tokens 最大输出，支持文本+图片+视频输入。思考强度通过实测验证的 `reasoning_effort` 参数使用 MiniMax 官方 `low`/`medium`/`high`/`xhigh`/`max` 档位（MothX 的 `minimal` 映射为 `low`）；MiniMax-M4 始终思考（adaptive thinking），显式 off 会保留服务端默认开启状态。
+
+- **MiniMax 新增模型：`MiniMax-M4`**
+  - 官方 `minimax` 提供商（Anthropic 兼容端点）新增 `MiniMax-M4`，模型侧参数与 Moark 条目一致（实测 1,048,576 tokens 上下文窗口、262,144 tokens 输出上限，支持文本+图片+视频输入）。默认开启思考，思考强度沿用 adaptive `output_config.effort` 格式，其 `low`/`medium`/`high`/`xhigh`/`max` 档位与 MiniMax-M4 官方档位一一对应（MothX 的 `minimal` 映射为 `low`）。
+
+- **火山引擎新增模型：`minimax-m4`**
+  - `volcengine`、`volcengine-agentplan` 与 `volcengine-codingplan` 预设新增 `minimax-m4`：MiniMax 推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入。标准版声明实测 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
+
 ### 🔧 改进
 
-- **`make npm-publish-all` 只复用可证明属于当前发布的本地编译产物。** 发布不再无条件重新编译所有平台，也不会把旧二进制发出去：`build-all` 会把版本、git revision 与 dirty 状态写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的二进制更新时才复用。不同 commit、新打的 tag、构建后又修改源码或产物缺失都会触发完整重建。设置 `NPM_FORCE_BUILD=1` 可在发布前强制重新构建。
+- **TUI Ctrl+O 详情弹窗不再因每个事件重排整份转录。** 弹窗现在按块（一条转录消息、一个工具结果、一段子代理活动日志）缓存折行结果，只重排源文本发生变化的块，因此流式 delta 或新的工具结果不再把大详情视图的每一行都重新折行。弹窗关闭期间与关闭时仍会丢弃整份组装缓存；标签页目标与「消息→工具结果」索引改为按内容版本缓存，不再每帧重建；footer 不再仅为测量高度而重复渲染；共享 ANSI 折行器的纯文本路径跳过了它并不需要的 ANSI 解析。40 个工具结果 / 约 8000 行的详情视图下，处理一次流式 delta 从约 23 ms 降到约 0.4 ms，分配从约 14 MB 降到约 0.3 MB。行为与渲染输出不变。
+
+- **`modernc.org/sqlite` 从 v1.55.0 升级到 v1.64.0**（SQLite 3.53.3 → 3.54.1，`modernc.org/libc` v1.74.1 → v1.80.1）。连接以 `SQLITE_OPEN_NOMUTEX` 打开，`Prepare` 出的语句使用 `SQLITE_PREPARE_PERSISTENT`，在 Go 1.27 上数值直接扫描进目标类型而不再逐个装箱；预编译语句不再每次执行都重新生成计划，绑定大量参数也不再是二次方复杂度。零长度 BLOB 现在读为空 `[]byte` 而不是 nil，关闭连接时会 finalize 其仍未关闭的语句。
+
+- **MothX Native 升级到 MyGo v1.0.0-beta.12。** 从 v1.0.0-beta.10 升级带来了 beta.11/beta.12 的 UI 修复（列表重建时保持滚动位置、方向键焦点组导航与 Escape 焦点处理、Linux PRIMARY 选区与中键粘贴、字形光栅稳定性）。助手消息的 Markdown 渲染现在与 TUI 一致保留软换行而不是折叠为空格；Linux/macOS 发行构建也带上 `mygo_nowebview`（该 tag 在这些平台已生效），纯原生 UI 的二进制不再链接或加载 WebKit。
+
+- **`make npm-publish-all` 只复用可证明属于当前发布的本地编译产物。** 发布不再无条件重新编译所有平台，也不会把旧二进制发出去：`build-all` 会把版本（含 `git describe` 的 dirty 标记）与 git revision 写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的二进制更新时才复用。不同 commit、新打的 tag、与标记版本不一致的 dirty 工作区、构建后又修改源码或产物缺失都会触发完整重建。设置 `NPM_FORCE_BUILD=1` 可在发布前强制重新构建。
 
 - **`GoStreamingMarkdown` 升级至 v0.1.8**
   - print 模式、本地 TUI 与 Channels 远程 TUI 的流式 Markdown 渲染器从 `v0.0.6` 升级到 `v0.1.8`。正文和表格单元格内的 `<br>`、`<br/>`、`<br />` 现在会换行（标签名不区分大小写），流式标签被拆到多个 chunk 时同样生效，多行表格单元格按行换行而不再溢出。缩进的表格示例仍按代码原样显示，同段落中的 `\(...\)` 公式可跨行，公式内的 `\$` 会保留，全角中文标点旁的强调只作用于被标记文字、标点留在强调之外，结束代码围栏可以比开始围栏更长，强调中转义的星号按字面显示，列表续行中的多行公式保持整体，流式输出中以 `|` 开头的行会暂存为候选表头待下一行确认，反斜杠后的中文字符原样保留，窄屏按字符换行而不再溢出。`gsm.NewStream`/`gsm.Render` 签名不变，`nil` 主题仍为默认深色主题。
@@ -1641,6 +1664,13 @@ Source: https://mothx.net/zh/changelog.md
 
 ### 🐛 缺陷修复
 
+- **DeepSeek Anthropic 流式响应现在遵循官方兼容规则。** 以最终 `message_delta.usage` 为准，不再采用「首次值优先」，包括显式零值与 `server_tool_use` 搜索计数；保留无名 `data: {"error":...}` 等待超时帧，并在尚未产生可见输出时重试；`tool_choice` 支持 `none`/`required`/`function`（Thinking 模式下 DeepSeek 会拒绝强制调用，因此降级为 `auto`）；DeepSeek Thinking 模式保留请求的 `top_p`、移除 `temperature`；assistant 图片替换为 `[Unsupported Image]`，不再触发 400；用户与工具结果中的文件映射为 document 块，文本内联解码，Files API 引用自动携带所需 beta 请求头。
+
+- **DeepSeek Anthropic 的高级请求能力不再被丢弃。** `ChatParams` 现在承载 `stop_sequences`（限制 16 条 / 单条 512 字节）、Anthropic `metadata.user_id`、DeepSeek 的 `safety_check: {"level":"high"}` 以及工具级 `defer_loading`；当所有工具都延迟加载时，首个客户端工具保持立即可见以满足 API 要求。Tool-search 的 `tool_reference`/`tool_addition` 块可发送并回放，工具结果会把图片与 tool-reference 放在 `tool_result.content` 内，托管工具 `server_tool_use`/网页结果块会在跨轮对话中保留流式输入与原始 wire JSON。DeepSeek 官方 Anthropic 渠道现在默认启用 `deepseek_web_search` 与 `deepseek_read_url`，不会在同一请求中混入其他服务端工具；由于 DeepSeek 不允许这些托管工具与延迟加载共存，客户端工具的 `defer_loading` 会被清除；与 `find` 等 DeepSeek 网页保留动作名冲突的客户端声明也会被移除。
+
+- TUI 恢复会话时按 Markdown 渲染历史回复，可立即使用 `/btw` 追问或用 `/compact` 压缩历史。`/sessions set` 和 `del` 按解析后的完整 ID 保护当前会话，帮助和补全已列出 `fork`。
+- `/allowautoedit` 和 `/alloweditpath` 在保存成功后才更新生效权限，`/allowautoedit` 会拒绝无效作用域。`/cron run` 调用调度器立即执行。`/env list` 打开变量列表，`set`、`unset` 和 `clear` 可直接修改配置。
+- `subagent_spawn` 在 yolo 父代理下收到 agent 模式请求时继承 yolo，专家成员声明的能力上限仍然生效。省略工作目录时优先采用成员固定目录。首轮提交失败会释放子代理名额，`subagent_wait(handle)` 在通知已读后仍可返回待回答的问题。
 - **ESM 的生命周期、所有权与 steering 现在在 TUI 和 WebUI 中保持一致。** WebUI 为 worker/critic/audit/recovery 每个 Role 分别获取 canonical 执行租约，不再在不同 RunID 之间复用同一租约。ESM 目标新增稳定 revision，编辑或替换目标后会丢弃旧 Role 结果，避免用旧证据完成新目标；Role 状态写入由当前执行租约 fence。用量记账不再重复注入相同的 steering，guidance 不会跨越目标编辑或替换，ESM 完成与准入错误也不再被静默丢弃。
 - **TUI `/browser` 在已完成 Run 后不再报“session runtime lease was lost”。** 能力变更现在会先通过共享 mutation lease 重新预留空闲会话再持久化，因此上一次 Run 留下的 released execution lease tombstone 不再把这次变更当作延迟写入而拒绝。Runtime 的内存能力状态只在持久化成功后更新；该修复同样覆盖 ACP `session/set_config_option` 及其他 Runtime 能力开关。
 - **Moark `qwen4-35b-a3b` 不再发送不支持的 `reasoning_effort`。** 模型预设改为端点支持的 thinking-only 格式，首次请求即使用 thinking 开关，不再先返回 400 并额外重试一次后才落到相同行为。
@@ -1653,6 +1683,9 @@ Source: https://mothx.net/zh/changelog.md
 - **修复任务监控“变更”误报“当前工作目录不是 Git 仓库”。** 监控此前把 git status 跑在启动时的 quick-start 草稿目录（永远不是仓库）上，而不是会话的真实工作目录；现在工作目录统一由共享解析器裁定（打开会话的 canonical cwd > 可见工作区 > 启动目录，与 worktree 隔离同一优先级），“变更”读取、技能/MCP 查询与环境信息显示都跟会话真实工作目录对齐，真实仓库不再被误判。
 - **移除任务监控的“来源”与“网页查阅”分区。** 任务监控精简为会话信息、对话摘要、环境信息、子智能体、后台进程、技能与 MCP、制品与变更；“来源”的附件列表拉取与“网页查阅”的工具投影一并移除，不再为已删分区发起管理请求。
 - **MothX Native 任务监控改为直接读取 Git 工作区变更。** 移除了按会话记录的文件效果台账及其 `mothx/session/file-effects` ACP 投影；“变更”分区现在直接执行会话工作目录内的 `git status --porcelain`，显示实时工作区变更（含 shell 命令生成的文件），不再依赖持久化 Run 快照。
+- **TUI 发送长行时不再重复显示输入内容。** 交给 Bubble Tea 非受管打印路径的转录行会先按比终端窄一格的宽度硬换行。打印路径是唯一不会把行裁到终端宽度的路径（受管帧每行都会过 `ansi.Truncate`），而 Bubble Tea 只会为窄于终端宽度的打印行擦除行尾：因此刚好占满或超出末列的行由终端自动换行后，会在最后一个物理行尾部留下上一帧的残留内容（正是输入框自己的换行内容），或在两行之间多出一个空行；思考/助手块因为首行是「前缀 + 整行换行宽度」必然正好等于终端宽度而最容易命中。留出一格余量后每条打印行都在终端内，渲染器总会擦除行尾，也不再依赖终端的末列行为，并吸收终端把东亚歧义宽度标点（… — “ ” · →）渲染得比宽度计算宽一格的常见情况。
+- **TUI 回车不再被“拆分粘贴”误吞。** 回车只有在仍与前一个输入事件属于同一批机器速度的突发（真实拆分粘贴）时才会被延后并合并为粘贴；用户按下回车后继续输入时，回车会立即提交，后面的按键作为下一条输入重新开始，而不再作为粘贴换行追加到尚未提交的输入框里（表现为输入框多出一行输入内容、且该行少了第一个字）。更新循环卡顿导致按键堆积时（时间戳失真）同样按提交处理。
+- **TUI 会话现在可为所有供应商生成并显示标题。** 成功 Run 越过 submission completion barrier 后，会使用实际执行该 Run 的供应商与模型发起一次由 Runtime 统一拥有的 best-effort 标题请求；DeepSeek 的带内标题仍然优先，没有该扩展的供应商改用由 Runtime 构建的 transient 标题 subagent：它不绑定 session manager，不持久化消息、思考内容或工具结果，只注册 `read`、`ls` 和仅内存的 `set_title` 工具，只接受通过 `set_title` tool call 提交的标题，并继承主 Agent 的 thinking level 与实际 max tokens。原生标题缺失、只有 assistant 文本而未调用 `set_title`，或 subagent 失败时，会保持会话无标题并等待后续重试，不再把第一条用户消息冒充 AI 生成标题持久化。已有标题永不覆盖，每个会话只串行一个请求，取消时不会留下迟到的持久化写入。footer 只有在完整的 `mode | model | path | title` 首行超过终端宽度时才截断；先截断（必要时省略）title，仍不够时才截断 path，第二行状态列不再压缩首行可用宽度。TUI 标题链路不输出任何进程日志，best-effort 标题任务不会破坏受管终端 UI。
 
 ## v1.3.109
 
@@ -1668,6 +1701,8 @@ Source: https://mothx.net/zh/changelog.md
 - **MothX Native 支持从其他应用拖拽文件到 Composer 作为附件。** 把图片、视频、音频或文档拖到窗口任意位置（或直接拖到 Composer 上，拖入时 Composer 会高亮）都会走与文件选择器相同的 Native 附件入口：工作区内文件以 `resource_link` 发送，工作区外文件与剪贴板图片在请求预算内内嵌，重复附件自动忽略。文件夹会被拒绝而不是被遍历，因为展开任意目录可能把密钥、点文件或用户从未选择的文件带入上下文；请打开文件夹后只拖入需要的文件。两个同名文件会保留最短的区分路径后缀（例如 `a/foo.jpg` 与 `b/foo.jpg`），让 prompt 与附件 chip 都保留裸文件名会丢失的路径信息；之后拖入的文件产生重名时，也会同步重命名之前的附件，移除冲突后恢复裸文件名。
 - **MothX Native 的所有浮窗共享非线性弹出动画与 Backdrop Filter。** 所有绘制的对话框、计划进度悬浮窗以及弹出/上下文菜单（包括输入区的附加菜单）都以非线性弹簧从略大的尺寸落回原位，关闭时直接缩小；对话框与菜单使用模糊加半透明着色的 Backdrop Filter 代替不透明底色，模态遮罩在面板缩放时独立淡入淡出。
 - **MothX Native 的项目分支现在以非线性弹簧展开和收起。** 点击侧栏项目时，会话分支的高度由临界阻尼弹簧驱动，内容随进度裁切并淡入，下方任务树平滑让位；箭头沿同一进度旋转四分之一圈，不再瞬间换成另一个图标。展开状态仍是 Native 的显示偏好，弹簧在系统减少动效偏好下直接到位。
+- **MothX Native 的侧栏与任务监控栏现在以弹簧动画改变宽度。** 展开/收起侧栏时，左侧列在 220 与 52 DIP 之间由临界阻尼弹簧驱动，工作区表面跟随平滑让位；全宽侧栏内容随裁切逐步揭示，收起时再淡出交给图标栏，不再出现空白条或瞬间切换。右侧任务监控 Dock 收起时同样先滑出再离场。系统要求减少动效时弹簧直接到位。
+- **MothX Native 的设置页切换现在带有滑动选中与内容过渡。** 设置左侧“分类/条目”两栏的选中底片改为单一弹簧滑动的指示块，图标与文字随指示块移动渐变强调色，不再瞬间换行高亮；切换分类时条目栏的新列表同步淡入，右侧详情面板按所选条目的上下方向滑入并淡入，切换条目只动详情面板。主侧栏 tab 的页面切换也按点击方向滑入 10 DIP 并从 0.88 淡入。系统要求减少动效时直接到位。
 
 - **新增 Gitee/Moark 模型：`hy4`**
   - 在 `gitee` 与 `moark` 供应商中新增 `hy4`：推理模型，1M 上下文，仅文本输入，使用 `deepseek-v4.1` 推理强度档位，不发送默认 max_tokens。
@@ -1708,6 +1743,8 @@ Source: https://mothx.net/zh/changelog.md
 - **ACP worker 能力改为类型化解析模型。** `internal/agentruntime/workerdriver` 拥有 `WorkerCapabilities`、显式 `generic-acp` adapter 与 profile ∩ advertised ∩ policy 解析器；业务代码读取能力而不是探测原始 `agentCapabilities` map。Profile 新增可选 `driver`、`mcpBridge` 与只能收紧的 `capabilityOverrides`。解析结果、降级原因与 bridge 状态写入 `session_child_runs`（migration 58）并投影到 child metadata。`mothx doctor` 检查 loopback `tcp4` 可绑定性与 profile driver/bridge/override 合法性；`internal/architecture` 守护 workerdriver 叶子边界并禁止业务代码按 driver 身份分支。2026-11-10 的真实 interop 使用 OpenCode 2.0.16 与 codex-acp 0.16.0 验证了 loopback bridge（OpenCode 写入了真实 `worker_mgr` finding，codex-acp 完成了 MCP handshake）；两者均可由 `generic-acp` 描述，因此没有新增未经验证的 flavor。
 
 ### 🐛 问题修复
+
+- **MothX Native 连续切换多个会话后界面恢复响应，不再整窗卡死。** 侧栏的「未归类」与项目分支会在每一帧检查自己是否需要首屏分页，而失败（例如 ACP 子进程尚未连上、已退出或请求被拒）只清除了 loading 标记、保留 `Loaded=false`：于是下一帧又发一次请求，失败回包再重绘一帧，形成逐帧自我重触发的重绘风暴，主线程被持续占满，窗口看起来就是“卡死”。现在一次失败对该分支是终止状态（保留错误文案供显示，和转录更早消息的失败处理一致），自动补齐不会再重试；分支内出现「重试」按钮作为唯一的显式恢复入口，重试会保留已加载的行、只重取失败的那一页。
 
 - **MothX Native 滚动到转录顶部时自动加载更早消息。** 移除了「加载更早消息」按钮：滚动到已加载的第一行就会自动请求 Runtime 的下一页历史，虚拟化且带 key 的列表在页面前插时保持正在阅读的行不动。一次滚动只加载一页（短于视口的转录会继续补齐直到覆盖视口），已加载的页面会保留在转录中，不再因 300 条渲染窗口而被裁掉；唯一保留的翻页 UI 是请求在途时的一行淡色「正在加载更早消息…」。分页失败后不会再因短转录自动补齐而逐帧重试：失败会关闭自动加载并显示重试入口，只有显式重试或先滚动离开顶部再回来才会再次请求；ACP Client 不存在时同样会关闭自动加载，而不是逐帧重触发；响应返回未前进的 cursor 会被视为历史已结束。切换会话后才返回的分页响应会清理该会话缓存的 loading 状态，切回来时不会永久停在加载中。
 
@@ -6280,7 +6317,7 @@ mothx speedtest [flags]
 
 ```bash
 mothx speedtest
-mothx speedtest -p deepseek-openai -m deepseek-v4-flash
+mothx speedtest -p deepseek-openai -m deepseek-flash
 mothx speedtest --concurrency 4 --runs 2
 ```
 
@@ -6330,10 +6367,10 @@ mothx doctor
 
   Providers & Models
     ✅ Default provider — deepseek-openai
-    ✅ Default model — deepseek-v4-flash
-    ✅ Provider: deepseek-openai — api=openai-chat, base=https://api.deepseek.com, key=sk-a****xyz
-    ✅   └─ deepseek-v4-flash — ctx=1M, max=384K ★ default
-    ✅ Provider init — deepseek-openai/deepseek-v4-flash created successfully
+    ✅ Default model — deepseek-flash
+    ✅ Provider: deepseek-openai — api=openai-responses, base=https://api.deepseek.com, key=sk-a****xyz
+    ✅   └─ deepseek-flash — ctx=1M, max=384K ★ default
+    ✅ Provider init — deepseek-openai/deepseek-flash created successfully
 
   Result: All 15 checks passed
 ```
@@ -6380,10 +6417,10 @@ mothx -P "写一个 Hello World"
 
 ```bash
 # 使用 DeepSeek (OpenAI API)
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 使用 DeepSeek (Anthropic API)
-mothx -p deepseek-anthropic -m deepseek-v4-flash
+mothx -p deepseek-anthropic -m deepseek-flash
 
 # 使用自定义提供商
 mothx --provider my-custom-provider
@@ -6531,7 +6568,7 @@ mothx -P --json "总结这个仓库" | jq -s '.'
 mothx acp
 
 # 使用特定模型
-mothx acp --provider deepseek-openai --model deepseek-v4-flash
+mothx acp --provider deepseek-openai --model deepseek-flash
 
 # 启用沙箱
 mothx acp --sandbox --mode agent
@@ -6693,8 +6730,10 @@ MothX 使用两个配置文件:
       "cacheControl": false,
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -6712,11 +6751,13 @@ MothX 使用两个配置文件:
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "models": [
         {
-          "id": "deepseek-v4-flash",
-          "name": "DeepSeek-V4-Flash",
+          "id": "deepseek-flash",
+          "name": "DeepSeek-Flash",
+          "reasoning": true,
+          "input": ["text", "image"],
           "contextWindow": 1000000,
           "maxTokens": 384000,
           "cost": { "input": 0.5, "output": 2.0 }
@@ -6733,7 +6774,7 @@ MothX 使用两个配置文件:
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash",
+  "defaultModel": "deepseek-flash",
   "defaultMode": "yolo",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
@@ -6802,7 +6843,7 @@ MothX 使用两个配置文件:
 |------|------|--------|------|
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
-| `defaultModel` | string | `"deepseek-v4-flash"` | 默认使用的模型 ID |
+| `defaultModel` | string | `"deepseek-flash"` | 默认使用的模型 ID |
 | `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。旧版本遗留的 `router` 值会被当作 `plan` |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
@@ -6909,13 +6950,13 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "headers": {
         "X-Request-Source": "mothx",
         "X-Gateway-Token": "${MY_GATEWAY_TOKEN}"
       },
       "models": [
-        { "id": "deepseek-v4-flash", "name": "DeepSeek-V4-Flash", "contextWindow": 1000000 }
+        { "id": "deepseek-flash", "name": "DeepSeek-Flash", "contextWindow": 1000000 }
       ]
     }
   }
@@ -7181,7 +7222,7 @@ MothX 也会在运行时学习该能力：当 OpenAI 兼容网关拒绝 `reasoni
     "deepseek-openai": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-...",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "thinkingFormat": "deepseek"
     }
   }
@@ -7267,8 +7308,8 @@ MothX 也会在运行时学习该能力：当 OpenAI 兼容网关拒绝 `reasoni
 
 ```json
 {
-  "id": "deepseek-v4-flash",
-  "name": "DeepSeek-V4-Flash",
+  "id": "deepseek-flash",
+  "name": "DeepSeek-Flash",
   "contextWindow": 1000000,
   "maxTokens": 384000,
   "reasoning": false,
@@ -7344,7 +7385,7 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 默认使用的模型 ID。必须对应所选提供商 `models` 列表中的一个 `id`。
 
 ```json
-{ "defaultModel": "deepseek-v4-flash" }
+{ "defaultModel": "deepseek-flash" }
 ```
 
 ### defaultMode
@@ -8141,7 +8182,7 @@ settings.json.bak_20260715-143000
 ```json
 {
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -8162,7 +8203,7 @@ settings.json.bak_20260715-143000
       "vendor": "deepseek",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "${DEEPSEEK_API_KEY}",
-      "api": "openai-chat"
+      "api": "openai-responses"
     },
     "anthropic": {
       "vendor": "anthropic",
@@ -8182,7 +8223,7 @@ settings.json.bak_20260715-143000
     }
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -8708,7 +8749,7 @@ make npm-publish-pre
 
 发布脚本会自动重试 registry 校验超时和 `npm publish` 的网络错误；可通过 `NPM_PUBLISH_RETRIES`、`NPM_PUBLISH_RETRY_DELAY_MS`（发布重试）以及 `NPM_REGISTRY_RETRIES`、`NPM_REGISTRY_TIMEOUT_MS`（registry 校验）调整。
 
-`make npm-publish-all` 仅在本地编译产物可证明属于当前发布时才会复用：`build-all` 会把版本、git revision 与 dirty 状态写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的产物更新时才复用。陈旧产物（不同 commit、新打的 tag，或构建后又修改了源码）会触发完整重建，因此不会把旧二进制发布出去。设置 `NPM_FORCE_BUILD=1` 可无条件强制重新构建。
+`make npm-publish-all` 仅在本地编译产物可证明属于当前发布时才会复用：`build-all` 会把版本（含 `git describe` 的 dirty 标记）与 git revision 写入 `bin/.build-provenance`，发布时只有该标记与当前发布一致、且没有任何 Go/内嵌构建输入比最旧的产物更新时才复用。陈旧产物（不同 commit、新打的 tag、与标记版本不一致的 dirty 工作区，或构建后又修改了源码）会触发完整重建，因此不会把旧二进制发布出去。设置 `NPM_FORCE_BUILD=1` 可无条件强制重新构建。
 
 用户可以通过 npm 安装:
 
@@ -8973,7 +9014,7 @@ export HTTPS_PROXY=http://127.0.0.1:7890
   "providers": {
     "deepseek": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -9063,7 +9104,7 @@ mothx --provider openai --model gpt-4o
 | Claude Sonnet | $3-15 |
 
 **省钱技巧：**
-- 使用 `deepseek-v4-flash`（默认）最便宜
+- 使用 `deepseek-flash`（默认）最便宜
 - 开启缓存命中优化（自动）
 - 使用 `/compact` 压缩上下文
 - 避免发送过长的代码文件
@@ -9084,7 +9125,7 @@ mothx --debug
 
 **A:**
 
-1. **使用便宜的模型**：`deepseek-v4-flash` 性价比最高
+1. **使用便宜的模型**：`deepseek-flash` 性价比最高
 2. **开启缓存**：重复的 prompt 前缀会被缓存
 3. **压缩上下文**：使用 `/compact` 命令
 4. **限制输出长度**：为对应厂商的模型设置 `maxTokens`
@@ -9172,7 +9213,7 @@ mothx --provider openai --model o1 -t high
 mothx --provider anthropic --model claude-3-5-sonnet -t high
 
 # 不支持的模型会忽略思考参数
-mothx --model deepseek-v4-flash -t high  # 无效
+mothx --model deepseek-flash -t high  # 无效
 ```
 
 ### Q: 如何切换到其他模型？
@@ -9433,7 +9474,7 @@ mothx serve
 curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer your-secret-token" \
   -H "Content-Type: application/json" \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"hello"}]}'
+  -d '{"model":"deepseek-flash","messages":[{"role":"user","content":"hello"}]}'
 ```
 
 ### Q: Serve 支持哪些 API？
@@ -9606,7 +9647,7 @@ Source: https://mothx.net/zh/features-overview.md
 
 | 提供商 | 模型 | API 格式 |
 |--------|------|----------|
-| **DeepSeek**（默认） | deepseek-v4-flash, deepseek-v4-pro | OpenAI Chat / Anthropic Messages |
+| **DeepSeek**（默认） | deepseek-flash, deepseek-v4-pro | OpenAI Responses / Anthropic Messages |
 | **OpenAI** | GPT-4o, o1 等 | OpenAI Chat |
 | **Anthropic** | Claude Sonnet, Opus 等 | Anthropic Messages |
 | **厂商适配器** | Google Gemini、Google Vertex、小米、火山引擎/豆包、Kimi、MiniMax、Seed、Qianfan、Bailian、Moark、阶跃星辰、OpenRouter、Together、Groq、Fireworks、Mistral、GitHub Copilot、Cloudflare AI Gateway、Cloudflare Workers AI、Amazon Bedrock、Z.AI、LongCat、AMD Radeon 等 | OpenAI Chat 或 Anthropic Messages |
@@ -9616,7 +9657,7 @@ Source: https://mothx.net/zh/features-overview.md
 
 ```bash
 # 使用 DeepSeek
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 使用 OpenAI
 mothx --provider openai --model gpt-4o
@@ -10294,7 +10335,7 @@ export DEEPSEEK_API_KEY=sk-...
   "providers": {
     "deepseek-openai": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -10326,8 +10367,8 @@ echo "写一个 Hello World" | mothx -P
 ### 指定模型
 
 ```bash
-# 使用 DeepSeek-V4-Flash
-mothx --provider deepseek-openai --model deepseek-v4-flash
+# 使用 DeepSeek-Flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 使用 DeepSeek-V4-Pro
 mothx --provider deepseek-openai --model deepseek-v4-pro
@@ -11644,7 +11685,7 @@ curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer your-token" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "deepseek-v4-flash",
+    "model": "deepseek-flash",
     "messages": [
       {"role": "user", "content": "解释这个项目的架构"}
     ]
@@ -11654,7 +11695,7 @@ curl http://localhost:8080/v1/chat/completions \
 from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8080/v1", api_key="your-token")
 response = client.chat.completions.create(
-    model="deepseek-v4-flash",
+    model="deepseek-flash",
     messages=[{"role": "user", "content": "写一个 HTTP 中间件"}]
 )
 ```
@@ -14598,17 +14639,18 @@ Agent 声明“完成文件可作为交付制品”的唯一入口。它会先�
 ```
 
 #### `subagent_send`
-向运行中的子 Agent 注入追加信息或补充指令。
+按接收顺序排队处理追加消息。同一句柄每次只执行一轮。
 ```json
 { "handle": "subagent-job-1", "message": "同时请把 helper_test.go 里的包引入路径修复一下。" }
 ```
 
 #### `subagent_wait`
-阻塞等待，直到有成员/子 Agent 的完成通知进入会话邮箱，或到达有界超时。只返回待处理摘要（成员 ID、状态，以及等待回答的成员的 `question_id`）；完成内容会在下一个迭代边界自动投递。
+省略句柄时返回邮箱的 `pending` 摘要，完成内容在下一轮迭代开始时投递。指定句柄时返回子任务的终态和结果或错误；如果子任务正在提问，则返回 `status: question` 和 `question_id`。等待超时返回 `timed_out: true`，子任务继续运行。
 
 | 参数名 | 类型 | 必填 | 描述 |
 |--------|------|------|------|
 | `timeout_ms` | integer | - | 最长等待毫秒数，限制在 2500-120000（默认 30000）。 |
+| `handle` | string | - | 等待指定子任务。 |
 
 #### `subagent_answer`
 回答运行中成员向 lead（而不是向用户）提出的阻塞提问。提问以 `[MEMBER_QUESTION]` steering 消息或 `subagent_wait` 中 `status: question` 的待处理条目送达；在回答之前该成员一直阻塞。
@@ -14897,7 +14939,7 @@ mothx serve
     "token": "your-secret-token"
   },
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -14911,7 +14953,7 @@ response = requests.post(
     "http://localhost:8080/v1/chat/completions",
     headers={"Authorization": "Bearer your-secret-token"},
     json={
-        "model": "deepseek-v4-flash",
+        "model": "deepseek-flash",
         "messages": [{"role": "user", "content": "Hello, MothX!"}]
     }
 )
@@ -14961,7 +15003,7 @@ mothx serve
   "appId": "your-app-id",
   "appSecret": "your-app-secret",
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -14974,7 +15016,7 @@ mothx serve
   "appId": "your-app-id",
   "appSecret": "your-app-secret",
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 
@@ -14986,7 +15028,7 @@ mothx serve
   "platform": "websocket",
   "port": 8080,
   "defaultProvider": "deepseek-openai",
-  "defaultModel": "deepseek-v4-flash"
+  "defaultModel": "deepseek-flash"
 }
 ```
 

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	ctxpkg "github.com/oschina/mothx/internal/context"
@@ -46,11 +47,12 @@ func MessageFromPublic(m agentpkg.Message) provider.Message {
 	}
 	if m.Usage != nil {
 		msg.Usage = &provider.Usage{
-			Input:       m.Usage.InputTokens,
-			Output:      m.Usage.OutputTokens,
-			CacheRead:   m.Usage.CacheRead,
-			CacheWrite:  m.Usage.CacheWrite,
-			TotalTokens: m.Usage.TotalTokens,
+			Input:         m.Usage.InputTokens,
+			Output:        m.Usage.OutputTokens,
+			CacheRead:     m.Usage.CacheRead,
+			CacheWrite:    m.Usage.CacheWrite,
+			TotalTokens:   m.Usage.TotalTokens,
+			ServerToolUse: ServerToolUsageFromPublic(m.Usage.ServerToolUse),
 		}
 	}
 	for _, cb := range m.Contents {
@@ -107,6 +109,8 @@ func ContentBlockToPublic(cb provider.ContentBlock) agentpkg.ContentBlock {
 	if cb.File != nil {
 		pub.File = &agentpkg.FileContent{ID: cb.File.ID, URL: cb.File.URL, Data: cb.File.Data, Filename: cb.File.Filename, MimeType: cb.File.MimeType, Title: cb.File.Title, Description: cb.File.Description, Size: cb.File.Size}
 	}
+	pub.ToolName = cb.ToolName
+	pub.Raw = append([]byte(nil), cb.Raw...)
 	if cb.CacheControl != nil {
 		pub.CacheControl = &agentpkg.CacheControl{Type: cb.CacheControl.Type}
 	}
@@ -131,6 +135,8 @@ func ContentBlockFromPublic(cb agentpkg.ContentBlock) provider.ContentBlock {
 		Data:      cb.Data,
 	}
 	internal.ToolCall = toolCallFromPublic(cb.ToolCall)
+	internal.ToolName = cb.ToolName
+	internal.Raw = append(json.RawMessage(nil), cb.Raw...)
 	if cb.Image != nil {
 		internal.Image = &provider.ImageContent{
 			MimeType:       cb.Image.MimeType,
@@ -422,17 +428,36 @@ func TaskPlanToPublic(p *tools.TaskPlan) *agentpkg.TaskPlan {
 	}
 }
 
+// ServerToolUsageFromPublic converts hosted-tool counters into the internal
+// provider-neutral representation.
+func ServerToolUsageFromPublic(u *agentpkg.ServerToolUsage) *provider.ServerToolUsage {
+	if u == nil {
+		return nil
+	}
+	return &provider.ServerToolUsage{WebSearchRequests: u.WebSearchRequests, ToolSearch: u.ToolSearch, ToolFetchRequests: u.ToolFetchRequests}
+}
+
+// ServerToolUsageToPublic converts hosted-tool counters into the public SDK
+// representation.
+func ServerToolUsageToPublic(u *provider.ServerToolUsage) *agentpkg.ServerToolUsage {
+	if u == nil {
+		return nil
+	}
+	return &agentpkg.ServerToolUsage{WebSearchRequests: u.WebSearchRequests, ToolSearch: u.ToolSearch, ToolFetchRequests: u.ToolFetchRequests}
+}
+
 // UsageToPublic converts an internal provider.Usage to public agent.Usage.
 func UsageToPublic(u *provider.Usage) *agentpkg.Usage {
 	if u == nil {
 		return nil
 	}
 	return &agentpkg.Usage{
-		InputTokens:  u.Input,
-		OutputTokens: u.Output,
-		CacheRead:    u.CacheRead,
-		CacheWrite:   u.CacheWrite,
-		TotalTokens:  u.TotalTokens,
+		InputTokens:   u.Input,
+		OutputTokens:  u.Output,
+		CacheRead:     u.CacheRead,
+		CacheWrite:    u.CacheWrite,
+		TotalTokens:   u.TotalTokens,
+		ServerToolUse: ServerToolUsageToPublic(u.ServerToolUse),
 	}
 }
 
@@ -453,6 +478,7 @@ func ChatParamsFromPublic(p agentpkg.ChatParams) provider.ChatParams {
 			Provider:     t.Provider,
 			ProviderType: t.ProviderType,
 			Model:        t.Model,
+			DeferLoading: t.DeferLoading,
 		}
 	}
 	return provider.ChatParams{
@@ -464,6 +490,9 @@ func ChatParamsFromPublic(p agentpkg.ChatParams) provider.ChatParams {
 		ModelID:       p.ModelID,
 		Abort:         p.Abort,
 		TitleEnabled:  p.TitleEnabled,
+		StopSequences: append([]string(nil), p.StopSequences...),
+		UserID:        p.UserID,
+		SafetyCheck:   p.SafetyCheck,
 	}
 }
 
@@ -497,11 +526,12 @@ func StreamEventToPublic(e provider.StreamEvent) agentpkg.StreamEvent {
 	}
 	if e.Usage != nil {
 		ev.Usage = &agentpkg.Usage{
-			InputTokens:  e.Usage.Input,
-			OutputTokens: e.Usage.Output,
-			CacheRead:    e.Usage.CacheRead,
-			CacheWrite:   e.Usage.CacheWrite,
-			TotalTokens:  e.Usage.TotalTokens,
+			InputTokens:   e.Usage.Input,
+			OutputTokens:  e.Usage.Output,
+			CacheRead:     e.Usage.CacheRead,
+			CacheWrite:    e.Usage.CacheWrite,
+			TotalTokens:   e.Usage.TotalTokens,
+			ServerToolUse: ServerToolUsageToPublic(e.Usage.ServerToolUse),
 		}
 	}
 	return ev
@@ -748,6 +778,7 @@ func ChatParamsToPublic(p provider.ChatParams) agentpkg.ChatParams {
 			Provider:     t.Provider,
 			ProviderType: t.ProviderType,
 			Model:        t.Model,
+			DeferLoading: t.DeferLoading,
 		}
 	}
 	return agentpkg.ChatParams{
@@ -759,6 +790,9 @@ func ChatParamsToPublic(p provider.ChatParams) agentpkg.ChatParams {
 		ModelID:       p.ModelID,
 		Abort:         p.Abort,
 		TitleEnabled:  p.TitleEnabled,
+		StopSequences: append([]string(nil), p.StopSequences...),
+		UserID:        p.UserID,
+		SafetyCheck:   p.SafetyCheck,
 	}
 }
 
@@ -783,11 +817,12 @@ func StreamEventFromPublic(e agentpkg.StreamEvent) provider.StreamEvent {
 	ev.ToolCall = toolCallFromPublic(e.ToolCall)
 	if e.Usage != nil {
 		ev.Usage = &provider.Usage{
-			Input:       e.Usage.InputTokens,
-			Output:      e.Usage.OutputTokens,
-			CacheRead:   e.Usage.CacheRead,
-			CacheWrite:  e.Usage.CacheWrite,
-			TotalTokens: e.Usage.TotalTokens,
+			Input:         e.Usage.InputTokens,
+			Output:        e.Usage.OutputTokens,
+			CacheRead:     e.Usage.CacheRead,
+			CacheWrite:    e.Usage.CacheWrite,
+			TotalTokens:   e.Usage.TotalTokens,
+			ServerToolUse: ServerToolUsageFromPublic(e.Usage.ServerToolUse),
 		}
 	}
 	return ev

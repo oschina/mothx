@@ -44,8 +44,16 @@ type Provider struct {
 	// model ID -> provider.ParameterFallback.
 	parameterFallbacks sync.Map
 
+	// Request defaults configured on the provider preset.
+	safetyCheck string
+
 	// Retry configuration
 	retryConfig *provider.RetryConfig
+}
+
+// SetRequestDefaults implements provider.RequestDefaultsProvider.
+func (p *Provider) SetRequestDefaults(defaults provider.RequestDefaults) {
+	p.safetyCheck = strings.TrimSpace(defaults.SafetyCheck)
 }
 
 type responsesConfig struct {

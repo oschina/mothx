@@ -727,7 +727,7 @@ func TestResolveProviderConfigMergesDefaults(t *testing.T) {
 }
 
 func TestDefaultModelConfigLookup(t *testing.T) {
-	mc := config.DefaultModelConfig("deepseek-openai", "deepseek-v4-flash")
+	mc := config.DefaultModelConfig("deepseek-openai", "deepseek-flash")
 	if mc == nil {
 		t.Fatal("expected non-nil")
 	}
@@ -884,7 +884,7 @@ func TestInitAuthForProviderPopulatesStructuredState(t *testing.T) {
 	if a.auth.ProviderID != "deepseek-openai" {
 		t.Fatalf("ProviderID = %q", a.auth.ProviderID)
 	}
-	if a.auth.Provider.API != "openai-chat" {
+	if a.auth.Provider.API != "openai-responses" {
 		t.Fatalf("Provider.API = %q", a.auth.Provider.API)
 	}
 	if a.auth.Provider.BaseURL != "https://api.deepseek.com" {
@@ -909,7 +909,7 @@ func TestInitAuthForProviderPopulatesStructuredState(t *testing.T) {
 		}
 	}
 	// Check per-model params are preserved
-	if me, ok := a.auth.Models["deepseek-v4-flash"]; ok {
+	if me, ok := a.auth.Models["deepseek-flash"]; ok {
 		if me.ContextWindow != 1000000 {
 			t.Fatalf("flash ContextWindow = %d", me.ContextWindow)
 		}
@@ -948,7 +948,7 @@ func TestInitModelFromDefaultFallsBackToGeneric(t *testing.T) {
 	a.auth = authDialogState{ProviderID: "deepseek-openai"}
 
 	// Known model gets built-in defaults
-	me := a.initModelFromDefault("deepseek-v4-flash")
+	me := a.initModelFromDefault("deepseek-flash")
 	if me.ContextWindow != 1000000 {
 		t.Fatalf("ContextWindow = %d, want 1000000", me.ContextWindow)
 	}
@@ -974,7 +974,7 @@ func TestInitModelFromDefaultRuntimeOverridesBuiltin(t *testing.T) {
 				"api": "openai-chat",
 				"baseUrl": "https://api.deepseek.com",
 				"models": [{
-					"id": "deepseek-v4-flash",
+					"id": "deepseek-flash",
 					"name": "Runtime Flash",
 					"contextWindow": 42,
 					"maxTokens": 24,
@@ -990,7 +990,7 @@ func TestInitModelFromDefaultRuntimeOverridesBuiltin(t *testing.T) {
 	a := &App{settings: s}
 	a.auth = authDialogState{ProviderID: "deepseek-openai"}
 
-	me := a.initModelFromDefault("deepseek-v4-flash")
+	me := a.initModelFromDefault("deepseek-flash")
 	if me.Name != "Runtime Flash" || me.ContextWindow != 42 || me.MaxTokens != 24 || me.Reasoning {
 		t.Fatalf("runtime model override not used: %#v", me)
 	}
@@ -1154,10 +1154,10 @@ func TestAddModelIDRejectsDuplicate(t *testing.T) {
 		View:       authViewAddModelID,
 		ProviderID: "deepseek-openai",
 		Models: map[string]*modelEditState{
-			"deepseek-v4-flash": {ID: "deepseek-v4-flash"},
+			"deepseek-flash": {ID: "deepseek-flash"},
 		},
 	}
-	a.authInput = editor.New(80).SetValue("deepseek-v4-flash")
+	a.authInput = editor.New(80).SetValue("deepseek-flash")
 
 	a.submitAuthInput()
 	if a.auth.Error != "Model ID already exists." {
@@ -1263,8 +1263,8 @@ func TestBuildAuthSettingsFromStructuredState(t *testing.T) {
 			Vendor:  "deepseek",
 		},
 		Models: map[string]*modelEditState{
-			"deepseek-v4-flash": {
-				ID:              "deepseek-v4-flash",
+			"deepseek-flash": {
+				ID:              "deepseek-flash",
 				Name:            "DeepSeek V4 Flash",
 				ContextWindow:   1000000,
 				MaxTokens:       384000,
@@ -1276,11 +1276,11 @@ func TestBuildAuthSettingsFromStructuredState(t *testing.T) {
 				CostOutput:      0.28,
 			},
 		},
-		ModelOrder: []string{"deepseek-v4-flash"},
+		ModelOrder: []string{"deepseek-flash"},
 	}
 
 	next, modelID := a.buildAuthSettings()
-	if modelID != "deepseek-v4-flash" {
+	if modelID != "deepseek-flash" {
 		t.Fatalf("modelID = %q", modelID)
 	}
 	pc := next.GetProviderConfig("deepseek-openai")
@@ -1303,7 +1303,7 @@ func TestBuildAuthSettingsFromStructuredState(t *testing.T) {
 	if m.Cost == nil || m.Cost.Input != 0.14 {
 		t.Fatalf("Cost = %#v", m.Cost)
 	}
-	if next.DefaultProvider != "deepseek-openai" || next.DefaultModel != "deepseek-v4-flash" {
+	if next.DefaultProvider != "deepseek-openai" || next.DefaultModel != "deepseek-flash" {
 		t.Fatalf("defaults = %s/%s", next.DefaultProvider, next.DefaultModel)
 	}
 }

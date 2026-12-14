@@ -10,7 +10,7 @@
 
 | 提供商 | 模型 | API 格式 |
 |--------|------|----------|
-| **DeepSeek**（默认） | deepseek-v4-flash, deepseek-v4-pro | OpenAI Chat / Anthropic Messages |
+| **DeepSeek**（默认） | deepseek-flash, deepseek-v4-pro | OpenAI Responses / Anthropic Messages |
 | **OpenAI** | GPT-4o, o1 等 | OpenAI Chat |
 | **Anthropic** | Claude Sonnet, Opus 等 | Anthropic Messages |
 | **厂商适配器** | Google Gemini、Google Vertex、小米、火山引擎/豆包、Kimi、MiniMax、Seed、Qianfan、Bailian、Moark、阶跃星辰、OpenRouter、Together、Groq、Fireworks、Mistral、GitHub Copilot、Cloudflare AI Gateway、Cloudflare Workers AI、Amazon Bedrock、Z.AI、LongCat、AMD Radeon 等 | OpenAI Chat 或 Anthropic Messages |
@@ -20,7 +20,7 @@
 
 ```bash
 # 使用 DeepSeek
-mothx --provider deepseek-openai --model deepseek-v4-flash
+mothx --provider deepseek-openai --model deepseek-flash
 
 # 使用 OpenAI
 mothx --provider openai --model gpt-4o

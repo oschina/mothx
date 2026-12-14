@@ -112,6 +112,8 @@ type ContentBlock struct {
 	Type         string // "text", "toolCall", "thinking", "image", "file", "audio", "video"
 	Text         string
 	ToolCall     *ToolCallBlock
+	ToolName     string // tool_reference / tool_addition target
+	Raw          []byte // provider-native replay block for hosted/tool-search content
 	Thinking     string
 	Signature    string
 	Image        *ImageContent
@@ -197,16 +199,27 @@ type ToolDefinition struct {
 	Provider     string
 	ProviderType string
 	Model        string
+	DeferLoading bool // keep the tool out of the prompt until referenced
 }
 
 // Usage tracks token consumption for a single LLM response.
 type Usage struct {
-	InputTokens  int
-	OutputTokens int
-	CacheRead    int
-	CacheWrite   int
-	TotalTokens  int
-	Cost         CostBreakdown
+	InputTokens   int
+	OutputTokens  int
+	CacheRead     int
+	CacheWrite    int
+	TotalTokens   int
+	Cost          CostBreakdown
+	ServerToolUse *ServerToolUsage
+}
+
+// ServerToolUsage reports provider-executed hosted-tool calls separately from
+// token usage. Anthropic-compatible endpoints omit it when no hosted tool was
+// attempted.
+type ServerToolUsage struct {
+	WebSearchRequests int
+	ToolSearch        int
+	ToolFetchRequests int
 }
 
 // TotalInputTokens returns the full input footprint for the response, including

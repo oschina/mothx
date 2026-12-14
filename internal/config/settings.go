@@ -158,6 +158,15 @@ type ProviderConfig struct {
 	API            string            `json:"api,omitempty"`
 	ThinkingFormat string            `json:"thinkingFormat,omitempty"` // "", "openai", "anthropic", "deepseek", "xiaomi", "thinking-only", "deepseek-v4.1", "kimi", "stepfun", "qwen", "doubao-seed" (V4.1 auto-selects deepseek-v4.1)
 	CacheControl   *bool             `json:"cacheControl,omitempty"`   // enable Anthropic prompt caching (nil/false=off, true=on; set true for Claude models)
+	// StopSequences asks providers that support stop sequences to stop on
+	// matching output. Empty means the provider/model default.
+	StopSequences []string `json:"stopSequences,omitempty"`
+	// UserID is the provider metadata user identifier (Anthropic
+	// metadata.user_id); empty omits the field.
+	UserID string `json:"userId,omitempty"`
+	// SafetyCheck selects the provider's optional content-safety review level
+	// (DeepSeek supports "high"); empty or "low" leaves it disabled.
+	SafetyCheck string `json:"safetyCheck,omitempty"`
 	// MaxImagesPerRequest limits image blocks sent to OpenAI-compatible APIs.
 	// Zero uses the provider default; -1 disables the client-side limit.
 	MaxImagesPerRequest int             `json:"maxImagesPerRequest,omitempty"`
@@ -598,19 +607,17 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		APIKey:  "${DEEPSEEK_API_KEY}",
 		API:     "anthropic-messages",
 		Models: []ModelConfig{
-			{ID: "deepseek-v4-flash", Name: "DeepSeek V4 Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.14, Output: 0.28, CacheRead: 0.0028}, Input: []string{"text"}},
+			{ID: "deepseek-flash", Name: "DeepSeek Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.14, Output: 0.28, CacheRead: 0.0028}, Input: []string{"text", "image"}},
 			{ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.435, Output: 0.87, CacheRead: 0.003625}, Input: []string{"text"}},
-			{ID: "deepseek-v4-flash-vision-exp", Name: "DeepSeek V4 Flash Vision Exp", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		},
 	},
 	"deepseek-openai": &ProviderConfig{
 		BaseURL: "https://api.deepseek.com",
 		APIKey:  "${DEEPSEEK_API_KEY}",
-		API:     "openai-chat",
+		API:     "openai-responses",
 		Models: []ModelConfig{
-			{ID: "deepseek-v4-flash", Name: "DeepSeek V4 Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.14, Output: 0.28, CacheRead: 0.0028}, Input: []string{"text"}},
+			{ID: "deepseek-flash", Name: "DeepSeek Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.14, Output: 0.28, CacheRead: 0.0028}, Input: []string{"text", "image"}},
 			{ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Cost: &CostConfig{Input: 0.435, Output: 0.87, CacheRead: 0.003625}, Input: []string{"text"}},
-			{ID: "deepseek-v4-flash-vision-exp", Name: "DeepSeek V4 Flash Vision Exp", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		},
 	},
 	"openai": &ProviderConfig{
@@ -1138,7 +1145,7 @@ func DefaultSettings() *Settings {
 	return &Settings{
 		Providers:            cloneProviderConfigs(defaultProviderConfigs),
 		DefaultProvider:      "deepseek-openai",
-		DefaultModel:         "deepseek-v4-flash",
+		DefaultModel:         "deepseek-flash",
 		DefaultThinkingLevel: "medium",
 		DefaultMode:          "yolo",
 		Authored:             false,
@@ -1210,6 +1217,7 @@ func cloneProviderConfig(src *ProviderConfig) *ProviderConfig {
 	dst := *src
 	dst.Headers = CloneStringMap(src.Headers)
 	dst.CacheControl = CloneBoolPtr(src.CacheControl)
+	dst.StopSequences = CloneStringSlice(src.StopSequences)
 	dst.Responses = cloneResponsesConfig(src.Responses)
 	dst.Models = cloneModelConfigs(src.Models)
 	dst.fieldSet = cloneFieldSet(src.fieldSet)
@@ -2565,6 +2573,15 @@ func mergeProviderConfig(base, overlay *ProviderConfig) *ProviderConfig {
 	}
 	if configFieldWasSet(overlay.fieldSet, "cacheControl") || (overlay.fieldSet == nil && overlay.CacheControl != nil) {
 		result.CacheControl = CloneBoolPtr(overlay.CacheControl)
+	}
+	if configFieldWasSet(overlay.fieldSet, "stopSequences") || (overlay.fieldSet == nil && len(overlay.StopSequences) > 0) {
+		result.StopSequences = CloneStringSlice(overlay.StopSequences)
+	}
+	if configFieldWasSet(overlay.fieldSet, "userId") || (overlay.fieldSet == nil && overlay.UserID != "") {
+		result.UserID = overlay.UserID
+	}
+	if configFieldWasSet(overlay.fieldSet, "safetyCheck") || (overlay.fieldSet == nil && overlay.SafetyCheck != "") {
+		result.SafetyCheck = overlay.SafetyCheck
 	}
 	if configFieldWasSet(overlay.fieldSet, "maxImagesPerRequest") || (overlay.fieldSet == nil && overlay.MaxImagesPerRequest != 0) {
 		result.MaxImagesPerRequest = overlay.MaxImagesPerRequest

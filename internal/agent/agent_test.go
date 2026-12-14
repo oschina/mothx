@@ -26,6 +26,28 @@ type loopingToolProvider struct {
 	callCount int
 }
 
+// noAutomaticHostedSearchProvider wraps a provider and opts out of automatic
+// server-side web-search injection, as the DeepSeek Responses provider does.
+type noAutomaticHostedSearchProvider struct {
+	provider.Provider
+}
+
+func (noAutomaticHostedSearchProvider) SupportsNativeHostedWebSearch() bool { return false }
+
+type deepSeekAnthropicWebToolProvider struct {
+	provider.Provider
+}
+
+func (deepSeekAnthropicWebToolProvider) SupportsDeepSeekNativeWebTools() bool { return true }
+
+func (deepSeekAnthropicWebToolProvider) HostedToolReservedNames([]provider.ToolDefinition) []string {
+	return provider.DeepSeekReservedHostedToolNames()
+}
+
+func (deepSeekAnthropicWebToolProvider) HostedToolAliases(tools []provider.ToolDefinition) map[string]string {
+	return provider.DeepSeekReservedClientToolAliases(tools, true)
+}
+
 // emptyRecoveringProvider returns an empty response (no content + stub usage
 // {1,1,2}, mimicking an OpenAI-compatible gateway placeholder) for the first
 // `emptyTimes` calls, then a normal text response. Used to exercise the
@@ -1862,6 +1884,35 @@ func TestAgentPrefersHostedSearchOverLocalSearch(t *testing.T) {
 	}
 }
 
+func TestAgentKeepsLocalWebSearchWhenProviderDeclinesHostedSearch(t *testing.T) {
+	p := provider.NewMockProvider("deepseek", nil, nil)
+	p.SetAPI("openai-responses")
+	settings := config.DefaultSettings()
+	settings.WebSearch.Enabled = config.BoolPtr(true)
+	settings.WebSearch.Token = "test-key"
+	registry := tools.NewRegistry(".", sandbox.NewNoneSandbox())
+	registry.Register(tools.NewWebSearchTool(settings))
+	registry.Register(tools.NewWebFetchTool(settings))
+	a := New(Config{Provider: noAutomaticHostedSearchProvider{p}, Mode: "agent", Settings: settings}, registry)
+	var hosted, localSearch, localFetch bool
+	for _, def := range a.context.Tools {
+		switch {
+		case def.Kind == "hosted":
+			hosted = true
+		case def.Name == "web_search":
+			localSearch = true
+		case def.Name == "web_fetch":
+			localFetch = true
+		}
+	}
+	if hosted {
+		t.Fatal("hosted search must not be injected when the provider declines it")
+	}
+	if !localSearch || !localFetch {
+		t.Fatalf("local web tools missing: %#v", a.context.Tools)
+	}
+}
+
 func TestAgentPrefersAnthropicHostedSearchWhenWebSearchEnabled(t *testing.T) {
 	p := provider.NewMockProvider("anthropic", nil, nil)
 	p.SetAPI("anthropic-messages")
@@ -1892,6 +1943,110 @@ func TestAgentPrefersAnthropicHostedSearchWhenWebSearchEnabled(t *testing.T) {
 	}
 	if !localFetch {
 		t.Fatal("local web_fetch should remain available")
+	}
+}
+
+func TestAgentExposesDeepSeekAnthropicHostedWebTools(t *testing.T) {
+	p := provider.NewMockProvider("anthropic", nil, nil)
+	p.SetAPI("anthropic-messages")
+	settings := config.DefaultSettings()
+	settings.WebSearch.Enabled = config.BoolPtr(false)
+	registry := tools.NewRegistry(".", sandbox.NewNoneSandbox())
+	registry.Register(tools.NewWebSearchTool(settings))
+	registry.Register(tools.NewWebFetchTool(settings))
+	registry.Register(tools.NewFindTool(registry))
+
+	a := New(Config{Provider: deepSeekAnthropicWebToolProvider{p}, Mode: "agent", Settings: settings}, registry)
+	hosted := map[string]bool{}
+	var localSearch, localFetch, localFind, localFindAlias bool
+	for _, def := range a.context.Tools {
+		switch {
+		case def.Kind == "hosted" && def.ProviderType == "anthropic-messages":
+			hosted[def.Name] = true
+		case def.Kind != "hosted" && def.Name == "web_search":
+			localSearch = true
+		case def.Kind != "hosted" && def.Name == "web_fetch":
+			localFetch = true
+		case def.Kind != "hosted" && def.Name == "find":
+			localFind = true
+		case def.Kind != "hosted" && def.Name == "find_files":
+			localFindAlias = true
+		}
+	}
+	if !hosted[provider.HostedToolDeepSeekWebSearch] || !hosted[provider.HostedToolDeepSeekReadURL] {
+		t.Fatalf("hosted tools = %#v, want deepseek_web_search and deepseek_read_url", hosted)
+	}
+	if localSearch {
+		t.Fatal("local web_search must not duplicate DeepSeek hosted search")
+	}
+	if localFetch {
+		t.Fatal("local web_fetch must not duplicate DeepSeek hosted read_url")
+	}
+	if localFind || !localFindAlias {
+		t.Fatalf("find=%v find_files=%v, want find aliased to find_files", localFind, localFindAlias)
+	}
+	if !a.isToolRegisteredForRun("find") || !a.isToolRegisteredForRun("find_files") {
+		t.Fatal("aliased find must stay authorized under both wire and canonical names")
+	}
+	if got := a.canonicalToolName("find_files"); got != "find" {
+		t.Fatalf("canonicalToolName(find_files) = %q, want find", got)
+	}
+	prompt, advertised := a.FrozenSurface()
+	if !strings.Contains(prompt, "- find_files:") || strings.Contains(prompt, "- find:") {
+		t.Fatalf("prompt did not advertise aliased find_files\n%s", prompt)
+	}
+	foundAdvertised := false
+	for _, name := range advertised {
+		if name == "find_files" {
+			foundAdvertised = true
+		}
+		if name == "find" {
+			t.Fatalf("advertised surface still contains reserved find: %#v", advertised)
+		}
+	}
+	if !foundAdvertised {
+		t.Fatalf("advertised surface missing find_files: %#v", advertised)
+	}
+}
+
+func TestAgentExposesDeepSeekResponsesHostedWebTools(t *testing.T) {
+	p := provider.NewMockProvider("openai", nil, nil)
+	p.SetAPI("openai-responses")
+	settings := config.DefaultSettings()
+	settings.WebSearch.Enabled = config.BoolPtr(false)
+	registry := tools.NewRegistry(".", sandbox.NewNoneSandbox())
+	registry.Register(tools.NewWebSearchTool(settings))
+	registry.Register(tools.NewWebFetchTool(settings))
+	registry.Register(tools.NewFindTool(registry))
+
+	a := New(Config{Provider: deepSeekAnthropicWebToolProvider{p}, Mode: "agent", Settings: settings}, registry)
+	hosted := map[string]bool{}
+	var localSearch, localFetch, localFind, localFindAlias bool
+	for _, def := range a.context.Tools {
+		switch {
+		case def.Kind == "hosted" && def.ProviderType == "openai-responses":
+			hosted[def.Name] = true
+		case def.Kind != "hosted" && def.Name == "web_search":
+			localSearch = true
+		case def.Kind != "hosted" && def.Name == "web_fetch":
+			localFetch = true
+		case def.Kind != "hosted" && def.Name == "find":
+			localFind = true
+		case def.Kind != "hosted" && def.Name == "find_files":
+			localFindAlias = true
+		}
+	}
+	if !hosted[provider.HostedToolDeepSeekWebSearch] || !hosted[provider.HostedToolDeepSeekReadURL] {
+		t.Fatalf("hosted tools = %#v, want deepseek_web_search and deepseek_read_url", hosted)
+	}
+	if localSearch || localFetch {
+		t.Fatalf("local tools web_search=%v web_fetch=%v must be omitted for DeepSeek hosted web tools", localSearch, localFetch)
+	}
+	if localFind || !localFindAlias {
+		t.Fatalf("find=%v find_files=%v, want find aliased to find_files", localFind, localFindAlias)
+	}
+	if !a.isToolRegisteredForRun("find_files") {
+		t.Fatal("aliased find must remain authorized")
 	}
 }
 

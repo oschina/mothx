@@ -437,7 +437,7 @@ curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer your-token" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "deepseek-v4-flash",
+    "model": "deepseek-flash",
     "messages": [
       {"role": "user", "content": "解释这个项目的架构"}
     ]
@@ -447,7 +447,7 @@ curl http://localhost:8080/v1/chat/completions \
 from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8080/v1", api_key="your-token")
 response = client.chat.completions.create(
-    model="deepseek-v4-flash",
+    model="deepseek-flash",
     messages=[{"role": "user", "content": "写一个 HTTP 中间件"}]
 )
 ```

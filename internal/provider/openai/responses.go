@@ -41,7 +41,13 @@ type responsesRequest struct {
 	ServiceTier          string                       `json:"service_tier,omitempty"`
 	Metadata             map[string]string            `json:"metadata,omitempty"`
 	SafetyIdentifier     string                       `json:"safety_identifier,omitempty"`
+	SafetyCheck          *responsesSafetyCheck        `json:"safety_check,omitempty"`
 	Title                *titleRequest                `json:"title,omitempty"`
+	diagnostics          []map[string]any             `json:"-"`
+}
+
+type responsesSafetyCheck struct {
+	Level string `json:"level"`
 }
 
 type responsesReasoning struct {
@@ -207,6 +213,13 @@ type responsesUsage struct {
 	OutputTokensDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"output_tokens_details,omitempty"`
+	ServerToolUse *responsesServerToolUsage `json:"server_tool_use,omitempty"`
+}
+
+type responsesServerToolUsage struct {
+	WebSearchRequests int `json:"web_search_requests"`
+	ToolSearch        int `json:"tool_search"`
+	ToolFetchRequests int `json:"tool_fetch_requests"`
 }
 
 func (p *Provider) chatResponses(ctx context.Context, params provider.ChatParams) <-chan provider.StreamEvent {
@@ -229,6 +242,7 @@ func (p *Provider) chatResponses(ctx context.Context, params provider.ChatParams
 				return
 			}
 		}
+		modelID = p.responsesModelID(modelID)
 
 		model := p.GetModel(modelID)
 		if err := p.validateResponsesCapabilitiesForRequest(model, params, false); err != nil {
@@ -367,6 +381,20 @@ func (p *Provider) buildResponsesRequest(params provider.ChatParams, modelID str
 	if params.TitleEnabled && p.SupportsNativeTitle() {
 		reqBody.Title = &titleRequest{Enabled: true}
 	}
+	if p.isDeepSeekResponsesEndpoint() {
+		safetyCheck := params.SafetyCheck
+		if strings.TrimSpace(safetyCheck) == "" {
+			safetyCheck = p.safetyCheck
+		}
+		switch strings.ToLower(strings.TrimSpace(safetyCheck)) {
+		case "high":
+			reqBody.SafetyCheck = &responsesSafetyCheck{Level: "high"}
+		case "", "low":
+			// Omitted and low both leave the extension disabled.
+		default:
+			return responsesRequest{}, fmt.Errorf("unsupported DeepSeek safety_check level %q (use high or low)", safetyCheck)
+		}
+	}
 
 	if p.responsesConfig != nil && p.responsesConfig.promptCacheEnabled && supportsPromptCacheKey(model) {
 		reqBody.PromptCacheKey = p.responsesPromptCacheKey(modelID)
@@ -413,6 +441,7 @@ func (p *Provider) buildResponsesRequest(params provider.ChatParams, modelID str
 		reqBody.Temperature = nil
 		reqBody.TopP = nil
 	}
+	reqBody.diagnostics = p.sanitizeDeepSeekResponsesRequest(&reqBody)
 	return reqBody, nil
 }
 
@@ -420,7 +449,7 @@ func (p *Provider) buildResponsesRequest(params provider.ChatParams, modelID str
 // is emitted on StreamStart so callers can audit compatibility decisions
 // without changing the request contract or persisting sensitive request data.
 func responsesRequestDiagnostics(params provider.ChatParams, req responsesRequest) []map[string]any {
-	var result []map[string]any
+	result := append([]map[string]any(nil), req.diagnostics...)
 	if (params.Temperature != nil || params.TopP != nil) && req.Temperature == nil && req.TopP == nil {
 		reason := "model_compat"
 		if req.Reasoning != nil {
@@ -577,6 +606,7 @@ func cloneBoolPtr(src *bool) *bool {
 
 func (p *Provider) convertResponsesInput(params provider.ChatParams) []responsesInputItem {
 	messages := params.Messages
+	hostedAliases := p.deepSeekResponsesHostedWebToolsDeclared(params.Tools)
 	if maxImages := p.maxImagesPerRequestForRequest(params); maxImages > 0 {
 		messages = limitImageHistory(messages, maxImages)
 	}
@@ -619,10 +649,16 @@ func (p *Provider) convertResponsesInput(params provider.ChatParams) []responses
 			}
 			for _, c := range msg.Contents {
 				if c.Type == "toolCall" && c.ToolCall != nil {
+					name := c.ToolCall.Name
+					if hostedAliases {
+						if alias, ok := provider.DeepSeekReservedToolAlias(name); ok {
+							name = alias
+						}
+					}
 					if c.ToolCall.Kind == "custom" {
-						items = append(items, responsesInputItem{Type: "custom_tool_call", CallID: c.ToolCall.ID, Name: c.ToolCall.Name, Input: c.ToolCall.Input})
+						items = append(items, responsesInputItem{Type: "custom_tool_call", CallID: c.ToolCall.ID, Name: name, Input: c.ToolCall.Input})
 					} else {
-						items = append(items, responsesInputItem{Type: "function_call", CallID: c.ToolCall.ID, Name: c.ToolCall.Name, Arguments: string(c.ToolCall.Arguments)})
+						items = append(items, responsesInputItem{Type: "function_call", CallID: c.ToolCall.ID, Name: name, Arguments: string(c.ToolCall.Arguments)})
 					}
 				}
 			}
@@ -726,12 +762,38 @@ func responseCustomToolOutput(msg provider.Message) any {
 	return content
 }
 
+// isDeepSeekResponsesEndpoint reports whether this provider targets DeepSeek's
+// official API host, whose Responses implementation uses its own web tool
+// names instead of OpenAI's web_search.
+func (p *Provider) isDeepSeekResponsesEndpoint() bool {
+	if p == nil {
+		return false
+	}
+	return provider.IsDeepSeekBaseURL(p.baseURL)
+}
+
+// responsesToolType adapts a Responses tool type to the upstream endpoint.
+// DeepSeek rejects OpenAI's web_search when DeepSeek extensions such as title
+// are also sent and documents deepseek_web_search instead.
+func (p *Provider) responsesToolType(toolType string) string {
+	if !p.isDeepSeekResponsesEndpoint() {
+		return toolType
+	}
+	switch toolType {
+	case "web_search", "web_search_preview":
+		return "deepseek_web_search"
+	default:
+		return toolType
+	}
+}
+
 func (p *Provider) convertResponsesTools(tools []provider.ToolDefinition) []responsesTool {
 	result := make([]responsesTool, 0, len(tools))
 	seenHosted := make(map[string]struct{})
+	aliases := p.HostedToolAliases(tools)
 	for _, t := range tools {
 		if t.Kind == "hosted" {
-			toolType := provider.HostedToolType(t.ProviderType, t.Name)
+			toolType := p.responsesToolType(provider.HostedToolType(t.ProviderType, t.Name))
 			if toolType == "" {
 				continue
 			}
@@ -742,11 +804,15 @@ func (p *Provider) convertResponsesTools(tools []provider.ToolDefinition) []resp
 			result = append(result, responsesTool{Type: toolType})
 			continue
 		}
+		name := t.Name
+		if alias := aliases[name]; alias != "" {
+			name = alias
+		}
 		if t.Kind == "custom" {
-			result = append(result, responsesTool{Type: "custom", Name: t.Name, Description: t.Description, Format: cloneRawMessage(t.Format)})
+			result = append(result, responsesTool{Type: "custom", Name: name, Description: t.Description, Format: cloneRawMessage(t.Format)})
 			continue
 		}
-		result = append(result, responsesTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: t.Parameters})
+		result = append(result, responsesTool{Type: "function", Name: name, Description: t.Description, Parameters: t.Parameters})
 	}
 	return result
 }
@@ -777,6 +843,7 @@ func responsesEventError(event responsesSSEEvent) error {
 }
 
 func (p *Provider) parseResponsesSSE(ctx context.Context, body io.Reader, ch chan<- provider.StreamEvent, params provider.ChatParams, diagnostics []map[string]any) (bool, error) {
+	wireAliases := p.deepSeekWireToolCallAliases(params.Tools)
 	var (
 		textContent   strings.Builder
 		reasoning     strings.Builder
@@ -1014,9 +1081,13 @@ func (p *Provider) parseResponsesSSE(ctx context.Context, body io.Reader, ch cha
 		if id == "" {
 			id = provider.NextToolCallFallbackID("openai_toolcall")
 		}
+		name := call.Name
+		if canonical, ok := wireAliases[name]; ok {
+			name = canonical
+		}
 		tc := &provider.ToolCallBlock{
 			ID:        id,
-			Name:      call.Name,
+			Name:      name,
 			Kind:      call.Kind,
 			Input:     call.Input,
 			Arguments: cloneRawMessage(call.Arguments),
@@ -1104,6 +1175,13 @@ func convertResponsesUsage(u *responsesUsage) *provider.Usage {
 	}
 	if u.OutputTokensDetails != nil {
 		usage.Reasoning = u.OutputTokensDetails.ReasoningTokens
+	}
+	if u.ServerToolUse != nil {
+		usage.ServerToolUse = &provider.ServerToolUsage{
+			WebSearchRequests: u.ServerToolUse.WebSearchRequests,
+			ToolSearch:        u.ServerToolUse.ToolSearch,
+			ToolFetchRequests: u.ServerToolUse.ToolFetchRequests,
+		}
 	}
 	return usage
 }

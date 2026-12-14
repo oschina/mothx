@@ -4,9 +4,13 @@
 
 ### 💥 行为变更
 
+- **内置 `deepseek-openai` 供应商默认改用 OpenAI Responses API。** 其预设的 `api` 从 Chat Completions 改为 `"openai-responses"`，仍指向 `https://api.deepseek.com`，因此新建与默认配置会直接使用 Responses 原生端点（`/responses`）。MothX 会按 DeepSeek 文档应用其无状态兼容配置：省略 `store`、`conversation`、`previous_response_id`、`include`、prompt cache 字段、`service_tier`、`safety_identifier` 与 `truncation`；显式配置的有状态模式（`previous_response_id`、`conversation`）和后台运行会在请求校验阶段直接拒绝，而不是静默丢失上下文；输入中的 assistant 图片与不支持的文件引用会被移除，只发送 function、`apply_patch` 与受支持的联网工具。两个官方预设（`deepseek-openai` 与 `deepseek-anthropic`）现在都只列出当前文档中的 `deepseek-flash`（文本与图片输入）和 `deepseek-v4-pro`（文本）；`deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已移除，默认模型改为 `deepseek-flash`。仍在使用这些旧 Responses 模型 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。两个官方渠道都默认声明 DeepSeek 托管工具 `deepseek_web_search` 与 `deepseek_read_url`，映射 `safety_check: {"level":"high"}`，并解析 `usage.server_tool_use` 计数。当服务端工具与 DeepSeek 保留的函数名（例如 `find`）或 custom 工具冲突时，sanitizer 会保留托管搜索，并把冲突的客户端函数在请求、提示词、工具列表以及执行/历史映射中一致地改名为安全的 wire 名称（例如 `find` → `find_files`），仅在不存在安全别名时才移除，避免静默丢掉托管能力或暴露不可用工具；声明托管 `deepseek_read_url` 时不再暴露本地 `web_fetch`。Provider 预设同时支持可选的 `stopSequences`、`userId`、`safetyCheck` 请求默认值。如需继续使用 Chat Completions 端点，请在配置中显式设置 `api: "openai-chat"`。
+
 - **SQLite 连接改用 Linux OFD 文件锁，并以防御模式打开。** POSIX 记录锁属于（进程, inode）对，因此进程内对某个数据库文件的任意描述符执行 `close(2)` 都会丢掉该进程在该文件上持有的全部锁；MothX 会用普通 `os.OpenFile` 打开 session 数据库（写入路径上的可写性探测、迁移失败时的快照拷贝），这会静默剥离 SQLite 的写锁，使数据库对共享同一 session 目录的其他 MothX 进程失去保护。数据库文件现在使用 Open File Description 锁，可以跨越这类 close 存活；仍使用 POSIX 锁的进程与 OFD 锁依然互相冲突，因此与旧版本共享目录时互斥仍然成立。驱动同时拒绝包含多条语句的 `_pragma` DSN 值，并且所有连接以 SQLite 防御模式打开：`PRAGMA writable_schema=ON`、`PRAGMA journal_mode=OFF`、`PRAGMA schema_version=N` 变为空操作，直接写入虚拟表的影子表与 `sqlite_dbpage` 会被拒绝；通过虚拟表写入的 FTS5 内容、WAL、`REINDEX`、`quick_check` 与 `VACUUM INTO` 不受影响。设置 `MOTHX_SQLITE_OFD_LOCK=0`、`MOTHX_SQLITE_STRICT_PRAGMAS=0` 或 `MOTHX_SQLITE_DEFENSIVE=0` 可回退，`MOTHX_SQLITE_FDATASYNC=1` 可选择改用 `fdatasync(2)` 提交；`mothx doctor` 会报告当前生效的模式。
 
 - **移除 `gitee` 供应商预设，统一使用 `moark`。** Gitee AI 的端点现在会自动重定向到 Moark，因此删除重复的 `gitee` 预设，`moark` 成为唯一的 Gitee 托管网关。`settings.json` 中已有的 `gitee` 条目仍可作为自定义供应商配置继续使用，`ai.gitee.com` 基础地址仍会被识别为 `moark` 厂商，共享厂商适配器也由 `gitee` 重命名为 `moark`。
+
+- **DeepSeek 的 Anthropic 端点改用官方模型目录。** 内置 `deepseek-anthropic` 预设现在提供 `deepseek-flash`（文本+图片输入）与 `deepseek-v4-pro`（仅文本），不再列出未见于官方文档的 `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp`。仍在使用旧 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。
 
 ### ✨ 新功能
 
@@ -43,6 +47,10 @@
   - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。同时新增 selector/text/URL 等待的可配置超时、按被导航 frame 生命周期事件判定的 `waitUntil` 导航等待（不再被其他页面 load 事件提前唤醒）、直接连接 DevTools page WebSocket 端点，以及新版 Chromium 所需的 `PUT /json/new` 建标签方式。Browser 工具转发 `locators` 快照选项，并为 `wait_for_selector`、`wait_for_text`、`wait_for_url` 转发可选 `timeout`（毫秒，默认 30 秒）；所有 selector 字段接受 v0.1.7 的目标形式，内置 `vibe-browser` Skill 与工具文档同步记录两项能力。
 
 ### 🐛 缺陷修复
+
+- **DeepSeek Anthropic 流式响应现在遵循官方兼容规则。** 以最终 `message_delta.usage` 为准，不再采用「首次值优先」，包括显式零值与 `server_tool_use` 搜索计数；保留无名 `data: {"error":...}` 等待超时帧，并在尚未产生可见输出时重试；`tool_choice` 支持 `none`/`required`/`function`（Thinking 模式下 DeepSeek 会拒绝强制调用，因此降级为 `auto`）；DeepSeek Thinking 模式保留请求的 `top_p`、移除 `temperature`；assistant 图片替换为 `[Unsupported Image]`，不再触发 400；用户与工具结果中的文件映射为 document 块，文本内联解码，Files API 引用自动携带所需 beta 请求头。
+
+- **DeepSeek Anthropic 的高级请求能力不再被丢弃。** `ChatParams` 现在承载 `stop_sequences`（限制 16 条 / 单条 512 字节）、Anthropic `metadata.user_id`、DeepSeek 的 `safety_check: {"level":"high"}` 以及工具级 `defer_loading`；当所有工具都延迟加载时，首个客户端工具保持立即可见以满足 API 要求。Tool-search 的 `tool_reference`/`tool_addition` 块可发送并回放；DeepSeek 的工具结果会把图片与 tool-reference 放在 `tool_result.content` 内，其他 Anthropic 兼容端点保持原有的顶层媒体布局；托管工具 `server_tool_use`/网页结果块会在跨轮对话中保留流式输入与原始 wire JSON。DeepSeek 官方 Anthropic 渠道现在默认启用 `deepseek_web_search` 与 `deepseek_read_url`，不会在同一请求中混入其他服务端工具；由于 DeepSeek 不允许这些托管工具与延迟加载共存，客户端工具的 `defer_loading` 会被清除；与 `find` 等 DeepSeek 网页保留动作名冲突的客户端声明会被改名为安全别名（`find` → `find_files`）而不是直接移除。
 
 - TUI 恢复会话时按 Markdown 渲染历史回复，可立即使用 `/btw` 追问或用 `/compact` 压缩历史。`/sessions set` 和 `del` 按解析后的完整 ID 保护当前会话，帮助和补全已列出 `fork`。
 - `/allowautoedit` 和 `/alloweditpath` 在保存成功后才更新生效权限，`/allowautoedit` 会拒绝无效作用域。`/cron run` 调用调度器立即执行。`/env list` 打开变量列表，`set`、`unset` 和 `clear` 可直接修改配置。

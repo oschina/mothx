@@ -49,7 +49,7 @@ JetBrains IDEs also support ACP agents. Configure in your IDE settings:
 mothx acp
 
 # With specific provider and model
-mothx acp --provider deepseek-openai --model deepseek-v4-flash
+mothx acp --provider deepseek-openai --model deepseek-flash
 
 # With sandbox enabled
 mothx acp --sandbox

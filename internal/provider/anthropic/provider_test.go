@@ -588,6 +588,78 @@ func TestChatRequestHostedWebSearchTool(t *testing.T) {
 	}
 }
 
+func TestAnthropicDeepSeekHostedWebTools(t *testing.T) {
+	bodyCh := make(chan string, 1)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash", Reasoning: true}},
+		"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
+	req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+		ModelID: "deepseek-flash", Messages: []provider.Message{provider.NewUserMessage("search")},
+		Tools: []provider.ToolDefinition{
+			{Name: provider.HostedToolWebSearch, Kind: "hosted", ProviderType: "anthropic-messages"},
+			{Name: provider.HostedToolDeepSeekWebSearch, Kind: "hosted", ProviderType: "anthropic-messages"},
+			{Name: provider.HostedToolDeepSeekReadURL, Kind: "hosted", ProviderType: "anthropic-messages"},
+			{Name: provider.HostedToolOpenAIResponsesWebSearch, Kind: "hosted", ProviderType: "openai-responses"},
+			{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`), DeferLoading: true},
+			{Name: "find", Parameters: json.RawMessage(`{"type":"object"}`)},
+		},
+		ThinkingLevel:   provider.ThinkingOff,
+		ResponseOptions: &provider.ResponseOptions{ToolChoice: &provider.ToolChoice{Type: "function", Name: "find"}},
+		Abort:           make(chan struct{}),
+	}, bodyCh)
+	if len(req.Tools) != 4 {
+		t.Fatalf("tools = %#v, want two DeepSeek server tools plus two client tools", req.Tools)
+	}
+	if req.Tools[0].Type != provider.HostedToolDeepSeekWebSearch || req.Tools[0].Name != provider.HostedToolDeepSeekWebSearch {
+		t.Fatalf("first tool = %#v, want deepseek_web_search", req.Tools[0])
+	}
+	if req.Tools[1].Type != provider.HostedToolDeepSeekReadURL || req.Tools[1].Name != provider.HostedToolDeepSeekReadURL {
+		t.Fatalf("second tool = %#v, want deepseek_read_url", req.Tools[1])
+	}
+	if req.Tools[2].Name != "read" || req.Tools[2].DeferLoading {
+		t.Fatalf("client tool = %#v, want read with deferred loading disabled", req.Tools[2])
+	}
+	if req.Tools[3].Name != "find_files" {
+		t.Fatalf("client tool = %#v, want find aliased to find_files", req.Tools[3])
+	}
+	for _, tool := range req.Tools {
+		if tool.Name == "find" {
+			t.Fatalf("tools = %#v, reserved find must not be declared", req.Tools)
+		}
+	}
+	if req.ToolChoice == nil || req.ToolChoice.Type != "tool" || req.ToolChoice.Name != "find_files" {
+		t.Fatalf("tool_choice = %#v, want forced find mapped to find_files", req.ToolChoice)
+	}
+}
+
+func TestConvertMessagesAnthropicPreservesRawReplayBlocks(t *testing.T) {
+	p := NewProvider("fake-key", "https://api.anthropic.com")
+	raw := json.RawMessage(`{"type":"tool_reference","tool_name":"read"}`)
+	msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
+		Role: "assistant",
+		Contents: []provider.ContentBlock{{
+			Type:         "tool_reference",
+			Raw:          raw,
+			CacheControl: &provider.CacheControl{Type: "ephemeral"},
+		}},
+	}}})
+	blocks, ok := msgs[0].Content.([]anthropicContentBlock)
+	if !ok || len(blocks) != 1 {
+		t.Fatalf("content = %#v, want one raw replay block", msgs[0].Content)
+	}
+	encoded, err := json.Marshal(blocks[0])
+	if err != nil {
+		t.Fatalf("marshal block: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("decode block: %v", err)
+	}
+	if decoded["type"] != "tool_reference" || decoded["tool_name"] != "read" {
+		t.Fatalf("block = %s, want preserved raw fields", encoded)
+	}
+}
+
 func TestConvertMessagesAnthropicToolResultEmptyContentFallback(t *testing.T) {
 	p := NewProvider("fake-key", "https://api.anthropic.com")
 	msgs := p.convertMessages(provider.ChatParams{
@@ -652,8 +724,40 @@ func TestConvertMessagesAnthropicGroupsConsecutiveToolResults(t *testing.T) {
 	if blocks[1].Type != "tool_result" || blocks[1].ToolUseID != "toolu_2" || blocks[1].Content != "second" {
 		t.Fatalf("second block = %#v, want second tool_result", blocks[1])
 	}
-	if blocks[2].Type != "image" || blocks[2].Source == nil || blocks[2].Source.Data != "abc123" {
-		t.Fatalf("third block = %#v, want image block after tool results", blocks[2])
+	if blocks[2].Type != "image" || blocks[2].Source == nil {
+		t.Fatalf("third block = %#v, want top-level image block after tool results", blocks[2])
+	}
+	image, ok := blocks[2].Source.(*anthropicImage)
+	if !ok || image.Data != "abc123" {
+		t.Fatalf("third block = %#v, want image data abc123", blocks[2])
+	}
+}
+
+func TestConvertMessagesAnthropicDeepSeekToolResultImageInsideContent(t *testing.T) {
+	p := NewProvider("fake-key", "https://api.deepseek.com/anthropic")
+	msgs := p.convertMessages(provider.ChatParams{
+		Messages: []provider.Message{
+			provider.NewToolResultMessage("toolu_1", "read", "first", false),
+			provider.NewToolResultMessageWithContents("toolu_2", "screenshot", "image result", []provider.ContentBlock{
+				{Type: "text", Text: "second"},
+				{Type: "image", Image: &provider.ImageContent{MimeType: "image/png", Data: "abc123"}},
+			}, false),
+		},
+	})
+	if len(msgs) != 1 {
+		t.Fatalf("len(messages) = %d, want 1", len(msgs))
+	}
+	blocks, ok := msgs[0].Content.([]anthropicContentBlock)
+	if !ok || len(blocks) != 2 {
+		t.Fatalf("content = %#v, want two tool_result blocks", msgs[0].Content)
+	}
+	toolContent, ok := blocks[1].Content.([]anthropicContentBlock)
+	if !ok || len(toolContent) != 2 || toolContent[0].Type != "text" || toolContent[0].Text != "second" {
+		t.Fatalf("second tool content = %#v, want text block plus image", blocks[1].Content)
+	}
+	image, ok := toolContent[1].Source.(*anthropicImage)
+	if toolContent[1].Type != "image" || !ok || image.Data != "abc123" {
+		t.Fatalf("second tool image = %#v, want image inside tool_result content", toolContent[1])
 	}
 }
 
@@ -1091,27 +1195,340 @@ func TestAnthropicCache_ProxySplitUsage(t *testing.T) {
 	}
 }
 
-// TestAnthropicCache_FirstWinsOnConflict: if a proxy sends usage in both
-// message_start and message_delta with conflicting values, the message_start
-// values (first seen) must be preserved.
-func TestAnthropicCache_FirstWinsOnConflict(t *testing.T) {
+// TestAnthropicCache_FinalUsageWinsOnConflict: DeepSeek documents the final
+// message_delta usage as authoritative, so it must replace message_start
+// values rather than preserve the first seen value.
+func TestAnthropicCache_FinalUsageWinsOnConflict(t *testing.T) {
 	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_6\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":1000,\"output_tokens\":1,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":750}}}\n" +
 		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Done\"}}\n" +
 		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":999,\"output_tokens\":12,\"cache_read_input_tokens\":800}}\n" +
 		"data: {\"type\":\"message_stop\"}\n"
 
-	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "mock"}}, sse, nil, nil)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash"}}, sse, nil, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
 	u := mustUsage(t, chatAndCollect(t, p, provider.ChatParams{Messages: []provider.Message{provider.NewUserMessage("hi")}, Abort: make(chan struct{})}))
 
-	// message_start values win
-	if u.Input != 1000 {
-		t.Errorf("Input = %d, want 1000 (message_start wins)", u.Input)
+	// Final message_delta values win and are not summed with message_start.
+	if u.Input != 999 {
+		t.Errorf("Input = %d, want 999 (final message_delta wins)", u.Input)
 	}
-	if u.CacheRead != 750 {
-		t.Errorf("CacheRead = %d, want 750 (message_start wins)", u.CacheRead)
+	if u.CacheRead != 800 {
+		t.Errorf("CacheRead = %d, want 800 (final message_delta wins)", u.CacheRead)
 	}
 	if u.Output != 12 {
-		t.Errorf("Output = %d, want cumulative count 12", u.Output)
+		t.Errorf("Output = %d, want final output 12", u.Output)
+	}
+	if u.TotalTokens != 1811 {
+		t.Errorf("TotalTokens = %d, want 1811", u.TotalTokens)
+	}
+}
+
+func TestAnthropicFinalUsageExplicitZeroOverridesMessageStart(t *testing.T) {
+	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"content\":[],\"usage\":{\"input_tokens\":1000,\"output_tokens\":2,\"cache_read_input_tokens\":750}}}\n" +
+		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}\n" +
+		"data: {\"type\":\"message_stop\"}\n"
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash"}}, sse, nil, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
+	u := mustUsage(t, chatAndCollect(t, p, provider.ChatParams{Messages: []provider.Message{provider.NewUserMessage("hi")}, Abort: make(chan struct{})}))
+	if u.Input != 0 || u.Output != 0 || u.CacheRead != 0 || u.CacheWrite != 0 || u.TotalTokens != 0 {
+		t.Fatalf("usage = %#v, want final explicit zeros", u)
+	}
+}
+
+func TestAnthropicNonDeepSeekUsageIgnoresZeroPlaceholders(t *testing.T) {
+	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"content\":[],\"usage\":{\"input_tokens\":1000,\"output_tokens\":2,\"cache_read_input_tokens\":750}}}\n" +
+		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":0,\"output_tokens\":12,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}}\n" +
+		"data: {\"type\":\"message_stop\"}\n"
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "mock"}}, sse, nil, nil)
+	u := mustUsage(t, chatAndCollect(t, p, provider.ChatParams{Messages: []provider.Message{provider.NewUserMessage("hi")}, Abort: make(chan struct{})}))
+	if u.Input != 1000 || u.Output != 12 || u.CacheRead != 750 || u.CacheWrite != 0 {
+		t.Fatalf("usage = %#v, want message_start input/cache preserved", u)
+	}
+}
+
+func TestAnthropicServerToolUsageUsesFinalMessageDelta(t *testing.T) {
+	sse := "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"content\":[]}}\n" +
+		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":12,\"output_tokens\":4,\"server_tool_use\":{\"web_search_requests\":2,\"tool_search\":1}}}\n" +
+		"data: {\"type\":\"message_stop\"}\n"
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "mock"}}, sse, nil, nil)
+	u := mustUsage(t, chatAndCollect(t, p, provider.ChatParams{Messages: []provider.Message{provider.NewUserMessage("hi")}, Abort: make(chan struct{})}))
+	if u.ServerToolUse == nil || u.ServerToolUse.WebSearchRequests != 2 || u.ServerToolUse.ToolSearch != 1 {
+		t.Fatalf("ServerToolUse = %#v, want 2 web searches and 1 successful tool search", u.ServerToolUse)
+	}
+}
+
+func TestAnthropicNamelessErrorFrameKeepsDiagnostic(t *testing.T) {
+	stream := "data: {\"error\":{\"message\":\"等待生成开始超时\"}}\n"
+	events := make(chan provider.StreamEvent, 8)
+	visible, err := new(Provider).parseSSE(context.Background(), strings.NewReader(stream), events, provider.ChatParams{})
+	if visible {
+		t.Fatal("nameless error frame must not count as visible output")
+	}
+	if err == nil || !strings.Contains(err.Error(), "等待生成开始超时") {
+		t.Fatalf("error = %v, want the server diagnostic", err)
+	}
+	if !provider.IsRetryable(err, 0) {
+		t.Fatalf("error = %v, want the pre-output timeout retry path", err)
+	}
+}
+
+func TestAnthropicNamelessNonTimeoutErrorIsNotRetried(t *testing.T) {
+	stream := "data: {\"error\":{\"message\":\"invalid tool schema\"}}\n"
+	events := make(chan provider.StreamEvent, 8)
+	visible, err := new(Provider).parseSSE(context.Background(), strings.NewReader(stream), events, provider.ChatParams{})
+	if visible {
+		t.Fatal("nameless error frame must not count as visible output")
+	}
+	if err == nil || !strings.Contains(err.Error(), "invalid tool schema") {
+		t.Fatalf("error = %v, want the server diagnostic", err)
+	}
+	if provider.IsRetryable(err, 0) {
+		t.Fatalf("error = %v, deterministic nameless error must not be retryable", err)
+	}
+}
+
+func TestAnthropicToolChoiceMapsResponseOptions(t *testing.T) {
+	tools := []provider.ToolDefinition{{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`)}}
+	cases := []struct {
+		name          string
+		choice        *provider.ToolChoice
+		thinking      provider.ThinkingLevel
+		wantType      string
+		wantName      string
+		wantNoControl bool
+	}{
+		{name: "none", choice: &provider.ToolChoice{Type: "none"}, wantType: "none", wantNoControl: true},
+		{name: "auto", choice: &provider.ToolChoice{Type: "auto"}, wantType: "auto"},
+		{name: "required", choice: &provider.ToolChoice{Type: "required"}, wantType: "any"},
+		{name: "function", choice: &provider.ToolChoice{Type: "function", Name: "read"}, wantType: "tool", wantName: "read"},
+		{name: "required while thinking falls back to auto", choice: &provider.ToolChoice{Type: "required"}, thinking: provider.ThinkingHigh, wantType: "auto"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bodyCh := make(chan string, 1)
+			p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash", Reasoning: true}},
+				"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+			p.baseURL = "https://api.deepseek.com/anthropic"
+			p.SetThinkingFormat("deepseek")
+			thinking := tc.thinking
+			if thinking == "" {
+				thinking = provider.ThinkingOff
+			}
+			req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+				ModelID: "deepseek-flash", Messages: []provider.Message{provider.NewUserMessage("hi")},
+				Tools: tools, ThinkingLevel: thinking, Abort: make(chan struct{}),
+				ResponseOptions: &provider.ResponseOptions{ToolChoice: tc.choice},
+			}, bodyCh)
+			if req.ToolChoice == nil || req.ToolChoice.Type != tc.wantType {
+				t.Fatalf("tool_choice = %#v, want type %q", req.ToolChoice, tc.wantType)
+			}
+			if tc.wantName != "" && req.ToolChoice.Name != tc.wantName {
+				t.Fatalf("tool_choice = %#v, want name %q", req.ToolChoice, tc.wantName)
+			}
+			if tc.wantNoControl && req.ToolChoice.DisableParallelToolUse != nil {
+				t.Fatalf("tool_choice = %#v, none must not carry parallel controls", req.ToolChoice)
+			}
+		})
+	}
+}
+
+func TestAnthropicDeepSeekThinkingKeepsTopP(t *testing.T) {
+	temp := 0.7
+	topP := 0.96
+	bodyCh := make(chan string, 1)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash", Reasoning: true}},
+		"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
+	p.SetThinkingFormat("deepseek")
+	req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+		ModelID: "deepseek-flash", Messages: []provider.Message{provider.NewUserMessage("hi")},
+		ThinkingLevel: provider.ThinkingHigh, Temperature: &temp, TopP: &topP, Abort: make(chan struct{}),
+	}, bodyCh)
+	if req.Temperature != nil {
+		t.Fatalf("temperature = %#v, want omitted (thinking fixes it to 1.0)", req.Temperature)
+	}
+	if req.TopP == nil || *req.TopP != topP {
+		t.Fatalf("top_p = %#v, want %v", req.TopP, topP)
+	}
+}
+
+func TestAnthropicDeepSeekDocumentSources(t *testing.T) {
+	t.Run("inline text", func(t *testing.T) {
+		p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+		msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
+			Role: "user", Contents: []provider.ContentBlock{{Type: "file", File: &provider.FileContent{Data: "aGVsbG8=", MimeType: "text/plain", Title: "notes"}}},
+		}}})
+		blocks := msgs[0].Content.([]anthropicContentBlock)
+		if len(blocks) != 1 || blocks[0].Type != "document" {
+			t.Fatalf("blocks = %#v, want one document", blocks)
+		}
+		src, ok := blocks[0].Source.(*anthropicDocumentSource)
+		if !ok || src.Type != "text" || src.Data != "hello" || blocks[0].Title != "notes" {
+			t.Fatalf("document = %#v source=%#v, want decoded text source", blocks[0], blocks[0].Source)
+		}
+	})
+	t.Run("files api reference", func(t *testing.T) {
+		p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+		msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
+			Role: "user", Contents: []provider.ContentBlock{{Type: "file", File: &provider.FileContent{ID: "file_123", MimeType: "application/pdf"}}},
+		}}})
+		blocks := msgs[0].Content.([]anthropicContentBlock)
+		src, ok := blocks[0].Source.(*anthropicDocumentSource)
+		if blocks[0].Type != "document" || !ok || src.Type != "file" || src.FileID != "file_123" {
+			t.Fatalf("document = %#v source=%#v, want Files API reference", blocks[0], blocks[0].Source)
+		}
+	})
+	t.Run("unrepresentable deepseek file stays text", func(t *testing.T) {
+		p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+		msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
+			Role: "user", Contents: []provider.ContentBlock{{Type: "file", File: &provider.FileContent{URL: "https://example.test/report.pdf", MimeType: "application/pdf"}}},
+		}}})
+		text, ok := msgs[0].Content.(string)
+		if !ok || !strings.Contains(text, "document unavailable") {
+			t.Fatalf("content = %#v, want explicit placeholder text", msgs[0].Content)
+		}
+	})
+}
+
+func TestAnthropicDeepSeekAssistantImageReplaced(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+	msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
+		Role: "assistant", Contents: []provider.ContentBlock{{Type: "image", Image: &provider.ImageContent{MimeType: "image/png", Data: "aW1n"}}},
+	}}})
+	text, ok := msgs[0].Content.(string)
+	if !ok || text != "[Unsupported Image]" {
+		t.Fatalf("content = %#v, want [Unsupported Image] placeholder", msgs[0].Content)
+	}
+}
+
+func TestAnthropicDeepSeekRequestExtensions(t *testing.T) {
+	bodyCh := make(chan string, 1)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash", Reasoning: true}},
+		"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
+	req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+		ModelID:       "deepseek-flash",
+		Messages:      []provider.Message{provider.NewUserMessage("hi")},
+		StopSequences: []string{"END", ""},
+		UserID:        "user-123",
+		SafetyCheck:   "high",
+		Abort:         make(chan struct{}),
+	}, bodyCh)
+	if len(req.StopSequences) != 1 || req.StopSequences[0] != "END" {
+		t.Fatalf("stop_sequences = %#v, want [END]", req.StopSequences)
+	}
+	if req.Metadata == nil || req.Metadata.UserID != "user-123" {
+		t.Fatalf("metadata = %#v, want user_id user-123", req.Metadata)
+	}
+	if req.SafetyCheck == nil || req.SafetyCheck.Level != "high" {
+		t.Fatalf("safety_check = %#v, want high", req.SafetyCheck)
+	}
+}
+
+func TestNormalizeStopSequencesLimits(t *testing.T) {
+	if _, err := normalizeStopSequences([]string{strings.Repeat("x", 513)}); err == nil {
+		t.Fatal("expected the 512-byte stop-sequence limit to be enforced")
+	}
+	tooMany := make([]string, 17)
+	for i := range tooMany {
+		tooMany[i] = string(rune('a' + i))
+	}
+	if _, err := normalizeStopSequences(tooMany); err == nil {
+		t.Fatal("expected the 16 stop-sequence count limit to be enforced")
+	}
+}
+
+func TestAnthropicDeferredToolsRequireOneLoaded(t *testing.T) {
+	bodyCh := make(chan string, 1)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "mock"}},
+		"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+	req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+		ModelID: "mock", Messages: []provider.Message{provider.NewUserMessage("hi")},
+		Tools: []provider.ToolDefinition{
+			{Name: "first", Parameters: json.RawMessage(`{"type":"object"}`), DeferLoading: true},
+			{Name: "second", Parameters: json.RawMessage(`{"type":"object"}`), DeferLoading: true},
+		},
+		Abort: make(chan struct{}),
+	}, bodyCh)
+	if len(req.Tools) != 2 || req.Tools[0].DeferLoading || !req.Tools[1].DeferLoading {
+		t.Fatalf("tools = %#v, want first loaded and second deferred", req.Tools)
+	}
+}
+
+func TestAnthropicToolReferenceAndAdditionReplay(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+	msgs := p.convertMessages(provider.ChatParams{Messages: []provider.Message{
+		{Role: "user", Contents: []provider.ContentBlock{{Type: "tool_reference", ToolName: "read"}}},
+		{Role: "system", Contents: []provider.ContentBlock{{Type: "tool_addition", ToolName: "write"}}},
+	}})
+	ref := msgs[0].Content.([]anthropicContentBlock)[0]
+	if ref.Type != "tool_reference" || ref.ToolName != "read" {
+		t.Fatalf("tool reference = %#v", ref)
+	}
+	addition := msgs[1].Content.([]anthropicContentBlock)[0]
+	if addition.Type != "tool_addition" || addition.Tool == nil || addition.Tool.Type != "tool_reference" || addition.Tool.ToolName != "write" {
+		t.Fatalf("tool addition = %#v", addition)
+	}
+	body, err := json.Marshal(addition)
+	if err != nil || !strings.Contains(string(body), `"tool_name":"write"`) {
+		t.Fatalf("tool addition JSON = %s err=%v", body, err)
+	}
+}
+
+func TestAnthropicToolResultCarriesToolReference(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+	msg := provider.Message{Role: "toolResult", ToolCallID: "call-1", Contents: []provider.ContentBlock{
+		{Type: "text", Text: "loaded"},
+		{Type: "tool_reference", ToolName: "read"},
+	}}
+	block, _ := p.convertToolResultMessage(msg, false)
+	content, ok := block.Content.([]anthropicContentBlock)
+	if !ok || len(content) != 2 || content[1].Type != "tool_reference" || content[1].ToolName != "read" {
+		t.Fatalf("tool_result content = %#v, want text plus tool_reference", block.Content)
+	}
+}
+
+func TestAnthropicServerToolBlockReplayKeepsStreamedInput(t *testing.T) {
+	sse := strings.Join([]string{
+		`data: {"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","caller":{"type":"direct"}}}`,
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"python\"}"}}`,
+		`data: {"type":"content_block_stop","index":1}`,
+		`data: {"type":"message_stop"}`,
+	}, "\n") + "\n"
+	events := make(chan provider.StreamEvent, 16)
+	visible, err := new(Provider).parseSSE(context.Background(), strings.NewReader(sse), events, provider.ChatParams{})
+	if err != nil || !visible {
+		t.Fatalf("visible=%v err=%v", visible, err)
+	}
+	close(events)
+	var replay *provider.ContentBlock
+	for event := range events {
+		if event.Type == provider.StreamReplayBlock && event.ReplayBlock != nil && event.ReplayBlock.Type == "server_tool_use" {
+			replay = event.ReplayBlock
+		}
+	}
+	if replay == nil {
+		t.Fatal("missing server_tool_use replay block")
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(replay.Raw, &raw); err != nil {
+		t.Fatalf("replay raw = %s: %v", replay.Raw, err)
+	}
+	if raw["id"] != "srvtoolu_1" || raw["name"] != "web_search" {
+		t.Fatalf("replay raw = %s, want original id/name", replay.Raw)
+	}
+	input, ok := raw["input"].(map[string]any)
+	if !ok || input["query"] != "python" {
+		t.Fatalf("replay input = %#v, want streamed query", raw["input"])
+	}
+
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+	messages := p.convertMessages(provider.ChatParams{Messages: []provider.Message{
+		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "server_tool_use", Raw: replay.Raw}}),
+	}})
+	body, err := json.Marshal(messages)
+	if err != nil || !strings.Contains(string(body), `"type":"server_tool_use"`) || !strings.Contains(string(body), `"id":"srvtoolu_1"`) {
+		t.Fatalf("replayed request = %s err=%v", body, err)
 	}
 }
 
@@ -1309,6 +1726,22 @@ func TestConvertMessagesReplacesAudioVideoWithPlaceholder(t *testing.T) {
 	}
 }
 
+func TestAnthropicDeepSeekLegacyModelIDsMapToCanonical(t *testing.T) {
+	for _, legacy := range []string{"deepseek-v4-flash", "deepseek-v4-flash-vision-exp"} {
+		bodyCh := make(chan string, 1)
+		p := newMockAnthropicProvider(t, []*provider.Model{{ID: legacy, Reasoning: true}},
+			"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+		p.baseURL = "https://api.deepseek.com/anthropic"
+		req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+			ModelID: legacy, Messages: []provider.Message{provider.NewUserMessage("hi")},
+			ThinkingLevel: provider.ThinkingLow, Abort: make(chan struct{}),
+		}, bodyCh)
+		if req.Model != "deepseek-flash" {
+			t.Fatalf("request model = %q, want deepseek-flash for legacy %q", req.Model, legacy)
+		}
+	}
+}
+
 func TestAnthropicDeepSeekNativeTitle(t *testing.T) {
 	sse := strings.Join([]string{
 		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn","title":"北京明天天气"}}`,
@@ -1365,5 +1798,71 @@ func bodyChString(t *testing.T, bodyCh <-chan string) string {
 	default:
 		t.Fatal("no request body captured")
 		return ""
+	}
+}
+
+func TestAnthropicDeepSeekToolAliasesInHistoryAndStream(t *testing.T) {
+	p := NewProviderWithModels("fake-key", "https://api.deepseek.com/anthropic", nil)
+	tools := []provider.ToolDefinition{
+		{Name: "find", Parameters: json.RawMessage(`{"type":"object"}`)},
+		{Name: provider.HostedToolDeepSeekWebSearch, Kind: "hosted", ProviderType: "anthropic-messages"},
+	}
+	msgs := p.convertMessages(provider.ChatParams{
+		Tools: tools,
+		Messages: []provider.Message{{
+			Role: "assistant",
+			Contents: []provider.ContentBlock{{
+				Type:     "toolCall",
+				ToolCall: &provider.ToolCallBlock{ID: "call-1", Name: "find", Arguments: json.RawMessage(`{"pattern":"*.go"}`)},
+			}},
+		}},
+	})
+	blocks, ok := msgs[0].Content.([]anthropicContentBlock)
+	if !ok || len(blocks) != 1 || blocks[0].Type != "tool_use" || blocks[0].Name != "find_files" {
+		t.Fatalf("history content = %#v, want tool_use find_files", msgs[0].Content)
+	}
+
+	stream := "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call-1\",\"name\":\"find_files\",\"input\":{}}}\n" +
+		"data: {\"type\":\"content_block_stop\",\"index\":0}\n" +
+		"data: {\"type\":\"message_stop\"}\n"
+	events := make(chan provider.StreamEvent, 16)
+	if _, err := p.parseSSE(context.Background(), strings.NewReader(stream), events, provider.ChatParams{Tools: tools}); err != nil {
+		t.Fatalf("parseSSE: %v", err)
+	}
+	close(events)
+	var gotName string
+	for event := range events {
+		if event.Type == provider.StreamToolCall && event.ToolCall != nil {
+			gotName = event.ToolCall.Name
+		}
+	}
+	if gotName != "find" {
+		t.Fatalf("stream tool call name = %q, want canonical find", gotName)
+	}
+}
+
+func TestAnthropicProviderRequestDefaults(t *testing.T) {
+	bodyCh := make(chan string, 1)
+	p := newMockAnthropicProvider(t, []*provider.Model{{ID: "deepseek-flash", Reasoning: true}},
+		"data: {\"type\":\"message_stop\"}\n", bodyCh, nil)
+	p.baseURL = "https://api.deepseek.com/anthropic"
+	p.SetRequestDefaults(provider.RequestDefaults{
+		StopSequences: []string{"END"},
+		UserID:        "preset-user",
+		SafetyCheck:   "high",
+	})
+	req := captureAnthropicRequestBody(t, p, provider.ChatParams{
+		ModelID:  "deepseek-flash",
+		Messages: []provider.Message{provider.NewUserMessage("hi")},
+		Abort:    make(chan struct{}),
+	}, bodyCh)
+	if len(req.StopSequences) != 1 || req.StopSequences[0] != "END" {
+		t.Fatalf("stop_sequences = %#v, want preset default", req.StopSequences)
+	}
+	if req.Metadata == nil || req.Metadata.UserID != "preset-user" {
+		t.Fatalf("metadata = %#v, want preset user id", req.Metadata)
+	}
+	if req.SafetyCheck == nil || req.SafetyCheck.Level != "high" {
+		t.Fatalf("safety_check = %#v, want high", req.SafetyCheck)
 	}
 }

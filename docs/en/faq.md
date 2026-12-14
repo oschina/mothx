@@ -97,7 +97,7 @@ export HTTPS_PROXY=http://127.0.0.1:7890
   "providers": {
     "deepseek": {
       "vendor": "deepseek",
-      "api": "openai-chat",
+      "api": "openai-responses",
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-..."
     }
@@ -187,7 +187,7 @@ This is a different situation from **Codex CLI** itself: the Codex CLI can send 
 | Claude Sonnet | $3-15 |
 
 **Cost-saving tips:**
-- Use `deepseek-v4-flash` (default) for best value
+- Use `deepseek-flash` (default) for best value
 - Enable cache hit optimization (automatic)
 - Use `/compact` to compress context
 - Avoid sending very long code files
@@ -208,7 +208,7 @@ mothx --debug
 
 **A:**
 
-1. **Use cheaper models**: `deepseek-v4-flash` has the best value
+1. **Use cheaper models**: `deepseek-flash` has the best value
 2. **Enable caching**: Repeated prompt prefixes are cached
 3. **Compress context**: Use `/compact` command
 4. **Limit output length**: Set `maxTokens` for the relevant provider model
@@ -296,7 +296,7 @@ mothx --provider openai --model o1 -t high
 mothx --provider anthropic --model claude-3-5-sonnet -t high
 
 # Unsupported models ignore thinking parameters
-mothx --model deepseek-v4-flash -t high  # No effect
+mothx --model deepseek-flash -t high  # No effect
 ```
 
 ### Q: How to switch to a different model?
@@ -558,7 +558,7 @@ mothx serve
 curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer your-secret-token" \
   -H "Content-Type: application/json" \
-  -d '{"model":"deepseek-v4-flash","messages":[{"role":"user","content":"hello"}]}'
+  -d '{"model":"deepseek-flash","messages":[{"role":"user","content":"hello"}]}'
 ```
 
 ### Q: What APIs does Serve support?
