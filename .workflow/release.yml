@@ -37,9 +37,148 @@ stages:
     - tar xvf /tmp/ui.tar.gz
     - ls
     - go env -w GO111MODULE=on
+    - go env -w GOTOOLCHAIN=auto
     - "go env -w GOPROXY=https://goproxy.cn,direct"
     - make dist
     - make dist-installers
+    # MothX Native: build the desktop app with the CLI runtime bundled, as the
+    # GitHub native-release workflow does, then add its packages to ./dist so
+    # the existing `dist` artifact and Gitee Release pick them up. Gitee cloud
+    # runners are Linux, so macOS is an unsigned cross-compiled universal .app
+    # shipped as a zip (no .dmg), and Windows ships without its NSIS installer.
+    - |
+      set -e
+      NATIVE_VERSION="$GITEE_BRANCH"
+      NATIVE_VERSION="$(printf '%s' "$NATIVE_VERSION" | sed 's/^v//')"
+      if [ -z "$NATIVE_VERSION" ]; then
+        NATIVE_VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+        NATIVE_VERSION="$(printf '%s' "$NATIVE_VERSION" | sed 's/^v//')"
+      fi
+      if [ -z "$NATIVE_VERSION" ]; then
+        echo "Native build needs a v* release tag." >&2
+        exit 1
+      fi
+
+      # Reuse the runtimes `make dist` just built instead of rebuilding them.
+      for platform in linux-amd64 linux-arm64 windows-amd64 windows-arm64 darwin-amd64 darwin-arm64; do
+        mkdir -p "native/resources/$platform/bin"
+      done
+      cp -f bin/mothx-linux-amd64 native/resources/linux-amd64/bin/mothx
+      cp -f bin/mothx-linux-arm64 native/resources/linux-arm64/bin/mothx
+      cp -f bin/mothx-windows-amd64.exe native/resources/windows-amd64/bin/mothx.exe
+      cp -f bin/mothx-windows-arm64.exe native/resources/windows-arm64/bin/mothx.exe
+      cp -f bin/mothx-darwin-amd64 native/resources/darwin-amd64/bin/mothx
+      cp -f bin/mothx-darwin-arm64 native/resources/darwin-arm64/bin/mothx
+
+      cd native
+      go mod download
+      CGO_ENABLED=0 GOFLAGS="-tags=mygo_nowebview" \
+        MYGO_LDFLAGS="-X main.NativeBuildVersion=$NATIVE_VERSION" \
+        go tool mygo build -version "$NATIVE_VERSION" \
+          -platform linux/amd64,linux/arm64,windows/amd64,windows/arm64,darwin/universal
+      cd ..
+
+      rm -rf dist/native
+      mkdir -p dist/native
+
+      collect() {
+        target="$1"
+        platform="$2"
+        platform_arch="$3"
+        base="mothx-native-$NATIVE_VERSION-$platform_arch"
+        dir="native/build/$target"
+        if [ ! -d "$dir" ]; then
+          echo "Native build is missing $dir" >&2
+          exit 1
+        fi
+        found=0
+        file_list="$(mktemp)"
+        find "$dir" -type f > "$file_list"
+        while IFS= read -r file; do
+          name="$(basename "$file")"
+          dest=""
+          if [ "$platform" = "linux" ]; then
+            case "$name" in
+              mothx-native) dest="$base" ;;
+              *.deb) dest="$base.deb" ;;
+              *.rpm) dest="$base.rpm" ;;
+              *.tar.gz) dest="$base.tar.gz" ;;
+              install.sh) dest="$base-install.sh" ;;
+              *-256x256.png|*-512x512.png) dest="$name" ;;
+              PKGBUILD) dest="$base.PKGBUILD" ;;
+            esac
+          elif [ "$platform" = "windows" ]; then
+            case "$name" in
+              *-setup-*.exe) dest="$base-setup.exe" ;;
+              *.exe)
+                if [ "$(dirname "$file")" = "$dir/bin" ]; then
+                  dest=""
+                else
+                  dest="$base.exe"
+                fi
+                ;;
+            esac
+          fi
+          if [ -n "$dest" ]; then
+            cp -f "$file" "dist/native/$dest"
+            found=1
+          fi
+        done < "$file_list"
+        rm -f "$file_list"
+        if [ "$found" -eq 0 ]; then
+          echo "Native build produced no release files for $target" >&2
+          exit 1
+        fi
+      }
+
+      collect linux-amd64 linux linux-amd64
+      collect linux-arm64 linux linux-arm64
+      collect windows-amd64 windows windows-amd64
+      collect windows-arm64 windows windows-arm64
+
+      # macOS: MyGo cross-builds an unsigned universal .app on Linux but cannot
+      # create the .dmg, so publish the bundle as a zip release asset.
+      darwin_dir="native/build/darwin-universal"
+      darwin_base="mothx-native-$NATIVE_VERSION-darwin-universal"
+      if [ ! -d "$darwin_dir" ]; then
+        echo "Native build is missing $darwin_dir" >&2
+        exit 1
+      fi
+      app_name=""
+      for entry in "$darwin_dir"/*.app; do
+        if [ -d "$entry" ]; then
+          app_name="$(basename "$entry")"
+          break
+        fi
+      done
+      if [ -z "$app_name" ]; then
+        echo "Native build produced no .app bundle for darwin/universal" >&2
+        exit 1
+      fi
+      release_dir="$(pwd)/dist/native"
+      if command -v zip >/dev/null 2>&1; then
+        ( cd "$darwin_dir" && zip -q -r -y "$release_dir/$darwin_base.zip" "$app_name" )
+      elif command -v 7z >/dev/null 2>&1; then
+        ( cd "$darwin_dir" && 7z a -tzip "$release_dir/$darwin_base.zip" "$app_name" >/dev/null )
+      else
+        echo "Neither zip nor 7z is available to package the macOS app." >&2
+        exit 1
+      fi
+
+      # Per-platform checksums, named like the GitHub native release assets.
+      for platform_arch in linux-amd64 linux-arm64 windows-amd64 windows-arm64 darwin-universal; do
+        checksum_name="mothx-native-$NATIVE_VERSION-$platform_arch-checksums.txt"
+        (
+          cd dist/native
+          for file in mothx-native-$NATIVE_VERSION-$platform_arch* *-256x256.png *-512x512.png; do
+            [ -f "$file" ] || continue
+            [ "$file" = "$checksum_name" ] && continue
+            printf '%s  %s\n' "$(sha256sum "$file" | cut -d' ' -f1)" "$file"
+          done > "$checksum_name"
+        )
+      done
+
+      ls -lh dist/native
     artifacts:
     - name: dist
       path:
@@ -63,6 +202,7 @@ stages:
     - dist
     assertFiles:
     - ./dist/tarball/*
+    - ./dist/native/*
     prerelease: false
     allowUpdate: true
     strategy:
