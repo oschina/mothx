@@ -94,9 +94,9 @@ test('Knowledge query responses, errors, and busy state are editor-scoped', () =
   assert.match(source, /panelGate\.begin\('panels'\)/);
 });
 
-test('ChatPane command trigger list explicitly depends on $t', () => {
-  const pane = read('components/chat/ChatPane.svelte');
-  assert.match(pane, /\$:\s*commandTriggerItems\s*=\s*buildCommandTriggerItems\(\$t\)/);
-  assert.doesNotMatch(pane, /function slashCommandItems\(\)/);
-  assert.doesNotMatch(pane, /function esmCommandItems\(\)/);
+test('ChatComposer command trigger list explicitly depends on $t', () => {
+  const composer = read('components/chat/ChatComposer.svelte');
+  assert.match(composer, /\$:\s*commandTriggerItems\s*=\s*buildCommandTriggerItems\(\$t\)/);
+  assert.doesNotMatch(composer, /function slashCommandItems\(\)/);
+  assert.doesNotMatch(composer, /function esmCommandItems\(\)/);
 });

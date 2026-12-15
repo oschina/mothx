@@ -20,6 +20,8 @@ import {
   reduceStreamError,
   reduceApprovalRequest,
   reduceApprovalResolved,
+  normalizeToolResultDetail,
+  canForkAssistantMessage,
   supportsAttachmentDownload
 } from './session-view.js';
 
@@ -470,6 +472,43 @@ test('replay cannot replace a longer live assistant body with a short prefix', (
     id: 'a2', seq: 3, role: 'assistant', content: '完整的'
   });
   assert.equal(view.messages[0].content, '完整的回答内容');
+});
+
+test('assistant messages fork only when no tool call or later turn follows', () => {
+  const messages = [
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'answer', seq: 2 },
+    { role: 'user', content: 'next' }
+  ];
+  assert.equal(canForkAssistantMessage(messages, 1, false), true);
+  assert.equal(canForkAssistantMessage(messages, 1, true), false);
+  assert.equal(canForkAssistantMessage([
+    { role: 'assistant', content: 'answer', seq: 2 },
+    { role: 'toolCall', toolName: 'read' }
+  ], 0, false), false);
+  assert.equal(canForkAssistantMessage([
+    { role: 'assistant', content: 'answer', seq: 2 },
+    { role: 'assistant', content: 'later', seq: 3 }
+  ], 0, false), false);
+  assert.equal(canForkAssistantMessage([
+    { role: 'assistant', content: 'streaming' }
+  ], 0, false), false);
+});
+
+test('tool result detail normalizes text and image blocks', () => {
+  const detail = normalizeToolResultDetail({
+    toolName: 'read',
+    contents: [
+      { type: 'text', text: '1\thello' },
+      { type: 'image', image: { mimeType: 'image/png', data: 'AQID', bytes: 3 } }
+    ]
+  });
+  assert.equal(detail.toolName, 'read');
+  assert.equal(detail.content, '1\thello');
+  assert.deepEqual(detail.readLines, [{ number: '1', text: 'hello' }]);
+  assert.equal(detail.images.length, 1);
+  assert.equal(detail.images[0].dataUrl, 'data:image/png;base64,AQID');
+  assert.deepEqual(normalizeToolResultDetail(null), { content: '', images: [] });
 });
 
 test('replayed tool messages without a live match insert in seq order before the live tail', () => {

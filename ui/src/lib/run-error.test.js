@@ -6,7 +6,8 @@ import {
   errorDisplayMessage,
   normalizeErrorInfo,
   normalizeRetryInfo,
-  requiresRetryConfirmation
+  requiresRetryConfirmation,
+  retryProgressLabel
 } from './run-error.js';
 
 test('normalizes ErrorInfo without losing Runtime retry policy', () => {
@@ -74,4 +75,16 @@ test('normalizes the flat run_retrying data contract', () => {
   // The sanitized provider diagnostic survives normalization so the chat
   // view can append it after the friendly retry label.
   assert.equal(retry.message, 'service unavailable (HTTP 503)');
+});
+
+test('retry progress labels localize and append the sanitized diagnostic', () => {
+  const tr = (key, params = {}) => `${key}:${params.attempt || ''}:${params.seconds || ''}`;
+  assert.equal(
+    retryProgressLabel({ attempt: 2, maxAttempts: 4, retryAfterMs: 1500, message: 'upstream 503' }, tr),
+    'chat.retrying:2: chat.retry.after::2: upstream 503'
+  );
+  assert.equal(
+    retryProgressLabel({ messageKey: 'run.error.providerUnavailable', attempt: 1, maxAttempts: 3 }, tr),
+    'run.error.providerUnavailable:1:'
+  );
 });

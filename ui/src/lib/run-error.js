@@ -105,6 +105,25 @@ function errorSource(value) {
   return typeof value === 'object' ? value : null;
 }
 
+export function retryProgressLabel(progress, tr = (key) => key) {
+  const attempt = Number(progress?.attempt || 0) || 1;
+  const maxAttempts = Number(progress?.maxAttempts || 0) || attempt;
+  const localized = progress?.messageKey
+    ? tr(progress.messageKey, { attempt, maxAttempts, retryAfterMs: Number(progress.retryAfterMs || 0) || 0 })
+    : '';
+  const base = localized && localized !== progress?.messageKey
+    ? localized
+    : tr('chat.retrying', { attempt, maxAttempts });
+  const retryAfterMs = Number(progress?.retryAfterMs || 0) || 0;
+  const label = retryAfterMs
+    ? `${base} ${tr('chat.retry.after', { seconds: Math.max(1, Math.ceil(retryAfterMs / 1000)) })}`
+    : base;
+  // Append the sanitized provider diagnostic (when the Runtime persisted one)
+  // after the friendly label, mirroring errorDisplayMessage's message+detail.
+  const detail = String(progress?.message || '').trim();
+  return detail ? `${label}: ${detail}` : label;
+}
+
 function firstDefined(...values) {
   return values.find((value) => value !== undefined && value !== null);
 }

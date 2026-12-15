@@ -1,6 +1,6 @@
 import { get } from "svelte/store";
 import { t } from "./preferences.js";
-import { runEvents, runsConnected, refreshSessions, refreshStatsSummary, getResponsesRun, reconnectResponsesRun, getSessionRuntime } from "./stores.js";
+import { runEvents, runsConnected, refreshSessions, refreshStatsSummary, getResponsesRun, reconnectResponsesRun, getSessionRuntime, setVisibleRunSessions } from "./stores.js";
 import { readSSE } from "./api.js";
 import {
 	sessionRunStates,
@@ -37,15 +37,20 @@ let connectionUnsubscribe = null;
 let connected = false;
 const visibleSessionIds = new Set();
 const observers = new Map();
+const observerRetryTimers = new Map();
+const observerRetryAttempts = new Map();
 const responsePollers = new Map();
+let dispatcherActive = false;
 
 export function setVisibleSessions(ids = []) {
 	visibleSessionIds.clear();
 	for (const id of ids) if (id) visibleSessionIds.add(id);
+	setVisibleRunSessions([...visibleSessionIds]);
 	syncObservers();
 }
 
 export function startSessionStreamDispatcher() {
+	dispatcherActive = true;
 	if (!unsubscribe) {
 		unsubscribe = runEvents.subscribe((items) => {
 			const pending = items.filter((item) => Number(item?.wsSeq || 0) > cursor);
@@ -78,20 +83,53 @@ function shouldObserve(state) {
 }
 
 function syncObservers() {
+	if (!dispatcherActive) return;
 	const states = get(sessionRunStates) || {};
-	for (const [sessionId, controller] of observers) {
+	for (const [sessionId, controller] of [...observers]) {
 		if (!shouldObserve(states[sessionId])) {
+			clearObserverRetry(sessionId);
+			observerRetryAttempts.delete(sessionId);
+			observers.delete(sessionId);
 			controller.abort();
 			clearObserver(sessionId, controller);
-			observers.delete(sessionId);
+		}
+	}
+	for (const [sessionId, timer] of [...observerRetryTimers]) {
+		if (!shouldObserve(states[sessionId])) {
+			clearTimeout(timer);
+			observerRetryTimers.delete(sessionId);
+			observerRetryAttempts.delete(sessionId);
 		}
 	}
 	for (const [sessionId, state] of Object.entries(states)) {
-		if (shouldObserve(state) && !observers.has(sessionId)) void startObserver(sessionId, state);
+		if (shouldObserve(state) && !observers.has(sessionId) && !observerRetryTimers.has(sessionId)) {
+			void startObserver(sessionId, state);
+		}
 	}
 }
 
+function clearObserverRetry(sessionId) {
+	const timer = observerRetryTimers.get(sessionId);
+	if (timer) clearTimeout(timer);
+	observerRetryTimers.delete(sessionId);
+}
+
+function scheduleObserverRetry(sessionId) {
+	if (!dispatcherActive) return;
+	clearObserverRetry(sessionId);
+	const attempts = (observerRetryAttempts.get(sessionId) || 0) + 1;
+	observerRetryAttempts.set(sessionId, attempts);
+	const delay = Math.min(15000, 1000 * (2 ** Math.min(attempts - 1, 4)));
+	const timer = setTimeout(() => {
+		observerRetryTimers.delete(sessionId);
+		if (!dispatcherActive) return;
+		syncObservers();
+	}, delay);
+	observerRetryTimers.set(sessionId, timer);
+}
+
 async function startObserver(sessionId, state) {
+	if (!dispatcherActive) return;
 	const controller = new AbortController();
 	observers.set(sessionId, controller);
 	registerObserver(sessionId, controller);
@@ -109,6 +147,9 @@ async function startObserver(sessionId, state) {
 		}
 		await readSSE(res.body, (event) => {
 			if (controller.signal.aborted) return;
+			// Any frame, including a heartbeat, proves the stream is healthy;
+			// restart backoff from the initial delay on the next reconnect.
+			observerRetryAttempts.delete(sessionId);
 			const name = event?.event || "";
 			if (!name || name === "heartbeat") return;
 			const normalized = ["started", "finished", "failed", "canceled", "cancelled", "retrying", "run_retrying", "timed_out", "incomplete"].includes(name)
@@ -119,26 +160,38 @@ async function startObserver(sessionId, state) {
 	} catch (err) {
 		if (err?.name !== "AbortError") console.warn(`[session stream] ${sessionId}: ${err?.message || err}`);
 	} finally {
+		const wasCurrent = observers.get(sessionId) === controller;
+		if (wasCurrent) {
+			observers.delete(sessionId);
+			// Register the retry before clearObserver notifies subscribers, so
+			// syncObservers does not immediately open a second stream while the
+			// run is still active.
+			scheduleObserverRetry(sessionId);
+		}
 		clearObserver(sessionId, controller);
-		if (observers.get(sessionId) === controller) observers.delete(sessionId);
 	}
 }
 
 export function stopSessionStreamDispatcher() {
+	dispatcherActive = false;
 	unsubscribe?.();
 	unsubscribe = null;
 	stateUnsubscribe?.();
 	stateUnsubscribe = null;
 	connectionUnsubscribe?.();
 	connectionUnsubscribe = null;
-	for (const [sessionId, controller] of observers) {
+	for (const [sessionId, timer] of [...observerRetryTimers]) {
+		clearTimeout(timer);
+		observerRetryTimers.delete(sessionId);
+	}
+	observerRetryAttempts.clear();
+	for (const [sessionId, controller] of [...observers]) {
+		observers.delete(sessionId);
 		controller.abort();
 		clearObserver(sessionId, controller);
 	}
-	observers.clear();
-	for (const [sessionId, poller] of responsePollers) {
-		clearInterval(poller.timer);
-		responsePollers.delete(sessionId);
+	for (const [sessionId, poller] of [...responsePollers]) {
+		stopResponsePoller(sessionId, poller);
 	}
 }
 
@@ -146,12 +199,12 @@ export function stopSessionStreamDispatcher() {
 // is not mounted. The dispatcher owns one poller per session so closing a pane
 // cannot stop reconnect/polling for a background run.
 function syncResponsePollers() {
+	if (!dispatcherActive) return;
 	const states = get(sessionRunStates) || {};
-	for (const [sessionId, poller] of responsePollers) {
+	for (const [sessionId, poller] of [...responsePollers]) {
 		const run = states[sessionId]?.runtime?.responsesRun;
 		if (!run || run.localRunId !== poller.localRunId || !isActiveRunStatus(run.state)) {
-			clearInterval(poller.timer);
-			responsePollers.delete(sessionId);
+			stopResponsePoller(sessionId, poller);
 		}
 	}
 	for (const [sessionId, state] of Object.entries(states)) {
@@ -162,7 +215,7 @@ function syncResponsePollers() {
 }
 
 function startResponsePoller(sessionId, localRunId) {
-	const entry = { localRunId, timer: 0, reconnecting: false, stopped: false };
+	const entry = { localRunId, timer: 0, reconnecting: false, stopped: false, polling: false };
 	responsePollers.set(sessionId, entry);
 	reconnectResponsesRun(sessionId, localRunId)
 		.then((result) => {
@@ -171,35 +224,52 @@ function startResponsePoller(sessionId, localRunId) {
 			patchResponsesRun(sessionId, { localRunId, responseId: remote.responseId, state: remote.state, cancelRequested: remote.cancelRequested });
 		})
 		.catch(() => { /* the poll path still reports remote state */ });
-	const poll = async () => {
+
+	const schedule = (delay) => {
 		if (entry.stopped) return;
-		const current = get(sessionRunStates)?.[sessionId]?.runtime?.responsesRun;
-		if (!current || current.localRunId !== localRunId) {
-			stopResponsePoller(sessionId, entry);
-			return;
-		}
-		try {
-			const remote = await getResponsesRun(sessionId, localRunId);
-			if (entry.stopped) return;
-			if (remote && remote.localRunId === localRunId) {
-				patchResponsesRun(sessionId, { localRunId, responseId: remote.responseId, state: remote.state, cancelRequested: remote.cancelRequested });
-			}
-			if (!remote || !isActiveRunStatus(remote.state)) {
-				stopResponsePoller(sessionId, entry);
-				try {
-					const snapshot = await getSessionRuntime(sessionId);
-					if (!entry.stopped) updateSessionState(sessionId, (state) => ({ ...state, runtime: snapshot }));
-				} catch { /* keep the last durable state */ }
-			}
-		} catch { /* retry on the next interval */ }
+		if (entry.timer) clearTimeout(entry.timer);
+		entry.timer = setTimeout(() => {
+			entry.timer = 0;
+			void poll();
+		}, delay);
 	};
-	entry.timer = setInterval(poll, 1000);
+
+	const poll = async () => {
+		if (entry.stopped || entry.polling) return;
+		entry.polling = true;
+		try {
+			const current = get(sessionRunStates)?.[sessionId]?.runtime?.responsesRun;
+			if (!current || current.localRunId !== localRunId) {
+				stopResponsePoller(sessionId, entry);
+				return;
+			}
+			try {
+				const remote = await getResponsesRun(sessionId, localRunId);
+				if (entry.stopped) return;
+				if (remote && remote.localRunId === localRunId) {
+					patchResponsesRun(sessionId, { localRunId, responseId: remote.responseId, state: remote.state, cancelRequested: remote.cancelRequested });
+				}
+				if (!remote || !isActiveRunStatus(remote.state)) {
+					stopResponsePoller(sessionId, entry);
+					try {
+						const snapshot = await getSessionRuntime(sessionId);
+						if (!entry.stopped) updateSessionState(sessionId, (state) => ({ ...state, runtime: snapshot }));
+					} catch { /* keep the last durable state */ }
+					return;
+				}
+			} catch { /* retry on the next interval */ }
+			if (!entry.stopped) schedule(1000);
+		} finally {
+			entry.polling = false;
+		}
+	};
 	void poll();
 }
 
 function stopResponsePoller(sessionId, entry) {
 	entry.stopped = true;
-	clearInterval(entry.timer);
+	if (entry.timer) clearTimeout(entry.timer);
+	entry.timer = 0;
 	if (responsePollers.get(sessionId) === entry) responsePollers.delete(sessionId);
 }
 
@@ -311,7 +381,7 @@ function applySessionStreamEvent(item) {
 	}
 	if (event === "approval_resolved") {
 		const payload = parsePayload(item.data);
-		if (!payload?.approvalId) return;
+		if (!payload?.approvalId || !belongsToSession(sessionId, payload)) return;
 		reduce(sessionId, (view) => ({ view: reduceApprovalResolved(view, payload) }));
 		return;
 	}
@@ -327,7 +397,7 @@ function applySessionStreamEvent(item) {
 	}
 	if (event === "question_resolved") {
 		const payload = parsePayload(item.data);
-		if (!payload?.questionId) return;
+		if (!payload?.questionId || !belongsToSession(sessionId, payload)) return;
 		reduce(sessionId, (view) => ({ view: reduceQuestionResolved(view, payload) }));
 	}
 }

@@ -1435,3 +1435,47 @@ export function reduceApprovalResolved(view, item) {
     : view.runtime;
   return { ...view, runtime };
 }
+
+// canForkAssistantMessage reports whether the assistant turn at index can be
+// forked without orphaning tool calls or a following assistant turn.
+export function canForkAssistantMessage(messages = [], index = -1, busy = false) {
+  const message = messages[index];
+  if (busy || !message || message.role !== 'assistant' || message.isError || !message.content || !Number.isInteger(message.seq) || message.seq <= 0) return false;
+  for (let i = index + 1; i < messages.length; i += 1) {
+    const next = messages[i];
+    if (next?.role === 'toolCall' || next?.role === 'toolResult' || next?.role === 'plan') return false;
+    if (next?.role === 'assistant') return false;
+    if (next?.role === 'user') break;
+  }
+  return true;
+}
+
+// normalizeToolResultDetail projects a persisted tool result into the bounded
+// render shapes used by the transcript.
+export function normalizeToolResultDetail(detail) {
+  if (!detail) return { content: '', images: [] };
+  const images = [];
+  for (const block of detail.contents || []) {
+    if (block.type !== 'image' || !block.image?.data || !block.image?.mimeType) continue;
+    images.push({
+      name: block.image.mimeType,
+      type: block.image.mimeType,
+      size: block.image.bytes || block.image.originalBytes || 0,
+      dataUrl: `data:${block.image.mimeType};base64,${block.image.data}`
+    });
+  }
+  const content = detail.content || textFromContents(detail.contents);
+  return {
+    toolName: detail.toolName || '',
+    kind: toolResultKind(detail.toolName, content),
+    content,
+    images,
+    readLines: parseReadResult(content),
+    lsEntries: parseLsResult(content),
+    grepMatches: parseGrepResult(content),
+    bashResult: parseBashResult(content),
+    browserResult: parseBrowserResult(content),
+    subAgentResult: parseSubAgentResult(content),
+    workflowLintResult: parseWorkflowLintResult(content)
+  };
+}

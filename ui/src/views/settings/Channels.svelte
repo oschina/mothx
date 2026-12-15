@@ -41,6 +41,7 @@
   let toolCatalogGeneration = { wechat: 0, feishu: 0 };
   let toolStateGeneration = { wechat: 0, feishu: 0 };
   let configRequestGeneration = 0;
+  let bindingPollInFlight = false;
 
   $: syncFromStore($serveConfig);
 
@@ -82,7 +83,7 @@
     let nextBindings = [];
     try {
       const data = await request('/api/session-bindings');
-      nextBindings = data?.bindings || [];
+      nextBindings = Array.isArray(data) ? data : (data?.bindings || []);
     } catch (err) {
       bindingError = err;
     }
@@ -90,7 +91,7 @@
     // Older serve runtimes may not expose the dedicated binding list yet;
     // session rows still carry the same channel metadata, so use them as a
     // compatibility fallback instead of rendering empty selectors.
-    if (nextBindings.length === 0) {
+    if (nextBindings.length === 0 && bindingError) {
       let sessionRows = $sessions || [];
       try {
         const sessionData = await request('/api/sessions?limit=1000');
@@ -160,7 +161,11 @@
     // small binding endpoint while this settings view is open so a new identity
     // appears without requiring a full page reload.
     bindingPoll = setInterval(() => {
-      refreshChannelBindings().catch(() => {});
+      if (bindingPollInFlight) return;
+      bindingPollInFlight = true;
+      refreshChannelBindings()
+        .catch(() => {})
+        .finally(() => { bindingPollInFlight = false; });
     }, 3000);
   });
 

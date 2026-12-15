@@ -40,6 +40,7 @@ const {
   runCursors,
   runEvents,
   sessions,
+  setVisibleRunSessions,
   syncRunSubscriptions,
   updateSessionPlan
 } = await import('./stores.js');
@@ -203,4 +204,30 @@ test('updateSessionPlan PUTs the trimmed canonical plan payload', async (t) => {
     steps: [{ title: 'One', status: 'done' }]
   });
   assert.equal(result?.plan?.title, 'Plan');
+});
+
+test('hidden sessions subscribe live-only and upgrade to replay when visible', () => {
+  const socket = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+  socket.sent = [];
+  setVisibleRunSessions([]);
+  sessions.set([{ id: 'hidden-1' }, { id: 'visible-1' }]);
+  let subs = socket.subscribeMessages().flatMap((msg) => msg.subscriptions || []);
+  assert.deepEqual(
+    subs.map((sub) => [sub.sessionId, sub.liveOnly]),
+    [['hidden-1', true], ['visible-1', true]],
+    'hidden sessions should not request durable replay'
+  );
+
+  socket.sent = [];
+  setVisibleRunSessions(['visible-1']);
+  subs = socket.subscribeMessages().flatMap((msg) => msg.subscriptions || []);
+  assert.deepEqual(
+    subs.map((sub) => [sub.sessionId, sub.liveOnly]),
+    [['visible-1', false]],
+    'newly visible sessions should upgrade to a replaying subscription'
+  );
+
+  socket.sent = [];
+  setVisibleRunSessions(['visible-1']);
+  assert.deepEqual(socket.subscribeMessages(), [], 'unchanged visibility must not re-subscribe');
 });

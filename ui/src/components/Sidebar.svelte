@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { get } from 'svelte/store';
   import { fly, fade } from 'svelte/transition';
-  import { sessions, currentSession, features, statsSummary, refreshStatsSummary, refreshSessions, sidebarOpen, sidebarCollapsed, isMobile, setError } from '../lib/stores.js';
+  import { sessions, currentSession, features, statsSummary, refreshStatsSummary, refreshSessions, sidebarOpen, sidebarCollapsed, isMobile, setError, setNotice } from '../lib/stores.js';
   import { shortID } from '../lib/format.js';
   import { route, navigate } from '../lib/router.js';
   import { t } from '../lib/preferences.js';
@@ -257,11 +257,22 @@
   }
 
   function openNewChat() {
-    currentSession.set('');
     const draftId = globalThis.crypto?.randomUUID
       ? globalThis.crypto.randomUUID()
       : `draft-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    openDraftInWorkbench({ draftId, workDir: '' });
+    const result = openDraftInWorkbench({ draftId, workDir: '' });
+    if (!result?.ok) {
+      const reason = result?.reason || {};
+      if (reason.code !== 'same-position') {
+        const translate = get(t);
+        let message = translate('workbench.limit.generic');
+        if (reason.code === 'center-limit') message = translate('workbench.limit.pane', { limit: reason.limit });
+        else if (reason.code === 'tab-limit') message = translate('workbench.limit.tab', { limit: reason.limit });
+        setNotice(message);
+      }
+      return;
+    }
+    currentSession.set('');
     navigate('/chat');
     closeSidebar();
   }

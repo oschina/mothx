@@ -49,8 +49,12 @@ export async function request(path, options = {}) {
   }
 
   let res;
+  let text;
   try {
     res = await fetch(path, { ...fetchOptions, signal: controller.signal });
+    // Keep the timeout and caller abort wired while the body is consumed; a
+    // response that stalls before sending its body must not hang indefinitely.
+    text = await res.text();
   } catch (err) {
     if (err?.name === 'TimeoutError' || controller.signal.reason?.name === 'TimeoutError') {
       const timeoutError = new ApiError(`Request timed out after ${timeoutMs}ms`, {
@@ -74,7 +78,6 @@ export async function request(path, options = {}) {
     if (timeout) clearTimeout(timeout);
     callerSignal?.removeEventListener('abort', forwardAbort);
   }
-  const text = await res.text();
   const data = text ? safeJSON(text) : null;
   if (!res.ok) {
     throw apiErrorFromResponse(res, data);

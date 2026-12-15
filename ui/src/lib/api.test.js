@@ -107,6 +107,24 @@ test('request aborts a stalled fetch at the configured timeout', async (t) => {
   });
 });
 
+test('request timeout also covers a stalled response body', async (t) => {
+  mockFetch(t, async (_path, options) => {
+    const body = new ReadableStream({
+      start(controller) {
+        options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
+      }
+    });
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+
+  await assert.rejects(request('/api/health', { timeoutMs: 10 }), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.name, 'TimeoutError');
+    assert.equal(error.code, 'request_timeout');
+    return true;
+  });
+});
+
 test('request preserves an abort initiated by its caller', async (t) => {
   const controller = new AbortController();
   const reason = new DOMException('navigation changed', 'AbortError');

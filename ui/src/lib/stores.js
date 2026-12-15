@@ -162,29 +162,47 @@ export const runsConnected = writable(false);
 export const runEvents = writable([]);
 export const runCursors = writable({});
 
+const visibleRunSessionIDs = new Set();
+
+// Visible sessions (open workbench tabs) need durable replay to fill gaps;
+// hidden sessions subscribe live-only so a fresh page does not replay the
+// transcript/run history of every session in the list.
+export function setVisibleRunSessions(ids = []) {
+  visibleRunSessionIDs.clear();
+  for (const id of ids) if (id) visibleRunSessionIDs.add(id);
+  syncRunSubscriptions();
+}
+
 function runSubscriptions() {
   const cursors = get(runCursors);
   return get(sessions).filter((item) => item?.id).map((item) => ({
     sessionId: item.id,
-    cursor: cursors[item.id] || { entrySeq: 0, runSeq: 0, capabilitySeq: 0 }
+    cursor: cursors[item.id] || { entrySeq: 0, runSeq: 0, capabilitySeq: 0 },
+    liveOnly: !visibleRunSessionIDs.has(item.id)
   }));
 }
 
-// Tracks session IDs the open socket has already subscribed to, so sessions
-// loaded after the socket opens (or added later) still get subscribed without
-// re-subscribing — and replaying — every session on each list change.
-const subscribedRunSessionIDs = new Set();
+// Tracks the subscription mode the open socket has for each session so
+// sessions loaded later get subscribed without re-subscribing (and replaying)
+// every session on each list change. A hidden session that becomes visible is
+// upgraded to a replaying subscription once.
+const subscribedRunSessions = new Map();
 
 function sendRunSubscriptionBatch(list) {
   if (runsSocket?.readyState !== WebSocket.OPEN || !list.length) return;
-  list.forEach((item) => subscribedRunSessionIDs.add(item.sessionId));
+  list.forEach((item) => subscribedRunSessions.set(item.sessionId, Boolean(item.liveOnly)));
   runsSocket.send(JSON.stringify({ type: 'subscribe', subscriptions: list }));
 }
 
-// syncRunSubscriptions subscribes the open socket to sessions it has not
-// subscribed to yet. Existing subscriptions keep their server-side cursor.
+// syncRunSubscriptions subscribes newly known sessions and upgrades newly
+// visible ones to a replaying subscription. Existing subscriptions keep their
+// server-side cursor.
 export function syncRunSubscriptions() {
-  sendRunSubscriptionBatch(runSubscriptions().filter((item) => !subscribedRunSessionIDs.has(item.sessionId)));
+  const pending = runSubscriptions().filter((item) => {
+    if (!subscribedRunSessions.has(item.sessionId)) return true;
+    return subscribedRunSessions.get(item.sessionId) === true && item.liveOnly === false;
+  });
+  sendRunSubscriptionBatch(pending);
 }
 
 function scheduleRunsReconnect() {
@@ -216,7 +234,7 @@ export function connectRuns() {
     runsConnected.set(true);
     reportRunsSocketDiagnostic(`connected to ${runsSocket.url}`);
     runsReconnectAttempt = 0;
-    subscribedRunSessionIDs.clear();
+    subscribedRunSessions.clear();
     runsSocket.send(JSON.stringify({ type: 'hello', protocol: 1, clientId: `webui-${Date.now()}` }));
     sendRunSubscriptionBatch(runSubscriptions());
   };
@@ -226,7 +244,7 @@ export function connectRuns() {
       if (item.type === 'error' && item.sessionId) {
         // The server rejected this subscription — clear the dedupe mark so
         // the next sync retries instead of skipping the session forever.
-        subscribedRunSessionIDs.delete(item.sessionId);
+        subscribedRunSessions.delete(item.sessionId);
         console.warn('runs subscription rejected:', item.sessionId, item.data);
         return;
       }
@@ -261,7 +279,7 @@ export function connectRuns() {
     reportRunsSocketDiagnostic(`closed (code=${event?.code ?? 'unknown'}, reason=${event?.reason || 'none'}); reconnecting`);
     runsConnected.set(false);
     runsSocket = null;
-    subscribedRunSessionIDs.clear();
+    subscribedRunSessions.clear();
     scheduleRunsReconnect();
   };
   runsSocket.onerror = () => {
@@ -353,7 +371,10 @@ export function disconnectLogs() {
   logsConnected.set(false);
 }
 
+let refreshGeneration = 0;
+
 export async function refreshAll() {
+  const generation = ++refreshGeneration;
   error.set('');
   const endpoints = [
     ['health', '/health'],
@@ -374,6 +395,7 @@ export async function refreshAll() {
       return [key, { ok: false, error: err }];
     }
   }));
+  if (generation !== refreshGeneration) return;
   const loaded = Object.fromEntries(results);
   const failures = [];
 
@@ -399,6 +421,7 @@ export async function refreshAll() {
   }
 
   await Promise.all([refreshModelCatalog(), refreshStatsSummary()]);
+  if (generation !== refreshGeneration) return;
   if (failures.length > 0) setError(new Error(`Some data could not be refreshed: ${failures.join('; ')}`));
 }
 

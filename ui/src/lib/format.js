@@ -33,3 +33,9 @@ export function formatArgs(value) {
   if (!value) return '';
   return JSON.stringify(value, null, 2);
 }
+
+export function formatFileSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

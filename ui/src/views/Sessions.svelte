@@ -4,6 +4,7 @@
   import { del, postJSON, request } from '../lib/api.js';
   import { navigate } from '../lib/router.js';
   import { formatDateTime, shortID } from '../lib/format.js';
+  import { createRequestGate } from '../lib/request-gate.js';
   import { t } from '../lib/preferences.js';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import { Button } from '@ui-sdk/svelte/button';
@@ -31,6 +32,7 @@
   let filter = '';
   let page = 1;
   let previousFilter = '';
+  const requestGate = createRequestGate();
 
   $: items = mergePageWithSessions(pageItems, $sessions);
 
@@ -64,23 +66,28 @@
   }
 
   async function fetchPage(p, term) {
+    const token = requestGate.begin('page');
     loading = true;
     try {
       const offset = (p - 1) * pageSize;
       const params = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
       if (term.trim()) params.set('search', term.trim());
       const data = await request(`/api/sessions?${params}`);
+      if (!requestGate.isCurrent('page', token)) return;
       const list = data?.sessions || [];
       total = Number(data?.total) || list.length;
       pageItems = list;
     } catch (err) {
+      if (!requestGate.isCurrent('page', token)) return;
       setError(err);
       pageItems = [];
       total = 0;
     } finally {
-      loading = false;
+      if (requestGate.isCurrent('page', token)) loading = false;
     }
   }
+
+  onDestroy(() => requestGate.begin('page'));
 
 
   function open(id) {

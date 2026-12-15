@@ -22,6 +22,11 @@ type runWebSocketMessage struct {
 type runWebSocketSubscription struct {
 	SessionID string              `json:"sessionId"`
 	Cursor    sessionStreamCursor `json:"cursor"`
+	// LiveOnly skips durable replay and only forwards events published from
+	// this subscription onward. Hidden WebUI sessions use it to avoid replaying
+	// full transcripts for every session in the list; the runtime snapshot is
+	// still sent so execution and pending-decision state stays current.
+	LiveOnly bool `json:"liveOnly,omitempty"`
 }
 
 type runWebSocketEvent struct {
@@ -116,7 +121,12 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 				replayBoundary := s.getEventBroker().CurrentSeq(item.SessionID)
 				cursor := item.Cursor
 				if found {
-					if err := s.writeRunWebSocketReplay(write, item.SessionID, &cursor); err != nil {
+					if item.LiveOnly {
+						// No replay means no already-covered prefix: forward every event
+						// published after the subscription, including ones that raced
+						// with the boundary capture above.
+						replayBoundary = 0
+					} else if err := s.writeRunWebSocketReplay(write, item.SessionID, &cursor); err != nil {
 						cancel()
 						stop()
 						delete(subs, item.SessionID)
@@ -124,10 +134,10 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 						continue
 					}
 					// Approval and question requests are held in the live session
-					// runtime, while the replay above only contains durable transcript
-					// and run events. Send a post-replay snapshot so a request that was
-					// emitted before this subscription (especially a newly-created WebUI
-					// session) cannot leave the client waiting forever with no prompt.
+					// runtime, while replay only contains durable transcript and run
+					// events. Send a snapshot so a request emitted before this
+					// subscription (especially a newly-created WebUI session) cannot
+					// leave the client waiting forever with no prompt.
 					s.writeRunWebSocketRuntimeSnapshot(write, item.SessionID)
 				}
 				go s.forwardRunWebSocketEvents(write, item.SessionID, events, &cursor, replayBoundary)
