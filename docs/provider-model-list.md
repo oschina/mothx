@@ -2,7 +2,7 @@
 
 > 由 `docs/scripts/generate-models.py` 依据 `internal/config/settings.go`（`defaultProviderConfigs`）与 `internal/provider/vendor_*.go` 生成，请勿手工编辑；运行 `make docs-models` 重新生成。
 
-本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**574 个模型**。
+本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**575 个模型**。
 
 ## API 类型说明
 
@@ -32,7 +32,7 @@
 
 | 供应商 | Provider | Vendor | API 协议 | Thinking 格式 | 模型数 |
 |--------|----------|--------|----------|--------------|--------|
-| Moark | `moark` | moark | openai-chat | - | 42 |
+| Moark | `moark` | moark | openai-chat | - | 43 |
 | DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 2 |
 | DeepSeek（官方） | `deepseek-openai` | - | openai-responses | - | 2 |
 | 小米 MiMo | `xiaomi` | - | openai-chat | xiaomi | 2 |
@@ -106,6 +106,7 @@ Vendor `moark` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
+| `deepseek-v4.1-flash-1214` | 1M | - | **是** | text,image | - | - | - | - |
 | `deepseek-v4.1-flash-1017` | 1M | - | **是** | text,image | - | - | - | - |
 | `deepseek-v4.1-flash` | 1M | - | **是** | text,image | - | - | - | - |
 | `hy4-flash` | 1M | - | **是** | text,image | - | - | - | - |
@@ -1271,13 +1272,13 @@ xhigh    // 最高
 
 ## 汇总统计
 
-- 支持推理（reasoning）的模型：**466**
+- 支持推理（reasoning）的模型：**467**
 
 ### 上下文长度分布
 
 | 区间 | 数量 |
 |------|------|
-| 1M+ | 241 |
+| 1M+ | 242 |
 | 500K-1M | 6 |
 | 200K-500K | 217 |
 | 100K-200K | 82 |
@@ -1289,7 +1290,7 @@ xhigh    // 最高
 
 | 模态 | 数量 |
 |------|------|
-| text/image | 330 |
+| text/image | 331 |
 | text | 209 |
 | text/image/video | 34 |
 | text/image/audio/video | 1 |

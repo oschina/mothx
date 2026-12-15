@@ -898,6 +898,7 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		{ID: "joyai-llm-flash", Name: "JoyAI-LLM-Flash", ContextWindow: 128000, MaxTokens: 32768, Input: []string{"text"}},
 	}},
 	"moark": {Vendor: "moark", BaseURL: "https://api.moark.com/v1", APIKey: "${MOARK_API_KEY}", API: "openai-chat", MaxImagesPerRequest: 5, Models: []ModelConfig{
+		{ID: "deepseek-v4.1-flash-1214", Name: "DeepSeek-V4.1-Flash-1214", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		{ID: "deepseek-v4.1-flash-1017", Name: "DeepSeek-V4.1-Flash-1017", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		{ID: "deepseek-v4.1-flash", Name: "DeepSeek-V4.1-Flash", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}},
 		{ID: "hy4-flash", Name: "Hunyuan 4 Flash", Reasoning: true, ContextWindow: 1000000, Input: []string{"text", "image"}, Compat: &ModelCompat{ThinkingFormat: "deepseek-v4.1"}},

@@ -289,6 +289,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"deepseek-v4-flash-0731":   0,
 		"deepseek-v4.1-flash":      0,
 		"deepseek-v4.1-flash-1017": 0,
+		"deepseek-v4.1-flash-1214": 0,
 		"hy4-flash":                0,
 		"hy4":                      0,
 		"Qwen4-Max":                0,
@@ -670,25 +671,25 @@ func TestMoarkGLM53FlashDefaults(t *testing.T) {
 
 func TestMoarkDeepSeekV41FlashDefaults(t *testing.T) {
 	s := DefaultSettings()
-	for _, providerName := range []string{"moark"} {
-		model := s.GetModelConfig(providerName, "deepseek-v4.1-flash")
+	for _, modelID := range []string{"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"} {
+		model := s.GetModelConfig("moark", modelID)
 		if model == nil {
-			t.Fatalf("%s missing deepseek-v4.1-flash", providerName)
+			t.Fatalf("moark missing %s", modelID)
 		}
 		if !model.Reasoning || model.ContextWindow != 1000000 {
-			t.Fatalf("%s deepseek-v4.1-flash = %#v, want reasoning model with 1M context", providerName, model)
+			t.Fatalf("moark %s = %#v, want reasoning model with 1M context", modelID, model)
 		}
 		wantInput := []string{"text", "image"}
 		if len(model.Input) != len(wantInput) {
-			t.Fatalf("%s deepseek-v4.1-flash input = %#v, want %#v", providerName, model.Input, wantInput)
+			t.Fatalf("moark %s input = %#v, want %#v", modelID, model.Input, wantInput)
 		}
 		for i := range wantInput {
 			if model.Input[i] != wantInput[i] {
-				t.Fatalf("%s deepseek-v4.1-flash input = %#v, want %#v", providerName, model.Input, wantInput)
+				t.Fatalf("moark %s input = %#v, want %#v", modelID, model.Input, wantInput)
 			}
 		}
 		if model.MaxTokens != 0 || model.MaxTokensWasSet() {
-			t.Fatalf("%s deepseek-v4.1-flash maxTokens = %d, explicitly set = %v; want 0, false", providerName, model.MaxTokens, model.MaxTokensWasSet())
+			t.Fatalf("moark %s maxTokens = %d, explicitly set = %v; want 0, false", modelID, model.MaxTokens, model.MaxTokensWasSet())
 		}
 	}
 }
@@ -997,7 +998,7 @@ func TestRecordModelCompatFallbackPersists(t *testing.T) {
 	}
 	// The written model list keeps builtin metadata and ordering.
 	models := loaded.Providers["moark"].Models
-	if len(models) < 2 || models[0].ID != "deepseek-v4.1-flash-1017" || models[1].ID != "deepseek-v4.1-flash" {
+	if len(models) < 3 || models[0].ID != "deepseek-v4.1-flash-1214" || models[1].ID != "deepseek-v4.1-flash-1017" || models[2].ID != "deepseek-v4.1-flash" {
 		t.Fatalf("persisted model order = %#v, want builtin order preserved", modelIDs(models))
 	}
 	if persisted.ContextWindow != 1000000 {
