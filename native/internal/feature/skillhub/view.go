@@ -329,7 +329,23 @@ func (p *Panel) ResultsCard(h Host, pal kit.Palette) {
 	if p.ResultsTotal > 0 {
 		desc = i18n.Tf("共 %d 个结果；%s", p.ResultsTotal, i18n.T(desc))
 	}
-	kit.SettingsCard(pal, "在线技能", desc, func() {
+	var action func()
+	if site := p.MarketSiteURL(); site != "" {
+		action = func() {
+			official := kit.PillButtonE(pal, "skillhub-official-site", i18n.T("官网"))
+			official.Style(s.Height(24), s.Padding(0, 8))
+			official.Label(i18n.T("在浏览器打开当前市场官网"))
+			official.OnClick(func() {
+				if err := kit.OpenExternalURL(site); err != nil {
+					p.CatalogStatus = i18n.Tf("无法打开官网：%s", err.Error())
+					p.CatalogStatusIsError = true
+				}
+
+				kit.Repaint()
+			})
+		}
+	}
+	kit.SettingsCardAction(pal, "在线技能", desc, action, func() {
 		ui.Column().Style(s.Gap(8)).Children(func() {
 			if p.SearchBusy {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {

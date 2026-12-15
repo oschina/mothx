@@ -226,7 +226,12 @@ func PageContent(maxWidth float32, children func()) {
 // raised card body) so every feature settings pane upgrades uniformly; use
 // GroupCard + SettingRow when the body is a row list instead of a form.
 func SettingsCard(p Palette, title, desc string, body func()) {
-	GroupCard(p, title, desc, func() {
+	SettingsCardAction(p, title, desc, nil, body)
+}
+
+// SettingsCardAction is SettingsCard with a trailing header control.
+func SettingsCardAction(p Palette, title, desc string, action func(), body func()) {
+	GroupCardAction(p, title, desc, action, func() {
 		ui.Column().Style(style.Padding(12, 14), style.Gap(10)).Children(body)
 	})
 }
@@ -555,11 +560,23 @@ func TruncateOneLine(s string, n int) string {
 // outside the card, and the card holds a row list. The card body follows the
 // old flat design vocabulary (p.T.Surface with a hairline border, no shadow).
 func GroupCard(p Palette, title, desc string, body func()) {
+	GroupCardAction(p, title, desc, nil, body)
+}
+
+// GroupCardAction is GroupCard with a trailing header control, so an optional
+// action (for example a manual site link) can sit beside the card title without
+// changing the shared card body layout.
+func GroupCardAction(p Palette, title, desc string, action func(), body func()) {
 	ui.Column().Style(style.Gap(8)).Children(func() {
-		ui.Column().Style(style.Gap(2), style.Padding(0, 2)).Children(func() {
-			ui.Text(i18n.T(title)).Style(style.FontSize(13.5), style.FontWeight(650), style.TextColor(p.T.Text))
-			if desc != "" {
-				ui.Text(i18n.T(desc)).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
+		ui.Row().Style(style.Align(style.Start), style.Gap(10), style.Padding(0, 2)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {
+				ui.Text(i18n.T(title)).Style(style.FontSize(13.5), style.FontWeight(650), style.TextColor(p.T.Text))
+				if desc != "" {
+					ui.Text(i18n.T(desc)).Style(style.FontSize(11), style.TextColor(p.T.TextMuted), style.LineHeight(1.45))
+				}
+			})
+			if action != nil {
+				action()
 			}
 		})
 		card := ui.Column().Style(style.Radius(12), style.Background(p.T.Surface), style.BorderWidth(1), style.BorderColor(p.T.Border))

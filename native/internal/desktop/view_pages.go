@@ -20,6 +20,7 @@ func (a *nativeApp) openPage(page string) {
 	case "skills":
 		a.startSkillsPanelLoad()
 		a.startSkillHubPanelLoad()
+		a.skillhub.EnsureResults(a)
 	case "automation":
 		a.startCronPanelLoad()
 	case "library":
@@ -39,6 +40,7 @@ func (a *nativeApp) reloadVisiblePagePanels() {
 	case "skills":
 		a.startSkillsPanelLoad()
 		a.startSkillHubPanelLoad()
+		a.skillhub.EnsureResults(a)
 	case "automation":
 		a.startCronPanelLoad()
 	case "library":

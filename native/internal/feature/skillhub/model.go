@@ -246,6 +246,10 @@ type State struct {
 	ResultsTotal      int64
 	ResultsNextCursor string
 
+	// AutoSearchPending requests the default online-skill list once the
+	// catalogue bootstrap (markets/targets/installed) has completed.
+	AutoSearchPending bool
+
 	// Detail and action projection.
 	DetailOpen           bool
 	DetailBusy           bool
@@ -380,6 +384,7 @@ func (p *Panel) Invalidate() {
 	p.ResultsQuery = ""
 	p.ResultsTotal = 0
 	p.ResultsNextCursor = ""
+	p.AutoSearchPending = false
 	p.DetailOpen = false
 	p.DetailBusy = false
 	p.Detail = nil
@@ -797,6 +802,10 @@ func (p *Panel) ApplyCatalogViews(h Host, sessionID string, markets *MarketsView
 	if !p.CategoriesLoaded {
 		p.LoadCategories(h)
 	}
+	if p.AutoSearchPending {
+		p.AutoSearchPending = false
+		p.Search(h)
+	}
 }
 
 // ChooseMarket prefers the current selection, then the user's saved
@@ -1192,6 +1201,44 @@ func (p *Panel) LoadCategories(h Host) {
 			p.CategoryErr = ""
 		})
 	}()
+}
+
+// EnsureResults refreshes the default online-skill list whenever the Skills
+// page opens, so browsing the market does not require a manual Search click.
+// When the catalogue bootstrap is still in flight, the refresh is deferred
+// until ApplyCatalogViews completes.
+func (p *Panel) EnsureResults(h Host) {
+	if !p.CatalogCapable(h) || strings.TrimSpace(h.CurrentSession()) == "" {
+		return
+	}
+	if p.SearchBusy || p.ActionBusy != "" || p.DetailBusy {
+		return
+	}
+	if !p.CatalogLoaded || p.CatalogLoading {
+		p.AutoSearchPending = true
+		return
+	}
+	p.Search(h)
+}
+
+// MarketSiteURL returns the configured site URL for the selected market, so
+// the market page can offer a browser jump to the platform's official site.
+func (p *Panel) MarketSiteURL() string {
+	id := strings.TrimSpace(p.SelectedMarket)
+	for _, market := range p.MarketInfos {
+		if strings.EqualFold(strings.TrimSpace(market.ID), id) {
+			return strings.TrimSpace(market.SiteURL)
+		}
+	}
+	switch strings.ToLower(id) {
+	case "skillhub.cn":
+		return "https://skillhub.cn"
+	case "clawhub.ai":
+		return "https://clawhub.ai"
+	case "yuandun":
+		return "https://yuandun.gitee.com"
+	}
+	return ""
 }
 
 // Search searches the selected market. An empty query is a valid

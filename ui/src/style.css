@@ -5321,6 +5321,21 @@ button.stop-btn:disabled {
   font-size: 13px;
 }
 .skills-section-head span { color: var(--text-muted); font-size: 12px; }
+.skills-section-title { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.skills-official-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color .18s ease, border-color .18s ease, background .18s ease;
+}
+.skills-official-link:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-bg); }
 .skills-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 12px; overflow-y: auto; }
 .skills-rows-empty { grid-column: 1 / -1; }
 .skill-market-card-wrap { position: relative; display: flex; min-width: 0; }

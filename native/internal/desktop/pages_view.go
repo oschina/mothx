@@ -208,6 +208,18 @@ func (a *nativeApp) skillHubPageResults(p palette) {
 			if panel.ResultsTotal > 0 {
 				badge(p, fmt.Sprintf("%d", panel.ResultsTotal))
 			}
+			if site := panel.MarketSiteURL(); site != "" {
+				official := kit.PillButtonE(p, "skills-market-official-site", T("官网"))
+				official.Style(s.Height(24), s.Padding(0, 8))
+				official.Label(T("在浏览器打开当前市场官网"))
+				official.OnClick(func() {
+					if err := kit.OpenExternalURL(site); err != nil {
+						a.showToast(Tf("无法打开官网：%s", err.Error()))
+					}
+
+					a.repaint()
+				})
+			}
 			ui.Spacer()
 			if panel.ResultsQuery != "" {
 				ui.Text(T("结果关键词：")+panel.ResultsQuery).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.SingleLine(true))

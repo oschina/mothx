@@ -5,7 +5,7 @@
   import { t } from '../lib/preferences.js';
   import { createRequestGate } from '../lib/request-gate.js';
   import { clearSubmittedSkills, selectedSkillPayload, skillSelectionKey, toggleSkillSelection } from '../lib/skill-selection.js';
-  import { Download, Package, Search, Star, X } from '@lucide/svelte';
+  import { Download, ExternalLink, Package, Search, Star, X } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge';
   import { Button } from '@ui-sdk/svelte/button';
   import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent } from '@ui-sdk/svelte/drawer';
@@ -45,6 +45,12 @@
 
   $: sessionID = selectedSession || '';
   $: selectedSessionInfo = $sessions.find((item) => item.id === sessionID) || null;
+  const marketSiteFallbacks = {
+    yuandun: 'https://yuandun.gitee.com',
+    'skillhub.cn': 'https://skillhub.cn',
+    'clawhub.ai': 'https://clawhub.ai'
+  };
+  $: officialSiteUrl = markets.find((entry) => entry.id === market)?.siteUrl || marketSiteFallbacks[market] || '';
   $: isCursorMarket = market === 'clawhub.ai' || market === 'yuandun';
   $: supportsFilters = market === 'skillhub.cn' || market === 'yuandun';
   $: canPrevious = isCursorMarket ? cursorHistory.length > 0 : page > 1;
@@ -71,9 +77,9 @@
       }
     } catch {
       markets = [
-        { id: 'yuandun', name: '源盾' },
-        { id: 'skillhub.cn', name: 'SkillHub.cn' },
-        { id: 'clawhub.ai', name: 'ClawHub.ai' }
+        { id: 'yuandun', name: '源盾', siteUrl: 'https://yuandun.gitee.com' },
+        { id: 'skillhub.cn', name: 'SkillHub.cn', siteUrl: 'https://skillhub.cn' },
+        { id: 'clawhub.ai', name: 'ClawHub.ai', siteUrl: 'https://clawhub.ai' }
       ];
     }
   }
@@ -477,7 +483,15 @@
   <div class="skills-workbench">
     <section class="skills-list" aria-label={$t('skills.results')}>
       <div class="skills-section-head">
-        <strong>{$t('skills.results')}</strong>
+        <div class="skills-section-title">
+          <strong>{$t('skills.results')}</strong>
+          {#if officialSiteUrl}
+            <a class="skills-official-link" href={officialSiteUrl} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={12} aria-hidden="true" />
+              {$t('skills.officialSite')}
+            </a>
+          {/if}
+        </div>
         <span class="loading-row">{#if loading}<span class="spinner sm"></span>{$t('common.loading')}{:else}{$t('common.items', { count: total })}{/if}</span>
         <Button type="button" data-size="sm" data-variant={selectedBatch.size > 0 ? 'default' : 'outline'} disabled={selectedBatch.size === 0 || actionLoading || !sessionID || !targetDir} onclick={installBatch}>
           {#if actionLoading}<span class="spinner sm"></span> {/if}
