@@ -2,6 +2,7 @@ package context
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -1007,8 +1008,87 @@ func TestDefaultCompactionSettings(t *testing.T) {
 	if s.ReserveTokens != 16384 {
 		t.Errorf("ReserveTokens = %d, want 16384", s.ReserveTokens)
 	}
-	if s.KeepRecentTokens != 20000 {
-		t.Errorf("KeepRecentTokens = %d, want 20000", s.KeepRecentTokens)
+	if s.KeepRecentTokens != 0 || s.Threshold != 0.65 || s.TargetRatio != 0.35 || s.Template != "auto" {
+		t.Errorf("unexpected automatic defaults: %+v", s)
+	}
+}
+
+func TestNextRequestBudget(t *testing.T) {
+	messages := []provider.Message{
+		{Role: "user", Content: "old"},
+		{Role: "assistant", Content: "response", Usage: &provider.Usage{Input: 4800, CacheRead: 1200, Output: 900, TotalTokens: 6900}},
+		{Role: "user", Content: "next"},
+	}
+	estimator := fixedTokenEstimator{tokensByContent: map[string]int{"response": 400, "next": 99}, defaultTokens: 1}
+	settings := NormalizeCompactionSettings(CompactionSettings{})
+	before := MeasureRequest(messages, estimator, 500, 10000)
+	if before.TotalTokens != 6499 || before.Input != 5299 || ShouldCompactPercent(before.TotalTokens, 10000, settings.Threshold) {
+		t.Fatalf("unexpected pre-trigger budget %+v", before)
+	}
+	estimator.tokensByContent["next"]++
+	at := MeasureRequest(messages, estimator, 500, 10000)
+	if at.TotalTokens != 6500 || !ShouldCompactPercent(at.TotalTokens, 10000, settings.Threshold) {
+		t.Fatalf("missing threshold crossing %+v", at)
+	}
+	messages[1].Usage = nil
+	if got := MeasureRequest(messages, estimator, 500, 10000).TotalTokens; got != 1001 {
+		t.Fatalf("local estimate with frozen prefix = %d", got)
+	}
+}
+
+func TestScenarioSelection(t *testing.T) {
+	for prompt, want := range map[string]string{"review the parser": "review", "排查报错": "debug", "架构设计": "architecture", "实现接口": "code", "hello": "conversation"} {
+		messages := []provider.Message{provider.NewUserMessage(prompt)}
+		if got := scenarioTemplate("auto", messages).Name; got != want {
+			t.Errorf("%q selected %s, want %s", prompt, got, want)
+		}
+		if scenarioTemplate("code", messages).Name != "code" {
+			t.Fatal("manual override ignored")
+		}
+	}
+}
+
+func TestCompactionSplitsRejectedSummaryAndCarriesCheckpointOnce(t *testing.T) {
+	messages := []provider.Message{provider.NewSystemInjectedUserMessage("previous checkpoint"), provider.NewUserMessage(strings.Repeat(" alpha", 300)), provider.NewUserMessage(strings.Repeat(" beta", 300)), provider.NewUserMessage("current")}
+	calls := 0
+	result, err := CompactWithOptions(context.Background(), messages, nil, &provider.Model{ContextWindow: 10000}, "", nil, CompactionSettings{ReserveTokens: 128}, "previous checkpoint", CompactOptions{
+		Plan: &CompactionPlan{FirstKept: 3, PinnedUser: -1},
+		Summarize: func(_ context.Context, batch []provider.Message, _ int) (string, error) {
+			calls++
+			if calls == 1 {
+				return "", errors.New("maximum context length exceeded")
+			}
+			want := "previous checkpoint"
+			if calls == 3 {
+				want = "intermediate checkpoint"
+			}
+			if len(batch) != 3 || batch[0].Content != want || strings.Contains(batch[2].Content, want) || strings.Contains(batch[2].Content, "%s") {
+				t.Fatalf("invalid incremental request %v", batch)
+			}
+			if calls == 2 {
+				return "intermediate checkpoint", nil
+			}
+			return "final checkpoint", nil
+		},
+	})
+	if err != nil || calls != 3 || result.Summary != "final checkpoint" {
+		t.Fatalf("result=%v calls=%d err=%v", result, calls, err)
+	}
+}
+
+func TestPlanCompactionCannotSplitPendingTools(t *testing.T) {
+	messages := []provider.Message{
+		provider.NewUserMessage("task"),
+		provider.NewAssistantMessage([]provider.ContentBlock{
+			{Type: "toolCall", ToolCall: &provider.ToolCallBlock{ID: "first"}},
+			{Type: "toolCall", ToolCall: &provider.ToolCallBlock{ID: "second"}},
+		}),
+		provider.NewToolResultMessage("first", "read", "ok", false),
+		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "wait"}}),
+		provider.NewToolResultMessage("second", "read", "ok", false),
+	}
+	if plan := PlanCompaction(messages, &provider.Model{ContextWindow: 4096}, DefaultCompactionSettings(), "", 0, true); plan != nil {
+		t.Fatalf("unsafe plan %+v", plan)
 	}
 }
 

@@ -7,17 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/oschina/mothx/internal/config"
 	ctxpkg "github.com/oschina/mothx/internal/context"
 	"github.com/oschina/mothx/internal/provider"
 )
-
-const defaultAutoCompactionThreshold = 0.80
 
 // supportsImages checks if the model supports image input.
 func (a *Agent) supportsImages() bool {
@@ -219,32 +217,12 @@ func estimateToolDefinitionTokens(tools []provider.ToolDefinition) int {
 	return estimateTextTokens(string(data))
 }
 
-func estimateChatRequestTokens(systemPrompt string, messages []provider.Message, tools []provider.ToolDefinition, estimator ctxpkg.TokenEstimator) int {
-	if estimator == nil {
-		estimator = ctxpkg.GenericTokenEstimator{}
-	}
-	total := estimateTextTokens(systemPrompt)
-	total += estimateToolDefinitionTokens(tools)
-	for _, msg := range messages {
-		total += estimator.EstimateTokens(msg)
-	}
-	return total
-}
-
 func estimateGuardToolResultTokens(msg provider.Message, estimator ctxpkg.TokenEstimator) int {
 	return ctxpkg.EstimateGuardTokens(msg, estimator)
 }
 
-func estimateGuardRequestTokens(systemPrompt string, messages []provider.Message, tools []provider.ToolDefinition, estimator ctxpkg.TokenEstimator) int {
-	total := estimateTextTokens(systemPrompt) + estimateToolDefinitionTokens(tools)
-	for _, msg := range messages {
-		total += estimateGuardToolResultTokens(msg, estimator)
-	}
-	return total
-}
-
-func estimateProviderUsage(systemPrompt string, messages []provider.Message, tools []provider.ToolDefinition, assistant provider.Message, estimator ctxpkg.TokenEstimator) *provider.Usage {
-	input := estimateChatRequestTokens(systemPrompt, messages, tools, estimator)
+func estimateProviderUsage(frozenTokens int, messages []provider.Message, assistant provider.Message, estimator ctxpkg.TokenEstimator) *provider.Usage {
+	input := frozenTokens + estimator.EstimateMessagesTokens(messages)
 	output := estimator.EstimateTokens(assistant)
 	return &provider.Usage{
 		Input:       input,
@@ -294,7 +272,7 @@ func (a *Agent) buildSessionContextMessage() provider.Message {
 		time.Now().Format("2006-01-02"),
 		modelName,
 		modelID,
-		a.registry.GetWorkDir(),
+		workDirForAgent(a),
 		a.config.Mode,
 	)
 
@@ -327,11 +305,16 @@ func (a *Agent) requestTokenBudget() (budget int, reserve int, contextWindow int
 
 func (a *Agent) buildRequestMessages(sessionContextMsg provider.Message) []provider.Message {
 	a.mu.RLock()
-	allMessages := make([]provider.Message, 0, len(a.messages)+1)
-	allMessages = append(allMessages, sessionContextMsg)
-	allMessages = append(allMessages, a.messages...)
-	a.mu.RUnlock()
+	defer a.mu.RUnlock()
+	return a.buildRequestMessagesLocked(sessionContextMsg)
+}
 
+func (a *Agent) buildRequestMessagesLocked(sessionContextMsg provider.Message) []provider.Message {
+	allMessages := make([]provider.Message, 0, len(a.messages)+1)
+	if a.config.isolated == nil {
+		allMessages = append(allMessages, sessionContextMsg)
+	}
+	allMessages = append(allMessages, a.messages...)
 	allMessages = repairDanglingToolCalls(allMessages)
 	return a.stripUnsupportedMedia(allMessages)
 }
@@ -584,7 +567,8 @@ func (a *Agent) replaceLargestToolResultForContext(estimatedTokens, budgetTokens
 		if msg.Role != "toolResult" || isContextGuardToolResult(msg) {
 			continue
 		}
-		tokens := estimator.EstimateTokens(msg)
+		replacement := contextGuardToolResult(msg, estimatedTokens, budgetTokens, contextWindow, reserveTokens, contextGuardSpill{}, false)
+		tokens := estimateGuardToolResultTokens(msg, estimator) - estimateGuardToolResultTokens(replacement, estimator)
 		if tokens > bestTokens {
 			bestIndex = i
 			bestTokens = tokens
@@ -596,7 +580,14 @@ func (a *Agent) replaceLargestToolResultForContext(estimatedTokens, budgetTokens
 
 	original := a.messages[bestIndex]
 	spill, spilled := a.spillOversizedToolResult(original)
-	a.messages[bestIndex] = contextGuardToolResult(original, estimatedTokens, budgetTokens, contextWindow, reserveTokens, spill, spilled)
+	replacement := contextGuardToolResult(original, estimatedTokens, budgetTokens, contextWindow, reserveTokens, spill, spilled)
+	if estimateGuardToolResultTokens(replacement, estimator) >= estimateGuardToolResultTokens(original, estimator) {
+		return "", "", false
+	}
+	a.messages[bestIndex] = replacement
+	for index := bestIndex + 1; index < len(a.messages); index++ {
+		a.messages[index].Usage = nil
+	}
 	if a.context != nil {
 		if len(a.context.Messages) == len(a.messages) {
 			a.context.Messages[bestIndex] = a.messages[bestIndex]
@@ -617,15 +608,20 @@ func (a *Agent) prepareRequestMessages(sessionContextMsg provider.Message, ch ch
 		return a.buildRequestMessages(sessionContextMsg), nil
 	}
 
-	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-	for attempts := 0; attempts < 16; attempts++ {
+	for attempts := 0; attempts <= 16; attempts++ {
 		messages := a.buildRequestMessages(sessionContextMsg)
-		estimatedTokens := estimateGuardRequestTokens(a.frozenSystemPrompt, messages, a.frozenToolDefs, estimator)
+		estimatedTokens := a.measureRequest(messages).GuardTokens
 		if estimatedTokens <= budgetTokens {
 			return messages, nil
 		}
+		if attempts == 16 {
+			break
+		}
 		toolName, spillPath, replaced := a.replaceLargestToolResultForContext(estimatedTokens, budgetTokens, contextWindow, reserveTokens)
 		if !replaced {
+			if a.config.CompactionSettings.Enabled && a.config.MaxTokens > 0 && estimatedTokens+contextTokenSafetyMargin(contextWindow) < contextWindow {
+				return messages, nil
+			}
 			return nil, fmt.Errorf("estimated request tokens %d exceed input budget %d for context window %d (reserved output: %d). Narrow the request or reduce context before retrying", estimatedTokens, budgetTokens, contextWindow, reserveTokens)
 		}
 		if toolName == "" {
@@ -641,13 +637,15 @@ func (a *Agent) prepareRequestMessages(sessionContextMsg provider.Message, ch ch
 	return nil, fmt.Errorf("estimated request still exceeds context after omitting oversized tool outputs")
 }
 
-const contextTokenSafetyMargin = 512
+func contextTokenSafetyMargin(window int) int {
+	return min(512, window/16)
+}
 
 func clampMaxTokensToContext(maxTokens, contextWindow, estimatedInputTokens int) int {
 	if maxTokens <= 0 || contextWindow <= 0 || estimatedInputTokens <= 0 {
 		return maxTokens
 	}
-	available := contextWindow - estimatedInputTokens - contextTokenSafetyMargin
+	available := contextWindow - estimatedInputTokens - contextTokenSafetyMargin(contextWindow)
 	if available < 1 {
 		available = 1
 	}
@@ -662,8 +660,7 @@ func (a *Agent) maxTokensForRequest(messages []provider.Message) int {
 	if a.config.Model == nil || a.config.Model.ContextWindow <= 0 || maxTokens <= 0 {
 		return maxTokens
 	}
-	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-	estimatedTokens := estimateChatRequestTokens(a.frozenSystemPrompt, messages, a.frozenToolDefs, estimator)
+	estimatedTokens := a.measureRequest(messages).GuardTokens
 	return clampMaxTokensToContext(maxTokens, a.config.Model.ContextWindow, estimatedTokens)
 }
 
@@ -806,12 +803,13 @@ func (a *Agent) GetContextUsage() *ctxpkg.ContextUsage {
 		return nil
 	}
 
-	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-	usage := ctxpkg.ContextUsageFromMessages(a.messages, estimator)
-	usage.ContextWindow = contextWindow
-	percent := float64(usage.TotalTokens) / float64(contextWindow) * 100
-	usage.Percent = &percent
+	usage := a.measureRequest(a.buildRequestMessagesLocked(a.buildSessionContextMessage())).ContextUsage
 	return &usage
+}
+
+func (a *Agent) measureRequest(messages []provider.Message) ctxpkg.RequestBudget {
+	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
+	return ctxpkg.MeasureRequest(messages, estimator, a.frozenTokens, a.config.Model.ContextWindow)
 }
 
 // SetForceCompact marks the agent for forced compaction on the next turn.
@@ -825,10 +823,10 @@ func (a *Agent) previousCompactionSummary(messages []provider.Message) string {
 			return compaction.Summary
 		}
 	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].SystemInjected && messages[i].Role == "user" && strings.HasPrefix(messages[i].Content, "## Goal") {
-			return messages[i].Content
-		}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if len(messages) > 0 && messages[0].SystemInjected && messages[0].Role == "user" && (messages[0].Content == a.checkpointSummary || strings.HasPrefix(messages[0].Content, "## Goal")) {
+		return messages[0].Content
 	}
 	return ""
 }
@@ -855,28 +853,24 @@ func (a *Agent) canForceCompact() bool {
 	return a.config.Model != nil && len(a.messages) > 0
 }
 
-func (a *Agent) shouldAutoCompact() bool {
-	if !a.config.CompactionSettings.Enabled {
-		return false
+func (a *Agent) autoCompactionPlan(recovery bool) *ctxpkg.CompactionPlan {
+	if !recovery && !a.config.CompactionSettings.Enabled {
+		return nil
 	}
 	if a.config.Model == nil || a.config.Model.ContextWindow <= 0 {
-		return false
+		return nil
 	}
 	sessionContextMsg := a.buildSessionContextMessage()
-	messages := a.buildRequestMessages(sessionContextMsg)
-	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-	tokens := estimateChatRequestTokens(a.frozenSystemPrompt, messages, a.frozenToolDefs, estimator)
-	if !ctxpkg.ShouldCompactPercent(tokens, a.config.Model.ContextWindow, defaultAutoCompactionThreshold) {
-		return false
+	settings := ctxpkg.NormalizeCompactionSettings(a.config.CompactionSettings)
+	if !recovery {
+		budget := a.measureRequest(a.buildRequestMessages(sessionContextMsg))
+		limit, _, window, _ := a.requestTokenBudget()
+		if !ctxpkg.ShouldCompactPercent(budget.TotalTokens, window, settings.Threshold) && budget.GuardTokens+contextTokenSafetyMargin(window) <= limit {
+			return nil
+		}
 	}
-
-	a.mu.RLock()
-	msgs := make([]provider.Message, len(a.messages))
-	copy(msgs, a.messages)
-	model := a.config.Model
-	settings := a.config.CompactionSettings
-	a.mu.RUnlock()
-	return ctxpkg.HasCompactableMessages(msgs, model, settings, a.previousCompactionSummary(msgs))
+	msgs := a.GetMessages()
+	return ctxpkg.PlanCompaction(msgs, a.config.Model, settings, a.previousCompactionSummary(msgs), a.frozenTokens+ctxpkg.EstimateTokens(sessionContextMsg), recovery)
 }
 
 // ShouldCompact checks if compaction should trigger.
@@ -885,34 +879,34 @@ func (a *Agent) ShouldCompact() bool {
 	if atomic.CompareAndSwapInt32(&a.forceCompact, 1, 0) {
 		return a.canForceCompact()
 	}
-	return a.shouldAutoCompact()
+	return a.autoCompactionPlan(false) != nil
 }
 
-func (a *Agent) compactIfNeeded(ctx context.Context, ch chan<- Event) {
+func (a *Agent) compactIfNeeded(ctx context.Context, ch chan<- Event) bool {
 	if atomic.CompareAndSwapInt32(&a.forceCompact, 1, 0) {
-		if a.canForceCompact() {
-			_ = a.CompactForced(ctx, ch)
+		if plan := a.autoCompactionPlan(true); plan != nil {
+			return a.compact(ctx, ch, false, plan) == nil
 		}
-		return
+		return false
 	}
-	if a.shouldAutoCompact() {
-		_ = a.Compact(ctx, ch)
+	if plan := a.autoCompactionPlan(false); plan != nil {
+		return a.compact(ctx, ch, false, plan) == nil
 	}
+	return false
 }
 
 // Compact performs context compaction using Insert-then-Compress pattern (R4.1-R4.4).
-// Uses the SAME system prompt and tools as the main conversation.
 func (a *Agent) Compact(ctx context.Context, ch chan<- Event) error {
-	return a.compact(ctx, ch, false)
+	return a.compact(ctx, ch, false, nil)
 }
 
 // CompactForced performs explicit user-requested compaction. It skips
 // preflight compactability checks and allows summary-only checkpoints.
 func (a *Agent) CompactForced(ctx context.Context, ch chan<- Event) error {
-	return a.compact(ctx, ch, true)
+	return a.compact(ctx, ch, true, nil)
 }
 
-func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error {
+func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool, plan *ctxpkg.CompactionPlan) error {
 	if a.config.Model == nil {
 		return fmt.Errorf("no model set for compaction")
 	}
@@ -941,21 +935,19 @@ func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error 
 
 	previousSummary := a.previousCompactionSummary(msgs)
 
-	// Use Insert-then-Compress with the SAME system prompt and tools (R4.1)
 	result, err := ctxpkg.CompactWithOptions(compactCtx, msgs, a.config.Provider, a.config.Model,
-		a.frozenSystemPrompt, a.frozenToolDefs,
-		a.config.CompactionSettings, previousSummary,
+		"", nil, a.config.CompactionSettings, previousSummary,
 		ctxpkg.CompactOptions{
-			Force:         force,
-			ThinkingLevel: provider.NormalizeThinkingLevel(a.config.ThinkingLevel),
-			Temperature:   config.NormalizeSamplingPtr(a.config.Model.Temperature),
-			TopP:          config.NormalizeSamplingPtr(a.config.Model.TopP),
-			Summarize: func(summaryCtx context.Context, summaryMessages []provider.Message, maxTokens int) (string, error) {
-				return a.summarizeMessagesWithSubAgent(summaryCtx, summaryMessages, maxTokens)
-			},
+			Plan:        plan,
+			Force:       force,
+			Summarize:   a.summarizeMessagesWithSubAgent,
+			NeedsReader: a.needsCompactionReader,
 		})
 	if cancelErr := compactCtx.Err(); cancelErr != nil {
 		err = cancelErr
+	}
+	if err == nil {
+		err = a.commitCompaction(msgs, msgIDs, result, plan)
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -966,8 +958,18 @@ func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error 
 		return fmt.Errorf("compaction failed: %w", err)
 	}
 
-	// Replace messages with summary + kept messages
-	// Mark summary as system_injected so cache markers skip it
+	a.sendEvent(ch, Event{
+		Type:          EventCompactionEnd,
+		StatusMessage: fmt.Sprintf("Context compacted: %d tokens", result.TokensBefore),
+		ContextUsage:  a.GetContextUsage(),
+	})
+	return nil
+}
+
+func (a *Agent) commitCompaction(msgs []provider.Message, msgIDs []string, result *ctxpkg.CompactionResult, plan *ctxpkg.CompactionPlan) error {
+	if len(msgIDs) != len(msgs) || strings.TrimSpace(result.Summary) == "" {
+		return fmt.Errorf("invalid compaction checkpoint")
+	}
 	firstKeptEntryID := ""
 	for _, id := range msgIDs[result.FirstKeptIndex:] {
 		if id != "" {
@@ -975,39 +977,41 @@ func (a *Agent) compact(ctx context.Context, ch chan<- Event, force bool) error 
 			break
 		}
 	}
-	a.mu.Lock()
 	summaryMsg := provider.NewSystemInjectedUserMessage(result.Summary)
 	keptMessages := cloneMessagesWithoutUsage(msgs[result.FirstKeptIndex:])
-
-	newMessages := make([]provider.Message, 0, 1+len(keptMessages))
-	newMessages = append(newMessages, summaryMsg)
-	newMessages = append(newMessages, keptMessages...)
-
-	a.messages = newMessages
-	a.context.Messages = newMessages
-
-	// Align messageIDs: summary gets empty ID, kept messages keep their IDs
-	newIDs := make([]string, 0, 1+len(keptMessages))
-	newIDs = append(newIDs, "")
-	if result.FirstKeptIndex >= 0 {
-		newIDs = append(newIDs, msgIDs[result.FirstKeptIndex:]...)
+	newMessages := []provider.Message{summaryMsg}
+	newIDs := []string{""}
+	pinnedID := ""
+	if plan != nil && plan.PinnedUser >= 0 {
+		pinnedID = msgIDs[plan.PinnedUser]
+		if a.config.Session != nil && (pinnedID == "" || firstKeptEntryID == "") {
+			return fmt.Errorf("missing durable tool-turn boundary")
+		}
+		newMessages = append(newMessages, msgs[plan.PinnedUser])
+		newIDs = append(newIDs, pinnedID)
 	}
-	a.messageIDs = newIDs
-	a.mu.Unlock()
-
-	// Persist compaction to session
-	if a.config.Session != nil {
-		if _, err := a.config.Session.AppendCompaction(result.Summary, firstKeptEntryID, result.TokensBefore); err != nil {
-			// Non-fatal: compaction worked, just couldn't persist the metadata
-			a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Failed to persist compaction: %v", err)})
+	newMessages = append(newMessages, keptMessages...)
+	newIDs = append(newIDs, msgIDs[result.FirstKeptIndex:]...)
+	if plan != nil {
+		estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
+		if estimator.EstimateMessagesTokens(newMessages) >= result.TokensBefore {
+			return fmt.Errorf("summary would not reduce context")
 		}
 	}
-
-	a.sendEvent(ch, Event{
-		Type:          EventCompactionEnd,
-		StatusMessage: fmt.Sprintf("Context compacted: %d tokens", result.TokensBefore),
-	})
-
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !reflect.DeepEqual(msgs, a.messages) || !reflect.DeepEqual(msgIDs, a.messageIDs) {
+		return fmt.Errorf("history changed during compaction")
+	}
+	if a.config.Session != nil {
+		if _, err := a.config.Session.AppendCompactionWithUser(result.Summary, firstKeptEntryID, pinnedID, result.TokensBefore); err != nil {
+			return fmt.Errorf("persist compaction: %w", err)
+		}
+	}
+	a.checkpointSummary = result.Summary
+	a.messages = newMessages
+	a.context.Messages = newMessages
+	a.messageIDs = newIDs
 	return nil
 }
 
@@ -1022,7 +1026,11 @@ func (a *Agent) tryRecoverContextOverflow(ctx context.Context, ch chan<- Event, 
 	}
 	*retried = true
 	a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Context too large (%v); compacting context and retrying...", cause)})
-	if err := a.CompactForced(ctx, ch); err != nil {
+	plan := a.autoCompactionPlan(true)
+	if plan == nil {
+		return a.truncateHistoryForOverflow(ch)
+	}
+	if err := a.compact(ctx, ch, false, plan); err != nil {
 		if ctx.Err() != nil || a.Aborted() {
 			return true
 		}
@@ -1358,12 +1366,13 @@ func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) bool {
 	}
 
 	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-	tokensBefore := estimateChatRequestTokens(a.frozenSystemPrompt, msgs, a.frozenToolDefs, estimator)
+	fixed := a.frozenTokens + estimator.EstimateTokens(a.buildSessionContextMessage())
+	tokensBefore := fixed + estimator.EstimateMessagesTokens(msgs)
 
 	budget, reserve, window, hasBudget := a.requestTokenBudget()
 	target := int(float64(budget) * 0.6)
 	fits := func(candidate []provider.Message) bool {
-		return target > 0 && estimateChatRequestTokens(a.frozenSystemPrompt, candidate, a.frozenToolDefs, estimator) <= target
+		return target > 0 && fixed+estimator.EstimateMessagesTokens(candidate) <= target
 	}
 
 	// Candidate cuts start at user/assistant messages only (never at a tool
@@ -1391,34 +1400,10 @@ func (a *Agent) truncateHistoryForOverflow(ch chan<- Event) bool {
 		return replaced
 	}
 
-	kept := cloneMessagesWithoutUsage(msgs[cut:])
 	note := fmt.Sprintf("[Context recovery] The provider rejected the request for exceeding the context window and automatic summarization failed, so %d older messages were dropped without a summary to recover. Earlier context is no longer available.", cut)
-
-	newMessages := make([]provider.Message, 0, 1+len(kept))
-	newMessages = append(newMessages, provider.NewSystemInjectedUserMessage(note))
-	newMessages = append(newMessages, kept...)
-
-	newIDs := make([]string, 0, 1+len(kept))
-	newIDs = append(newIDs, "")
-	if cut < len(msgIDs) {
-		newIDs = append(newIDs, msgIDs[cut:]...)
-	}
-
-	a.mu.Lock()
-	a.messages = newMessages
-	a.context.Messages = newMessages
-	a.messageIDs = newIDs
-	a.mu.Unlock()
-
-	if a.config.Session != nil {
-		firstKeptEntryID := ""
-		if cut < len(msgIDs) {
-			firstKeptEntryID = msgIDs[cut]
-		}
-		if _, err := a.config.Session.AppendCompaction(note, firstKeptEntryID, tokensBefore); err != nil {
-			// Non-fatal: in-memory state is already truncated.
-			a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Failed to persist context recovery: %v", err)})
-		}
+	if err := a.commitCompaction(msgs, msgIDs, &ctxpkg.CompactionResult{Summary: note, FirstKeptIndex: cut, TokensBefore: tokensBefore}, nil); err != nil {
+		a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: err.Error()})
+		return false
 	}
 
 	a.sendEvent(ch, Event{Type: EventStatus, StatusMessage: fmt.Sprintf("Context recovery: dropped %d oldest messages after provider context overflow", cut)})

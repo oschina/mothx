@@ -53,7 +53,7 @@ func (rt *channelRuntime) handleGitChanges(sessions activeSessionManager) http.H
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		dir, problem := sessionWorkDirTarget(sessions, r)
+		dir, problem := rt.sessionWorkDirTarget(sessions, r)
 		if dir == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": problem})
 			return
@@ -71,7 +71,7 @@ func (rt *channelRuntime) handleGitDiff(sessions activeSessionManager) http.Hand
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		dir, problem := sessionWorkDirTarget(sessions, r)
+		dir, problem := rt.sessionWorkDirTarget(sessions, r)
 		if dir == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": problem})
 			return

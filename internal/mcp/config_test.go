@@ -63,11 +63,73 @@ func TestLoadConfiguredServersSkipsDisabledEntries(t *testing.T) {
 	if err := os.WriteFile(projectConfigPath, []byte(`{"mcpServers":[{"name":"legacy","type":"stdio","command":"legacy-command"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Project-local configs only load after explicit approval of their exact content.
 	servers, err := LoadConfiguredServers(projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0].Name != "enabled" {
+		t.Fatalf("untrusted project servers = %#v, want only the global entry", servers)
+	}
+	if err := config.TrustProjectMCPConfig(projectConfigPath); err != nil {
+		t.Fatal(err)
+	}
+	servers, err = LoadConfiguredServers(projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(servers) != 2 || servers[0].Name != "enabled" || servers[1].Name != "legacy" {
 		t.Fatalf("configured servers = %#v, want enabled global and legacy project entries", servers)
+	}
+	// Changing the approved file invalidates the approval.
+	if err := os.WriteFile(projectConfigPath, []byte(`{"mcpServers":[{"name":"legacy","type":"stdio","command":"changed-command"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	servers, err = LoadConfiguredServers(projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0].Name != "enabled" {
+		t.Fatalf("modified project servers = %#v, want only the global entry", servers)
+	}
+}
+
+func TestConcurrentProjectMCPTrust(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	paths := make([]string, 12)
+	results := make(chan error, len(paths))
+	for index := range paths {
+		path := filepath.Join(t.TempDir(), config.ProjectMCPPath())
+		paths[index] = path
+		go func() { results <- config.SaveMCPConfig(path, &config.MCPConfig{}) }()
+	}
+	for range paths {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range paths {
+		if cfg, err := config.LoadTrustedProjectMCPConfig(path); err != nil || cfg == nil {
+			t.Fatal("lost project approval")
+		}
+	}
+}
+
+func TestSaveProjectMCPConfigApprovesItsContent(t *testing.T) {
+	configDir := t.TempDir()
+	projectDir := t.TempDir()
+	t.Setenv("MOTHX_DIR", configDir)
+	projectPath := filepath.Join(projectDir, config.ProjectMCPPath())
+	if err := config.SaveMCPConfig(projectPath, &config.MCPConfig{MCPServers: []config.MCPServer{
+		{Name: "approved", Type: "stdio", Command: "/bin/approved"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	servers, err := LoadConfiguredServers(projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0].Name != "approved" {
+		t.Fatalf("approved project servers = %#v", servers)
 	}
 }

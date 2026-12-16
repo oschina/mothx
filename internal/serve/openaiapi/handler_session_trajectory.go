@@ -84,7 +84,7 @@ func (s *Server) GetSessionTrajectory(id, before string, limit int) (*SessionTra
 	if err != nil {
 		return nil, err
 	}
-	records, highWater, err := s.trajectoryRecords(id)
+	records, highWater, err := s.trajectoryRecordsWindow(id, cursor, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -223,9 +223,105 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 	if err != nil {
 		return nil, nil, err
 	}
-	records := make([]trajectoryRecord, 0, len(messages)+len(runEvents)+len(capabilityEvents))
+	runs := sessionRunsForTrajectory(s.SessionDir(), id)
+	records := assembleTrajectoryRecords(id, parentSessionID, runs, messages, runEvents, capabilityEvents)
+	return records, computeTrajectoryHighWater(messages, runEvents, capabilityEvents), nil
+}
+
+// trajectoryRecordsWindow fetches a bounded suffix of each event stream before
+// the cursor (limit+1 per stream preserves hasMore detection) instead of loading
+// the entire session history. Run/event/capability tables are queried with SQL
+// LIMIT; EventStore-backed message stores use their existing read-only pager.
+func (s *Server) trajectoryRecordsWindow(id string, cursor trajectoryCursor, limit int) ([]trajectoryRecord, map[string]int64, error) {
+	if s == nil || s.settings == nil || strings.TrimSpace(s.SessionDir()) == "" || limit <= 0 {
+		return s.trajectoryRecords(id)
+	}
+	dir := s.SessionDir()
+	if _, err := session.OpenByIDExact(dir, id); err != nil {
+		// In-memory-only sessions and unusual fixtures keep the full projection.
+		return s.trajectoryRecords(id)
+	}
+	window := limit + 1
+	if window > 1000 {
+		window = 1000
+	}
+	parentSessionID := ""
+	if manager, err := session.OpenByIDExact(dir, id); err == nil && manager.GetHeader() != nil {
+		parentSessionID = manager.GetHeader().ParentSession
+	}
+	var seqMessages []session.SequencedMessage
+	var err error
+	if cursor.EntrySeq > 0 {
+		seqMessages, err = session.ListSessionMessagesBefore(dir, id, cursor.EntrySeq, window)
+	} else {
+		seqMessages, err = session.ListSessionMessagesLatest(dir, id, window)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	messages := sequencedMessagesToEntries(seqMessages)
+
+	seqRunEvents, err := session.ListSessionRunEventsBefore(dir, id, cursor.RunSeq, window)
+	if err != nil {
+		return nil, nil, err
+	}
+	runEvents := make([]SessionRunEventEntry, 0, len(seqRunEvents))
+	for _, item := range seqRunEvents {
+		runEvents = append(runEvents, sessionRunEventToEntry(item.Event, item.Seq))
+	}
+
+	seqCapEvents, err := session.ListSessionCapabilityEventsBefore(dir, id, cursor.CapabilitySeq, window)
+	if err != nil {
+		return nil, nil, err
+	}
+	capabilityEvents := make([]SessionCapabilityEventEntry, 0, len(seqCapEvents))
+	for _, item := range seqCapEvents {
+		capabilityEvents = append(capabilityEvents, sessionCapabilityEventToEntry(item.Event, item.Seq))
+	}
+
+	var runs []session.SessionRun
+	if cursor.EntrySeq == 0 && cursor.RunSeq == 0 && cursor.CapabilitySeq == 0 && cursor.DecisionSeq == 0 {
+		runs = sessionRunsForTrajectory(dir, id)
+	}
+	records := assembleTrajectoryRecords(id, parentSessionID, runs, messages, runEvents, capabilityEvents)
+	highWater, err := s.trajectoryHighWater(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return records, highWater, nil
+}
+
+func (s *Server) trajectoryHighWater(id string) (map[string]int64, error) {
+	dir := s.SessionDir()
 	highWater := map[string]int64{"entrySeq": 0, "runSeq": 0, "capabilitySeq": 0, "decisionSeq": 0}
-	for _, run := range sessionRunsForTrajectory(s.SessionDir(), id) {
+	latestMessages, err := session.ListSessionMessagesLatest(dir, id, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(latestMessages) > 0 {
+		highWater["entrySeq"] = latestMessages[len(latestMessages)-1].Seq
+	}
+	if seq, err := session.LatestSessionRunEventSeqForSession(dir, id, false); err != nil {
+		return nil, err
+	} else {
+		highWater["runSeq"] = seq
+	}
+	if seq, err := session.LatestSessionRunEventSeqForSession(dir, id, true); err != nil {
+		return nil, err
+	} else {
+		highWater["decisionSeq"] = seq
+	}
+	if seq, err := session.LatestSessionCapabilityEventSeqForSession(dir, id); err != nil {
+		return nil, err
+	} else {
+		highWater["capabilitySeq"] = seq
+	}
+	return highWater, nil
+}
+
+func assembleTrajectoryRecords(id, parentSessionID string, runs []session.SessionRun, messages []SessionMessageEntry, runEvents []SessionRunEventEntry, capabilityEvents []SessionCapabilityEventEntry) []trajectoryRecord {
+	records := make([]trajectoryRecord, 0, len(messages)+len(runEvents)+len(capabilityEvents)+len(runs))
+	for _, run := range runs {
 		status := normalizeTrajectoryStatus(run.Status, "")
 		startedAt := formatTrajectoryTime(run.StartedAt)
 		completedAt := ""
@@ -272,9 +368,6 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 			}
 		}
 		records = append(records, trajectoryRecord{value: compactTrajectoryValue(value), source: "transcript", seq: message.Seq})
-		if message.Seq > highWater["entrySeq"] {
-			highWater["entrySeq"] = message.Seq
-		}
 	}
 	for _, event := range runEvents {
 		kind := "run"
@@ -283,9 +376,6 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 		if strings.Contains(strings.ToLower(event.EventType), "approval") || strings.Contains(strings.ToLower(event.EventType), "question") {
 			kind = "decision"
 			recordSource = "decision"
-			if event.Seq > highWater["decisionSeq"] {
-				highWater["decisionSeq"] = event.Seq
-			}
 		}
 		value := map[string]any{
 			"id": trajectoryEventID(recordSource, id, event.ID), "sessionId": event.SessionID, "parentSessionId": parentSessionID, "runId": event.RunID,
@@ -295,9 +385,6 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 			"output": redactTrajectoryValue(event.Data), "sourceEvent": redactTrajectoryValue(event),
 		}
 		records = append(records, trajectoryRecord{value: compactTrajectoryValue(value), source: recordSource, seq: event.Seq, when: parseTrajectoryTime(event.Timestamp)})
-		if event.Seq > highWater["runSeq"] {
-			highWater["runSeq"] = event.Seq
-		}
 	}
 	for _, event := range capabilityEvents {
 		value := map[string]any{
@@ -308,9 +395,6 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 			"timestamp": event.Timestamp, "output": redactTrajectoryValue(event.Data), "sourceEvent": redactTrajectoryValue(event),
 		}
 		records = append(records, trajectoryRecord{value: compactTrajectoryValue(value), source: "capability", seq: event.Seq, when: parseTrajectoryTime(event.Timestamp)})
-		if event.Seq > highWater["capabilitySeq"] {
-			highWater["capabilitySeq"] = event.Seq
-		}
 	}
 	records = mergeTrajectoryRecords(records)
 	sort.SliceStable(records, func(i, j int) bool {
@@ -325,7 +409,31 @@ func (s *Server) trajectoryRecords(id string) ([]trajectoryRecord, map[string]in
 		}
 		return fmt.Sprint(records[i].value["id"]) < fmt.Sprint(records[j].value["id"])
 	})
-	return records, highWater, nil
+	return records
+}
+
+func computeTrajectoryHighWater(messages []SessionMessageEntry, runEvents []SessionRunEventEntry, capabilityEvents []SessionCapabilityEventEntry) map[string]int64 {
+	highWater := map[string]int64{"entrySeq": 0, "runSeq": 0, "capabilitySeq": 0, "decisionSeq": 0}
+	for _, message := range messages {
+		if message.Seq > highWater["entrySeq"] {
+			highWater["entrySeq"] = message.Seq
+		}
+	}
+	for _, event := range runEvents {
+		if event.Seq > highWater["runSeq"] {
+			highWater["runSeq"] = event.Seq
+		}
+		lower := strings.ToLower(event.EventType)
+		if (strings.Contains(lower, "approval") || strings.Contains(lower, "question")) && event.Seq > highWater["decisionSeq"] {
+			highWater["decisionSeq"] = event.Seq
+		}
+	}
+	for _, event := range capabilityEvents {
+		if event.Seq > highWater["capabilitySeq"] {
+			highWater["capabilitySeq"] = event.Seq
+		}
+	}
+	return highWater
 }
 
 func mergeTrajectoryRecords(records []trajectoryRecord) []trajectoryRecord {

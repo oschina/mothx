@@ -13,6 +13,7 @@ import (
 )
 
 var errKnowledgeBaseServiceNil = errors.New("knowledge base service is nil")
+var errKnowledgeBaseServiceClosed = errors.New("knowledge base service is closed")
 
 func knowledgeBaseDisabledError(id string) error {
 	return fmt.Errorf("%w: %s", session.ErrKnowledgeBaseDisabled, id)
@@ -145,6 +146,9 @@ func (s *KnowledgeBaseService) StartIndex(ctx context.Context, knowledgeBaseID s
 	}
 	s.indexJobsMu.Lock()
 	defer s.indexJobsMu.Unlock()
+	if s.closed {
+		return nil, errKnowledgeBaseServiceClosed
+	}
 	if job, ok := s.indexJobs[knowledgeBaseID]; ok {
 		select {
 		case <-job.done:
@@ -168,8 +172,12 @@ func (s *KnowledgeBaseService) startIndexJobLocked(knowledgeBaseID string, sourc
 		s.indexJobs = make(map[string]*KnowledgeIndexJob)
 	}
 	s.indexJobs[knowledgeBaseID] = job
+	parent := s.indexCtx
+	if parent == nil {
+		parent = context.Background()
+	}
 	go func() {
-		snapshot, indexErr := s.IndexDurableWithProgress(context.Background(), knowledgeBaseID, source, job)
+		snapshot, indexErr := s.IndexDurableWithProgress(parent, knowledgeBaseID, source, job)
 		job.finish(snapshot, indexErr)
 		s.afterIndexJob(knowledgeBaseID)
 	}()
@@ -194,6 +202,9 @@ func (s *KnowledgeBaseService) recordPendingLocked(knowledgeBaseID string, sourc
 func (s *KnowledgeBaseService) afterIndexJob(knowledgeBaseID string) {
 	s.indexJobsMu.Lock()
 	defer s.indexJobsMu.Unlock()
+	if s.closed {
+		return
+	}
 	source, pending := s.indexPending[knowledgeBaseID]
 	if !pending {
 		return

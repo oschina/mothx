@@ -16,6 +16,8 @@ MothX 使用两个配置文件:
 
 项目级配置会覆盖全局配置。`providers` 先按 provider ID 合并，再按项目文件中显式出现的 provider 字段覆盖；若显式提供 `models`，该数组会替换继承的模型列表。
 
+Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项目和环境变量覆盖。`/api/serve/config` 返回的认证 Token 是当前服务进程生成的脱敏引用。服务重启或 Token 被删除后，请重新加载配置再保存。
+
 ### 旧目录
 
 当前版本使用 `.mothx` 作为项目目录、`~/.mothx`（Windows 为 `%APPDATA%\mothx`）作为全局目录。旧版 `.vibe`、`.vibecoding` 目录既不会读取，也不会迁移；如需继续使用旧配置，请手动复制到对应的 `.mothx` 目录，并检查其中的路径与字段。
@@ -871,25 +873,32 @@ MothX 会自动搜索并加载以下文件:
 
 ### compaction
 
-上下文压缩配置，用于管理长对话。当估算请求达到模型上下文窗口约 80% 时，MothX 会自动总结较旧的消息以继续对话。
+每次摘要请求都由独立的临时 Agent 处理。它只接收待压缩内容和压缩指令，不继承主 Agent 的系统提示词、会话元数据或工具。内容能放入窗口时，最多执行 10 轮，唯一可用的工具是 `submit_checkpoint({"summary":"..."})`。
+
+如果预计超出窗口，或供应商因请求过大而拒绝，临时 Agent 会收到概览，并可用 `context_read` 和 `context_search` 只读访问内存中的待压缩历史。翻页时可以保留有长度限制的工作笔记。轮数上限根据阅读量在 10 至 100 轮之间调整，末轮只能提交。阅读预算耗尽时，MothX 可沿安全边界分段，逐段传递摘要。传输重试不计入轮数。只有成功提交的摘要才能替换历史。
+
+每次发送前，MothX 会计入冻结的系统提示词、工具定义、会话信息和即将重放的消息。预计输入达到窗口的 65% 时，自动总结可归档的历史。输出预留或工具结果保护可能使压缩提前触发。自动压缩保留当前用户原文和最近的完整工具调用组。若没有可安全归档的历史，会跳过摘要。手动强制压缩仍可生成仅含摘要的检查点。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `true` | 启用自动上下文压缩 |
 | `reserveTokens` | int | `16384` | 兼容配置，同时用于限制压缩摘要输出上限 |
-| `keepRecentTokens` | int | `20000` | 保留的最近消息 token 数 |
-| `tokenizer` | string | `"auto"` | token 估算器选择器。目前 `auto` 和 `generic` 都使用内置 chars/4 估算器 |
+| `threshold` | number | `0.65` | 自动压缩触发比例，取值大于 0 且不超过 1 |
+| `targetRatio` | number | `0.35` | 规划压缩后占用的目标比例，必须大于 0 且小于触发比例。保护原文和工具组可能使实际用量超过目标 |
+| `keepRecentTokens` | int | `0` | 正数指定近期历史的预算。0 按窗口的 20% 计算，限制在 4096 至 65536，再根据目标和固定开销调整 |
+| `tokenizer` | string | `"auto"` | 兼容字段。文本使用内置 DeepSeek V3 分词器，媒体按模型估算 |
 | `tokenizerModel` | string | `""` | 预留的模型提示，用于后续模型专用 token 估算器 |
-| `template` | string | `"default"` | 压缩摘要模板：`default`、`code` 或 `conversation` |
+| `template` | string | `"auto"` | 根据近期请求和工具结果选择摘要侧重点。可指定 `default`、`code`、`conversation`、`review`、`debug`、`architecture`、`task`、`team` 或 `research` |
 
 ```json
 {
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 20000,
-    "tokenizer": "auto",
-    "template": "code"
+    "threshold": 0.65,
+    "targetRatio": 0.35,
+    "keepRecentTokens": 0,
+    "template": "auto"
   }
 }
 ```

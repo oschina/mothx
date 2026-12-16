@@ -12,14 +12,26 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func ensureTestConfigDir(t *testing.T) {
+	t.Helper()
+	if os.Getenv("MOTHX_DIR") == "" {
+		t.Setenv("MOTHX_DIR", t.TempDir())
+	}
+}
+
 func writeProjectMCP(t *testing.T, workDir, serversJSON string) {
 	t.Helper()
+	ensureTestConfigDir(t)
 	dir := filepath.Join(workDir, config.ProjectDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(dir, "mcp.json")
 	content := `{"mcpServers":` + serversJSON + `}`
-	if err := os.WriteFile(filepath.Join(dir, "mcp.json"), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.TrustProjectMCPConfig(path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -28,7 +40,7 @@ func testBuildSettings(t *testing.T) *config.Settings {
 	t.Helper()
 	// Isolate the global config directory so the developer's own mcp.json and
 	// skills cannot leak into the build under test.
-	t.Setenv("MOTHX_DIR", t.TempDir())
+	ensureTestConfigDir(t)
 	settings := config.DefaultSettings()
 	settings.SessionDir = t.TempDir()
 	return settings

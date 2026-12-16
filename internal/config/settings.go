@@ -3,13 +3,13 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/oschina/mothx/internal/platform"
@@ -491,12 +491,14 @@ func (s *Settings) SkillsDisabled() []string {
 }
 
 type CompactionSettings struct {
-	Enabled          bool   `json:"enabled"`
-	ReserveTokens    int    `json:"reserveTokens"`
-	KeepRecentTokens int    `json:"keepRecentTokens"`
-	Tokenizer        string `json:"tokenizer,omitempty"`
-	TokenizerModel   string `json:"tokenizerModel,omitempty"`
-	Template         string `json:"template,omitempty"`
+	Threshold        float64 `json:"threshold,omitempty"`
+	TargetRatio      float64 `json:"targetRatio,omitempty"`
+	Enabled          bool    `json:"enabled"`
+	ReserveTokens    int     `json:"reserveTokens"`
+	KeepRecentTokens int     `json:"keepRecentTokens"`
+	Tokenizer        string  `json:"tokenizer,omitempty"`
+	TokenizerModel   string  `json:"tokenizerModel,omitempty"`
+	Template         string  `json:"template,omitempty"`
 }
 
 type SandboxSettings struct {
@@ -1176,7 +1178,7 @@ func DefaultSettings() *Settings {
 				{ID: "clawhub.ai", Name: "ClawHub.ai", SiteURL: "https://clawhub.ai", Enabled: true},
 			},
 		},
-		Compaction: CompactionSettings{Enabled: true, ReserveTokens: 16384, KeepRecentTokens: 20000},
+		Compaction: CompactionSettings{Enabled: true, ReserveTokens: 16384, Threshold: 0.65, TargetRatio: 0.35, Template: "auto"},
 		Sandbox: SandboxSettings{
 			Enabled:     false,
 			Level:       "none",
@@ -1607,28 +1609,46 @@ func backupCorruptSettings(path string) error {
 }
 
 func ensureConfigExists() (bool, error) {
-	configDir := ConfigDir()
-	settingsPath := GlobalSettingsPath()
-
-	if _, err := os.Stat(settingsPath); err == nil {
-		return false, nil
-	}
-
-	if err := os.MkdirAll(configDir, 0700); err != nil {
-		return false, fmt.Errorf("create config directory: %w", err)
-	}
-
-	data, err := json.MarshalIndent(defaultSettingsFile(), "", "  ")
-	if err != nil {
-		return false, fmt.Errorf("marshal default settings: %w", err)
-	}
-
-	if err := os.WriteFile(settingsPath, data, 0600); err != nil {
-		return false, fmt.Errorf("write settings file: %w", err)
-	}
-
-	fmt.Fprintf(os.Stderr, "Created default config: %s\n", settingsPath)
-	return true, nil
+	var created bool
+	err := withConfigFileLock(GlobalSettingsPath(), func() error {
+		configDir := ConfigDir()
+		settingsPath := GlobalSettingsPath()
+		if _, err := os.Stat(settingsPath); err == nil {
+			return nil
+		}
+		if err := os.MkdirAll(configDir, 0700); err != nil {
+			return fmt.Errorf("create config directory: %w", err)
+		}
+		data, err := json.MarshalIndent(defaultSettingsFile(), "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshal default settings: %w", err)
+		}
+		file, err := os.OpenFile(settingsPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			return nil // another process initialized it first
+		}
+		if err != nil {
+			return fmt.Errorf("write settings file: %w", err)
+		}
+		if _, writeErr := file.Write(data); writeErr != nil {
+			file.Close()
+			_ = os.Remove(settingsPath)
+			return fmt.Errorf("write settings file: %w", writeErr)
+		}
+		if syncErr := file.Sync(); syncErr != nil {
+			file.Close()
+			_ = os.Remove(settingsPath)
+			return fmt.Errorf("sync settings file: %w", syncErr)
+		}
+		if closeErr := file.Close(); closeErr != nil {
+			_ = os.Remove(settingsPath)
+			return fmt.Errorf("close settings file: %w", closeErr)
+		}
+		created = true
+		fmt.Fprintf(os.Stderr, "Created default config: %s\n", settingsPath)
+		return nil
+	})
+	return created, err
 }
 
 // LoadGlobalSettingsOrDefault loads only the global settings file over defaults.
@@ -1738,7 +1758,7 @@ func SaveGlobalSettings(s *Settings) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	return writeGlobalSettingsData(data)
+	return withConfigFileLock(GlobalSettingsPath(), func() error { return writeGlobalSettingsData(data) })
 }
 
 // SaveGlobalSettingsPatch updates only the given top-level keys in the global
@@ -1748,6 +1768,10 @@ func SaveGlobalSettingsPatch(updates map[string]any) error {
 	if len(updates) == 0 {
 		return nil
 	}
+	return withConfigFileLock(GlobalSettingsPath(), func() error { return saveGlobalSettingsPatchLocked(updates) })
+}
+
+func saveGlobalSettingsPatchLocked(updates map[string]any) error {
 	existing := map[string]json.RawMessage{}
 	settingsPath := GlobalSettingsPath()
 	if data, err := os.ReadFile(settingsPath); err == nil {
@@ -1781,6 +1805,43 @@ func SaveGlobalSettingsPatch(updates map[string]any) error {
 	return writeGlobalSettingsData(data)
 }
 
+func PatchGlobalSettingsIfUnchanged(before []byte, updates map[string]any) (func() error, error) {
+	path := GlobalSettingsPath()
+	var after []byte
+	check := func(expected []byte) error {
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(current, expected) {
+			return fmt.Errorf("global settings changed concurrently")
+		}
+		return nil
+	}
+	err := withConfigFileLock(path, func() error {
+		if err := check(before); err != nil {
+			return err
+		}
+		if err := saveGlobalSettingsPatchLocked(updates); err != nil {
+			return err
+		}
+		var err error
+		after, err = os.ReadFile(path)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		return withConfigFileLock(path, func() error {
+			if err := check(after); err != nil {
+				return err
+			}
+			return WritePrivateFileAtomic(path, before)
+		})
+	}, nil
+}
+
 // ModelCompatFallback describes a compatibility fact learned from a provider
 // response that should be recorded on one model.
 type ModelCompatFallback struct {
@@ -1789,10 +1850,6 @@ type ModelCompatFallback struct {
 	// SupportsReasoningEffort, when non-nil, replaces the model's effort flag.
 	SupportsReasoningEffort *bool
 }
-
-// modelCompatFallbackMu serializes runtime-learned model compatibility
-// updates so concurrent fallbacks cannot clobber each other's settings patch.
-var modelCompatFallbackMu sync.Mutex
 
 // RecordModelCompatFallback persists a runtime-discovered compatibility
 // fallback for one model in the global settings file. Callers keep process-wide
@@ -1806,9 +1863,12 @@ func RecordModelCompatFallback(providerName, modelID string, fallback ModelCompa
 	if fallback.ThinkingFormat == "" && fallback.SupportsReasoningEffort == nil {
 		return nil
 	}
-	modelCompatFallbackMu.Lock()
-	defer modelCompatFallbackMu.Unlock()
+	return withConfigFileLock(GlobalSettingsPath(), func() error {
+		return recordModelCompatFallbackLocked(providerName, modelID, fallback)
+	})
+}
 
+func recordModelCompatFallbackLocked(providerName, modelID string, fallback ModelCompatFallback) error {
 	global, err := LoadGlobalSettingsOrDefault()
 	if err != nil {
 		return err
@@ -1884,36 +1944,11 @@ func saveProviderModels(providerName string, models []ModelConfig) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings providers: %w", err)
 	}
-	return SaveGlobalSettingsPatch(map[string]any{"providers": json.RawMessage(encodedProviders)})
+	return saveGlobalSettingsPatchLocked(map[string]any{"providers": json.RawMessage(encodedProviders)})
 }
 
 func writeGlobalSettingsData(data []byte) error {
-	configDir := ConfigDir()
-	if err := os.MkdirAll(configDir, 0700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	settingsPath := GlobalSettingsPath()
-	tmp, err := os.CreateTemp(configDir, "settings-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp settings: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp settings: %w", err)
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp settings: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp settings: %w", err)
-	}
-	if err := os.Rename(tmpName, settingsPath); err != nil {
-		return fmt.Errorf("replace settings: %w", err)
-	}
-	return nil
+	return WritePrivateFileAtomic(GlobalSettingsPath(), data)
 }
 
 func IsProjectDir(path string) bool {
@@ -1939,6 +1974,10 @@ func SaveProjectSettingsPatch(updates map[string]any) error {
 	if len(updates) == 0 {
 		return nil
 	}
+	return withConfigFileLock(ProjectSettingsPath(), func() error { return saveProjectSettingsPatchLocked(updates) })
+}
+
+func saveProjectSettingsPatchLocked(updates map[string]any) error {
 	projectDir := filepath.Dir(ProjectSettingsPath())
 	if err := os.MkdirAll(projectDir, 0700); err != nil {
 		return fmt.Errorf("create project config directory: %w", err)
@@ -1971,27 +2010,7 @@ func SaveProjectSettingsPatch(updates map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("marshal project settings patch: %w", err)
 	}
-	tmp, err := os.CreateTemp(projectDir, "settings-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp project settings: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp project settings: %w", err)
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp project settings: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp project settings: %w", err)
-	}
-	if err := os.Rename(tmpName, settingsPath); err != nil {
-		return fmt.Errorf("replace project settings: %w", err)
-	}
-	return nil
+	return WritePrivateFileAtomic(settingsPath, data)
 }
 
 // SaveProjectSettings writes .mothx/settings.json atomically with private permissions.
@@ -1999,36 +2018,13 @@ func SaveProjectSettings(s *Settings) error {
 	if s == nil {
 		return fmt.Errorf("settings is nil")
 	}
-	projectDir := filepath.Dir(ProjectSettingsPath())
-	if err := os.MkdirAll(projectDir, 0700); err != nil {
-		return fmt.Errorf("create project config directory: %w", err)
-	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	settingsPath := ProjectSettingsPath()
-	tmp, err := os.CreateTemp(projectDir, "settings-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp settings: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp settings: %w", err)
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp settings: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp settings: %w", err)
-	}
-	if err := os.Rename(tmpName, settingsPath); err != nil {
-		return fmt.Errorf("replace settings: %w", err)
-	}
-	return nil
+	return withConfigFileLock(ProjectSettingsPath(), func() error {
+		return WritePrivateFileAtomic(ProjectSettingsPath(), data)
+	})
 }
 
 func (s *Settings) ResolveKey(providerName string) string {

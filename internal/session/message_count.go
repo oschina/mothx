@@ -1,5 +1,7 @@
 package session
 
+import "slices"
+
 // MessageCount returns the number of messages GetMessages would return for the
 // current branch, without cloning provider.Message values. List projections use
 // it because they only need the count, while GetMessages deep-copies every
@@ -48,6 +50,13 @@ func countReplayMessages(entries []interface{}) int {
 			}
 			if firstKept > len(entryIDs) {
 				continue
+			}
+			if entry.PinnedUserEntry != "" {
+				if !slices.Contains(entryIDs[:firstKept], entry.PinnedUserEntry) {
+					continue
+				}
+				firstKept--
+				entryIDs[firstKept] = entry.PinnedUserEntry
 			}
 			nextIDs := make([]string, 0, 1+len(entryIDs)-firstKept)
 			nextIDs = append(nextIDs, "")

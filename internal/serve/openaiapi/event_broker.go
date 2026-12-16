@@ -45,12 +45,15 @@ func (b *EventBroker) nextSeq(sessionID string) int64 {
 		return 0
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	counter, ok := b.seqs[sessionID]
 	if !ok {
 		counter = &atomic.Int64{}
 		b.seqs[sessionID] = counter
 	}
-	b.mu.Unlock()
+	// Assign the sequence while holding the broker lock so a subscriber that
+	// captures its replay boundary under the same lock cannot split sequence
+	// assignment from subscription registration.
 	return counter.Add(1)
 }
 
@@ -66,11 +69,20 @@ func (b *EventBroker) Subscribe(sessionID string) (<-chan BrokerEvent, func()) {
 // subscriber overflowed and must reconnect/replay. Ordinary unsubscribe only
 // closes the event stream, so protocol adapters can distinguish the two.
 func (b *EventBroker) SubscribeWithResync(sessionID string) (<-chan BrokerEvent, <-chan struct{}, func()) {
+	events, resync, _, cancel := b.SubscribeWithResyncAndSeq(sessionID)
+	return events, resync, cancel
+}
+
+// SubscribeWithResyncAndSeq atomically registers the subscriber and returns the
+// current session sequence as the replay boundary. Events with Seq <= boundary
+// were assigned before this subscription (and are covered by durable replay);
+// later events flow live.
+func (b *EventBroker) SubscribeWithResyncAndSeq(sessionID string) (<-chan BrokerEvent, <-chan struct{}, int64, func()) {
 	ch := make(chan BrokerEvent, 256)
 	resync := make(chan struct{})
 	if b == nil || sessionID == "" {
 		close(ch)
-		return ch, resync, func() {}
+		return ch, resync, 0, func() {}
 	}
 	b.mu.Lock()
 	if b.subscribers[sessionID] == nil {
@@ -78,6 +90,10 @@ func (b *EventBroker) SubscribeWithResync(sessionID string) (<-chan BrokerEvent,
 	}
 	b.subscribers[sessionID][ch] = struct{}{}
 	b.resync[ch] = resync
+	boundary := int64(0)
+	if counter := b.seqs[sessionID]; counter != nil {
+		boundary = counter.Load()
+	}
 	b.mu.Unlock()
 
 	var once sync.Once
@@ -97,7 +113,7 @@ func (b *EventBroker) SubscribeWithResync(sessionID string) (<-chan BrokerEvent,
 			b.mu.Unlock()
 		})
 	}
-	return ch, resync, cancel
+	return ch, resync, boundary, cancel
 }
 
 // Publish sends an event to all subscribers of the event's session.

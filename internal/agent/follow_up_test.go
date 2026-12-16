@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
 )
 
@@ -169,4 +170,73 @@ func TestCompletionDuringRunningCheck(t *testing.T) {
 	if got := ComposeFollowUps(m, nil)(context.Background()); len(got) != 1 {
 		t.Fatalf("lost completion: %v", got)
 	}
+}
+
+func TestFollowUpPersistsIntermediateRuntimeOwnedAssistantEntry(t *testing.T) {
+	scripted := newScriptedProvider(
+		[]provider.StreamEvent{
+			{Type: provider.StreamStart},
+			{Type: provider.StreamTextDelta, TextDelta: "first answer"},
+			{Type: provider.StreamDone, StopReason: "stop"},
+		},
+		[]provider.StreamEvent{
+			{Type: provider.StreamStart},
+			{Type: provider.StreamTextDelta, TextDelta: "second answer"},
+			{Type: provider.StreamDone, StopReason: "stop"},
+		},
+	)
+	workDir, sessionDir := t.TempDir(), t.TempDir()
+	mgr := session.New(workDir, sessionDir)
+	if err := mgr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	drains := 0
+	a := NewWithLoopConfig(AgentLoopConfig{
+		Config: Config{
+			ID:                 "lead",
+			Provider:           scripted,
+			Model:              scripted.models[0],
+			Mode:               "yolo",
+			Session:            mgr,
+			RunID:              "run-followup",
+			RuntimeOwnsTurnEnd: true,
+		},
+		GetFollowUpMessages: func(context.Context) []provider.Message {
+			drains++
+			if drains == 1 {
+				return []provider.Message{provider.NewSystemInjectedUserMessage("follow up")}
+			}
+			return nil
+		},
+	}, tools.NewRegistry(t.TempDir(), nil))
+
+	var terminal provider.Message
+	for event := range a.Run(context.Background(), "start") {
+		if event.Type == EventRunFinished {
+			terminal = event.AssistantMessage
+		}
+	}
+	if got := messageText(terminal); !strings.Contains(got, "second answer") {
+		t.Fatalf("terminal assistant message = %q, want second answer", got)
+	}
+	var texts []string
+	for _, msg := range mgr.GetMessages() {
+		if msg.Role == "assistant" {
+			texts = append(texts, messageText(msg))
+		}
+	}
+	if len(texts) != 1 || !strings.Contains(texts[0], "first answer") {
+		t.Fatalf("persisted assistant messages = %v, want the intermediate first answer", texts)
+	}
+}
+
+func messageText(msg provider.Message) string {
+	var b strings.Builder
+	for _, block := range msg.Contents {
+		b.WriteString(block.Text)
+	}
+	if b.Len() == 0 {
+		b.WriteString(msg.Content)
+	}
+	return b.String()
 }

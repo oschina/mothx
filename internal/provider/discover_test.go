@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"testing"
 )
 
@@ -89,5 +90,27 @@ func TestResolveSecretRef(t *testing.T) {
 	}
 	if got := ResolveSecretRef(" literal "); got != "literal" {
 		t.Fatalf("ResolveSecretRef literal = %q", got)
+	}
+}
+
+func TestValidateProbeEndpointBlocksMetadataTargets(t *testing.T) {
+	for _, raw := range []string{
+		"http://169.254.169.254/latest/meta-data",
+		"http://100.100.100.200/latest/meta-data",
+		"http://[fd00:ec2::254]/latest/meta-data",
+		"http://0.0.0.0/v1",
+		"http://metadata.google.internal/computeMetadata/v1",
+	} {
+		if err := ValidateProbeEndpoint(context.Background(), raw, ""); err == nil {
+			t.Errorf("ValidateProbeEndpoint(%q) succeeded, want rejection", raw)
+		}
+	}
+	for _, raw := range []string{
+		"http://127.0.0.1:11434/v1",
+		"https://api.deepseek.com/v1",
+	} {
+		if err := ValidateProbeEndpoint(context.Background(), raw, ""); err != nil {
+			t.Errorf("ValidateProbeEndpoint(%q) = %v, want allowed", raw, err)
+		}
 	}
 }

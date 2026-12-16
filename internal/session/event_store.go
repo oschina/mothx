@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -356,8 +357,20 @@ func (s *EventStore) Append(batchID, sessionID, runID, turnID string, events []E
 	} else {
 		eventStoreSegmentCaches.Store(s.root, cache)
 	}
-	if err := s.writeManifest(layout, cache.nextSeq); err != nil {
-		return EventBatch{}, err
+	// The manifest is a rebuildable acceleration hint, not canonical state. The
+	// batch bytes and cache update are already durable; failing the append after
+	// this point would strand the SQLite intent in prepared state and make a
+	// retry look like a duplicate batch.
+	manifestLayout := layout
+	if !layout.legacy && roll {
+		segments := append([]string(nil), layout.paths...)
+		if len(segments) == 0 || segments[len(segments)-1] != path {
+			segments = append(segments, path)
+		}
+		manifestLayout.paths = segments
+	}
+	if err := s.writeManifest(manifestLayout, cache.nextSeq); err != nil {
+		log.Printf("[session] event store manifest update failed for %s: %v", s.root, err)
 	}
 	eventStoreStats.appendBatches.Add(1)
 	eventStoreStats.appendEvents.Add(uint64(len(canonicalEvents)))

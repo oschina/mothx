@@ -70,6 +70,8 @@ const (
 	mcpListToolsTimeout  = 15 * time.Second
 	mcpCallTimeout       = 60 * time.Second
 	mcpMaxListPages      = 100
+	mcpMaxListEntries    = 5000
+	mcpMaxListTotalBytes = 32 << 20
 	mcpInboundQueueSize  = 128
 	mcpMaxResponseBytes  = 16 << 20
 
@@ -569,6 +571,7 @@ func newMCPStdioClient(lifeCtx, dialCtx context.Context, cfg ServerConfig, callb
 
 	clientCtx, clientCancel := context.WithCancel(lifeCtx)
 	cmd := exec.CommandContext(clientCtx, resolvedCommand, cfg.Args...)
+	configureMCPProcess(cmd)
 	cmd.Env = env
 	cmd.Stderr = os.Stderr
 
@@ -639,11 +642,36 @@ func newMCPStdioClient(lifeCtx, dialCtx context.Context, cfg ServerConfig, callb
 	return client, nil
 }
 
+// mcpEnvironmentAllowlist lists the non-secret base variables an MCP stdio
+// server may inherit from the host. Provider API keys and other credentials are
+// deliberately absent: a server receives a credential only when the user puts
+// it in that server's explicit env list.
+var mcpEnvironmentAllowlist = map[string]struct{}{
+	"path": {}, "home": {}, "user": {}, "username": {}, "logname": {},
+	"shell": {}, "lang": {}, "lc_all": {}, "lc_ctype": {}, "term": {},
+	"tmpdir": {}, "temp": {}, "tmp": {}, "tz": {},
+	"systemroot": {}, "windir": {}, "comspec": {}, "pathext": {},
+	"userprofile": {}, "homedrive": {}, "homepath": {}, "appdata": {},
+	"localappdata": {}, "programfiles": {}, "programfiles(x86)": {},
+	"commonprogramfiles": {}, "programdata": {}, "systemdrive": {},
+	"number_of_processors": {}, "processor_architecture": {}, "os": {},
+	"ssl_cert_file": {}, "ssl_cert_dir": {}, "node_extra_ca_certs": {},
+}
+
 func mergeMCPEnvironment(overrides []struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }) ([]string, error) {
-	env := append([]string(nil), os.Environ()...)
+	var env []string
+	for _, entry := range os.Environ() {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if _, allowed := mcpEnvironmentAllowlist[strings.ToLower(name)]; allowed {
+			env = append(env, entry)
+		}
+	}
 	indices := make(map[string]int, len(env))
 	for i, entry := range env {
 		name, _, ok := strings.Cut(entry, "=")
@@ -864,18 +892,31 @@ func (c *Client) listTools(ctx context.Context) ([]mcpToolInfo, error) {
 
 	var all []mcpToolInfo
 	cursor := ""
+	seenCursors := map[string]bool{}
+	totalBytes := 0
 	for page := 0; page < mcpMaxListPages; page++ {
 		params := map[string]any{}
 		if cursor != "" {
+			if seenCursors[cursor] {
+				return nil, fmt.Errorf("list MCP tools for %q: repeated pagination cursor", c.name)
+			}
+			seenCursors[cursor] = true
 			params["cursor"] = cursor
 		}
 		result, err := c.call(listCtx, "tools/list", params)
 		if err != nil {
 			return nil, fmt.Errorf("list MCP tools for %q: %w", c.name, err)
 		}
+		totalBytes += len(result)
+		if totalBytes > mcpMaxListTotalBytes {
+			return nil, fmt.Errorf("list MCP tools for %q: response exceeds %d bytes", c.name, mcpMaxListTotalBytes)
+		}
 		var out mcpListToolsResult
 		if err := json.Unmarshal(result, &out); err != nil {
 			return nil, fmt.Errorf("decode MCP tools for %q: %w", c.name, err)
+		}
+		if len(all)+len(out.Tools) > mcpMaxListEntries {
+			return nil, fmt.Errorf("list MCP tools for %q: exceeds %d entries", c.name, mcpMaxListEntries)
 		}
 		all = append(all, out.Tools...)
 		if out.NextCursor == "" {
@@ -918,18 +959,31 @@ func (c *Client) listResources(ctx context.Context) ([]mcpResourceInfo, error) {
 
 	var all []mcpResourceInfo
 	cursor := ""
+	seenCursors := map[string]bool{}
+	totalBytes := 0
 	for page := 0; page < mcpMaxListPages; page++ {
 		params := map[string]any{}
 		if cursor != "" {
+			if seenCursors[cursor] {
+				return nil, fmt.Errorf("list MCP resources for %q: repeated pagination cursor", c.name)
+			}
+			seenCursors[cursor] = true
 			params["cursor"] = cursor
 		}
 		result, err := c.call(listCtx, "resources/list", params)
 		if err != nil {
 			return nil, err
 		}
+		totalBytes += len(result)
+		if totalBytes > mcpMaxListTotalBytes {
+			return nil, fmt.Errorf("list MCP resources for %q: response exceeds %d bytes", c.name, mcpMaxListTotalBytes)
+		}
 		var out mcpListResourcesResult
 		if err := json.Unmarshal(result, &out); err != nil {
 			return nil, err
+		}
+		if len(all)+len(out.Resources) > mcpMaxListEntries {
+			return nil, fmt.Errorf("list MCP resources for %q: exceeds %d entries", c.name, mcpMaxListEntries)
 		}
 		all = append(all, out.Resources...)
 		if out.NextCursor == "" {
@@ -958,18 +1012,31 @@ func (c *Client) listPrompts(ctx context.Context) ([]mcpPromptInfo, error) {
 
 	var all []mcpPromptInfo
 	cursor := ""
+	seenCursors := map[string]bool{}
+	totalBytes := 0
 	for page := 0; page < mcpMaxListPages; page++ {
 		params := map[string]any{}
 		if cursor != "" {
+			if seenCursors[cursor] {
+				return nil, fmt.Errorf("list MCP prompts for %q: repeated pagination cursor", c.name)
+			}
+			seenCursors[cursor] = true
 			params["cursor"] = cursor
 		}
 		result, err := c.call(listCtx, "prompts/list", params)
 		if err != nil {
 			return nil, err
 		}
+		totalBytes += len(result)
+		if totalBytes > mcpMaxListTotalBytes {
+			return nil, fmt.Errorf("list MCP prompts for %q: response exceeds %d bytes", c.name, mcpMaxListTotalBytes)
+		}
 		var out mcpListPromptsResult
 		if err := json.Unmarshal(result, &out); err != nil {
 			return nil, err
+		}
+		if len(all)+len(out.Prompts) > mcpMaxListEntries {
+			return nil, fmt.Errorf("list MCP prompts for %q: exceeds %d entries", c.name, mcpMaxListEntries)
 		}
 		all = append(all, out.Prompts...)
 		if out.NextCursor == "" {
@@ -1027,6 +1094,7 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 	select {
 	case <-ctx.Done():
 		c.removePending(key)
+		c.notifyCancelled(id, ctx.Err())
 		return nil, ctx.Err()
 	case resp := <-ch:
 		if resp.Error != nil {
@@ -1034,6 +1102,17 @@ func (c *Client) call(ctx context.Context, method string, params any) (json.RawM
 		}
 		return resp.Result, nil
 	}
+}
+
+func (c *Client) notifyCancelled(requestID any, cause error) {
+	if c == nil || requestID == nil {
+		return
+	}
+	reason := "request cancelled"
+	if cause != nil {
+		reason = cause.Error()
+	}
+	_ = c.notify("notifications/cancelled", map[string]any{"requestId": requestID, "reason": reason})
 }
 
 func (c *Client) callSSE(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -1056,6 +1135,7 @@ func (c *Client) callSSE(ctx context.Context, method string, params any) (json.R
 	select {
 	case <-ctx.Done():
 		c.removePending(key)
+		c.notifyCancelled(id, ctx.Err())
 		return nil, ctx.Err()
 	case resp := <-ch:
 		if resp.Error != nil {
@@ -1451,8 +1531,8 @@ func (c *Client) Close() {
 	if c.httpClient != nil {
 		c.httpClient.CloseIdleConnections()
 	}
-	if c.cmd != nil && c.cmd.Process != nil {
-		_ = c.cmd.Process.Kill()
+	if c.cmd != nil {
+		_ = terminateMCPProcess(c.cmd)
 	}
 }
 

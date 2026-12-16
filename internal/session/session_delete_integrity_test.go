@@ -151,6 +151,12 @@ func TestDeleteSessionRemovesEveryChildRow(t *testing.T) {
 	if err := dao.NewBindingDAO(db.Bun()).SetChannelTools(ctx, sessionID, []dao.ChannelToolRecord{{ToolName: "tool_a", Enabled: true}}); err != nil {
 		t.Fatalf("seed channel tools: %v", err)
 	}
+	if err := dao.NewChildRunDAO(db.Bun()).Upsert(ctx, &dao.ChildRunRecord{
+		ChildID: "child-delete-test", SessionID: sessionID, ParentRunID: runID, Backend: "acp",
+		Status: "completed", ContractJSON: "{}", TranscriptJSON: "[]", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed child run: %v", err)
+	}
 
 	if err := DeleteSession(m.GetFile(), sessionDir); err != nil {
 		t.Fatalf("DeleteSession: %v", err)

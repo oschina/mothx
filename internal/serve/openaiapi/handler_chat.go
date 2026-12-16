@@ -395,7 +395,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			_ = s.recordSessionRunEvent(sess, runID, runEventTypeForStatus(status), status, "chat_completion", currentModel.ID, mode, eventData)
 		}
 	} else {
-		usage, status, errMsg := s.handleNonStreamingViaBroker(w, sess, runID, currentModel.ID, executor, a, eventCh)
+		usage, status, errMsg := s.handleNonStreamingViaBroker(r.Context(), w, sess, runID, currentModel.ID, executor, a, eventCh)
 		terminalStatus = status
 		terminalErrMsg = errMsg
 		eventData := withContextUsageEventData(usageEventData(usage, errMsg), a.GetContextUsage())
@@ -482,10 +482,11 @@ func (s *Server) handleStreamingViaBroker(w http.ResponseWriter, r *http.Request
 	defer brokerCancel()
 
 	// Run the executor in a goroutine so it processes events and publishes to the broker.
+	// The request context ends the run when the SSE client disconnects.
 	execDone := make(chan *RunResult, 1)
 	execErr := make(chan error, 1)
 	go func() {
-		result, err := executor.Execute(context.Background(), sess, runningAgent, rawEventCh, modelID, "", transcript)
+		result, err := executor.Execute(r.Context(), sess, runningAgent, rawEventCh, modelID, "", transcript)
 		if err != nil {
 			execErr <- err
 		} else {
@@ -523,7 +524,12 @@ func (s *Server) handleStreamingViaBroker(w http.ResponseWriter, r *http.Request
 
 		case ev, ok := <-brokerEvents:
 			if !ok {
-				// Broker channel closed, executor may have finished.
+				// Broker channel closed (overflow/unsubscribe); stop selecting this
+				// case so the loop waits for the executor result instead of spinning.
+				brokerEvents = nil
+				continue
+			}
+			if sse.Err() != nil {
 				continue
 			}
 			switch ev.Event {
@@ -948,7 +954,7 @@ func rawToolArgs(args map[string]any) json.RawMessage {
 
 // handleNonStreamingViaBroker runs the executor, waits for completion, and writes
 // a single JSON response. No SSE streaming is needed.
-func (s *Server) handleNonStreamingViaBroker(w http.ResponseWriter, sess *APISession, runID, modelID string, executor *RunExecutor, runningAgent *agent.Agent, rawEventCh <-chan agent.Event) (CompletionUsage, string, string) {
+func (s *Server) handleNonStreamingViaBroker(ctx context.Context, w http.ResponseWriter, sess *APISession, runID, modelID string, executor *RunExecutor, runningAgent *agent.Agent, rawEventCh <-chan agent.Event) (CompletionUsage, string, string) {
 	sessionID := sess.ID
 	var totalUsage CompletionUsage
 	toolMode := s.cfg.ToolVisibility.Mode
@@ -963,7 +969,7 @@ func (s *Server) handleNonStreamingViaBroker(w http.ResponseWriter, sess *APISes
 	execDone := make(chan *RunResult, 1)
 	execErr := make(chan error, 1)
 	go func() {
-		result, err := executor.Execute(context.Background(), sess, runningAgent, rawEventCh, modelID, "", true)
+		result, err := executor.Execute(ctx, sess, runningAgent, rawEventCh, modelID, "", true)
 		if err != nil {
 			execErr <- err
 		} else {
@@ -1035,6 +1041,7 @@ func (s *Server) handleNonStreamingViaBroker(w http.ResponseWriter, sess *APISes
 
 		case ev, ok := <-brokerEvents:
 			if !ok {
+				brokerEvents = nil
 				continue
 			}
 			switch ev.Event {

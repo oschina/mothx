@@ -1122,7 +1122,7 @@ func (d *Dispatcher) awaitChannelAdmissionRuntime(ctx context.Context, runtime *
 // HandleDelivery processes an inbound message through the channel Runtime and
 // returns the transport projection of the canonical text/artifact result.
 func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMessage) (response messaging.MessageResponse, runErr error) {
-	log.Printf("[channels] HandleMessage: platform=%s userID=%s chatID=%s text=%q", msg.Platform, msg.UserID, msg.ChatID, truncate(msg.Text, 80))
+	log.Printf("[channels] HandleMessage: platform=%s userID=%s chatID=%s textLen=%d", msg.Platform, msg.UserID, msg.ChatID, len(msg.Text))
 
 	runtime := d.runtimeSnapshot()
 	// Feishu's open_id identifies the sender, while chat_id identifies the

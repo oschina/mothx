@@ -53,3 +53,29 @@ func IsWithinPath(parent, candidate string) (bool, error) {
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
 }
+
+// ReadFileWithin reads target only after resolving symlinks and verifying the
+// resulting path stays inside root. It returns the resolved path that was read
+// so callers can keep using a canonical location.
+func ReadFileWithin(root, target string) ([]byte, string, error) {
+	if strings.ContainsRune(target, 0) {
+		return nil, "", fmt.Errorf("path contains NUL byte")
+	}
+	resolvedRoot, err := ResolvePathWithExistingSymlinks(root)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve root %s: %w", root, err)
+	}
+	resolvedTarget, err := ResolvePathWithExistingSymlinks(target)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve path %s: %w", target, err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, "", fmt.Errorf("path %s escapes %s", target, root)
+	}
+	data, err := os.ReadFile(resolvedTarget)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, resolvedTarget, nil
+}

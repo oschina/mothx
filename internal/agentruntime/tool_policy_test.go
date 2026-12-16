@@ -79,3 +79,21 @@ func TestNonChannelPolicyDoesNotInstallHardCommandGuard(t *testing.T) {
 		t.Fatal("ordinary policy without adapter hook should not install a pre-tool callback")
 	}
 }
+
+func TestUnattendedSourcesApplyHardCommandGuard(t *testing.T) {
+	for _, source := range []RuntimeSource{SourceWeChat, SourceFeishu, SourceCron, SourceCLI, SourceUnknown} {
+		policy := PolicyForSource(source, ModeYolo)
+		if decision := policy.EvaluateToolCall("bash", map[string]any{"command": "rm -rf /"}); !decision.Block {
+			t.Errorf("source %q did not block high-risk command", source)
+		}
+		if hook := beforeToolCallForPolicy(policy, nil); hook == nil {
+			t.Errorf("source %q did not install hard guard hook", source)
+		}
+	}
+	for _, source := range []RuntimeSource{SourceTUI, SourceWebUI, SourceACP} {
+		policy := PolicyForSource(source, ModeYolo)
+		if decision := policy.EvaluateToolCall("bash", map[string]any{"command": "rm -rf /"}); decision.Block {
+			t.Errorf("interactive source %q unexpectedly blocked", source)
+		}
+	}
+}

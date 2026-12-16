@@ -15,6 +15,37 @@ type ContextUsage struct {
 	Percent       *float64 `json:"percent,omitempty"`
 }
 
+type RequestBudget struct {
+	ContextUsage
+	GuardTokens int
+}
+
+func MeasureRequest(messages []provider.Message, estimator TokenEstimator, frozenTokens, window int) RequestBudget {
+	if estimator == nil {
+		estimator = GenericTokenEstimator{}
+	}
+	local, extra := frozenTokens, 0
+	usage := ContextUsage{ContextWindow: window}
+	for _, msg := range messages {
+		if msg.Role == "assistant" && CalculateContextTokens(msg.Usage) > 0 {
+			usage.TotalTokens = CalculateContextTokens(msg.Usage)
+			usage.CacheRead, usage.CacheWrite = msg.Usage.CacheRead, msg.Usage.CacheWrite
+		}
+		tokens := estimator.EstimateTokens(msg)
+		local += tokens
+		usage.TotalTokens += tokens
+		extra += guardedTokens(msg, tokens) - tokens
+	}
+	usage.TotalTokens = max(usage.TotalTokens, local)
+	usage.Tokens = usage.TotalTokens
+	usage.Input = max(0, usage.TotalTokens-usage.CacheRead-usage.CacheWrite)
+	if window > 0 {
+		percent := float64(usage.TotalTokens) / float64(window) * 100
+		usage.Percent = &percent
+	}
+	return RequestBudget{ContextUsage: usage, GuardTokens: max(local+extra, usage.TotalTokens)}
+}
+
 // EstimateTokens estimates token count for a message using the default estimator.
 func EstimateTokens(msg provider.Message) int {
 	return GenericTokenEstimator{}.EstimateTokens(msg)

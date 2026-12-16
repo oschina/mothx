@@ -192,6 +192,9 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 			pageSize = n
 		}
 	}
+	if pageSize > MaxRecentPageSize {
+		pageSize = MaxRecentPageSize
+	}
 	data, err := s.db.RecentFiltered(q, page, pageSize)
 	if err != nil {
 		writeJSONError(w, err)

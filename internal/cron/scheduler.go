@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -34,7 +35,6 @@ type Scheduler struct {
 	lifecycleMu        sync.Mutex
 	mu                 sync.Mutex
 	loopWG             sync.WaitGroup
-	jobWG              sync.WaitGroup
 	maxConcurrentJobs  int
 	jobSlots           chan struct{}
 	stopCtx            context.Context
@@ -226,8 +226,10 @@ func (s *Scheduler) Stop() {
 	if cancel != nil {
 		cancel()
 	}
+	// Wait only for the scheduler loop. In-flight local jobs may hold a
+	// detached durable run bounded by runningLeaseTimeout; blocking Stop on them
+	// used to freeze settings/reload for up to 24 hours.
 	s.loopWG.Wait()
-	s.jobWG.Wait()
 }
 
 // IsRunning returns whether the scheduler is running.
@@ -291,9 +293,7 @@ func (s *Scheduler) checkAndRun() {
 				continue
 			}
 			if claimed {
-				s.jobWG.Add(1)
 				go func() {
-					defer s.jobWG.Done()
 					defer release()
 					defer func() { <-slots }()
 					s.executeJobContext(jobCtx, job)
@@ -401,6 +401,7 @@ func (s *Scheduler) executeJobContext(ctx context.Context, job CronJob) {
 			release, err := agentruntime.AcquireExecutionSubmission(ctx, s.sessionDir, job.SessionID, "cron_admission_"+session.GenerateID(), true)
 			if err != nil {
 				lastErr = fmt.Errorf("acquire cron execution admission: %w", err)
+				s.updateJob(job.ID, func(current *CronJob) { s.completeJob(current, lastErr) })
 				return
 			}
 			releaseRuntime = release
@@ -437,10 +438,11 @@ func (s *Scheduler) executeJobContext(ctx context.Context, job CronJob) {
 		var runID string
 		var runCtx context.Context
 		var execution *agentruntime.ExecutionRuntime
+		var data json.RawMessage
 		if lastErr == nil && sess != nil && job.SessionID != "" && s.sessionDir != "" {
 			runID = "cron_" + session.GenerateID()
 			startedAt := time.Now()
-			data, _ := json.Marshal(map[string]string{
+			data, _ = json.Marshal(map[string]string{
 				"cronJobId":   job.ID,
 				"cronJobName": job.Name,
 			})
@@ -464,32 +466,6 @@ func (s *Scheduler) executeJobContext(ctx context.Context, job CronJob) {
 			if beginErr != nil {
 				lastErr = fmt.Errorf("begin cron run: %w", beginErr)
 				execution = nil
-			} else {
-				defer func() {
-					status := agentruntime.RunStateCompleted
-					message := ""
-					if lastErr != nil {
-						status = agentruntime.RunStateFailed
-						message = lastErr.Error()
-					}
-					if err := execution.FinishDurable(runID, status, message, agentruntime.RunEvent{
-						SessionID: job.SessionID, RunID: runID, EventType: func() string {
-							if status == agentruntime.RunStateFailed {
-								return "failed"
-							}
-							return "finished"
-						}(), Source: runSource, Status: string(status), Mode: effectiveMode,
-						Data: func() json.RawMessage {
-							if message == "" {
-								return data
-							}
-							encoded, _ := json.Marshal(map[string]string{"cronJobId": job.ID, "cronJobName": job.Name, "error": message})
-							return encoded
-						}(), Timestamp: time.Now(),
-					}); err != nil {
-						log.Printf("[cron] finish run %s: %v", runID, err)
-					}
-				}()
 			}
 		}
 		if lastErr == nil && s.manager == nil {
@@ -525,6 +501,32 @@ func (s *Scheduler) executeJobContext(ctx context.Context, job CronJob) {
 					}
 				}
 				s.manager.Destroy(a.ID())
+			}
+		}
+		if execution != nil {
+			status := agentruntime.RunStateCompleted
+			message := ""
+			if lastErr != nil {
+				status = agentruntime.RunStateFailed
+				message = lastErr.Error()
+			}
+			finishErr := execution.FinishDurableWithRetry(context.Background(), runID, status, message, agentruntime.RunEvent{
+				SessionID: job.SessionID, RunID: runID, EventType: func() string {
+					if status == agentruntime.RunStateFailed {
+						return "failed"
+					}
+					return "finished"
+				}(), Source: runSource, Status: string(status), Mode: effectiveMode,
+				Data: func() json.RawMessage {
+					if message == "" {
+						return data
+					}
+					encoded, _ := json.Marshal(map[string]string{"cronJobId": job.ID, "cronJobName": job.Name, "error": message})
+					return encoded
+				}(), Timestamp: time.Now(),
+			})
+			if finishErr != nil {
+				lastErr = errors.Join(lastErr, fmt.Errorf("finish cron run: %w", finishErr))
 			}
 		}
 	}
@@ -575,8 +577,9 @@ var ErrJobAlreadyRunning = fmt.Errorf("cron job is already running")
 // waiting for the next scheduler tick. It reuses the claim path so last_run /
 // running stamping and cross-process coordination stay identical to scheduled
 // runs, and executes asynchronously; completion surfaces through the
-// installed completion observers. Stopping the scheduler cancels a manual run
-// that has not finished yet.
+// installed completion observers. Stopping the scheduler does not wait for or
+// cancel an in-flight manual run; session-bound durable runs continue under
+// their own bounded lease.
 func (s *Scheduler) RunNow(id string) error {
 	if s == nil || s.store == nil {
 		return fmt.Errorf("cron store unavailable")
@@ -637,9 +640,7 @@ func (s *Scheduler) RunNow(id string) error {
 	if runCtx == nil {
 		runCtx = context.Background()
 	}
-	s.jobWG.Add(1)
 	go func() {
-		defer s.jobWG.Done()
 		defer release()
 		defer func() { <-slots }()
 		s.executeJobContext(runCtx, *job)

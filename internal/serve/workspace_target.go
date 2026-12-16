@@ -15,11 +15,49 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+
+	"github.com/oschina/mothx/internal/util"
 )
 
 func sessionWorkDirTarget(sessions activeSessionManager, r *http.Request) (string, string) {
 	q := r.URL.Query()
 	return sessionWorkDirTargetFrom(q.Get("sessionId"), q.Get("path"), sessions)
+}
+
+// sessionWorkDirTarget projects the canonical session workdir, or validates a
+// draft path against the configured allowed WorkDirs before exposing workspace
+// files/git state.
+func (rt *channelRuntime) sessionWorkDirTarget(sessions activeSessionManager, r *http.Request) (string, string) {
+	dir, problem := sessionWorkDirTarget(sessions, r)
+	if dir == "" || problem != "" {
+		return dir, problem
+	}
+	if strings.TrimSpace(r.URL.Query().Get("sessionId")) != "" {
+		return dir, ""
+	}
+	if rt == nil {
+		return dir, ""
+	}
+	cfg := rt.configSnapshot()
+	if cfg == nil {
+		return dir, ""
+	}
+	if cfg.API.AllowedWorkDirs != nil {
+		if err := cfg.API.ValidateWorkDir(dir); err != nil {
+			return "", err.Error()
+		}
+		return dir, ""
+	}
+	if len(cfg.Security.AllowedWorkDirs) > 0 {
+		for _, allowed := range cfg.Security.AllowedWorkDirs {
+			within, err := util.IsWithinPath(allowed, dir)
+			if err == nil && within {
+				return dir, ""
+			}
+		}
+		return "", "directory is not in allowed_work_dirs"
+	}
+	return dir, ""
 }
 
 func sessionWorkDirTargetFrom(rawSessionID, rawPath string, sessions activeSessionManager) (string, string) {

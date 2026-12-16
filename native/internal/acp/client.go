@@ -91,6 +91,7 @@ type Client struct {
 	// it has returned, which is how the exit path knows the pipe was drained.
 	stdout   io.ReadCloser
 	readDone chan struct{}
+	exited   chan struct{}
 
 	// writeMu is a context-aware semaphore. A caller waiting behind a stuck
 	// pipe must still be able to honor its own deadline.
@@ -166,9 +167,13 @@ func (c *Client) Start(binary, dir string, env []string) error {
 	// readers see EOF once the child exits.
 	_ = stdoutWrite.Close()
 	_ = stderrWrite.Close()
+	exited := make(chan struct{})
+	c.mu.Lock()
 	c.cmd = cmd
 	c.stdin = stdin
 	c.stdout = stdout
+	c.exited = exited
+	c.mu.Unlock()
 
 	go c.readLoop(stdout)
 	go c.readStderr(stderr)
@@ -183,6 +188,7 @@ func (c *Client) Start(binary, dir string, env []string) error {
 	}()
 	go func() {
 		waitErr := cmd.Wait()
+		close(exited)
 		close(processDone)
 		var err error
 		if waitErr != nil && !errors.Is(waitErr, os.ErrProcessDone) {
@@ -487,6 +493,43 @@ func (c *Client) Close() {
 		p.ch <- callResult{err: errors.New("ACP runtime closed")}
 	}
 	c.stopChild()
+}
+
+// Shutdown closes the connection and synchronously waits for the child process
+// to exit, killing it after timeout. Unlike Close (which schedules the kill in
+// a goroutine that dies with the parent process), this is safe to call from the
+// application shutdown path.
+func (c *Client) Shutdown(timeout time.Duration) {
+	if c == nil {
+		return
+	}
+	c.Close()
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	c.mu.Lock()
+	exited := c.exited
+	cmd := c.cmd
+	c.mu.Unlock()
+	if exited == nil {
+		return
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-exited:
+		return
+	case <-timer.C:
+	}
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	killWait := time.NewTimer(500 * time.Millisecond)
+	defer killWait.Stop()
+	select {
+	case <-exited:
+	case <-killWait.C:
+	}
 }
 
 // fail tears the connection down after a transport failure that leaves the

@@ -842,10 +842,7 @@ func (a *App) computeContextUsage() *ctxpkg.ContextUsage {
 	}
 	compactionSettings := agent.CompactionSettingsFromConfig(a.settings.Compaction)
 	estimator := ctxpkg.ResolveTokenEstimator(compactionSettings, a.model)
-	usage := ctxpkg.ContextUsageFromMessages(messages, estimator)
-	usage.ContextWindow = a.model.ContextWindow
-	percent := float64(usage.TotalTokens) / float64(a.model.ContextWindow) * 100
-	usage.Percent = &percent
+	usage := ctxpkg.MeasureRequest(messages, estimator, 0, a.model.ContextWindow).ContextUsage
 	return &usage
 }
 

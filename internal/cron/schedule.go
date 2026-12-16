@@ -121,7 +121,7 @@ func parseCronExpr(fields []string, from time.Time) (time.Time, bool, error) {
 		weekdayWildcard := cronFieldIsWildcard(fields[4])
 		dayOK := dayMatches && weekdayMatches
 		if !dayWildcard && !weekdayWildcard {
-			dayOK = (sets[2][next.Day()] && sets[3][month]) || weekdayMatches
+			dayOK = (sets[2][next.Day()] && sets[3][month]) || (weekdayMatches && sets[3][month])
 		} else if dayWildcard {
 			dayOK = weekdayMatches && sets[3][month]
 		} else if weekdayWildcard {

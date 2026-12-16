@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/uptrace/bun"
 )
@@ -206,6 +207,11 @@ func (d *RunDAO) UpdateStatus(ctx context.Context, executor bun.IDB, runID, stat
 }
 
 func (d *RunDAO) UpdateJSON(ctx context.Context, executor bun.IDB, runID, column, value, updatedAt string) error {
+	switch column {
+	case "error_info_json", "progress_json", "usage_json", "context_usage_json":
+	default:
+		return fmt.Errorf("unsupported run JSON column %q", column)
+	}
 	_, err := executor.NewUpdate().Model((*SessionRunRecord)(nil)).Set(column+" = ?", value).Set("updated_at = ?", updatedAt).Where("id = ?", runID).Exec(ctx)
 	return err
 }

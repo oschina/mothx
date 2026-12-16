@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oschina/mothx/internal/dao"
@@ -1026,12 +1027,24 @@ func appendBoundedKnowledgePath(paths []string, path string) []string {
 // into one private database per knowledge base. The destination commit happens
 // before the source rows are removed, so an interrupted migration is safe to
 // retry; source material and canonical session/Run records are never touched.
+var legacyKnowledgeMigrationMu sync.Mutex
+
 func migrateLegacyKnowledgeBaseStorage(ctx context.Context, sessionDir string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Serialize the legacy-to-dedicated copy inside this process. The explicit
+	// child-table cleanup in DeleteBase also removes the legacy graph rows that
+	// foreign-key cascades used to leave behind when sessions.db had FK off.
+	legacyKnowledgeMigrationMu.Lock()
+	defer legacyKnowledgeMigrationMu.Unlock()
+	releaseLock, err := acquireKnowledgeMigrationLock(sessionDir)
+	if err != nil {
+		return fmt.Errorf("acquire knowledge migration lock: %w", err)
+	}
+	defer releaseLock()
 	var bases []dao.KnowledgeBaseRecord
-	err := QueryRootDatabase(sessionDir, func(db *dao.Database) error {
+	err = QueryRootDatabase(sessionDir, func(db *dao.Database) error {
 		store := dao.NewKnowledgeBaseDAO(db.Bun())
 		exists, err := store.HasStorage(ctx)
 		if err != nil || !exists {

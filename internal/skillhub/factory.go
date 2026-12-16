@@ -1,7 +1,9 @@
 package skillhub
 
 import (
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/oschina/mothx/internal/config"
@@ -21,7 +23,17 @@ func ClientsForSettings(settings config.SkillHubSettings) []MarketClient {
 			continue
 		}
 		baseURL := strings.TrimSpace(market.APIURL)
-		client := httpClientWithToken(market.APIToken)
+		if baseURL == "" {
+			switch Market(market.ID) {
+			case MarketYuandun:
+				baseURL = YuandunDefaultBaseURL
+			case MarketSkillHub:
+				baseURL = skillHubDefaultURL
+			case MarketClawHub:
+				baseURL = clawHubDefaultURL
+			}
+		}
+		client := httpClientWithToken(market.APIToken, baseURL)
 		switch Market(market.ID) {
 		case MarketYuandun:
 			clients = append(clients, NewYuandunClient(baseURL, client))
@@ -89,17 +101,50 @@ func ResolveDefaultMarket(settings config.SkillHubSettings) Market {
 
 type tokenTransport struct {
 	token string
+	host  string
 	next  http.RoundTripper
+}
+
+func tokenRequestAllowed(req *http.Request, allowedHost string) bool {
+	if req == nil || req.URL == nil || allowedHost == "" {
+		return false
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	if host != strings.ToLower(allowedHost) {
+		return false
+	}
+	if strings.EqualFold(req.URL.Scheme, "https") {
+		return true
+	}
+	if !strings.EqualFold(req.URL.Scheme, "http") {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (t tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
-	clone.Header.Set("Authorization", "Bearer "+t.token)
+	// Attach the bearer token only to the configured API origin over HTTPS (or
+	// loopback HTTP for local development), never to redirect targets/CDNs.
+	if tokenRequestAllowed(clone, t.host) {
+		clone.Header.Set("Authorization", "Bearer "+t.token)
+	} else {
+		clone.Header.Del("Authorization")
+	}
 	return t.next.RoundTrip(clone)
 }
-func httpClientWithToken(token string) *http.Client {
-	if strings.TrimSpace(token) == "" {
+func httpClientWithToken(token, baseURL string) *http.Client {
+	token = strings.TrimSpace(token)
+	if token == "" {
 		return nil
 	}
-	return &http.Client{Timeout: defaultRequestTimeout, Transport: tokenTransport{token: token, next: http.DefaultTransport}}
+	host := ""
+	if u, err := url.Parse(strings.TrimSpace(baseURL)); err == nil {
+		host = u.Hostname()
+	}
+	return &http.Client{Timeout: defaultRequestTimeout, Transport: tokenTransport{token: token, host: host, next: http.DefaultTransport}}
 }

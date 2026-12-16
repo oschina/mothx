@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/oschina/mothx/internal/util"
 )
 
 const (
@@ -58,7 +60,12 @@ type bundleSource interface {
 type osSource struct{ root string }
 
 func (s *osSource) readFile(name string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(s.root, filepath.FromSlash(name)))
+	clean := path.Clean(filepath.ToSlash(name))
+	if clean == "." || clean == ".." || path.IsAbs(clean) || strings.HasPrefix(clean, "../") {
+		return nil, fmt.Errorf("bundle path %q escapes root", name)
+	}
+	data, _, err := util.ReadFileWithin(s.root, filepath.Join(s.root, filepath.FromSlash(name)))
+	return data, err
 }
 
 func (s *osSource) listDir(name string) ([]string, error) {
@@ -75,7 +82,7 @@ func (s *osSource) listDir(name string) ([]string, error) {
 }
 
 func (s *osSource) statDir(name string) bool {
-	info, err := os.Stat(filepath.Join(s.root, filepath.FromSlash(name)))
+	info, err := os.Lstat(filepath.Join(s.root, filepath.FromSlash(name)))
 	return err == nil && info.IsDir()
 }
 

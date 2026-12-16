@@ -68,6 +68,24 @@ func TestMergeMCPEnvironmentOverridesInheritedValues(t *testing.T) {
 	}
 }
 
+func TestMergeMCPEnvironmentDoesNotInheritSecrets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("environment key case behavior differs on Windows")
+	}
+	t.Setenv("DEEPSEEK_API_KEY", "secret-value")
+	t.Setenv("PATH", "/usr/bin")
+	env, err := mergeMCPEnvironment(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mcpEnvValue(env, "DEEPSEEK_API_KEY"); got != "" {
+		t.Fatalf("secret env leaked to MCP server: %q", got)
+	}
+	if got := mcpEnvValue(env, "PATH"); got != "/usr/bin" {
+		t.Fatalf("PATH = %q, want inherited value", got)
+	}
+}
+
 func TestMCPStdioCommandFromPATHReceivesConfiguredEnvironment(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script MCP fixture is Unix-specific")

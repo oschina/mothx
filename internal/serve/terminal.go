@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/oschina/mothx/internal/terminal"
 	"github.com/oschina/mothx/internal/workspacefiles"
@@ -289,6 +290,7 @@ func (rt *channelRuntime) handleTerminalWebSocket(w http.ResponseWriter, r *http
 
 func (rt *channelRuntime) serveTerminalWebSocket(ws *websocket.Conn) {
 	defer ws.Close()
+	_ = ws.SetDeadline(time.Time{})
 	id := terminalIDFromPath(ws.Request().URL.Path)
 	term, err := rt.terminals.GetByID(id)
 	if err != nil {

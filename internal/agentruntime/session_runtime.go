@@ -254,11 +254,16 @@ func (r *SessionRuntime) Shutdown(ctx context.Context) error {
 	}
 	if submissions != nil {
 		r.mu.Lock()
-		if r.Submissions == submissions {
+		owned := r.Submissions == submissions
+		if owned {
 			r.Submissions = nil
 		}
 		r.mu.Unlock()
-		releaseSubmissionCoordinator(submissions)
+		// Close() may have already released this reference concurrently; only the
+		// transition owner releases it to avoid a double-decrement.
+		if owned {
+			releaseSubmissionCoordinator(submissions)
+		}
 	}
 	if decisions != nil {
 		if runID != "" {

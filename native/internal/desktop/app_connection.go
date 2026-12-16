@@ -332,6 +332,9 @@ func (a *nativeApp) connect() {
 				return
 			}
 			a.failConnection(fmt.Sprintf("ACP 协议版本不兼容：运行时返回 %d，客户端支持 1", init.ProtocolVersion))
+			if a.binaryRollbackPending {
+				a.rollbackRuntimeBinaryIfPending()
+			}
 		})
 		return
 	}

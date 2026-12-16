@@ -97,12 +97,13 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 
 	searchPath := t.registry.GetWorkDir()
 	if v, ok := params["path"].(string); ok && v != "" {
-		var err error
-		searchPath, err = t.registry.ResolvePath(v)
-		if err != nil {
-			return ToolResult{}, fmt.Errorf("invalid path: %w", err)
-		}
+		searchPath = v
 	}
+	resolvedSearchPath, err := t.registry.ResolvePath(searchPath)
+	if err != nil {
+		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
+	}
+	searchPath = resolvedSearchPath
 	if _, err := os.Stat(searchPath); err != nil {
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}
@@ -380,6 +381,11 @@ func walkGrepDir(ctx context.Context, root, dir string, stack *ignore.IgnoreStac
 		default:
 		}
 
+		// Symlink entries are never traversed or searched: a workspace symlink
+		// can point at host files outside the session roots.
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		path := filepath.Join(dir, entry.Name())
 		isDir := entry.IsDir()
 		if stack.IsIgnored(path, isDir) {

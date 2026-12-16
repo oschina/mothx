@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -278,6 +280,126 @@ func ConcurrencyMiddleware(maxConcurrent int, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RequestGuardMiddleware blocks cross-site browser requests (CSRF and DNS
+// rebinding) against the local Serve API. Loopback binds only accept loopback
+// Host headers; state-changing requests with a body must be JSON and must not
+// carry a foreign Origin/Referer. WebSocket handshakes validate Origin as well.
+func RequestGuardMiddleware(listenAddr string, cors CORSConfig, next http.Handler) http.Handler {
+	bindHost, wildcardBind, loopbackBind := listenBindHost(listenAddr)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !wildcardBind && !requestHostAllowed(r.Host, bindHost, loopbackBind) {
+			writeError(w, http.StatusForbidden, "invalid Host header", "invalid_request_error")
+			return
+		}
+		if r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		websocket := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+		stateChanging := r.Method != http.MethodGet && r.Method != http.MethodHead
+		if stateChanging || websocket {
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+				if !requestOriginAllowed(r, origin, cors, loopbackBind) {
+					writeError(w, http.StatusForbidden, "cross-origin request rejected", "invalid_request_error")
+					return
+				}
+			} else if referer := strings.TrimSpace(r.Header.Get("Referer")); referer != "" {
+				if !requestOriginAllowed(r, referer, cors, loopbackBind) {
+					writeError(w, http.StatusForbidden, "cross-origin request rejected", "invalid_request_error")
+					return
+				}
+			}
+		}
+		if stateChanging && (r.ContentLength > 0 || len(r.TransferEncoding) > 0) {
+			mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]))
+			if mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
+				writeError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json", "invalid_request_error")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func listenBindHost(listenAddr string) (host string, wildcard, loopback bool) {
+	host = strings.TrimSpace(listenAddr)
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	}
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if host == "" {
+		return "", true, false
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		return "", true, false
+	}
+	if isLoopbackHostname(host) {
+		return strings.ToLower(host), false, true
+	}
+	return strings.ToLower(host), false, false
+}
+
+func requestHostAllowed(requestHost, bindHost string, loopbackBind bool) bool {
+	host := hostnameFromHostPort(requestHost)
+	if host == "" {
+		return false
+	}
+	if bindHost == "" {
+		return true
+	}
+	if loopbackBind && isLoopbackHostname(host) {
+		return true
+	}
+	return strings.EqualFold(host, bindHost)
+}
+
+func hostnameFromHostPort(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	}
+	value = strings.Trim(value, "[]")
+	return strings.ToLower(strings.TrimSuffix(value, "."))
+}
+
+func isLoopbackHostname(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func requestOriginAllowed(r *http.Request, rawOrigin string, cors CORSConfig, loopbackBind bool) bool {
+	u, err := url.Parse(rawOrigin)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	originHost := hostnameFromHostPort(u.Host)
+	requestHost := hostnameFromHostPort(r.Host)
+	if originHost == "" || requestHost == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, strings.TrimSpace(r.Host)) {
+		return true
+	}
+	if loopbackBind && isLoopbackHostname(originHost) && isLoopbackHostname(requestHost) {
+		return true
+	}
+	if cors.Enabled {
+		for _, allowed := range cors.AllowOrigins {
+			if allowed != "*" && allowed == rawOrigin {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func extractBearerToken(r *http.Request) string {

@@ -158,45 +158,53 @@ func (s *macSandbox) buildProfile(opts ExecOpts) string {
 	}
 	b.WriteString(")\n")
 
-	// Allow file system access for allowed paths
-	var allowedPaths []string
+	// Allow file system access for allowed paths. Read-only rules must stay
+	// read-only, and the private config directory (~/.mothx) is never exposed:
+	// it holds provider credentials and environment secrets.
+	var readPaths []string
+	var writePaths []string
 	if s.projectDir != "" {
-		allowedPaths = append(allowedPaths, s.projectDir)
+		if s.level == LevelStrict {
+			readPaths = append(readPaths, s.projectDir)
+		} else {
+			writePaths = append(writePaths, s.projectDir)
+		}
 	}
-	allowedPaths = append(allowedPaths, os.TempDir())
+	writePaths = append(writePaths, os.TempDir())
 
 	homeDir, _ := os.UserHomeDir()
 	if homeDir != "" {
-		allowedPaths = append(allowedPaths,
+		readPaths = append(readPaths,
 			filepath.Join(homeDir, ".config"),
 			filepath.Join(homeDir, ".cache"),
-			filepath.Join(homeDir, ".mothx"),
 		)
 	}
 	for _, p := range s.options.AllowedWrite {
-		allowedPaths = append(allowedPaths, p)
+		writePaths = append(writePaths, p)
 	}
 	for _, p := range s.options.AllowedRead {
-		allowedPaths = append(allowedPaths, p)
+		readPaths = append(readPaths, p)
 	}
 	for _, p := range opts.WritablePaths {
-		allowedPaths = append(allowedPaths, p)
+		writePaths = append(writePaths, p)
 	}
 	for _, p := range opts.ReadOnlyPaths {
-		allowedPaths = append(allowedPaths, p)
+		readPaths = append(readPaths, p)
 	}
 
-	for _, p := range allowedPaths {
-		strictProject := s.level == LevelStrict && filepath.Clean(p) == s.projectDir
+	for _, p := range readPaths {
 		p = seatbeltQuotePath(p)
 		if p == "" {
 			continue
 		}
-		if strictProject {
-			b.WriteString(fmt.Sprintf("(allow file-read* (subpath \"%s\"))\n", p))
-		} else {
-			b.WriteString(fmt.Sprintf("(allow file-read* file-write* (subpath \"%s\"))\n", p))
+		b.WriteString(fmt.Sprintf("(allow file-read* (subpath \"%s\"))\n", p))
+	}
+	for _, p := range writePaths {
+		p = seatbeltQuotePath(p)
+		if p == "" {
+			continue
 		}
+		b.WriteString(fmt.Sprintf("(allow file-read* file-write* (subpath \"%s\"))\n", p))
 	}
 	for _, p := range s.options.DeniedPaths {
 		p = seatbeltQuotePath(p)

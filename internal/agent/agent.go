@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,6 +223,7 @@ type Config struct {
 
 // AgentLoopConfig extends Config with loop-specific settings.
 type AgentLoopConfig struct {
+	isolated *isolatedTurnPolicy
 	Config
 
 	// ForcedMode is an already-resolved Runtime invariant inherited by managed
@@ -284,6 +286,43 @@ type AgentLoopConfig struct {
 	// MaxConsecutiveNoText is the max silent tool-only turns (no text or
 	// reasoning output) before a stuck-detection warning. 0 means default (195).
 	MaxConsecutiveNoText int
+}
+
+type isolatedTurnPolicy struct {
+	prompt   string
+	prepare  func(*loopTurn) []provider.Message
+	validate func(loopTurn, []provider.ToolCallBlock, bool, string) *turnRejection
+}
+
+type loopTurn struct {
+	index, remaining int
+	sessionContext   provider.Message
+	tools            []provider.ToolDefinition
+	options          *provider.ResponseOptions
+	policy           *isolatedTurnPolicy
+}
+
+type turnRejection struct {
+	feedback string
+	reason   string
+	err      error
+}
+
+func (a *Agent) prepareTurn(index, limit int) loopTurn {
+	turn := loopTurn{index: index, remaining: limit - index, tools: a.frozenToolDefs, policy: a.config.isolated}
+	if turn.policy == nil {
+		turn.sessionContext = a.buildSessionContextMessage()
+	} else if messages := turn.policy.prepare(&turn); messages != nil {
+		a.SetMessages(messages)
+	}
+	return turn
+}
+
+func (turn loopTurn) validate(calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
+	if turn.policy == nil {
+		return nil
+	}
+	return turn.policy.validate(turn, calls, hosted, stopReason)
 }
 
 // ShouldStopAfterTurnContext is passed to ShouldStopAfterTurn.
@@ -468,6 +507,8 @@ type Agent struct {
 	// This is critical for prompt cache optimization - see LLM_Agent_Cache.md
 	frozenSystemPrompt string
 	frozenToolDefs     []provider.ToolDefinition
+	frozenTokens       int
+	checkpointSummary  string
 	frozenToolNames    []string
 	// toolAliases maps provider-safe wire tool names back to canonical tool
 	// names for execution, events, and session history.
@@ -584,6 +625,16 @@ func (a *Agent) deliverTitle(raw string) {
 // These values are frozen for the entire session lifetime to maximize prompt cache hits.
 // This implements Rule R2.1 from LLM_Agent_Cache.md: System prompt must be built once and never modified.
 func (a *Agent) buildFrozenPrompt() {
+	if policy := a.config.isolated; policy != nil {
+		a.frozenSystemPrompt = policy.prompt
+		a.frozenToolDefs = a.registry.Definitions()
+		a.frozenToolNames = make([]string, len(a.frozenToolDefs))
+		for index, def := range a.frozenToolDefs {
+			a.frozenToolNames[index] = def.Name
+		}
+		a.frozenTokens = estimateTextTokens(a.frozenSystemPrompt) + estimateToolDefinitionTokens(a.frozenToolDefs)
+		return
+	}
 	if a.registry == nil {
 		a.frozenSystemPrompt = ""
 		a.frozenToolDefs = nil
@@ -680,6 +731,7 @@ func (a *Agent) buildFrozenPrompt() {
 		},
 	)
 	a.frozenToolDefs = toolDefs
+	a.frozenTokens = estimateTextTokens(a.frozenSystemPrompt) + estimateToolDefinitionTokens(toolDefs)
 	a.frozenToolNames = canonicalNames
 	a.toolAliases = aliasToCanonical
 }
@@ -1229,61 +1281,6 @@ func (a *Agent) beginConversationTurnForRun() (conversationTurnStore, bool) {
 	return store, true
 }
 
-// RunWithMessages processes with explicit message history.
-// summarizeMessagesWithSubAgent runs a summarization request through a child
-// Agent loop. This deliberately avoids constructing a provider request here: the
-// child uses the same provider implementation and model compatibility logic as
-// every other sub-agent.
-func (a *Agent) summarizeMessagesWithSubAgent(ctx context.Context, messages []provider.Message, maxTokens int) (string, error) {
-	registry := tools.NewRegistry(workDirForAgent(a), sandbox.NewNoneSandbox())
-	model := a.config.Model
-	if model != nil {
-		modelCopy := *model
-		// The summarizer intentionally receives the oversized history. Let the
-		// provider enforce its real limit instead of the normal turn guard, whose
-		// reserve is designed for an interactive response.
-		modelCopy.ContextWindow = 0
-		model = &modelCopy
-	}
-	child := NewWithLoopConfig(AgentLoopConfig{Config: Config{
-		Provider:           a.config.Provider,
-		Vendor:             a.config.Vendor,
-		Model:              model,
-		Mode:               a.config.Mode,
-		ThinkingLevel:      a.config.ThinkingLevel,
-		MaxTokens:          maxTokens,
-		CompactionSettings: ctxpkg.CompactionSettings{Enabled: false},
-		// The summarizer is a single-purpose child: it must produce one text summary
-		// from the (possibly oversized) history. The iteration limit is a safety
-		// bound, not a functional budget — recovery retries (empty response,
-		// output-limit escalation/continuation, content rejection, transport stalls)
-		// do not consume logical iterations in the loop, so a limit of 3 comfortably
-		// covers one summary turn plus a stray phantom tool-call turn without ever
-		// letting the child drift into a loop.
-	}, MaxIterations: 3, ToolExecutionMode: "sequential"}, registry)
-	child.frozenSystemPrompt = a.frozenSystemPrompt
-	child.frozenToolDefs = nil
-	child.context.SystemPrompt = a.frozenSystemPrompt
-	child.context.Tools = nil
-
-	var summary strings.Builder
-	for event := range child.RunWithMessages(ctx, messages) {
-		switch event.Type {
-		case EventTextDelta:
-			summary.WriteString(event.TextDelta)
-		case EventError:
-			if event.Error != nil {
-				return "", event.Error
-			}
-		}
-	}
-	result := strings.TrimSpace(summary.String())
-	if result == "" {
-		return "", fmt.Errorf("summarization returned empty result")
-	}
-	return result, nil
-}
-
 func workDirForAgent(a *Agent) string {
 	if a != nil && a.registry != nil {
 		return a.registry.GetWorkDir()
@@ -1622,8 +1619,11 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 	// exhausted, persist the already-streamed partial turn and retry with a
 	// continuation instruction instead of failing the whole run. Retrying is
 	// safe here because no tool has been executed yet for this turn.
+	// Like the timeout path, retries continue until explicit cancellation, a
+	// fenced ownership loss, or an unrecoverable error — a transient transport
+	// interruption is never evidence that a long task should be abandoned.
 	streamFailureRetries := 0
-	const maxStreamFailureRetries = 2
+	const maxStreamFailureRetries = 0 // zero means retry until cancellation
 	// Keep the user-visible fragments from failed streams until a continuation
 	// completes. Provider requests retain them as separate in-memory messages,
 	// while the durable transcript must receive their complete response.
@@ -1720,18 +1720,21 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 
 		// Compact before building the next request so plain text turns and
 		// forced compactions cannot miss the trigger point.
-		a.compactIfNeeded(runCtx, ch)
+		if !contextOverflowRetried && a.compactIfNeeded(runCtx, ch) {
+			contextPressureFired = false
+		}
 
 		// Build session context message with dynamic info (R2.3)
-		sessionContextMsg := a.buildSessionContextMessage()
+		turn := a.prepareTurn(i, limit)
 
 		// Build and guard message list before sending. Session context is
 		// system_injected, so cache markers skip it.
-		allMessages, err := a.prepareRequestMessages(sessionContextMsg, ch)
+		allMessages, err := a.prepareRequestMessages(turn.sessionContext, ch)
 		if err != nil {
 			// The estimated request no longer fits the context budget. Recover
 			// once via compaction/truncation instead of failing permanently.
 			if a.tryRecoverContextOverflow(runCtx, ch, &contextOverflowRetried, err) {
+				contextPressureFired = false
 				i--
 				continue
 			}
@@ -1748,16 +1751,17 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		// Chat request with frozen system prompt and cache markers
 		titleEnabled := a.claimTitleRequest(i)
 		params := provider.ChatParams{
-			Messages:      messagesWithMarkers,
-			Tools:         a.frozenToolDefs,
-			SystemPrompt:  a.frozenSystemPrompt,
-			ThinkingLevel: provider.NormalizeThinkingLevel(a.config.ThinkingLevel),
-			MaxTokens:     a.maxTokensForRequest(messagesWithMarkers),
-			Temperature:   config.NormalizeSamplingPtr(a.config.Model.Temperature),
-			TopP:          config.NormalizeSamplingPtr(a.config.Model.TopP),
-			ModelID:       a.config.Model.ID,
-			Abort:         a.abort,
-			TitleEnabled:  titleEnabled,
+			Messages:        messagesWithMarkers,
+			Tools:           turn.tools,
+			ResponseOptions: turn.options,
+			SystemPrompt:    a.frozenSystemPrompt,
+			ThinkingLevel:   provider.NormalizeThinkingLevel(a.config.ThinkingLevel),
+			MaxTokens:       a.maxTokensForRequest(messagesWithMarkers),
+			Temperature:     config.NormalizeSamplingPtr(a.config.Model.Temperature),
+			TopP:            config.NormalizeSamplingPtr(a.config.Model.TopP),
+			ModelID:         a.config.Model.ID,
+			Abort:           a.abort,
+			TitleEnabled:    titleEnabled,
 		}
 		if err := a.validateImageRequestBudget(allMessages); err != nil {
 			a.emitRunFinished(ch, TaskIncomplete, "image_request_limit", err, nil, nil)
@@ -1829,6 +1833,9 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 				}
 			case provider.StreamToolCall:
 				if event.ToolCall != nil {
+					call := *event.ToolCall
+					call.Arguments = slices.Clone(call.Arguments)
+					event.ToolCall = &call
 					event.ToolCall.Name = a.canonicalToolName(event.ToolCall.Name)
 					if event.ToolCall.ID == "" {
 						event.ToolCall.ID = provider.NextToolCallFallbackID("agent_toolcall")
@@ -1933,7 +1940,8 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 					continue
 				}
 			}
-			if provider.IsContextOverflowError(streamErr) && a.tryRecoverContextOverflow(runCtx, ch, &contextOverflowRetried, streamErr) {
+			if len(toolCalls) == 0 && !hostedCallSeen && provider.IsContextOverflowError(streamErr) && a.tryRecoverContextOverflow(runCtx, ch, &contextOverflowRetried, streamErr) {
+				contextPressureFired = false
 				i-- // compaction/truncation recovery is not a new logical iteration
 				continue
 			}
@@ -1970,6 +1978,18 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		// turn; subsequent turns may use the newly archived response id again.
 		responsesReplayFallback = false
 
+		if rejected := turn.validate(toolCalls, hostedCallSeen, stopReason); rejected != nil {
+			if rejected.err == nil {
+				if rejected.feedback != "" {
+					a.injectTransientMessage(provider.NewSystemInjectedUserMessage(rejected.feedback))
+				}
+				continue
+			}
+			a.emitRunFinished(ch, TaskFailed, rejected.reason, rejected.err, usage, nil)
+			ch <- Event{Type: EventError, Error: rejected.err}
+			ch <- a.agentEndEvent()
+			return
+		}
 		if isOutputTruncationReason(stopReason) {
 			if !escalated && !a.config.MaxTokensUserSet && (a.config.Model == nil || !a.config.Model.MaxTokensSet) {
 				nextMax := a.escalatedMaxTokens(params.MaxTokens)
@@ -2033,13 +2053,13 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			return
 		}
 		emptyResponseRetries = 0
+		contextOverflowRetried = false
 		// Transport/timeout recovery counters are per-turn, not per-run: a transient
 		// failure recovered on one turn must not shrink the budget a later,
 		// independent turn gets. Mirrors emptyResponseRetries above so a long task
-		// is not hard-failed by hiccups accumulated across many turns. The small
-		// per-turn cap is kept (never made unbounded): each continuation appends a
-		// partial turn + continuation instruction, so the cap also bounds context
-		// growth within a single stuck turn.
+		// is not hard-failed by hiccups accumulated across many turns. Retry
+		// counters are observability/progress state only; recovery continues until
+		// the run is explicitly cancelled or an unrecoverable error occurs.
 		streamFailureRetries = 0
 		streamTimeoutRetries = 0
 
@@ -2082,7 +2102,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			}
 		}
 		estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
-		estimatedUsage := estimateProviderUsage(a.frozenSystemPrompt, messagesWithMarkers, a.frozenToolDefs, assistantMsg, estimator)
+		estimatedUsage := estimateProviderUsage(a.frozenTokens, messagesWithMarkers, assistantMsg, estimator)
 		usage = completeProviderUsage(usage, estimatedUsage)
 		// Store usage in the message for context tracking
 		assistantMsg.Usage = usage
@@ -2150,6 +2170,25 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		// continue or end the turn.
 		if len(toolCalls) == 0 {
 			if a.injectFollowUpMessages(runCtx, ch) {
+				// Runtime-owned turns defer the final assistant entry to the terminal
+				// transaction. Continuing for a follow-up makes this turn an
+				// intermediate one, so persist it now; otherwise the next iteration
+				// would overwrite lastAssistantMessage and the terminal transaction
+				// would only carry the last assistant response.
+				if deferAssistantEntry {
+					msgID, err := a.config.Session.AppendMessage(persistedAssistantMsg)
+					if err != nil {
+						a.emitRunFinished(ch, TaskFailed, "session_save", err, usage, nil)
+						ch <- Event{Type: EventError, Error: fmt.Errorf("save assistant message to session: %w", err)}
+						ch <- a.agentEndEvent()
+						return
+					}
+					a.setMessageID(assistantIndex, msgID)
+					a.mu.Lock()
+					a.lastAssistantEntryID = ""
+					a.lastAssistantMessage = provider.Message{}
+					a.mu.Unlock()
+				}
 				continue
 			}
 			if err := runCtx.Err(); err != nil {
@@ -2380,6 +2419,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			}
 			update := a.config.PrepareNextTurn(prepCtx)
 			if update != nil {
+				a.mu.Lock()
 				if update.Context != nil {
 					a.context = update.Context
 				}
@@ -2389,6 +2429,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 				if update.ThinkingLevel != "" {
 					a.config.ThinkingLevel = update.ThinkingLevel
 				}
+				a.mu.Unlock()
 			}
 		}
 
@@ -2992,6 +3033,15 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			reason := blockResult.Reason
 			if reason == "" {
 				reason = "Tool execution was blocked before the side effect fence"
+			}
+			if claimed != nil && a.config.Session != nil {
+				completed := time.Now()
+				claimed.ExecutionState = "interrupted"
+				claimed.ResultSummary = toolExecutionResultSummary(reason, true)
+				claimed.CompletedAt = &completed
+				if updateErr := session.UpdateToolExecutionRecord(a.config.Session.GetSessionDir(), *claimed); updateErr != nil {
+					log.Printf("[agent] failed to persist blocked tool execution: %v", updateErr)
+				}
 			}
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason), ToolExecutionState: "interrupted"})
 			return toolResult(reason, nil, true)

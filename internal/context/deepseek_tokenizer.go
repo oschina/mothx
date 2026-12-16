@@ -2,12 +2,14 @@ package context
 
 import (
 	"container/heap"
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // DeepSeek V3's tokenizer is a byte-level BPE tokenizer. The vocabulary and
@@ -82,10 +84,31 @@ func loadDeepSeekTokenizer() *deepSeekTokenizer {
 	return deepSeekTok
 }
 
+type textTokenCount struct {
+	digest [sha256.Size]byte
+	count  int
+}
+
+var textTokenCounts [4096]atomic.Pointer[textTokenCount]
+
 // deepSeekTokenCount counts tokens using the distributed DeepSeek V3
 // tokenizer. It intentionally counts plain text only; message framing is
 // accounted for by the caller when constructing a request estimate.
 func deepSeekTokenCount(text string) int {
+	if len(text) < 256 {
+		return countUncachedText(text)
+	}
+	digest := sha256.Sum256([]byte(text))
+	slot := &textTokenCounts[(int(digest[0])<<8|int(digest[1]))%len(textTokenCounts)]
+	if cached := slot.Load(); cached != nil && cached.digest == digest {
+		return cached.count
+	}
+	count := countUncachedText(text)
+	slot.Store(&textTokenCount{digest: digest, count: count})
+	return count
+}
+
+func countUncachedText(text string) int {
 	tok := loadDeepSeekTokenizer()
 	if tok == nil || text == "" {
 		return 0

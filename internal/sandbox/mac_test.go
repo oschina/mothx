@@ -48,4 +48,14 @@ func TestMacSandboxProfileUsesOptions(t *testing.T) {
 	if strings.Contains(profile, "(deny network*)") {
 		t.Fatal("network deny present despite AllowNetwork")
 	}
+	if strings.Contains(profile, `(allow file-read* file-write* (subpath "/opt/tool"))`) {
+		t.Fatalf("AllowedRead granted write access: %s", profile)
+	}
+	if strings.Contains(profile, ".mothx") {
+		t.Fatalf("profile exposed private config directory: %s", profile)
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" && strings.Contains(profile, `(allow file-read* file-write* (subpath "`+home+`/")`) {
+		t.Fatalf("home directory exposed for write: %s", profile)
+	}
 }

@@ -1,6 +1,9 @@
 package desktop
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 func (a *nativeApp) queueDecision(client *acpClient, d decision) {
 	d.client = client
@@ -180,4 +183,35 @@ func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
 func (a *nativeApp) failDecisionResponse(d *decision, detail string) {
 	d.Error = T("确认回复失败：") + detail
 	a.showErrorToast(d.Error)
+}
+
+// cancelDecisionCardByRequestID resolves any pending card for a request the
+// Runtime cancelled (session/cancel, run timeout, or session close). The
+// Runtime is first-response-wins, so the card must become non-interactive and
+// must not send a late response.
+func (a *nativeApp) cancelDecisionCardByRequestID(requestID string) {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return
+	}
+	mark := func(messages []*chatMessage) {
+		for _, message := range messages {
+			if message == nil || message.Decision == nil || message.Decision.Resolved {
+				continue
+			}
+			if decisionIDString(message.Decision.ID) != requestID {
+				continue
+			}
+			message.Decision.Resolved = true
+			message.Decision.ResolvedValue = T("已取消")
+			message.Decision.Deadline = time.Time{}
+			message.Decision.Error = ""
+			message.Done = true
+		}
+	}
+	mark(a.messages)
+	for _, state := range a.sessionStates {
+		mark(state.Messages)
+	}
+	a.repaint()
 }

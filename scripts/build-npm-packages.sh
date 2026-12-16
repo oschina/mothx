@@ -41,7 +41,7 @@ if [ ! -d "$BUILD_DIR" ]; then
 fi
 
 # Read version from main package.json
-VERSION=$(node -e "console.log(require('$NPM_DIR/package.json').version)")
+VERSION=$(NPM_PACKAGE_JSON="$NPM_DIR/package.json" node -e 'console.log(require(process.env.NPM_PACKAGE_JSON).version)')
 
 # Platform definitions. Values are current Go build artifact names; npm package
 # names are generated with the mothx-installer-* prefix below.
@@ -200,26 +200,27 @@ done
 # Update optionalDependencies versions in main package.json files
 echo ""
 echo "Updating optionalDependencies versions to $VERSION..."
-node -e "
-const fs = require('fs');
-const path = require('path');
-const packageRoot = '$PACKAGES_DIR';
+PACKAGES_DIR="$PACKAGES_DIR" NPM_DIR="$NPM_DIR" MOTHX_NPM_DIR="$MOTHX_NPM_DIR" VERSION="$VERSION" node -e '
+const fs = require("fs");
+const path = require("path");
+const packageRoot = process.env.PACKAGES_DIR;
+const version = process.env.VERSION;
 const optionalDependencies = {};
 for (const entry of fs.readdirSync(packageRoot)) {
-  const pkgPath = path.join(packageRoot, entry, 'package.json');
+  const pkgPath = path.join(packageRoot, entry, "package.json");
   if (!fs.existsSync(pkgPath)) continue;
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  optionalDependencies[pkg.name] = '$VERSION';
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  optionalDependencies[pkg.name] = version;
 }
-for (const pkgPath of ['$NPM_DIR/package.json', '$MOTHX_NPM_DIR/package.json']) {
+for (const pkgPath of [path.join(process.env.NPM_DIR, "package.json"), path.join(process.env.MOTHX_NPM_DIR, "package.json")]) {
   if (!fs.existsSync(pkgPath)) continue;
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  pkg.version = '$VERSION';
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  pkg.version = version;
   pkg.optionalDependencies = optionalDependencies;
-  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
-  console.log('Updated optionalDependencies: ' + pkgPath);
+  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+  console.log("Updated optionalDependencies: " + pkgPath);
 }
-"
+'
 
 echo ""
 echo "Built $BUILT platform packages in $PACKAGES_DIR"

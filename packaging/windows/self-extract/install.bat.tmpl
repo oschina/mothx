@@ -2,7 +2,12 @@
 setlocal EnableExtensions
 
 set "MOTHX_SELF=%~f0"
-set "MOTHX_TMPPS=%TEMP%\mothx-install-%RANDOM%-%RANDOM%.ps1"
+for /f "delims=" %%G in ('powershell -NoProfile -Command "[Guid]::NewGuid().ToString('N')"') do set "MOTHX_TMPID=%%G"
+if not defined MOTHX_TMPID (
+    echo Failed to allocate a temporary installer script name.
+    exit /b 1
+)
+set "MOTHX_TMPPS=%TEMP%\mothx-install-%MOTHX_TMPID%.ps1"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $self=$env:MOTHX_SELF; $out=$env:MOTHX_TMPPS; $text=[IO.File]::ReadAllText($self); $startMarker=('### MOTHX_POWERSHELL' + '_INSTALLER_BELOW ###'); $payloadMarker=('__MOTHX_PAYLOAD' + '_BELOW__'); $start=$text.LastIndexOf($startMarker); $end=$text.LastIndexOf($payloadMarker); if($start -lt 0 -or $end -lt 0 -or $end -le $start){ throw 'Installer script markers were not found.' }; $start += $startMarker.Length; $ps=$text.Substring($start, $end - $start).TrimStart([char]13,[char]10); [IO.File]::WriteAllText($out, $ps, [Text.UTF8Encoding]::new($false))"
 if errorlevel 1 (

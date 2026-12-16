@@ -223,11 +223,19 @@ func (d *KnowledgeBaseDAO) UpdateBase(ctx context.Context, executor bun.IDB, rec
 }
 
 func (d *KnowledgeBaseDAO) DeleteBase(ctx context.Context, executor bun.IDB, id string) (int64, error) {
-	// FTS rows do not participate in SQLite foreign-key cascades. Remove them
-	// while the base/snapshot IDs are still visible, then let relational
-	// cascades delete the graph records.
-	if _, err := executor.NewRaw(`DELETE FROM knowledge_chunk_fts
-		WHERE snapshot_id IN (SELECT id FROM knowledge_index_snapshots WHERE knowledge_base_id = ?)`, id).Exec(ctx); err != nil {
+	// FTS rows do not participate in SQLite foreign-key cascades, and the root
+	// session database runs with foreign_keys disabled, so delete every child
+	// relation explicitly (child-first) instead of relying on cascades.
+	snapshotScope := `snapshot_id IN (SELECT id FROM knowledge_index_snapshots WHERE knowledge_base_id = ?)`
+	for _, table := range []string{"knowledge_evidence", "knowledge_edges", "knowledge_nodes", "knowledge_entity_aliases", "knowledge_chunks", "knowledge_files", "knowledge_chunk_fts"} {
+		if _, err := executor.NewRaw("DELETE FROM "+table+" WHERE "+snapshotScope, id).Exec(ctx); err != nil {
+			if table == "knowledge_entity_aliases" && strings.Contains(strings.ToLower(err.Error()), "no such table") {
+				continue
+			}
+			return 0, err
+		}
+	}
+	if _, err := executor.NewRaw(`DELETE FROM knowledge_index_snapshots WHERE knowledge_base_id = ?`, id).Exec(ctx); err != nil {
 		return 0, err
 	}
 	result, err := executor.NewDelete().Model((*KnowledgeBaseRecord)(nil)).Where("id = ?", id).Exec(ctx)

@@ -113,6 +113,7 @@ type CompactionEntry struct {
 	EntryBase
 	Summary              string `json:"summary"`
 	FirstKeptEntry       string `json:"firstKeptEntryId"`
+	PinnedUserEntry      string `json:"pinnedUserEntryId,omitempty"`
 	TokensBefore         int    `json:"tokensBefore"`
 	SummaryVersion       int    `json:"summaryVersion,omitempty"`
 	PreviousCompactionID string `json:"previousCompactionId,omitempty"`

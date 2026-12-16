@@ -65,7 +65,7 @@ func decodeResponsesSSE(r io.Reader, fn func(responsesSSEFrame) error) error {
 	}
 
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := provider.ReadLineWithin(reader, provider.MaxSSELineBytes)
 		if len(line) > 0 {
 			line = strings.TrimSuffix(line, "\n")
 			line = strings.TrimSuffix(line, "\r")

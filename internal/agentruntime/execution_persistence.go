@@ -171,7 +171,7 @@ func (r *ExecutionRuntime) beginDurableWithStart(parent context.Context, run Dur
 		r.mu.Lock()
 		done := r.done
 		r.mu.Unlock()
-		r.watchLeaseLost(done, leaseStore.LeaseLost(run.SessionID))
+		r.watchLeaseLost(run.ID, done, leaseStore.LeaseLost(run.SessionID))
 	}
 	r.mu.Lock()
 	runCopy := run
@@ -348,7 +348,7 @@ func (r *ExecutionRuntime) ReattachDurableRun(parent context.Context, run Durabl
 		r.mu.Lock()
 		done := r.done
 		r.mu.Unlock()
-		r.watchLeaseLost(done, leaseStore.LeaseLost(run.SessionID))
+		r.watchLeaseLost(run.ID, done, leaseStore.LeaseLost(run.SessionID))
 	}
 	if err := r.registerLocalExecution(run); err != nil {
 		_, _ = r.finishInMemory(run.ID, RunStateFailed, true)

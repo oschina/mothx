@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1392,6 +1393,10 @@ func (m *Manager) AppendAdditionalDirectories(directories []string) (string, err
 
 // AppendCompaction records a context compaction.
 func (m *Manager) AppendCompaction(summary, firstKeptEntryID string, tokensBefore int) (string, error) {
+	return m.AppendCompactionWithUser(summary, firstKeptEntryID, "", tokensBefore)
+}
+
+func (m *Manager) AppendCompactionWithUser(summary, firstKeptEntryID, pinnedUser string, tokensBefore int) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1421,6 +1426,7 @@ func (m *Manager) AppendCompaction(summary, firstKeptEntryID string, tokensBefor
 			},
 			Summary:              summary,
 			FirstKeptEntry:       firstKeptEntryID,
+			PinnedUserEntry:      pinnedUser,
 			TokensBefore:         tokensBefore,
 			SummaryVersion:       summaryVersion,
 			PreviousCompactionID: previousCompactionID,
@@ -1840,6 +1846,15 @@ func applySequencedCompactionEntry(state *sequencedReplayState, entry Compaction
 		return
 	}
 
+	if entry.PinnedUserEntry != "" {
+		user := slices.Index(state.entryIDs[:firstKept], entry.PinnedUserEntry)
+		if user < 0 {
+			return
+		}
+		firstKept--
+		state.messages[firstKept] = state.messages[user]
+		state.entryIDs[firstKept] = entry.PinnedUserEntry
+	}
 	nextMessages := make([]SequencedMessage, 0, 1+len(state.messages[firstKept:]))
 	nextMessages = append(nextMessages, SequencedMessage{
 		Seq:     seq,
@@ -1894,6 +1909,15 @@ func applyCompactionEntry(state *replayState, entry CompactionEntry) {
 		return
 	}
 
+	if entry.PinnedUserEntry != "" {
+		user := slices.Index(state.entryIDs[:firstKept], entry.PinnedUserEntry)
+		if user < 0 {
+			return
+		}
+		firstKept--
+		state.messages[firstKept] = state.messages[user]
+		state.entryIDs[firstKept] = entry.PinnedUserEntry
+	}
 	nextMessages := make([]provider.Message, 0, 1+len(state.messages[firstKept:]))
 	nextMessages = append(nextMessages, summary)
 	for _, msg := range state.messages[firstKept:] {
@@ -2453,6 +2477,7 @@ var sessionChildTables = []string{
 	"session_attachments",
 	"session_execution_intents",
 	"session_run_events",
+	"session_child_runs",
 	"session_runs",
 	"session_capability_events",
 	"session_capabilities",
@@ -2502,7 +2527,12 @@ func DeleteSession(path string, sessionDir string) error {
 	guard, err := AcquireMutation(sessionDir, sessionID)
 	if err != nil {
 		if errors.Is(err, ErrRuntimeSessionNotFound) {
-			// Deleting a stale handle remains idempotent.
+			// The session row is already gone. Retry the idempotent EventStore
+			// cleanup (a previous attempt may have failed after committing the DB
+			// deletion) and remove the stale handle.
+			if removeErr := RemoveEventStore(sessionDir, sessionID); removeErr != nil {
+				return removeErr
+			}
 			return removeSessionHandle(cleanPath)
 		}
 		return fmt.Errorf("acquire deletion lease for session %s: %w", sessionID, err)
@@ -2957,8 +2987,10 @@ func ListSessionMessagesLatest(sessionDir, sessionID string, limit int) ([]Seque
 	if sessionID == "" {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 1000 {
+		limit = 1000
 	}
 	db, ok, err := openExistingSessionDB(sessionDir)
 	if err != nil || !ok {
@@ -3004,8 +3036,10 @@ func ListSessionMessagesBefore(sessionDir, sessionID string, beforeSeq int64, li
 	if sessionID == "" {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 1000 {
+		limit = 1000
 	}
 	db, ok, err := openExistingSessionDB(sessionDir)
 	if err != nil || !ok {
@@ -3166,6 +3200,84 @@ func ListSessionRunEventsAfter(sessionDir, sessionID string, afterSeq int64, lim
 		events = append(events, item)
 	}
 	return events, nil
+}
+
+// ListSessionRunEventsBefore returns up to limit run events with seq < beforeSeq
+// (or the latest limit when beforeSeq <= 0), ordered ascending.
+func ListSessionRunEventsBefore(sessionDir, sessionID string, beforeSeq int64, limit int) ([]SequencedSessionRunEvent, error) {
+	if sessionID == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 100
+	} else if limit > 1000 {
+		limit = 1000
+	}
+	db, ok, err := openExistingSessionDB(sessionDir)
+	if err != nil || !ok {
+		return nil, err
+	}
+	records, err := dao.NewSessionDAO(db.Bun()).RunEventsBefore(context.Background(), sessionID, beforeSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]SequencedSessionRunEvent, 0, len(records))
+	for _, record := range records {
+		events = append(events, SequencedSessionRunEvent{Seq: record.Seq, Event: SessionRunEvent{ID: record.ID, SessionID: record.SessionID, RunID: record.RunID, EventType: record.EventType, Source: record.Source, Status: record.Status, Model: record.Model, Mode: record.Mode, Timestamp: parseSessionTimestamp(record.Timestamp), Data: json.RawMessage(record.Data)}})
+	}
+	return events, nil
+}
+
+// ListSessionCapabilityEventsBefore returns up to limit capability events with
+// seq < beforeSeq (or the latest limit when beforeSeq <= 0), ordered ascending.
+func ListSessionCapabilityEventsBefore(sessionDir, sessionID string, beforeSeq int64, limit int) ([]SequencedSessionCapabilityEvent, error) {
+	if sessionID == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 100
+	} else if limit > 1000 {
+		limit = 1000
+	}
+	db, ok, err := openExistingSessionDB(sessionDir)
+	if err != nil || !ok {
+		return nil, err
+	}
+	records, err := dao.NewSessionDAO(db.Bun()).CapabilityEventsBefore(context.Background(), sessionID, beforeSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]SequencedSessionCapabilityEvent, 0, len(records))
+	for _, record := range records {
+		events = append(events, SequencedSessionCapabilityEvent{Seq: record.Seq, Event: SessionCapabilityEvent{ID: record.ID, SessionID: record.SessionID, RunID: record.RunID, EventType: record.EventType, Source: record.Source, Actor: record.Actor, Capability: record.Capability, OldValue: record.OldValue, NewValue: record.NewValue, Timestamp: parseSessionTimestamp(record.Timestamp), Data: json.RawMessage(record.Data)}})
+	}
+	return events, nil
+}
+
+// LatestSessionRunEventSeqForSession returns the highest run-event sequence for
+// one session, optionally restricted to approval/question decision events.
+func LatestSessionRunEventSeqForSession(sessionDir, sessionID string, decisionOnly bool) (int64, error) {
+	if sessionID == "" {
+		return 0, nil
+	}
+	db, ok, err := openExistingSessionDB(sessionDir)
+	if err != nil || !ok {
+		return 0, err
+	}
+	return dao.NewSessionDAO(db.Bun()).MaxRunEventSeqForSession(context.Background(), sessionID, decisionOnly)
+}
+
+// LatestSessionCapabilityEventSeqForSession returns the highest capability
+// event sequence for one session.
+func LatestSessionCapabilityEventSeqForSession(sessionDir, sessionID string) (int64, error) {
+	if sessionID == "" {
+		return 0, nil
+	}
+	db, ok, err := openExistingSessionDB(sessionDir)
+	if err != nil || !ok {
+		return 0, err
+	}
+	return dao.NewSessionDAO(db.Bun()).MaxCapabilityEventSeqForSession(context.Background(), sessionID)
 }
 
 // ListSessionCapabilityEventsWithSeq returns capability events with their seq cursor.
@@ -3570,21 +3682,25 @@ func (m *Manager) RecordUsageFromProviderUsage(provider, protocol, model string,
 // folding the common case (one iteration's tool results) into one commit.
 const maxEntriesPerTransaction = 64
 
-// resolveEntryWriteTarget verifies the session handle/database is writable to
-// honor file permission settings and resolves the session ID for entry
-// writes. It is the shared prologue of the single-entry and batched write
-// paths.
+// resolveEntryWriteTarget resolves the session ID for entry writes and creates
+// the database directory if needed. It must not open/close the database file
+// outside SQLite: on POSIX record-lock platforms (non-OFD) closing any
+// descriptor for the file strips every lock this process holds on it.
 func (m *Manager) resolveEntryWriteTarget() (dbPath, sessionID string, err error) {
 	dbPath = resolveDBPath(m.file)
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
 		return "", "", fmt.Errorf("create db dir: %w", err)
 	}
-	if _, statErr := os.Stat(dbPath); statErr == nil {
-		f, openErr := os.OpenFile(dbPath, os.O_WRONLY, 0600)
-		if openErr != nil {
-			return "", "", fmt.Errorf("open session file: %w", openErr)
+	if info, statErr := os.Stat(dbPath); statErr == nil {
+		if info.IsDir() {
+			return "", "", fmt.Errorf("open session file: %s is a directory", dbPath)
 		}
-		f.Close()
+		// Honor an explicitly read-only database file without opening/closing it:
+		// any extra close(2) of the database file strips this process's POSIX
+		// record locks on non-OFD platforms.
+		if info.Mode().Perm()&0o222 == 0 {
+			return "", "", fmt.Errorf("open session file: %w", os.ErrPermission)
+		}
 	}
 	if m.header != nil {
 		sessionID = m.header.ID

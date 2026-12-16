@@ -60,6 +60,7 @@ type RunOptions struct {
 	Shutdown <-chan struct{}
 }
 type channelRuntime struct {
+	settingsMu    sync.Mutex
 	mu            sync.RWMutex
 	cronMu        sync.Mutex
 	platformMu    sync.Mutex
@@ -969,6 +970,13 @@ func (rt *channelRuntime) publishChannelStatus() {
 
 func (rt *channelRuntime) stop() {
 	rt.stopCronScheduler()
+	rt.knowledgeMu.Lock()
+	knowledgeService := rt.knowledgeService
+	rt.knowledgeService = nil
+	rt.knowledgeMu.Unlock()
+	if knowledgeService != nil {
+		_ = knowledgeService.Close()
+	}
 	if rt.deliveryCancel != nil {
 		rt.deliveryCancel()
 		if rt.deliveryDone != nil {
@@ -1108,6 +1116,9 @@ func (rt *channelRuntime) handleStats(sessionDir string) http.HandlerFunc {
 		case "recent":
 			page := parsePositiveInt(r.URL.Query().Get("page"), 1)
 			pageSize := parsePositiveInt(r.URL.Query().Get("pageSize"), 20)
+			if pageSize > stats.MaxRecentPageSize {
+				pageSize = stats.MaxRecentPageSize
+			}
 			data, err := db.RecentFiltered(q, page, pageSize)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -1152,9 +1163,9 @@ func (rt *channelRuntime) handleServeConfig(path string, servers ...*openaiapi.S
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, http.StatusOK, rt.configSnapshot())
+			writeJSON(w, http.StatusOK, MaskServeConfigForAPI(rt.configSnapshot()))
 		case http.MethodPut:
-			body, err := io.ReadAll(r.Body)
+			body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
@@ -1188,7 +1199,7 @@ func (rt *channelRuntime) handleServeConfig(path string, servers ...*openaiapi.S
 					Data: map[string]any{"scope": "serve"},
 				})
 			}
-			writeJSON(w, http.StatusOK, next)
+			writeJSON(w, http.StatusOK, MaskServeConfigForAPI(next))
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -1368,7 +1379,7 @@ func (rt *channelRuntime) handleProjects(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -1390,7 +1401,7 @@ func (rt *channelRuntime) handleProjectByID(w http.ResponseWriter, r *http.Reque
 		var body struct {
 			Name string `json:"name"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 			return
 		}
@@ -1432,7 +1443,7 @@ func (rt *channelRuntime) handleSessionManagementUpdate(sessions activeSessionMa
 		var body struct {
 			Title string `json:"title"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 			return
 		}
@@ -1452,7 +1463,7 @@ func (rt *channelRuntime) handleSessionManagementUpdate(sessions activeSessionMa
 		ProjectID *string `json:"projectId"`
 		Pinned    *bool   `json:"pinned"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
@@ -2788,41 +2799,130 @@ func (rt *channelRuntime) handleSettings(srv *openaiapi.Server) http.HandlerFunc
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			settings, err := config.LoadSettings()
+			settings, err := config.LoadGlobalSettingsOrDefault()
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			writeJSON(w, http.StatusOK, settings)
+			writeJSON(w, http.StatusOK, config.MaskedSettingsForAPI(settings))
 		case http.MethodPut:
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+			if err != nil {
+				status := http.StatusBadRequest
+				var maxErr *http.MaxBytesError
+				if errors.As(err, &maxErr) {
+					status = http.StatusRequestEntityTooLarge
+				}
+				writeJSON(w, status, map[string]string{"error": err.Error()})
+				return
+			}
+			var incomingRaw map[string]json.RawMessage
+			if err := json.Unmarshal(body, &incomingRaw); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+				return
+			}
 			var settings config.Settings
-			if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+			if err := json.Unmarshal(body, &settings); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			if err := config.SaveGlobalSettings(&settings); err != nil {
+			rt.settingsMu.Lock()
+			defer rt.settingsMu.Unlock()
+			if _, err := config.LoadSettings(); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			previousBytes, err := os.ReadFile(config.GlobalSettingsPath())
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			global, err := config.LoadGlobalSettingsOrDefault()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			config.MergeMaskedSettingsSecrets(global, &settings)
+			restoredJSON, err := json.Marshal(&settings)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			var restoredRaw map[string]json.RawMessage
+			if err := json.Unmarshal(restoredJSON, &restoredRaw); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			// Sparse patch: only overwrite keys present in the request, keeping
+			// unknown top-level fields and untouched settings intact. Secret
+			// fields are restored from the merged projection above.
+			updates := make(map[string]any, len(incomingRaw))
+			for key := range incomingRaw {
+				if key == "" {
+					continue
+				}
+				if rawValue, ok := restoredRaw[key]; ok {
+					updates[key] = json.RawMessage(rawValue)
+				} else if config.IsKnownSettingsKey(key) {
+					updates[key] = nil
+				} else {
+					updates[key] = incomingRaw[key]
+				}
+			}
+			restore, err := config.PatchGlobalSettingsIfUnchanged(previousBytes, updates)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			rollback := func() {
+				if err := restore(); err != nil {
+					log.Printf("serve: rollback settings: %v", err)
+				}
+				current, err := config.LoadSettings()
+				if err != nil {
+					log.Printf("serve: reload settings: %v", err)
+					return
+				}
+				rt.refreshKnowledgeServiceSettings(current)
+				if srv != nil {
+					_ = srv.ApplySettings(current)
+				}
+				if rt.dispatcher != nil {
+					_ = rt.dispatcher.ApplySettings(current)
+				}
+			}
+			effective, err := config.LoadSettings()
+			if err != nil {
+				rollback()
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
 			// Keep the cached knowledge-base service's settings snapshot current so a
 			// later scan uses the new Indexer provider/model without losing its
 			// in-flight background job registry.
-			rt.refreshKnowledgeServiceSettings(&settings)
+			rt.refreshKnowledgeServiceSettings(effective)
 			if srv != nil {
-				if err := srv.ApplySettings(&settings); err != nil {
+				if err := srv.ApplySettings(effective); err != nil {
 					log.Printf("serve: apply settings: %v", err)
+					rollback()
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 					return
 				}
 			}
 			if rt.dispatcher != nil {
-				if err := rt.dispatcher.ApplySettings(&settings); err != nil {
+				if err := rt.dispatcher.ApplySettings(effective); err != nil {
 					log.Printf("serve: apply channel settings: %v", err)
+					rollback()
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 					return
 				}
 			}
-			writeJSON(w, http.StatusOK, settings)
+			saved, err := config.LoadGlobalSettingsOrDefault()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, config.MaskedSettingsForAPI(saved))
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -2861,7 +2961,7 @@ func (rt *channelRuntime) handleMemory(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Content string `json:"content"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 			return
 		}
@@ -2952,7 +3052,7 @@ func (rt *channelRuntime) handleSelectDirectory(w http.ResponseWriter, r *http.R
 	var body struct {
 		DefaultPath string `json:"defaultPath"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 		return
 	}

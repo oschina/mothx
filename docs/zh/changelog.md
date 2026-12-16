@@ -12,6 +12,16 @@
 
 - **DeepSeek 的 Anthropic 端点改用官方模型目录。** 内置 `deepseek-anthropic` 预设现在提供 `deepseek-flash`（文本+图片输入）与 `deepseek-v4-pro`（仅文本），不再列出未见于官方文档的 `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp`。仍在使用旧 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。
 
+- **上下文压缩现在按完整请求预算触发并采用新默认值。** 冻结的系统提示词、工具定义、会话信息与待重放消息合计达到 `compaction.threshold`（默认占模型上下文窗口的 `0.65`；输出预留和工具结果保护可能提前触发）时自动压缩，不再等到约 80%。规划使用 `compaction.targetRatio`（默认 `0.35`）与 `compaction.keepRecentTokens`（默认 `0` 按窗口的 20% 推导预算，限制在 4096–65536 tokens 内，再按固定开销调整），保留当前用户消息与最近的完整工具调用组，没有安全切点时跳过摘要；手动强制压缩仍可生成仅含摘要的检查点。文本使用内置 DeepSeek V3 分词器估算，`compaction.template` 默认 `auto`，根据近期请求和工具结果选择摘要侧重点（也可指定 `default`、`code`、`conversation`、`review`、`debug`、`architecture`、`task`、`team`、`research`）。
+
+- **项目级 `.mothx/mcp.json` 的 MCP 服务器需要显式信任，stdio 服务器不再继承宿主凭据。** 项目配置声明的服务器在配置获批前会被跳过；信任账本记录配置内容摘要（通过管理界面保存会自动批准新内容），因此编辑文件会使批准失效。MCP stdio 服务器现在只继承非敏感基础环境白名单（PATH、HOME、区域设置、临时目录和系统/Shell 变量等）以及该服务器显式配置的 `env`，不再继承整个 `os.Environ()`。
+
+- **Serve 端点不再返回明文凭据，并增加本机请求防护。** `GET /api/settings` 与 `GET /api/serve/config` 返回脱敏后的密钥引用/值；将脱敏值原样写回会保留已存密钥，认证 Token 则绑定当前服务进程，服务重启或 Token 被删除后必须重新加载配置再保存。`PUT /api/settings` 只对请求中出现的顶层键做稀疏 patch，保留未知字段，应用失败时回滚，请求体上限 4 MiB。OpenAI 兼容 Serve API 校验 loopback Host、在状态变更和 WebSocket 请求上拒绝外部 Origin/Referer、要求状态变更请求体使用 JSON Content-Type，并把 CORS 预检放在认证外层。ACP `mothx/manage/mcp/set` 立即返回并异步重载 MCP 服务器（每会话超时 15 秒），响应中不再包含 `reloadedSessions`。
+
+- **高危 bash 硬拦截覆盖所有无人值守或强制来源。** 对危险命令的硬拦截不再仅限渠道强制模式：渠道、Cron、CLI 与未知来源的运行都会生效，子代理子树、辅助角色和子运行继承该拦截；交互式审批保持独立。
+
+- **macOS Seatbelt 分离只读与读写路径，容器镜像改为非 root 运行。** 沙箱配置不再授予 `~/.mothx` 写权限，并对 `AllowedRead`/`ReadOnlyPaths` 应用只读规则；Docker 所有 runtime 阶段都以非 root 用户 `mothx` 运行并拥有 `/workspace`。
+
 ### ✨ 新功能
 
 - **TUI `/model` 与 `/defaultModel` 走同一个选择流程并继续进入 `/think`。** 两个命令使用同一个 provider → model 选择器（factory 解析的统一模型目录），`/model` 因此也能切换 provider：确认后 `/model` 只作用于当前进程，`/defaultModel [project|global]` 则落盘到对应 scope 的 `settings.json`；`/model <id>` 保留直接切换。只要所选模型支持 reasoning，每次模型变更后都会进入思考等级对话框：`/model` 的等级只保留在本进程，`/defaultModel` 将其保存为对应 scope 的 `defaultThinkingLevel`；在思考步骤按 Esc 跳过等级、模型变更照常生效；不支持 reasoning 的模型在模型步骤后直接结束。旧的单级 `/model` 对话框已移除。
@@ -33,6 +43,8 @@
 - **火山引擎新增模型：`minimax-m4`**
   - `volcengine`、`volcengine-agentplan` 与 `volcengine-codingplan` 预设新增 `minimax-m4`：MiniMax 推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入。标准版声明实测 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
 
+- **超出上下文窗口的历史可使用主动阅读式压缩。** 每次摘要请求都在独立的临时 Agent 中运行，不继承主 Agent 的系统提示词、会话元数据或工具；待压缩内容能放入窗口时最多执行 10 轮，唯一可用的工具是 `submit_checkpoint({"summary":"..."})`。如果预计超出窗口或供应商因请求过大而拒绝，临时 Agent 会收到概览，并可用只读的 `context_read` 和 `context_search` 访问内存中的待压缩历史，在翻页之间保留有长度限制的工作笔记，轮数上限根据阅读量在 10 至 100 轮之间调整（末轮只能提交）。传输重试不消耗轮数；预算耗尽或内容仍然放不下时，MothX 沿安全消息边界分段并逐段传递摘要。只有成功提交的检查点才能替换历史，取消或失败绝不提交局部摘要。
+
 ### 🔧 改进
 
 - **TUI Ctrl+O 详情弹窗不再因每个事件重排整份转录。** 弹窗现在按块（一条转录消息、一个工具结果、一段子代理活动日志）缓存折行结果，只重排源文本发生变化的块，因此流式 delta 或新的工具结果不再把大详情视图的每一行都重新折行。弹窗关闭期间与关闭时仍会丢弃整份组装缓存；标签页目标与「消息→工具结果」索引改为按内容版本缓存，不再每帧重建；footer 不再仅为测量高度而重复渲染；共享 ANSI 折行器的纯文本路径跳过了它并不需要的 ANSI 解析。40 个工具结果 / 约 8000 行的详情视图下，处理一次流式 delta 从约 23 ms 降到约 0.4 ms，分配从约 14 MB 降到约 0.3 MB。行为与渲染输出不变。
@@ -48,6 +60,18 @@
 
 - **`vibe-browser` 升级至 v0.1.8**
   - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。同时新增 selector/text/URL 等待的可配置超时、按被导航 frame 生命周期事件判定的 `waitUntil` 导航等待（不再被其他页面 load 事件提前唤醒）、直接连接 DevTools page WebSocket 端点，以及新版 Chromium 所需的 `PUT /json/new` 建标签方式。Browser 工具转发 `locators` 快照选项，并为 `wait_for_selector`、`wait_for_text`、`wait_for_url` 转发可选 `timeout`（毫秒，默认 30 秒）；所有 selector 字段接受 v0.1.7 的目标形式，内置 `vibe-browser` Skill 与工具文档同步记录两项能力。
+
+- **配置持久化改为原子写入并支持跨进程互斥。** Settings、`env.json`、允许列表、Serve 与 A2A 配置统一使用 0600 原子替换写入器，结合进程内互斥与操作系统文件锁（Unix flock / Windows LockFileEx）；默认配置创建使用 `O_EXCL`，损坏的 `allow.json` 不再被静默覆盖。稀疏设置 patch 保留未知字段，应用失败时恢复原文件。
+
+- **MCP 客户端与服务端生命周期可控且可取消。** Unix stdio 服务器运行在独立进程组中，Cancel/Close 会终止整个进程组；客户端为被放弃的请求发送 `notifications/cancelled`；stdio 服务端异步处理 `tools/call` 并支持取消。工具/资源/Prompt 分页限制累计条目（5000）、累计字节（32 MiB），并拒绝重复 cursor。
+
+- **供应商重试遵循 `Retry-After` 并加入抖动，SSE 解析更稳健。** OpenAI、Anthropic 与 Google 重试会等待 `Retry-After` 响应头（秒数或 HTTP 日期，上限 1 分钟），并为较大退避加入 ±20% 抖动。共享 SSE 读取器支持无空格的 `data:`、聚合多行 data 帧、兼容每行一个完整事件的网关、限制单行 16 MiB，非法 JSON 会返回错误而不是被静默丢弃。
+
+- **Serve 流式、回放与轨迹请求不再无界加载或阻塞。** WebSocket 回放按 500 条分页读取全部三类事件流，不再在 200 条处截断，broker 的原子 subscribe+resync+seq 接口消除了回放边界竞态。会话轨迹读取改为每类事件流按窗口查询（配合 SQL high-water 查询），不再加载完整历史；请求体设置上限（run 提交 16 MiB、settings 4 MiB、chat 10 MiB、多数 JSON 端点 1 MiB）；SSE/非流式运行监听客户端断开，broker 关闭后停止空转，SSE 写错误会被传播。
+
+- **MothX Native 的 ACP 生命周期修复。** ACP 客户端新增同步的 `Shutdown(timeout)`，等待进程退出并在超时后强杀，Linux 子进程请求父进程死亡信号；`$/cancel_request` 会取消匹配的待决决策卡片，协议版本不兼容时若存在待决回滚则立即触发，新建会话期间禁止切换会话，避免草稿与附件丢失。
+
+- **其他加固与清理。** HTTP stats 的 `pageSize` 在数据库、HTTP 与独立服务器统一限制为 200；安装脚本校验目标目录（Windows 卸载仅通过 PowerShell 删除真正的 MothX 安装，`install.sh` 限制 `MOTHX_NODE_HOME` 位于 `$HOME/.mothx` 下并校验 Node.js 压缩包 SHA-256）；Windows 临时脚本名使用 GUID；npm 脚本通过 argv/env 传值并校验 semver；渠道日志只记录消息长度不记录正文；ACP 标题按 rune 截断；移除 `[diag-submit]` 日志；全仓通过 `gofmt`。
 
 ### 🐛 缺陷修复
 
@@ -73,6 +97,14 @@
 - **TUI 发送长行时不再重复显示输入内容。** 交给 Bubble Tea 非受管打印路径的转录行会先按比终端窄一格的宽度硬换行。打印路径是唯一不会把行裁到终端宽度的路径（受管帧每行都会过 `ansi.Truncate`），而 Bubble Tea 只会为窄于终端宽度的打印行擦除行尾：因此刚好占满或超出末列的行由终端自动换行后，会在最后一个物理行尾部留下上一帧的残留内容（正是输入框自己的换行内容），或在两行之间多出一个空行；思考/助手块因为首行是「前缀 + 整行换行宽度」必然正好等于终端宽度而最容易命中。留出一格余量后每条打印行都在终端内，渲染器总会擦除行尾，也不再依赖终端的末列行为，并吸收终端把东亚歧义宽度标点（… — “ ” · →）渲染得比宽度计算宽一格的常见情况。
 - **TUI 回车不再被“拆分粘贴”误吞。** 回车只有在仍与前一个输入事件属于同一批机器速度的突发（真实拆分粘贴）时才会被延后并合并为粘贴；用户按下回车后继续输入时，回车会立即提交，后面的按键作为下一条输入重新开始，而不再作为粘贴换行追加到尚未提交的输入框里（表现为输入框多出一行输入内容、且该行少了第一个字）。更新循环卡顿导致按键堆积时（时间戳失真）同样按提交处理。
 - **TUI 会话现在可为所有供应商生成并显示标题。** 成功 Run 越过 submission completion barrier 后，会使用实际执行该 Run 的供应商与模型发起一次由 Runtime 统一拥有的 best-effort 标题请求；DeepSeek 的带内标题仍然优先，没有该扩展的供应商改用由 Runtime 构建的 transient 标题 subagent：它不绑定 session manager，不持久化消息、思考内容或工具结果，只注册 `read`、`ls` 和仅内存的 `set_title` 工具，只接受通过 `set_title` tool call 提交的标题，并继承主 Agent 的 thinking level 与实际 max tokens。原生标题缺失、只有 assistant 文本而未调用 `set_title`，或 subagent 失败时，会保持会话无标题并等待后续重试，不再把第一条用户消息冒充 AI 生成标题持久化。已有标题永不覆盖，每个会话只串行一个请求，取消时不会留下迟到的持久化写入。footer 只有在完整的 `mode | model | path | title` 首行超过终端宽度时才截断；先截断（必要时省略）title，仍不够时才截断 path，第二行状态列不再压缩首行可用宽度。TUI 标题链路不输出任何进程日志，best-effort 标题任务不会破坏受管终端 UI。
+
+- **文件访问、探测与令牌处理的安全加固。** skills、contextfiles、expert bundle 与 grep 均在根目录内解析符号链接（`util.ReadFileWithin` 结合 `EvalSymlinks`/`Lstat`），grep 跳过符号链接而不是读取宿主文件。Provider 探测端点校验 scheme/host，阻断 loopback、私网、link-local 与云元数据地址并校验重定向；ACP provider discovery 错误信息对 API Key 脱敏。SkillHub 仅向配置的 HTTPS（或 loopback）来源发送 Bearer Token，跨源重定向时不携带凭据；图像生成仅从同源下载、校验重定向、限制响应体长度，并将 `n` 限制在 1–4。安装/卸载脚本不再把不可信值传给 shell 删除逻辑或可预测的临时路径。
+
+- **运行时正确性与生命周期修复。** 租约丢失 watcher 捕获被监视的 run/generation 并在 transition 锁内复核，旧代信号不再误杀新 Run；决策清理尊重 `resolving`、提交前复核 pending 并拒绝重复 resolver。流失败现在持续退避重试直到取消、丢失租约或不可恢复错误，不再固定重试两次后终止。Follow-up 继续前先持久化中间 assistant 条目；被阻止的工具调用将执行记录标记为 interrupted；ArtifactCollector 在 Register/Close 全程持锁并清理状态写入失败的文件；Shutdown 仅释放自己清空的 SubmissionCoordinator；ownership cache 以 1024 上限淘汰条目；Cron `Stop` 有界等待、`RunNow` 不再与 WaitGroup 竞态、持久化完成失败会反映到作业状态、DOM+DOW 调度遵守月份约束。
+
+- **会话与知识库持久化修复。** 入口写入路径改为检查权限而不打开/关闭数据库文件（避免剥离 POSIX 锁）；删除会话会删除 `session_child_runs`，并在会话已不存在时重试清理 EventStore；版本高于当前构建的 schema 会被拒绝而不触发重建，migration 22 幂等，`requiredSchema` 检查 `rows.Err`，兼容重建只在 schema 形状错误时触发。EventStore manifest 写入失败会留下可恢复布局，而不是在部分状态后让 Append 失败；知识库删除显式级联清理全部 `knowledge_*` 子表与快照/FTS，legacy 迁移增加跨进程锁，后台索引任务在关闭时取消并等待。`RunInTx` 在 Commit 失败时回滚，DAO 动态标识符使用白名单，LIKE 前缀转义元字符。
+
+- **Serve、ACP 与客户端修复。** files/git API 的草稿 `path` 目标按 `allowedWorkDirs` 校验；ACP `manage/mcp/set` 避免在读循环中同步重载造成阻塞；ACP 只读探测与 Cron 任务保持有界并发；macOS Seatbelt 只读路径保持只读；SSE/WebSocket 请求清除继承的 HTTP 超时，CORS 预检不再返回 401；轨迹与 provider tool 端点执行请求上限；Native 的关闭、取消与新建会话流程不再遗留孤儿 ACP 进程或丢失输入。
 
 ## v1.3.109
 

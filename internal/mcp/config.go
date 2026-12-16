@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,13 +14,25 @@ import (
 // Missing config files are ignored. Obvious template placeholders are skipped so
 // creating a starter config does not break normal startup.
 func LoadConfiguredServers(cwd string) ([]ServerConfig, error) {
+	projectPath := filepath.Join(cwd, config.ProjectMCPPath())
 	paths := []string{
 		config.GlobalMCPPath(),
-		filepath.Join(cwd, config.ProjectMCPPath()),
+		projectPath,
 	}
 	var servers []ServerConfig
-	for _, path := range paths {
-		cfg, err := config.LoadMCPConfig(path)
+	for index, path := range paths {
+		load := config.LoadMCPConfig
+		if index == 1 {
+			if path == paths[0] {
+				continue
+			}
+			load = config.LoadTrustedProjectMCPConfig
+		}
+		cfg, err := load(path)
+		if err == nil && cfg == nil {
+			log.Printf("[mcp] ignoring untrusted project MCP config %s; review it and save it from the MCP manager to trust it", projectPath)
+			continue
+		}
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue

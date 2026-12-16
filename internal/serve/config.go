@@ -159,14 +159,11 @@ func normalize(cfg *Config) {
 
 func SaveConfig(path string, cfg *Config) error {
 	normalize(cfg)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal serve config: %w", err)
 	}
-	return os.WriteFile(path, data, 0600)
+	return config.WritePrivateFileAtomic(path, data)
 }
 
 func InitConfig(force bool) (string, error) {

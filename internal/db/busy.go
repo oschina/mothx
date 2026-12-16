@@ -246,8 +246,12 @@ func RunInTx(ctx context.Context, connection *bun.DB, opts *sql.TxOptions, fn fu
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}
+	if err := tx.Commit(); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
 	done = true
-	return tx.Commit()
+	return nil
 }
 
 // retryBusy runs begin until it succeeds, fails with a non-transient error, or

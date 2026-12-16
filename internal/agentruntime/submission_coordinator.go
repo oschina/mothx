@@ -346,7 +346,8 @@ func releaseSubmissionCoordinator(c *SubmissionCoordinator) {
 	}
 	last := c.refs == 0
 	c.mu.Unlock()
-	if last {
+	if last && sharedSubmissionCoordinators.entries[key] == c {
+		// Never delete a successor coordinator installed for the same key.
 		delete(sharedSubmissionCoordinators.entries, key)
 	}
 	sharedSubmissionCoordinators.Unlock()

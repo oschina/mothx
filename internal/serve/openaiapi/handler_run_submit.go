@@ -258,7 +258,6 @@ func (s *Server) executionAdmissionError(sessionID string, admissionErr error) (
 // HandleSubmitRun creates a background run for a session and returns immediately.
 // POST /api/sessions/{sessionID}/runs
 func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
-	log.Printf("[diag-submit] ENTER sessionID=%q key=%q remote=%q body=%d\n", extractSessionIDFromPath(r.URL.Path, "/runs"), r.Header.Get("Idempotency-Key"), r.RemoteAddr, r.ContentLength)
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -282,7 +281,7 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req submitRunRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&req); err != nil {
 		writeSubmitError(w, http.StatusBadRequest, err, "invalid_json", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidJSON", "The request body is not valid JSON.", agentruntime.RetryNone, false)
 		return
 	}

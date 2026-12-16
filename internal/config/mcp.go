@@ -50,6 +50,10 @@ func LoadMCPConfig(path string) (*MCPConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseMCPConfig(data)
+}
+
+func parseMCPConfig(data []byte) (*MCPConfig, error) {
 	var cfg MCPConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse MCP config: %w", err)
@@ -94,6 +98,14 @@ func SaveMCPConfig(path string, cfg *MCPConfig) error {
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		return fmt.Errorf("replace MCP config: %w", err)
+	}
+	// Saving a project-local mcp.json through a user-facing management path is
+	// the approval action for executing its servers. The trust ledger is
+	// user-global so an untrusted repository cannot approve itself.
+	if isProjectMCPConfigPath(path) {
+		if err := trustProjectMCPConfigData(path, data); err != nil {
+			return fmt.Errorf("trust project MCP config: %w", err)
+		}
 	}
 	return nil
 }

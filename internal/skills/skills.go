@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/util"
 )
 
 // SkillReference represents a reference file within a skill.
@@ -24,6 +25,7 @@ type SkillReference struct {
 	Loaded   bool   // whether this reference has been loaded
 	Content  string // loaded content
 	fsys     fs.FS
+	rootDir  string // owning skill directory for OS-backed containment checks
 }
 
 // Skill represents a loaded skill.
@@ -215,11 +217,11 @@ func (m *Manager) loadFromDir(dir string, source string) error {
 		skillDir := filepath.Join(dir, entry.Name())
 		skillFile := filepath.Join(skillDir, "SKILL.md")
 
-		data, err := os.ReadFile(skillFile)
+		data, resolved, err := util.ReadFileWithin(skillDir, skillFile)
 		if err != nil {
 			// Try lowercase
 			skillFile = filepath.Join(skillDir, "skill.md")
-			data, err = os.ReadFile(skillFile)
+			data, resolved, err = util.ReadFileWithin(skillDir, skillFile)
 			if err != nil {
 				continue // no SKILL.md, skip
 			}
@@ -227,7 +229,7 @@ func (m *Manager) loadFromDir(dir string, source string) error {
 
 		skill := &Skill{
 			Name:    entry.Name(),
-			Path:    skillFile,
+			Path:    resolved,
 			Dir:     skillDir,
 			Content: string(data),
 			Source:  source,
@@ -454,7 +456,12 @@ func (m *Manager) LoadReference(skillName, refPath string) (string, bool) {
 		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 			return "", false
 		}
-		data, err = os.ReadFile(fullPath)
+		var resolved string
+		data, resolved, err = util.ReadFileWithin(skill.Dir, fullPath)
+		if err != nil {
+			return "", false
+		}
+		fullPath = resolved
 	}
 	if err != nil {
 		return "", false
@@ -470,6 +477,7 @@ func (m *Manager) LoadReference(skillName, refPath string) (string, bool) {
 		Loaded:   true,
 		Content:  content,
 		fsys:     skill.fsys,
+		rootDir:  skill.Dir,
 	})
 	return content, true
 }
@@ -494,8 +502,10 @@ func loadReferenceContent(ref *SkillReference) string {
 	)
 	if ref.fsys != nil {
 		data, err = fs.ReadFile(ref.fsys, ref.FullPath)
+	} else if ref.rootDir != "" {
+		data, _, err = util.ReadFileWithin(ref.rootDir, ref.FullPath)
 	} else {
-		data, err = os.ReadFile(ref.FullPath)
+		return ""
 	}
 	if err != nil {
 		return ""
@@ -541,6 +551,7 @@ func parseReferences(content, skillDir string, fsys fs.FS) []*SkillReference {
 							Label:    label,
 							AutoLoad: autoLoad,
 							fsys:     fsys,
+							rootDir:  skillDir,
 						})
 					}
 				}
@@ -574,6 +585,7 @@ func parseReferences(content, skillDir string, fsys fs.FS) []*SkillReference {
 						Label:    label,
 						AutoLoad: false,
 						fsys:     fsys,
+						rootDir:  skillDir,
 					})
 				}
 			}
@@ -601,6 +613,10 @@ func skillReferencePath(skillDir, referencePath string, fsys fs.FS) (string, boo
 	fullPath := filepath.Clean(filepath.Join(skillDir, referencePath))
 	rel, relErr := filepath.Rel(filepath.Clean(skillDir), fullPath)
 	if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	within, err := util.IsWithinPath(skillDir, fullPath)
+	if err != nil || !within {
 		return "", false
 	}
 	return fullPath, true

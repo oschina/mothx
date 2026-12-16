@@ -130,6 +130,10 @@ func (c *EnvConfig) Set(key, value string) error {
 func (c *EnvConfig) Unset(key string) error { delete(c.Vars, strings.TrimSpace(key)); return c.Save() }
 func (c *EnvConfig) Clear() error           { c.Vars = map[string]string{}; return c.Save() }
 func (c *EnvConfig) Save() error {
+	return withConfigFileLock(GlobalEnvPath(), func() error { return c.saveLocked() })
+}
+
+func (c *EnvConfig) saveLocked() error {
 	if err := os.MkdirAll(ConfigDir(), 0700); err != nil {
 		return err
 	}
@@ -147,9 +151,5 @@ func (c *EnvConfig) Save() error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := GlobalEnvPath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, GlobalEnvPath())
+	return WritePrivateFileAtomic(GlobalEnvPath(), data)
 }

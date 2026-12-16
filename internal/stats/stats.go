@@ -176,11 +176,17 @@ func (s *DB) Recent(page, pageSize int) (*RecentPage, error) {
 	return s.RecentFiltered(Query{}, page, pageSize)
 }
 
+// MaxRecentPageSize bounds one request_stats page returned to clients.
+const MaxRecentPageSize = 200
+
 // RecentFiltered returns a paginated list of stats entries matching the query,
 // ordered by most recent first.
 func (s *DB) RecentFiltered(q Query, page, pageSize int) (*RecentPage, error) {
 	if pageSize <= 0 {
 		pageSize = 20
+	}
+	if pageSize > MaxRecentPageSize {
+		pageSize = MaxRecentPageSize
 	}
 	if page <= 0 {
 		page = 1

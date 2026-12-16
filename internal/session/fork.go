@@ -668,6 +668,7 @@ func remapForkData(sourceType, raw string, entryIDs, turnIDs map[string]string) 
 			return "", err
 		}
 		entry.FirstKeptEntry = remapEntryID(entry.FirstKeptEntry)
+		entry.PinnedUserEntry = remapEntryID(entry.PinnedUserEntry)
 		entry.PreviousCompactionID = remapEntryID(entry.PreviousCompactionID)
 		entry.LastSummarizedEntry = remapEntryID(entry.LastSummarizedEntry)
 		encoded, err := json.Marshal(entry)

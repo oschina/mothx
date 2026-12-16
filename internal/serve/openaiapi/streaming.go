@@ -17,10 +17,35 @@ type SSEWriter struct {
 	id      string
 	created int64
 	sessID  string
+	err     error
+}
+
+// Err reports the first write failure (for example a disconnected client).
+func (s *SSEWriter) Err() error {
+	if s == nil {
+		return nil
+	}
+	return s.err
+}
+
+func (s *SSEWriter) writeSSE(format string, args ...any) {
+	if s == nil || s.err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(s.w, format, args...); err != nil {
+		s.err = err
+		return
+	}
+	if s.flusher != nil {
+		s.flusher.Flush()
+	}
 }
 
 // NewSSEWriter creates an SSE writer and sets the appropriate headers.
 func NewSSEWriter(w http.ResponseWriter, model, sessionID string) *SSEWriter {
+	// SSE responses can legitimately run far beyond the server-wide
+	// WriteTimeout (long agent runs). Clear the write deadline for this stream.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -89,10 +114,7 @@ func (s *SSEWriter) WriteToolResult(tc *toolCallInfo, detail string) {
 // WriteToolStatusEvent sends a tool status as an SSE event (sse_event mode).
 func (s *SSEWriter) WriteToolStatusEvent(evt ToolStatusEvent) {
 	data, _ := json.Marshal(evt)
-	fmt.Fprintf(s.w, "event: tool_status\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: tool_status\ndata: %s\n\n", data)
 }
 
 // WriteTranscriptEvent sends a WebUI transcript event that can be rendered with
@@ -102,10 +124,7 @@ func (s *SSEWriter) WriteTranscriptEvent(evt TranscriptStreamEvent) {
 		evt.XSessionID = s.sessID
 	}
 	data, _ := json.Marshal(evt)
-	fmt.Fprintf(s.w, "event: transcript\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: transcript\ndata: %s\n\n", data)
 }
 
 // WriteAttachments sends provider-neutral artifacts as a dedicated SSE event.
@@ -114,10 +133,7 @@ func (s *SSEWriter) WriteAttachments(items []provider.Attachment) {
 		return
 	}
 	data, _ := json.Marshal(items)
-	fmt.Fprintf(s.w, "event: attachments\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: attachments\ndata: %s\n\n", data)
 }
 
 // WriteHostedItem sends a native hosted-tool lifecycle event without exposing
@@ -127,10 +143,7 @@ func (s *SSEWriter) WriteHostedItem(item *HostedItemEvent) {
 		return
 	}
 	data, _ := json.Marshal(item)
-	fmt.Fprintf(s.w, "event: hosted_item\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: hosted_item\ndata: %s\n\n", data)
 }
 
 // WriteApprovalRequest sends a pending tool approval to the client that initiated
@@ -138,19 +151,13 @@ func (s *SSEWriter) WriteHostedItem(item *HostedItemEvent) {
 // clients and reconnecting WebUI instances receive the same request.
 func (s *SSEWriter) WriteApprovalRequest(request SessionApprovalRequest) {
 	data, _ := json.Marshal(request)
-	fmt.Fprintf(s.w, "event: approval_request\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: approval_request\ndata: %s\n\n", data)
 }
 
 // WriteStatusEvent sends a non-error progress/status event.
 func (s *SSEWriter) WriteStatusEvent(message string) {
 	data, _ := json.Marshal(map[string]string{"message": message})
-	fmt.Fprintf(s.w, "event: status\ndata: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("event: status\ndata: %s\n\n", data)
 }
 
 func (s *SSEWriter) WriteDone(usage *CompletionUsage) {
@@ -180,10 +187,7 @@ func (s *SSEWriter) WriteDoneReason(usage *CompletionUsage, finishReason string)
 	s.writeData(chunk)
 
 	// Send [DONE] sentinel
-	fmt.Fprintf(s.w, "data: [DONE]\n\n")
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("data: [DONE]\n\n")
 }
 
 // WriteError sends an error as a final chunk.
@@ -193,16 +197,10 @@ func (s *SSEWriter) WriteError(errMsg string) {
 	data, _ := json.Marshal(map[string]any{
 		"error": map[string]string{"message": errMsg, "type": "server_error"},
 	})
-	fmt.Fprintf(s.w, "data: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("data: %s\n\n", data)
 }
 
 func (s *SSEWriter) writeData(v any) {
 	data, _ := json.Marshal(v)
-	fmt.Fprintf(s.w, "data: %s\n\n", data)
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
+	s.writeSSE("data: %s\n\n", data)
 }

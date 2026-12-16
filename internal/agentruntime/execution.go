@@ -215,29 +215,31 @@ func (r *ExecutionRuntime) Begin(parent context.Context, runID string) (context.
 	return ctx, nil
 }
 
-func (r *ExecutionRuntime) watchLeaseLost(done <-chan struct{}, lost <-chan struct{}) {
-	if r == nil || done == nil || lost == nil {
+func (r *ExecutionRuntime) watchLeaseLost(runID string, done <-chan struct{}, lost <-chan struct{}) {
+	if r == nil || runID == "" || done == nil || lost == nil {
 		return
 	}
 	go func() {
 		select {
 		case <-lost:
 			// Losing or voluntarily releasing the lease invalidates the local
-			// execution registration. Cancel the loop, then retire the in-memory
-			// slot without attempting an unfenced durable terminal write. The
-			// canonical Run remains non-terminal for the recovery coordinator.
-			r.Cancel()
+			// execution registration for this specific run. A released lease can
+			// close lost after the run finished and a successor started, so the
+			// captured run identity and done channel must still be current before
+			// touching anything.
 			r.transitionMu.Lock()
 			r.mu.Lock()
-			runID := r.runID
-			active := r.activeLocked(runID)
+			active := r.runID == runID && r.done == done && r.activeLocked(runID) && !r.finished
 			r.mu.Unlock()
-			if active {
-				done, _ := r.finishInMemory(runID, RunStateFailed, false)
-				r.closeDone(done)
-			} else {
-				r.unregisterLocalExecution()
+			if !active {
+				r.transitionMu.Unlock()
+				return
 			}
+			// transitionMu is held across Cancel/finishInMemory, so a successor
+			// Begin cannot install a new run until this retirement completes.
+			r.Cancel()
+			done, _ := r.finishInMemory(runID, RunStateFailed, false)
+			r.closeDone(done)
 			r.transitionMu.Unlock()
 		case <-done:
 		}

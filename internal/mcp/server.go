@@ -74,22 +74,53 @@ func ServeStdio(ctx context.Context, input io.Reader, output io.Writer, handler 
 		defer writeMu.Unlock()
 		return encoder.Encode(value)
 	}
+	var pendingMu sync.Mutex
+	pending := make(map[string]context.CancelFunc)
+	var workers sync.WaitGroup
+	cancelAll := func() {
+		pendingMu.Lock()
+		for key, cancel := range pending {
+			cancel()
+			delete(pending, key)
+		}
+		pendingMu.Unlock()
+		workers.Wait()
+	}
 	for reader.Scan() {
 		if err := ctx.Err(); err != nil {
+			cancelAll()
 			return err
 		}
 		var request RPCRequest
 		if err := json.Unmarshal(reader.Bytes(), &request); err != nil {
 			if writeErr := write(serverError(nil, -32700, "parse error")); writeErr != nil {
+				cancelAll()
 				return writeErr
 			}
 			continue
 		}
-		if strings.TrimSpace(request.Method) == "" {
+		method := strings.TrimSpace(request.Method)
+		if method == "" {
 			if len(request.ID) > 0 {
 				if err := write(serverError(request.ID, -32600, "invalid request")); err != nil {
+					cancelAll()
 					return err
 				}
+			}
+			continue
+		}
+		if method == "notifications/cancelled" {
+			var params struct {
+				RequestID json.RawMessage `json:"requestId"`
+			}
+			if err := json.Unmarshal(request.Params, &params); err == nil && len(params.RequestID) > 0 {
+				pendingMu.Lock()
+				cancel := pending[rpcResponseIDKey(params.RequestID)]
+				if cancel != nil {
+					cancel()
+					delete(pending, rpcResponseIDKey(params.RequestID))
+				}
+				pendingMu.Unlock()
 			}
 			continue
 		}
@@ -97,11 +128,35 @@ func ServeStdio(ctx context.Context, input io.Reader, output io.Writer, handler 
 			// Notifications, including notifications/initialized, need no reply.
 			continue
 		}
-		if err := write(serveRequest(ctx, handler, request)); err != nil {
-			return err
+		// Only long-running tool calls are dispatched off the read loop, so the
+		// loop keeps consuming notifications/cancelled and concurrent requests.
+		// Fast control methods stay synchronous to preserve their response order.
+		if method != "tools/call" {
+			if err := write(serveRequest(ctx, handler, request)); err != nil {
+				cancelAll()
+				return err
+			}
+			continue
 		}
+		reqCtx, cancel := context.WithCancel(ctx)
+		key := rpcResponseIDKey(request.ID)
+		pendingMu.Lock()
+		pending[key] = cancel
+		pendingMu.Unlock()
+		workers.Add(1)
+		go func(reqCtx context.Context, cancel context.CancelFunc, key string, request RPCRequest) {
+			defer workers.Done()
+			defer cancel()
+			resp := serveRequest(reqCtx, handler, request)
+			pendingMu.Lock()
+			delete(pending, key)
+			pendingMu.Unlock()
+			_ = write(resp)
+		}(reqCtx, cancel, key, request)
 	}
-	if err := reader.Err(); err != nil {
+	err := reader.Err()
+	cancelAll()
+	if err != nil {
 		return fmt.Errorf("read MCP stdio request: %w", err)
 	}
 	return nil

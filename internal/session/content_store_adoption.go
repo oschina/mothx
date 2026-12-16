@@ -225,10 +225,14 @@ func isLeaseDeferral(err error) bool {
 // the doctor check and the repair enumeration; adapters render it and must not
 // query the tables themselves.
 func ListSplitContentStoreSessions(sessionDir string) ([]SplitStoreSession, error) {
-	db, err := OpenRootDB(sessionDir)
+	db, ok, err := openExistingSessionDBReadOnly(sessionDir)
 	if err != nil {
 		return nil, err
 	}
+	if !ok {
+		return nil, nil
+	}
+	defer db.Close()
 	records, err := dao.NewSessionEventProjectionDAO(nil).SplitContentStoreSessions(context.Background(), db.Bun())
 	if err != nil {
 		return nil, err
@@ -268,10 +272,14 @@ type UnmappedBoundarySession struct {
 // the doctor check; it never writes and never opens a session, so it is safe to
 // run while another process serves the database.
 func ListUnmappedTurnBoundarySessions(sessionDir string) ([]UnmappedBoundarySession, error) {
-	db, err := OpenRootDB(sessionDir)
+	db, ok, err := openExistingSessionDBReadOnly(sessionDir)
 	if err != nil {
 		return nil, err
 	}
+	if !ok {
+		return nil, nil
+	}
+	defer db.Close()
 	rows, err := dao.NewConversationTurnDAO(nil).UnmappedTurnBoundarySessions(context.Background(), db.Bun())
 	if err != nil {
 		return nil, err

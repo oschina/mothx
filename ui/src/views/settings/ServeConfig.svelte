@@ -327,8 +327,9 @@
         throw new Error($t('settings.serve.authTokenRequired'));
       }
       const saved = await putJSON('/api/serve/config', next);
-      if (saved?.auth?.enabled) {
-        await postJSON('/api/auth/login', { password: authTokens[0] });
+      const newToken = authTokens.find(token => !token.startsWith('***mothx:'));
+      if (saved?.auth?.enabled && newToken) {
+        await postJSON('/api/auth/login', { password: newToken });
       }
       const text = JSON.stringify(saved, null, 2);
       lastRaw = text;

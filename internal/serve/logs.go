@@ -118,6 +118,7 @@ func (h *logHub) close() {
 
 func (rt *channelRuntime) handleLogs(sessions activeSessionManager) websocket.Handler {
 	return websocket.Handler(func(ws *websocket.Conn) {
+		_ = ws.SetDeadline(time.Time{})
 		if rt.logHub == nil {
 			_ = websocket.JSON.Send(ws, serveLogEvent{
 				Type:      "error",

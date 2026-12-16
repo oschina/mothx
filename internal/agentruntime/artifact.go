@@ -130,12 +130,25 @@ func (c *ArtifactCollector) Register(ctx context.Context, sourcePath, filename, 
 	if c == nil || c.runtime == nil {
 		return SessionAttachment{}, fmt.Errorf("artifact collector is unavailable")
 	}
+	// Hold the collector lock across acceptance/status/append so Close cannot
+	// race past the closed check and leave an orphan durable artifact.
 	c.mu.Lock()
-	closed := c.closed
-	c.mu.Unlock()
-	if closed {
+	if c.closed {
+		c.mu.Unlock()
 		return SessionAttachment{}, fmt.Errorf("artifact collector is closed")
 	}
+	record, err := c.registerLocked(ctx, sourcePath, filename, requestedKind)
+	if err != nil {
+		c.mu.Unlock()
+		return SessionAttachment{}, err
+	}
+	c.items = append(c.items, record)
+	c.mu.Unlock()
+	c.notifyObserver(record)
+	return record, nil
+}
+
+func (c *ArtifactCollector) registerLocked(ctx context.Context, sourcePath, filename, requestedKind string) (SessionAttachment, error) {
 	sourcePath = strings.TrimSpace(sourcePath)
 	if sourcePath == "" {
 		return SessionAttachment{}, fmt.Errorf("artifact path is required")
@@ -193,17 +206,10 @@ func (c *ArtifactCollector) Register(ctx context.Context, sourcePath, filename, 
 		return SessionAttachment{}, err
 	}
 	if err := service.SetStatus(ctx, sessionID, record.ID, "generated"); err != nil {
+		_ = service.discardArtifact(context.Background(), sessionID, record.ID, record.StorageKey)
 		return SessionAttachment{}, err
 	}
 	record.Status = "generated"
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return SessionAttachment{}, fmt.Errorf("artifact collector closed while registering artifact")
-	}
-	c.items = append(c.items, record)
-	c.mu.Unlock()
-	c.notifyObserver(record)
 	return record, nil
 }
 

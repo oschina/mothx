@@ -2075,7 +2075,9 @@ func TestCompactCommandRunsThroughSubmissionCoordinator(t *testing.T) {
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{
 		{ID: "m1", Name: "Model 1", ContextWindow: 100000},
 	}, []provider.StreamEvent{
-		{Type: provider.StreamTextDelta, TextDelta: "## Goal\nCompacted summary"},
+		{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "checkpoint", Name: "submit_checkpoint", Arguments: []byte(`{"summary":"## Goal\nCompacted summary"}`),
+		}},
 		{Type: provider.StreamDone},
 	})
 	model := mockProvider.Models()[0]

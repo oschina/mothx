@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -572,10 +573,19 @@ func EnsureCurrentSchema(db *sql.DB) error {
 	}
 
 	if err := applySchemaMigrations(busyRetryDatabase{db: db}); err != nil {
-		// A migration this build cannot apply means the database cannot be
-		// upgraded in place. internal/db turns the marked failure into a backed-up
-		// rebuild (and still refuses when the cause is transient, cancelled, or a
-		// read-only file).
+		if errors.Is(err, errSchemaFromFuture) {
+			// A newer build owns this database; fail closed instead of attempting
+			// a destructive schema-compatibility rebuild.
+			return err
+		}
+		if !isSchemaMigrationIncompatibility(err) {
+			// Disk I/O, lock contention, corruption, or a migration bug must not
+			// delete/rebuild the user's database. Report the real failure.
+			return fmt.Errorf("apply schema migrations: %w", err)
+		}
+		// A schema-shaped migration failure means the database cannot be upgraded
+		// in place. internal/db turns the marked failure into a backed-up rebuild
+		// (and still refuses transient/cancelled/read-only causes).
 		return database.SchemaIncompatible(fmt.Errorf("apply schema migrations: %w", err))
 	}
 
@@ -594,6 +604,10 @@ func EnsureCurrentSchema(db *sql.DB) error {
 				return fmt.Errorf("inspect table %s: %w", table, err)
 			}
 			columns[name] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("inspect table %s: %w", table, err)
 		}
 		if err := rows.Close(); err != nil {
 			return fmt.Errorf("inspect table %s: %w", table, err)

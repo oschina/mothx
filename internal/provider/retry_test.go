@@ -230,3 +230,31 @@ func TestTruncateErrRuneSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryDelayWithJitterStaysWithinBounds(t *testing.T) {
+	base := RetryDelay(2, 2000)
+	for i := 0; i < 100; i++ {
+		got := RetryDelayWithJitter(2, 2000)
+		if got < base*4/5 || got > base*6/5 {
+			t.Fatalf("jittered delay %v outside ±20%% of %v", got, base)
+		}
+	}
+	if got := RetryDelayWithJitter(0, 1); got != time.Millisecond {
+		t.Fatalf("small delay changed by jitter: %v", got)
+	}
+}
+
+func TestRetryAfterDelayParsesSecondsAndHTTPDate(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	header := http.Header{"Retry-After": []string{"7"}}
+	if delay, ok := RetryAfterDelay(header, now); !ok || delay != 7*time.Second {
+		t.Fatalf("seconds Retry-After = %v, %v", delay, ok)
+	}
+	header = http.Header{"Retry-After": []string{now.Add(9 * time.Second).Format(http.TimeFormat)}}
+	if delay, ok := RetryAfterDelay(header, now); !ok || delay != 9*time.Second {
+		t.Fatalf("date Retry-After = %v, %v", delay, ok)
+	}
+	if _, ok := RetryAfterDelay(http.Header{}, now); ok {
+		t.Fatal("missing Retry-After reported present")
+	}
+}

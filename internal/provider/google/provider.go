@@ -1,7 +1,6 @@
 package google
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -312,12 +311,13 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 			}
 
 			if resp.StatusCode != http.StatusOK {
+				retryAfter, _ := provider.RetryAfterDelay(resp.Header, time.Now())
 				bodyBytes, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				provider.DebugJSON("Google response JSON", bodyBytes)
 				if attempt < maxRetries && provider.IsRetryable(fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes)), resp.StatusCode) {
 					err := fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))
-					if !sendRetryEventAndWait(ctx, ch, attempt, maxRetries, baseDelayMs, err) {
+					if !sendRetryEventAndWaitWithDelay(ctx, ch, attempt, maxRetries, baseDelayMs, retryAfter, err) {
 						return
 					}
 					continue
@@ -347,7 +347,14 @@ func (p *Provider) Chat(ctx context.Context, params provider.ChatParams) <-chan 
 }
 
 func sendRetryEventAndWait(ctx context.Context, ch chan<- provider.StreamEvent, attempt, maxRetries, baseDelayMs int, err error) bool {
-	delay := provider.RetryDelay(attempt, baseDelayMs)
+	return sendRetryEventAndWaitWithDelay(ctx, ch, attempt, maxRetries, baseDelayMs, 0, err)
+}
+
+func sendRetryEventAndWaitWithDelay(ctx context.Context, ch chan<- provider.StreamEvent, attempt, maxRetries, baseDelayMs int, retryAfter time.Duration, err error) bool {
+	delay := provider.RetryDelayWithJitter(attempt, baseDelayMs)
+	if retryAfter > 0 {
+		delay = retryAfter
+	}
 	ch <- provider.StreamEvent{
 		Type:             provider.StreamRetry,
 		RetryAttempt:     attempt + 1,
@@ -621,8 +628,7 @@ func (p *Provider) convertTools(tools []provider.ToolDefinition) []googleTool {
 }
 
 func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provider.StreamEvent, params provider.ChatParams) (bool, error) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
+	reader := provider.NewSSEDataReader(body, provider.MaxSSELineBytes)
 
 	var textContent, reasoning strings.Builder
 	var toolCalls []provider.ToolCallBlock
@@ -637,7 +643,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 			ToolCalls: toolCalls, StopReason: stopReason, Usage: usage,
 		})
 	}()
-	for scanner.Scan() {
+	for reader.Next() {
 		select {
 		case <-ctx.Done():
 			ch <- provider.StreamEvent{Type: provider.StreamError, Error: ctx.Err(), StopReason: "aborted"}
@@ -648,18 +654,17 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		default:
 		}
 
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data: ") {
+		data := reader.Data()
+		if strings.TrimSpace(data) == "" {
 			continue
 		}
-		data := strings.TrimPrefix(line, "data: ")
 		if data == "[DONE]" {
 			break
 		}
 
 		var chunk googleResponse
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			continue
+			return visibleOutput, fmt.Errorf("invalid SSE JSON: %w", err)
 		}
 		if chunk.Error != nil {
 			// Return the error instead of emitting a terminal StreamError so the
@@ -714,7 +719,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
+	if err := reader.Err(); err != nil {
 		return visibleOutput, err
 	}
 	if usage != nil {

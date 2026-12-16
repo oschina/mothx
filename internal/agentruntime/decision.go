@@ -37,7 +37,7 @@ type DecisionService struct {
 	mu        sync.Mutex
 	pending   map[string]DecisionRequest
 	resolvers map[string]func(string) error
-	resolving map[string]struct{}
+	resolving map[string]*DecisionResolution
 	resolved  map[string]DecisionResolution
 	// resolvedRequests retains identity for idempotent retries after commit.
 	resolvedRequests map[string]DecisionRequest
@@ -66,7 +66,7 @@ func (s *DecisionService) Rehydrate(records []DecisionRecord) ([]DecisionRequest
 		s.resolvers = make(map[string]func(string) error)
 	}
 	if s.resolving == nil {
-		s.resolving = make(map[string]struct{})
+		s.resolving = make(map[string]*DecisionResolution)
 	}
 	if s.resolved == nil {
 		s.resolved = make(map[string]DecisionResolution)
@@ -121,7 +121,7 @@ func (s *DecisionService) RegisterWithPersist(request DecisionRequest, persist f
 		s.resolvers = make(map[string]func(string) error)
 	}
 	if s.resolving == nil {
-		s.resolving = make(map[string]struct{})
+		s.resolving = make(map[string]*DecisionResolution)
 	}
 	if s.resolved == nil {
 		s.resolved = make(map[string]DecisionResolution)
@@ -198,10 +198,29 @@ func (s *DecisionService) Discard(id string) {
 		return
 	}
 	s.mu.Lock()
-	delete(s.pending, id)
-	delete(s.resolvers, id)
-	delete(s.resolving, id)
+	// A resolution already in flight owns this decision state; let it finish
+	// instead of allowing a second resolver to run.
+	if cleanup, inFlight := s.resolving[id]; !inFlight {
+		delete(s.pending, id)
+		delete(s.resolvers, id)
+	} else if cleanup == nil {
+		s.resolving[id] = &DecisionResolution{}
+	}
 	s.mu.Unlock()
+}
+
+func (s *DecisionService) resolutionFailedLocked(request DecisionRequest) {
+	cleanup := s.resolving[request.ID]
+	delete(s.resolving, request.ID)
+	if cleanup == nil {
+		return
+	}
+	delete(s.pending, request.ID)
+	delete(s.resolvers, request.ID)
+	if cleanup.ID != "" {
+		s.resolved[request.ID] = *cleanup
+		s.resolvedRequests[request.ID] = request
+	}
 }
 
 func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func(DecisionRequest) error) (DecisionRequest, error) {
@@ -239,14 +258,14 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	}
 	resolver := s.resolvers[resolution.ID]
 	if s.resolving == nil {
-		s.resolving = make(map[string]struct{})
+		s.resolving = make(map[string]*DecisionResolution)
 	}
-	s.resolving[resolution.ID] = struct{}{}
+	s.resolving[resolution.ID] = nil
 	s.mu.Unlock()
 	if resolver != nil {
 		if err := resolver(resolution.Value); err != nil {
 			s.mu.Lock()
-			delete(s.resolving, resolution.ID)
+			s.resolutionFailedLocked(request)
 			s.mu.Unlock()
 			return request, err
 		}
@@ -254,25 +273,33 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	if commit != nil {
 		if err := commit(request); err != nil {
 			s.mu.Lock()
-			delete(s.resolving, resolution.ID)
+			s.resolutionFailedLocked(request)
 			s.mu.Unlock()
 			return request, err
 		}
 	}
 	s.mu.Lock()
 	delete(s.resolving, resolution.ID)
-	delete(s.pending, resolution.ID)
-	delete(s.resolvers, resolution.ID)
-	if s.resolved == nil {
-		s.resolved = make(map[string]DecisionResolution)
+	if current, stillPending := s.pending[resolution.ID]; stillPending {
+		delete(s.pending, resolution.ID)
+		delete(s.resolvers, resolution.ID)
+		if s.resolved == nil {
+			s.resolved = make(map[string]DecisionResolution)
+		}
+		if s.resolvedRequests == nil {
+			s.resolvedRequests = make(map[string]DecisionRequest)
+		}
+		s.resolved[resolution.ID] = resolution
+		s.resolvedRequests[resolution.ID] = current
+		s.mu.Unlock()
+		return current, nil
 	}
-	if s.resolvedRequests == nil {
-		s.resolvedRequests = make(map[string]DecisionRequest)
-	}
-	s.resolved[resolution.ID] = resolution
-	s.resolvedRequests[resolution.ID] = request
+	prior, alreadyResolved := s.resolved[resolution.ID]
 	s.mu.Unlock()
-	return request, nil
+	if alreadyResolved {
+		return DecisionRequest{}, fmt.Errorf("decision was already resolved: %s (%s)", resolution.ID, prior.Status)
+	}
+	return DecisionRequest{}, fmt.Errorf("decision is no longer pending: %s", resolution.ID)
 }
 
 // ClearRunWithValue removes all decisions for a Run and invokes their resolver
@@ -289,12 +316,16 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 		if request.RunID != runID {
 			continue
 		}
+		if _, inFlight := s.resolving[id]; inFlight {
+			s.resolving[id] = &DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled", Value: value}
+			continue
+		}
 		requests = append(requests, request)
 		callbacks[id] = s.resolvers[id]
 		if s.resolving == nil {
-			s.resolving = make(map[string]struct{})
+			s.resolving = make(map[string]*DecisionResolution)
 		}
-		s.resolving[id] = struct{}{}
+		s.resolving[id] = nil
 	}
 	s.mu.Unlock()
 	var cleared []DecisionRequest
@@ -304,8 +335,12 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 			callbackErr = callback(value)
 		}
 		s.mu.Lock()
-		delete(s.resolving, request.ID)
 		if callbackErr == nil {
+			delete(s.resolving, request.ID)
+			if _, stillPending := s.pending[request.ID]; !stillPending {
+				s.mu.Unlock()
+				continue
+			}
 			delete(s.pending, request.ID)
 			delete(s.resolvers, request.ID)
 			if s.resolved == nil {
@@ -317,6 +352,8 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 			s.resolved[request.ID] = DecisionResolution{ID: request.ID, Kind: request.Kind, Status: "cancelled", Value: value}
 			s.resolvedRequests[request.ID] = request
 			cleared = append(cleared, request)
+		} else {
+			s.resolutionFailedLocked(request)
 		}
 		s.mu.Unlock()
 	}
@@ -330,20 +367,26 @@ func (s *DecisionService) ClearRun(runID string) []DecisionRequest {
 	defer s.mu.Unlock()
 	var cleared []DecisionRequest
 	for id, request := range s.pending {
-		if request.RunID == runID {
-			cleared = append(cleared, request)
-			delete(s.pending, id)
-			delete(s.resolvers, id)
-			delete(s.resolving, id)
-			if s.resolved == nil {
-				s.resolved = make(map[string]DecisionResolution)
-			}
-			if s.resolvedRequests == nil {
-				s.resolvedRequests = make(map[string]DecisionRequest)
-			}
-			s.resolved[id] = DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled"}
-			s.resolvedRequests[id] = request
+		if request.RunID != runID {
+			continue
 		}
+		if _, inFlight := s.resolving[id]; inFlight {
+			if s.resolving[id] == nil {
+				s.resolving[id] = &DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled"}
+			}
+			continue
+		}
+		cleared = append(cleared, request)
+		delete(s.pending, id)
+		delete(s.resolvers, id)
+		if s.resolved == nil {
+			s.resolved = make(map[string]DecisionResolution)
+		}
+		if s.resolvedRequests == nil {
+			s.resolvedRequests = make(map[string]DecisionRequest)
+		}
+		s.resolved[id] = DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled"}
+		s.resolvedRequests[id] = request
 	}
 	return cleared
 }

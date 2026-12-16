@@ -94,6 +94,7 @@ const server = createServer(async (req, res) => {
       state.serveConfigPutCount += 1;
       state.lastServeConfigBody = JSON.parse(await body(req));
       Object.assign(config, state.lastServeConfigBody);
+      if (config.auth.enabled) config.auth = { ...config.auth, tokens: ['***mothx:masked'] };
     }
     return json(res, 200, config);
   }
@@ -269,9 +270,16 @@ try {
   assert.equal(state.lastServeConfigBody.api?.auth, undefined, 'legacy nested auth should not be saved');
   for (let i = 0; i < 100 && state.loginCount === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(state.loginCount, 1, 'saving enabled auth did not log the browser in');
+  await waitFor(cdp, `Array.from(document.querySelectorAll('input')).some(input => input.value === '***mothx:masked')`);
+  await waitFor(cdp, `document.body.innerText.includes('Serve 配置已保存')`);
+  await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
+  for (let attempt = 0; attempt < 100 && state.serveConfigPutCount < 2; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  await waitFor(cdp, `document.body.innerText.includes('Serve 配置已保存')`);
+  assert.equal(state.serveConfigPutCount, 2);
 
   await evaluate(cdp, `window.location.hash = '#/sessions'`);
   await waitFor(cdp, `document.querySelector('.session-action-delete') !== null`);
+  assert.equal(state.loginCount, 1, 'masked token was sent to login');
   await evaluate(cdp, `window.confirm = () => true`);
   await evaluate(cdp, `document.querySelector('.session-action-delete').click()`);
   for (let i = 0; i < 100 && state.deleteCount === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));

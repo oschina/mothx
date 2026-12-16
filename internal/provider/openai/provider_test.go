@@ -668,6 +668,30 @@ func TestOpenAICustomHeaders(t *testing.T) {
 	}
 }
 
+func TestOpenAIChatRequiredToolChoice(t *testing.T) {
+	for _, supported := range []bool{true, false} {
+		model := &provider.Model{ID: "chat-test", Compat: &provider.ModelCompat{SupportsToolChoice: &supported}}
+		bodyCh := make(chan string, 1)
+		client := newMockOpenAIProvider(t, []*provider.Model{model}, "data: [DONE]\n", bodyCh, nil)
+		params := provider.ChatParams{ModelID: model.ID, Messages: []provider.Message{provider.NewUserMessage("summarize")},
+			Tools:           []provider.ToolDefinition{{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`)}},
+			ResponseOptions: &provider.ResponseOptions{ToolChoice: &provider.ToolChoice{Type: "required"}},
+		}
+		for event := range client.Chat(context.Background(), params) {
+			if event.Error != nil {
+				t.Fatal(event.Error)
+			}
+		}
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(<-bodyCh), &raw); err != nil {
+			t.Fatal(err)
+		}
+		if raw["tools"] == nil || (raw["tool_choice"] == "required") != supported {
+			t.Fatalf("unexpected tool controls: %v", raw)
+		}
+	}
+}
+
 func TestOpenAIChatParallelToolCallsRequest(t *testing.T) {
 	falseValue := false
 	tests := []struct {

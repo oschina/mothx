@@ -36,12 +36,16 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 		return
 	}
+	if err := provider.ValidateProbeEndpoint(r.Context(), req.BaseURL, req.HTTPProxy); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+		return
+	}
 	// Model discovery is a provider concern shared with ACP's management
 	// projection. The WebUI only decodes its draft HTTP payload and renders the
 	// returned drafts; it must not own a second endpoint/client/auth sequence.
 	models, err := provider.DiscoverModels(r.Context(), provider.DiscoverModelsOptions{
 		API: req.API, BaseURL: req.BaseURL, APIKey: req.APIKey, HTTPProxy: req.HTTPProxy,
-		ForceHTTP11: req.ForceHTTP11, Headers: req.Headers,
+		ForceHTTP11: req.ForceHTTP11, Headers: req.Headers, BlockUnsafeTargets: true,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error(), "upstream_error")
@@ -62,6 +66,10 @@ func (s *Server) handleProviderModelTest(w http.ResponseWriter, r *http.Request)
 	}
 	if strings.TrimSpace(req.Model) == "" {
 		writeError(w, http.StatusBadRequest, "model is required", "invalid_request_error")
+		return
+	}
+	if err := provider.ValidateProbeEndpoint(r.Context(), req.BaseURL, req.HTTPProxy); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 		return
 	}
 	providerID := "webui-probe"

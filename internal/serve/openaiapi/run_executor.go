@@ -53,6 +53,9 @@ func (e *RunExecutor) Execute(ctx context.Context, sess *APISession, a *agent.Ag
 	if e == nil {
 		return nil, fmt.Errorf("run executor is nil")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	result := &RunResult{
 		RunID:     e.run.ID,
 		SessionID: e.run.SessionID,
@@ -77,21 +80,40 @@ func (e *RunExecutor) Execute(ctx context.Context, sess *APISession, a *agent.Ag
 	pendingTools := make(map[string]*toolCallInfo)
 	var totalUsage CompletionUsage
 
-	for ev := range eventCh {
+	canceledResult := func() (*RunResult, error) {
+		result.Status = "canceled"
+		result.Error = ctx.Err().Error()
+		// Terminal events are sent unconditionally by the Agent loop, so a
+		// buffer that filled up before the cancellation could still park the
+		// aborted run on its next send and it could never finish its terminal
+		// bookkeeping. Keep consuming the retired stream in the background.
+		go func() {
+			for range eventCh {
+			}
+		}()
+		return result, nil
+	}
+	streamClosed := false
+	for !streamClosed {
+		if ctx.Err() != nil {
+			return canceledResult()
+		}
+		var ev agent.Event
 		select {
 		case <-ctx.Done():
-			result.Status = "canceled"
-			result.Error = ctx.Err().Error()
-			// Terminal events are sent unconditionally by the Agent loop, so a
-			// buffer that filled up before the cancellation could still park the
-			// aborted run on its next send and it could never finish its terminal
-			// bookkeeping. Keep consuming the retired stream in the background.
-			go func() {
-				for range eventCh {
+			return canceledResult()
+		case next, ok := <-eventCh:
+			if !ok {
+				if ctx.Err() != nil {
+					return canceledResult()
 				}
-			}()
-			return result, nil
-		default:
+				streamClosed = true
+				continue
+			}
+			ev = next
+		}
+		if ctx.Err() != nil {
+			return canceledResult()
 		}
 
 		if ev.ContextUsage != nil {

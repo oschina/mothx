@@ -320,6 +320,9 @@ func (s *Server) StreamSession(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
+	// Long-lived session streams are not bounded by the server WriteTimeout.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")

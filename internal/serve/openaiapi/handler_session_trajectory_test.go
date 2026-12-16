@@ -1,11 +1,15 @@
 package openaiapi
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/oschina/mothx/internal/provider"
 )
 
 func TestDecodeTrajectoryCursor(t *testing.T) {
@@ -103,4 +107,49 @@ func containsAny(value string, needles ...string) bool {
 		}
 	}
 	return false
+}
+
+func TestGetSessionTrajectoryPagesWithoutLoadingWholeHistory(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	const sessionID = "trajectory-paging-session"
+	sess, err := srv.getOrCreateSession(sessionID, srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const total = 60
+	msgs := make([]provider.Message, 0, total)
+	for i := 0; i < total; i++ {
+		msgs = append(msgs, provider.NewUserMessage("message"))
+	}
+	seqs, err := sess.Manager.AppendMessages(msgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = seqs
+	page, err := srv.GetSessionTrajectory(sessionID, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Records) != 10 || !page.HasMore {
+		t.Fatalf("page = len %d hasMore %v, want 10/true", len(page.Records), page.HasMore)
+	}
+	if page.HighWater["entrySeq"] == 0 {
+		t.Fatalf("highWater = %#v", page.HighWater)
+	}
+	firstSeq, _ := page.Records[0]["seq"].(int64)
+	if firstSeq == 0 {
+		t.Fatalf("first record has no seq: %#v", page.Records[0])
+	}
+	cursorJSON, _ := json.Marshal(trajectoryCursor{EntrySeq: firstSeq})
+	older, err := srv.GetSessionTrajectory(sessionID, base64.RawURLEncoding.EncodeToString(cursorJSON), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(older.Records) != 10 || !older.HasMore {
+		t.Fatalf("older page = len %d hasMore %v, want 10/true", len(older.Records), older.HasMore)
+	}
+	if seq, _ := older.Records[len(older.Records)-1]["seq"].(int64); seq >= firstSeq {
+		t.Fatalf("older page seq %d overlaps first page starting at %d", seq, firstSeq)
+	}
 }

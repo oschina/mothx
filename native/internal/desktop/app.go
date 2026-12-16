@@ -447,7 +447,9 @@ const nativeACPInitializeTimeout = 60 * time.Second
 func (a *nativeApp) shutdown() {
 	a.closing.Store(true)
 	if client := a.client(); client != nil {
-		client.Close()
+		// Synchronously reap the child (bounded) so the app can exit without
+		// leaving an orphaned mothx acp process behind.
+		client.Shutdown(2 * time.Second)
 	}
 }
 

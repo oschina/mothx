@@ -28,12 +28,15 @@ func (rt *channelRuntime) handleMCPConfigAtPath(w http.ResponseWriter, r *http.R
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, cfg)
+		writeJSON(w, http.StatusOK, maskMCPConfigForAPI(cfg))
 	case http.MethodPut:
 		var cfg config.MCPConfig
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&cfg); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid MCP config: " + err.Error()})
 			return
+		}
+		if existing, loadErr := loadMCPConfig(path); loadErr == nil {
+			restoreMCPConfigSecrets(existing, &cfg)
 		}
 		config.NormalizeMCPConfig(&cfg)
 		if err := config.SaveMCPConfig(path, &cfg); err != nil {
@@ -45,14 +48,81 @@ func (rt *channelRuntime) handleMCPConfigAtPath(w http.ResponseWriter, r *http.R
 		reloaded := reloadMCPForSessions(sessions, path)
 		if len(reloaded) > 0 {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"mcpServers":       cfg.MCPServers,
+				"mcpServers":       maskMCPConfigForAPI(&cfg).MCPServers,
 				"reloadedSessions": reloaded,
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, cfg)
+		writeJSON(w, http.StatusOK, maskMCPConfigForAPI(&cfg))
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+// maskMCPConfigForAPI returns a copy of cfg whose env/header values are masked
+// for management API responses. MCP env and header values commonly carry
+// credentials, so every non-empty value is write-only at the API boundary.
+func maskMCPConfigForAPI(cfg *config.MCPConfig) *config.MCPConfig {
+	if cfg == nil {
+		return &config.MCPConfig{}
+	}
+	out := &config.MCPConfig{MCPServers: make([]config.MCPServer, len(cfg.MCPServers))}
+	for i, srv := range cfg.MCPServers {
+		cp := srv
+		cp.Args = append([]string(nil), srv.Args...)
+		cp.Env = append([]struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}(nil), srv.Env...)
+		for j := range cp.Env {
+			cp.Env[j].Value = config.MaskSecret(cp.Env[j].Value)
+		}
+		cp.Headers = append([]struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}(nil), srv.Headers...)
+		for j := range cp.Headers {
+			cp.Headers[j].Value = config.MaskSecret(cp.Headers[j].Value)
+		}
+		out.MCPServers[i] = cp
+	}
+	return out
+}
+
+// restoreMCPConfigSecrets preserves stored env/header values when the caller
+// echoes their masked projection unchanged.
+func restoreMCPConfigSecrets(existing, incoming *config.MCPConfig) {
+	if existing == nil || incoming == nil {
+		return
+	}
+	old := make(map[string]config.MCPServer, len(existing.MCPServers))
+	for _, srv := range existing.MCPServers {
+		old[srv.Name] = srv
+	}
+	for i := range incoming.MCPServers {
+		srv := &incoming.MCPServers[i]
+		prev, ok := old[srv.Name]
+		if !ok {
+			continue
+		}
+		oldEnv := make(map[string]string, len(prev.Env))
+		for _, pair := range prev.Env {
+			oldEnv[pair.Name] = pair.Value
+		}
+		for j := range srv.Env {
+			if value, ok := oldEnv[srv.Env[j].Name]; ok {
+				srv.Env[j].Value = config.RestoreMaskedSecret(srv.Env[j].Value, value)
+			}
+		}
+		oldHeaders := make(map[string]string, len(prev.Headers))
+		for _, pair := range prev.Headers {
+			oldHeaders[pair.Name] = pair.Value
+		}
+		for j := range srv.Headers {
+			if value, ok := oldHeaders[srv.Headers[j].Name]; ok {
+				srv.Headers[j].Value = config.RestoreMaskedSecret(srv.Headers[j].Value, value)
+			}
+		}
 	}
 }
 

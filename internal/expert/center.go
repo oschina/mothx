@@ -14,6 +14,7 @@ import (
 	"github.com/oschina/mothx/experts"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/platform"
+	"github.com/oschina/mothx/internal/util"
 )
 
 // Center resolves expert bundles from three layered sources with name
@@ -138,7 +139,7 @@ func listOSLayer(dir, source string) []Summary {
 			continue
 		}
 		name := entry.Name()
-		data, err := os.ReadFile(filepath.Join(dir, name, manifestFileName))
+		data, _, err := util.ReadFileWithin(dir, filepath.Join(dir, name, manifestFileName))
 		if err != nil {
 			continue // no expert.json: not an expert bundle
 		}
@@ -174,6 +175,6 @@ func summaryFromManifest(dirName, source string, data []byte) Summary {
 }
 
 func isFile(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && !info.IsDir()
+	info, err := os.Lstat(p)
+	return err == nil && info.Mode().IsRegular()
 }

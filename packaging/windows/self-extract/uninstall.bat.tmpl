@@ -29,19 +29,17 @@ echo Error: unknown option %~1
 exit /b 2
 
 :args_done
-set "INSTALL_BIN=%TARGET_DIR%\bin"
 set "MOTHX_UNINSTALL_TARGET=%TARGET_DIR%"
 
 if "%QUIET%"=="0" (
     echo Uninstalling MothX from %TARGET_DIR%...
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $target=$env:MOTHX_UNINSTALL_TARGET; $bin=Join-Path $target 'bin'; $userPath=[Environment]::GetEnvironmentVariable('Path','User'); if($userPath){ $parts=@($userPath -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ine $bin.TrimEnd('\')) }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }; $desktop=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory); if($desktop){ Remove-Item -LiteralPath (Join-Path $desktop 'MothX Serve.lnk') -Force -ErrorAction SilentlyContinue }"
+rem Validate and clean entirely inside PowerShell so special characters in the
+rem target path never reach cmd redirection/rmdir parsing. The uninstaller only
+rem accepts a directory that actually looks like a MothX installation.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $target=[IO.Path]::GetFullPath($env:MOTHX_UNINSTALL_TARGET).TrimEnd('\'); if([string]::IsNullOrWhiteSpace($target)){ throw 'Empty target directory.' }; $userHome=[IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\'); $localApp=[IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\'); if($target -match '^[A-Za-z]:$' -or $target -eq $userHome -or $target -eq $localApp){ throw 'Refusing to uninstall an unsafe target directory.' }; $exe=Join-Path $target 'bin\mothx.exe'; $marker=Join-Path $target 'install.json'; if(-not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $marker)){ throw 'Target does not look like a MothX installation.' }; $bin=Join-Path $target 'bin'; $userPath=[Environment]::GetEnvironmentVariable('Path','User'); if($userPath){ $parts=@($userPath -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ine $bin.TrimEnd('\')) }); [Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User') }; $desktop=[Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory); if($desktop){ Remove-Item -LiteralPath (Join-Path $desktop 'MothX Serve.lnk') -Force -ErrorAction SilentlyContinue }; foreach($file in @($exe, $marker, (Join-Path $target 'README.txt'))){ if(Test-Path -LiteralPath $file){ Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue } }"
 if errorlevel 1 exit /b 1
-
-if exist "%INSTALL_BIN%\mothx.exe" del /F /Q "%INSTALL_BIN%\mothx.exe" >nul 2>nul
-if exist "%TARGET_DIR%\install.json" del /F /Q "%TARGET_DIR%\install.json" >nul 2>nul
-if exist "%TARGET_DIR%\README.txt" del /F /Q "%TARGET_DIR%\README.txt" >nul 2>nul
 
 if "%QUIET%"=="0" (
     echo MothX program files were removed.
@@ -52,5 +50,5 @@ if "%QUIET%"=="0" (
     echo This install directory will be removed after this window exits.
 )
 
-start "" /b cmd /c "timeout /t 2 >nul & rmdir /S /Q ""%TARGET_DIR%"" >nul 2>nul"
+start "" /b powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Seconds 2; $t=[IO.Path]::GetFullPath($env:MOTHX_UNINSTALL_TARGET).TrimEnd('\'); if($t -and $t -notmatch '^[A-Za-z]:$'){ Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }"
 exit /b 0

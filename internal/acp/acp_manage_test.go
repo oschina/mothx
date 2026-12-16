@@ -1163,11 +1163,11 @@ func TestManageMCPListReturnsCompleteLocalConfig(t *testing.T) {
 		t.Fatalf("keeper = %#v", keeper)
 	}
 	env, _ := keeper["env"].([]any)
-	if len(env) != 1 || env[0].(map[string]any)["name"] != "TOKEN" || env[0].(map[string]any)["value"] != "mcp-super-secret" {
+	if len(env) != 1 || env[0].(map[string]any)["name"] != "TOKEN" || env[0].(map[string]any)["value"] != config.MaskSecret("mcp-super-secret") {
 		t.Fatalf("env = %#v", env)
 	}
 	headers, _ := keeper["headers"].([]any)
-	if len(headers) != 1 || headers[0].(map[string]any)["name"] != "Authorization" || headers[0].(map[string]any)["value"] != "Bearer hdr-secret" {
+	if len(headers) != 1 || headers[0].(map[string]any)["name"] != "Authorization" || headers[0].(map[string]any)["value"] != config.MaskSecret("Bearer hdr-secret") {
 		t.Fatalf("headers = %#v", headers)
 	}
 }
@@ -1261,7 +1261,7 @@ func TestManageMCPSetReplacesAndMerges(t *testing.T) {
 		t.Fatalf("keeper args = %#v", args)
 	}
 	env, _ := keeper["env"].([]any)
-	if len(env) != 1 || env[0].(map[string]any)["value"] != "rotated-secret" {
+	if len(env) != 1 || env[0].(map[string]any)["value"] != config.MaskSecret("rotated-secret") {
 		t.Fatalf("keeper env = %#v", keeper)
 	}
 	remote := views["remote"]

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -175,5 +176,21 @@ func TestRuntimeOwnershipCacheIgnoresUnscopedNotifications(t *testing.T) {
 	ingestRuntimeOwnership(RuntimeLeaseNotification{Type: "acquired", SessionID: "s1", OriginInstanceID: "peerA", Seq: 2})
 	if len(runtimeOwnership.entries) != 0 {
 		t.Fatalf("unscoped notifications populated the ownership cache: %#v", runtimeOwnership.entries)
+	}
+}
+
+func TestRuntimeOwnershipCacheBoundsOriginAndUncertainMaps(t *testing.T) {
+	clock := withOwnershipClock(t)
+	db := "/tmp/cache/sessions.db"
+	for i := 0; i < runtimeOwnershipMaxOrigins+50; i++ {
+		origin := fmt.Sprintf("origin-%d", i)
+		ingestRuntimeOwnership(acquiredNotification(db, fmt.Sprintf("s-%d", i), origin, 1, 1, clock.Add(time.Minute)))
+		MarkRuntimeOwnershipUncertain(db, fmt.Sprintf("uncertain-%d", i))
+	}
+	if len(runtimeOwnership.originSeq) > runtimeOwnershipMaxOrigins || len(runtimeOwnership.originSeen) > runtimeOwnershipMaxOrigins {
+		t.Fatalf("origin maps unbounded: seq=%d seen=%d", len(runtimeOwnership.originSeq), len(runtimeOwnership.originSeen))
+	}
+	if len(runtimeOwnership.uncertain) > runtimeOwnershipMaxUncertain {
+		t.Fatalf("uncertain map unbounded: %d", len(runtimeOwnership.uncertain))
 	}
 }

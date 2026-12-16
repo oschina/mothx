@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -336,6 +335,7 @@ type openAIRequest struct {
 	Model               string          `json:"model"`
 	Messages            []openAIMessage `json:"messages"`
 	Tools               []openAITool    `json:"tools,omitempty"`
+	ToolChoice          string          `json:"tool_choice,omitempty"`
 	ParallelToolCalls   *bool           `json:"parallel_tool_calls,omitempty"`
 	MaxTokens           int             `json:"max_tokens,omitempty"`
 	MaxCompletionTokens int             `json:"max_completion_tokens,omitempty"`
@@ -536,6 +536,11 @@ func (p *Provider) chatCompletions(ctx context.Context, params provider.ChatPara
 			Temperature:       params.Temperature,
 			TopP:              params.TopP,
 		}
+		if opts := params.ResponseOptions; len(tools) > 0 && opts != nil && opts.ToolChoice != nil && opts.ToolChoice.Type == "required" {
+			if model == nil || model.Compat == nil || model.Compat.SupportsToolChoice == nil || *model.Compat.SupportsToolChoice {
+				reqBody.ToolChoice = "required"
+			}
+		}
 		if params.MaxTokens > 0 {
 			if maxTokensField(model) == "max_completion_tokens" {
 				reqBody.MaxCompletionTokens = params.MaxTokens
@@ -692,6 +697,7 @@ func (p *Provider) chatCompletions(ctx context.Context, params provider.ChatPara
 			}
 
 			if resp.StatusCode != http.StatusOK {
+				retryAfter, _ := provider.RetryAfterDelay(resp.Header, time.Now())
 				bodyBytes, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				provider.DebugJSON("OpenAI response JSON", bodyBytes)
@@ -746,7 +752,7 @@ func (p *Provider) chatCompletions(ctx context.Context, params provider.ChatPara
 					continue
 				}
 				if attempt < maxRetries && provider.IsRetryable(fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes)), resp.StatusCode) {
-					if !sendRetryEventAndWait(ctx, ch, attempt, maxRetries, baseDelayMs, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))) {
+					if !sendRetryEventAndWaitWithDelay(ctx, ch, attempt, maxRetries, baseDelayMs, retryAfter, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(bodyBytes))) {
 						return
 					}
 					continue
@@ -798,7 +804,14 @@ func chatParallelToolCalls(model *provider.Model, tools []openAITool, opts *prov
 }
 
 func sendRetryEventAndWait(ctx context.Context, ch chan<- provider.StreamEvent, attempt, maxRetries, baseDelayMs int, err error) bool {
-	delay := provider.RetryDelay(attempt, baseDelayMs)
+	return sendRetryEventAndWaitWithDelay(ctx, ch, attempt, maxRetries, baseDelayMs, 0, err)
+}
+
+func sendRetryEventAndWaitWithDelay(ctx context.Context, ch chan<- provider.StreamEvent, attempt, maxRetries, baseDelayMs int, retryAfter time.Duration, err error) bool {
+	delay := provider.RetryDelayWithJitter(attempt, baseDelayMs)
+	if retryAfter > 0 {
+		delay = retryAfter
+	}
 	ch <- provider.StreamEvent{
 		Type:             provider.StreamRetry,
 		RetryAttempt:     attempt + 1,
@@ -818,8 +831,7 @@ func sendRetryEventAndWait(ctx context.Context, ch chan<- provider.StreamEvent, 
 }
 
 func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provider.StreamEvent, params provider.ChatParams) (bool, error) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
+	reader := provider.NewSSEDataReader(body, provider.MaxSSELineBytes)
 
 	var (
 		textContent     strings.Builder
@@ -846,7 +858,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		})
 	}()
 
-	for scanner.Scan() {
+	for reader.Next() {
 		select {
 		case <-ctx.Done():
 			ch <- provider.StreamEvent{Type: provider.StreamError, Error: ctx.Err(), StopReason: "aborted"}
@@ -857,11 +869,10 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		default:
 		}
 
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data: ") {
+		data := reader.Data()
+		if strings.TrimSpace(data) == "" {
 			continue
 		}
-		data := strings.TrimPrefix(line, "data: ")
 		if data == "[DONE]" {
 			doneMarker = true
 			break
@@ -869,7 +880,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 
 		var chunk openAIResponse
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			continue
+			return visibleOutput, fmt.Errorf("invalid SSE JSON: %w", err)
 		}
 
 		// In-band gateway error chunk: return the error instead of treating the
@@ -953,7 +964,7 @@ func (p *Provider) parseSSE(ctx context.Context, body io.Reader, ch chan<- provi
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
+	if err := reader.Err(); err != nil {
 		return visibleOutput, err
 	}
 	if !doneMarker && stopReason == "" {

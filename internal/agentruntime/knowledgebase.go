@@ -54,6 +54,9 @@ type KnowledgeBaseService struct {
 	indexJobsMu  sync.Mutex
 	indexJobs    map[string]*KnowledgeIndexJob
 	indexPending map[string]RuntimeSource
+	indexCtx     context.Context
+	indexCancel  context.CancelFunc
+	closed       bool
 }
 
 // KnowledgeBaseProviderFactory creates the configured provider/model for an
@@ -88,7 +91,41 @@ func NewKnowledgeBaseServiceWithProviderFactory(sessionDir string, policy Knowle
 		value := *settings
 		settingsCopy = &value
 	}
-	return &KnowledgeBaseService{sessionDir: filepath.Clean(sessionDir), policy: policy, settings: settingsCopy, providerFactory: factory}, nil
+	lifecycleCtx, lifecycleCancel := context.WithCancel(context.Background())
+	return &KnowledgeBaseService{
+		sessionDir: filepath.Clean(sessionDir), policy: policy, settings: settingsCopy,
+		providerFactory: factory, indexCtx: lifecycleCtx, indexCancel: lifecycleCancel,
+	}, nil
+}
+
+// Close cancels background indexing work, prevents new follow-up scans, and
+// waits for in-flight jobs to finish their terminal bookkeeping. It is
+// idempotent and is called by management surfaces during shutdown.
+func (s *KnowledgeBaseService) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.indexJobsMu.Lock()
+	if s.closed {
+		s.indexJobsMu.Unlock()
+		return nil
+	}
+	s.closed = true
+	if s.indexCancel != nil {
+		s.indexCancel()
+	}
+	jobs := make([]*KnowledgeIndexJob, 0, len(s.indexJobs))
+	for _, job := range s.indexJobs {
+		jobs = append(jobs, job)
+	}
+	s.indexPending = nil
+	s.indexJobsMu.Unlock()
+	for _, job := range jobs {
+		if job != nil {
+			<-job.Done()
+		}
+	}
+	return nil
 }
 
 // SetSettings replaces the settings snapshot used to resolve the optional Indexer

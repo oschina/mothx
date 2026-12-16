@@ -1,6 +1,7 @@
 package session
 
 import (
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,14 @@ const runtimeOwnershipLivenessWindow = 30 * time.Second
 // runtimeOwnershipPruneThreshold gates the (rarely needed) stale-entry sweep so
 // normal ingestion stays O(1) even with a global, host-wide view.
 const runtimeOwnershipPruneThreshold = 512
+
+// Bounds for the advisory in-memory projections. A local process can send
+// syntactically valid UDP notifications with arbitrary origin/session IDs, so
+// these maps must never grow without limit.
+const (
+	runtimeOwnershipMaxOrigins   = 1024
+	runtimeOwnershipMaxUncertain = 1024
+)
 
 // runtimeOwnershipClock is overridable in tests.
 var runtimeOwnershipClock = func() time.Time { return time.Now() }
@@ -69,15 +78,17 @@ func (k runtimeOwnershipKey) valid() bool {
 
 type runtimeOwnershipCacheState struct {
 	sync.Mutex
-	entries   map[runtimeOwnershipKey]*RuntimeOwnershipEntry
-	originSeq map[string]uint64
-	uncertain map[runtimeOwnershipKey]time.Time
+	entries    map[runtimeOwnershipKey]*RuntimeOwnershipEntry
+	originSeq  map[string]uint64
+	originSeen map[string]time.Time
+	uncertain  map[runtimeOwnershipKey]time.Time
 }
 
 var runtimeOwnership = runtimeOwnershipCacheState{
-	entries:   make(map[runtimeOwnershipKey]*RuntimeOwnershipEntry),
-	originSeq: make(map[string]uint64),
-	uncertain: make(map[runtimeOwnershipKey]time.Time),
+	entries:    make(map[runtimeOwnershipKey]*RuntimeOwnershipEntry),
+	originSeq:  make(map[string]uint64),
+	originSeen: make(map[string]time.Time),
+	uncertain:  make(map[runtimeOwnershipKey]time.Time),
 }
 
 func runtimeOwnershipNotificationKey(n RuntimeLeaseNotification) (runtimeOwnershipKey, bool) {
@@ -134,6 +145,8 @@ func ingestRuntimeOwnership(n RuntimeLeaseNotification) {
 			}
 		}
 		runtimeOwnership.originSeq[n.OriginInstanceID] = n.Seq
+		runtimeOwnership.originSeen[n.OriginInstanceID] = now
+		runtimeOwnership.pruneOriginsLocked(now)
 	}
 
 	switch n.Type {
@@ -271,21 +284,83 @@ func MarkRuntimeOwnershipUncertain(databaseIdentity, sessionID string) {
 	if !key.valid() {
 		return
 	}
+	now := runtimeOwnershipClock()
 	runtimeOwnership.Lock()
-	runtimeOwnership.uncertain[key] = runtimeOwnershipClock()
+	runtimeOwnership.uncertain[key] = now
+	runtimeOwnership.pruneUncertainLocked(now)
 	runtimeOwnership.Unlock()
 }
 
 func (c *runtimeOwnershipCacheState) pruneLocked(now time.Time) {
-	if len(c.entries) < runtimeOwnershipPruneThreshold {
+	if len(c.entries) >= runtimeOwnershipPruneThreshold {
+		cutoff := now.Add(-10 * runtimeOwnershipLivenessWindow)
+		for key, entry := range c.entries {
+			if entry.AppliedAt.Before(cutoff) {
+				delete(c.entries, key)
+				delete(c.uncertain, key)
+			}
+		}
+	}
+	c.pruneOriginsLocked(now)
+	c.pruneUncertainLocked(now)
+}
+
+func (c *runtimeOwnershipCacheState) pruneOriginsLocked(now time.Time) {
+	cutoff := now.Add(-10 * runtimeOwnershipLivenessWindow)
+	for origin, seen := range c.originSeen {
+		if seen.Before(cutoff) {
+			delete(c.originSeen, origin)
+			delete(c.originSeq, origin)
+		}
+	}
+	if len(c.originSeen) <= runtimeOwnershipMaxOrigins && len(c.originSeq) <= runtimeOwnershipMaxOrigins {
+		return
+	}
+	type originAge struct {
+		origin string
+		seen   time.Time
+	}
+	origins := make([]originAge, 0, len(c.originSeen))
+	for origin, seen := range c.originSeen {
+		origins = append(origins, originAge{origin: origin, seen: seen})
+	}
+	sort.Slice(origins, func(i, j int) bool { return origins[i].seen.Before(origins[j].seen) })
+	excess := len(c.originSeq) - runtimeOwnershipMaxOrigins
+	for _, item := range origins {
+		if excess <= 0 && len(c.originSeq) <= runtimeOwnershipMaxOrigins {
+			break
+		}
+		delete(c.originSeq, item.origin)
+		delete(c.originSeen, item.origin)
+		excess--
+	}
+}
+
+func (c *runtimeOwnershipCacheState) pruneUncertainLocked(now time.Time) {
+	if len(c.uncertain) <= runtimeOwnershipMaxUncertain {
 		return
 	}
 	cutoff := now.Add(-10 * runtimeOwnershipLivenessWindow)
-	for key, entry := range c.entries {
-		if entry.AppliedAt.Before(cutoff) {
-			delete(c.entries, key)
+	for key, marked := range c.uncertain {
+		if marked.Before(cutoff) {
 			delete(c.uncertain, key)
 		}
+	}
+	if len(c.uncertain) <= runtimeOwnershipMaxUncertain {
+		return
+	}
+	type uncertainAge struct {
+		key    runtimeOwnershipKey
+		marked time.Time
+	}
+	items := make([]uncertainAge, 0, len(c.uncertain))
+	for key, marked := range c.uncertain {
+		items = append(items, uncertainAge{key: key, marked: marked})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].marked.Before(items[j].marked) })
+	excess := len(items) - runtimeOwnershipMaxUncertain
+	for _, item := range items[:excess] {
+		delete(c.uncertain, item.key)
 	}
 }
 
@@ -295,5 +370,6 @@ func resetRuntimeOwnership() {
 	defer runtimeOwnership.Unlock()
 	runtimeOwnership.entries = make(map[runtimeOwnershipKey]*RuntimeOwnershipEntry)
 	runtimeOwnership.originSeq = make(map[string]uint64)
+	runtimeOwnership.originSeen = make(map[string]time.Time)
 	runtimeOwnership.uncertain = make(map[runtimeOwnershipKey]time.Time)
 }

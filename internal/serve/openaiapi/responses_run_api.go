@@ -161,7 +161,7 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 		Confirm     bool     `json:"confirm"`
 		ToolCallIDs []string `json:"toolCallIds"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), "invalid_request_error")
 		return
 	}

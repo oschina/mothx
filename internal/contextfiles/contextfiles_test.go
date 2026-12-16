@@ -3,6 +3,7 @@ package contextfiles
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -224,4 +225,26 @@ func containsSubstring(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestLoadContextFilesRejectsEscapingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires privileges on Windows")
+	}
+	tmpDir := t.TempDir()
+	projectDir := filepath.Join(tmpDir, "project")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(tmpDir, "secret.md")
+	if err := os.WriteFile(secret, []byte("# secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(projectDir, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	result := LoadContextFiles(projectDir, "", nil)
+	if len(result.ProjectFiles) != 0 {
+		t.Fatalf("escaping symlink loaded: %#v", result.ProjectFiles)
+	}
 }

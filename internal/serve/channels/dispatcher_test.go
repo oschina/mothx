@@ -681,7 +681,11 @@ func (p *recordingChannelProvider) Chat(ctx context.Context, params provider.Cha
 	go func() {
 		defer close(ch)
 		ch <- provider.StreamEvent{Type: provider.StreamStart}
-		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "ok"}
+		if len(params.Tools) == 1 && params.Tools[0].Name == "submit_checkpoint" {
+			ch <- provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "checkpoint", Name: "submit_checkpoint", Arguments: json.RawMessage(`{"summary":"ok"}`)}}
+		} else {
+			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "ok"}
+		}
 		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"}
 	}()
 	return ch
@@ -781,7 +785,10 @@ func (p *failingChannelProvider) Chat(context.Context, provider.ChatParams) <-ch
 	ch := make(chan provider.StreamEvent, 3)
 	ch <- provider.StreamEvent{Type: provider.StreamStart}
 	ch <- provider.StreamEvent{Type: provider.StreamRetry, RetryAttempt: 1, RetryMax: 5, RetryAfterMS: 1000, Error: fmt.Errorf("Retrying (1/5): server overloaded — waiting 1s...")}
-	ch <- provider.StreamEvent{Type: provider.StreamError, Error: fmt.Errorf("upstream returned HTTP 522")}
+	// Non-retryable stream failure keeps the test deterministic under the
+	// continuous stream-recovery policy (agent retries retryable failures until
+	// cancellation).
+	ch <- provider.StreamEvent{Type: provider.StreamError, Error: fmt.Errorf("invalid authentication credentials")}
 	close(ch)
 	return ch
 }
@@ -813,13 +820,12 @@ func TestHandleMessagePersistsChannelFailureEvent(t *testing.T) {
 		Platform: "wechat", UserID: "failure-user", Text: "继续",
 		ProgressFunc: func(message string) { progress = append(progress, message) },
 	})
-	if err == nil || !strings.Contains(err.Error(), "HTTP 522") {
+	if err == nil || !strings.Contains(err.Error(), "invalid authentication credentials") {
 		t.Fatalf("HandleMessage error = %v, want provider diagnostic", err)
 	}
-	// The provider emits a retry notice and then fails; Agent Core's bounded
-	// continuation retry re-runs the turn, so the same provider notice appears
-	// once per attempt. Every notice must be the structured adapter projection and
-	// never the raw provider retry detail.
+	// The provider emits a retry notice and then fails with a non-retryable
+	// error. Every notice must be the structured adapter projection and never
+	// the raw provider retry detail.
 	if len(progress) == 0 || progress[0] != "↻ Retrying (1/5); waiting 1s..." {
 		t.Fatalf("progress = %#v, want the structured retry notice first", progress)
 	}
@@ -843,14 +849,14 @@ func TestHandleMessagePersistsChannelFailureEvent(t *testing.T) {
 			break
 		}
 	}
-	if failedEvent == nil || !strings.Contains(string(failedEvent.Data), "HTTP 522") {
+	if failedEvent == nil || !strings.Contains(string(failedEvent.Data), "invalid authentication credentials") {
 		t.Fatalf("run events = %#v, want provider diagnostic", events)
 	}
 	run, err := session.GetSessionRun(settings.SessionDir, failedEvent.RunID)
 	if err != nil || run == nil {
 		t.Fatalf("get persisted run: %v, %#v", err, run)
 	}
-	if !strings.Contains(string(run.ErrorInfo), "HTTP 522") {
+	if !strings.Contains(string(run.ErrorInfo), "invalid authentication credentials") {
 		t.Fatalf("run error info = %s, want provider diagnostic", run.ErrorInfo)
 	}
 }
@@ -883,7 +889,7 @@ func TestHandleMessageRecoversStaleLocalRunBeforeDurableAdmission(t *testing.T) 
 	_, err = d.HandleMessage(context.Background(), messaging.InboundMessage{
 		Platform: "wechat", UserID: "stale-run-user", Text: "继续",
 	})
-	if err == nil || !strings.Contains(err.Error(), "HTTP 522") {
+	if err == nil || !strings.Contains(err.Error(), "invalid authentication credentials") {
 		t.Fatalf("HandleMessage error = %v, want provider error rather than active-run constraint", err)
 	}
 	stale, err := session.GetSessionRun(settings.SessionDir, "stale-wechat-run")
@@ -1625,7 +1631,10 @@ func TestBuildAgentPromptFlagsFollowSessionRegistry(t *testing.T) {
 
 	a, cleanup := d.buildAgent(context.Background(), sess, nil)
 	defer cleanup(nil)
-	for range a.Run(context.Background(), "continue") {
+	for event := range a.Run(context.Background(), "continue") {
+		if event.Error != nil {
+			t.Fatal(event.Error)
+		}
 	}
 
 	if len(p.calls) != 1 {

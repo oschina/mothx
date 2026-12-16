@@ -1138,10 +1138,18 @@ func (s *server) handleManageProvidersDiscover(req rpcRequest) {
 	defer cancel()
 	models, err := provider.DiscoverModels(ctx, provider.DiscoverModelsOptions{
 		API: in.API, BaseURL: in.BaseURL, APIKey: in.APIKey, HTTPProxy: in.HTTPProxy,
-		ForceHTTP11: in.ForceHTTP11, Headers: in.Headers,
+		ForceHTTP11: in.ForceHTTP11, Headers: in.Headers, BlockUnsafeTargets: true,
 	})
 	if err != nil {
-		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "provider_discovery_failed", err.Error(), nil))
+		message := err.Error()
+		if resolved := provider.ResolveSecretRef(in.APIKey); manageSecretUsable(resolved) && len(resolved) >= 4 {
+			message = strings.ReplaceAll(message, resolved, "***")
+		}
+		if raw := strings.TrimSpace(in.APIKey); manageSecretUsable(raw) && len(raw) >= 4 {
+			message = strings.ReplaceAll(message, raw, "***")
+		}
+		message = manageRedactSecrets(message, s.currentSettings())
+		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "provider_discovery_failed", message, nil))
 		return
 	}
 	s.writeResponse(req.ID, map[string]any{"models": models}, nil)
@@ -1401,16 +1409,24 @@ func manageMCPViews(cfg *config.MCPConfig) []map[string]any {
 			view["messageUrl"] = srv.MessageURL
 		}
 		if len(srv.Env) > 0 {
-			view["env"] = append([]struct {
+			env := append([]struct {
 				Name  string `json:"name"`
 				Value string `json:"value"`
 			}(nil), srv.Env...)
+			for i := range env {
+				env[i].Value = config.MaskSecret(env[i].Value)
+			}
+			view["env"] = env
 		}
 		if len(srv.Headers) > 0 {
-			view["headers"] = append([]struct {
+			headers := append([]struct {
 				Name  string `json:"name"`
 				Value string `json:"value"`
 			}(nil), srv.Headers...)
+			for i := range headers {
+				headers[i].Value = config.MaskSecret(headers[i].Value)
+			}
+			view["headers"] = headers
 		}
 		views = append(views, view)
 	}
@@ -1578,6 +1594,14 @@ func (s *server) handleManageMCPSet(req rpcRequest) {
 		}
 		seen[name] = true
 		entry := byName[name]
+		oldEnvValues := make(map[string]string, len(entry.Env))
+		for _, pair := range entry.Env {
+			oldEnvValues[pair.Name] = pair.Value
+		}
+		oldHeaderValues := make(map[string]string, len(entry.Headers))
+		for _, pair := range entry.Headers {
+			oldHeaderValues[pair.Name] = pair.Value
+		}
 		entry.Name = name
 		if value, present, fieldErr := manageDecodeOptionalString(fields["type"]); fieldErr != nil {
 			invalidServer(fmt.Sprintf("server %s: type must be a string", name))
@@ -1637,11 +1661,18 @@ func (s *server) handleManageMCPSet(req rpcRequest) {
 				invalidServer(fmt.Sprintf("server %s: %s must be an array of name/value objects", name, field.key))
 				return
 			}
+			oldValues := oldEnvValues
+			if field.key == "headers" {
+				oldValues = oldHeaderValues
+			}
 			for index := range pairs {
 				pairs[index].Name = strings.TrimSpace(pairs[index].Name)
 				if pairs[index].Name == "" {
 					invalidServer(fmt.Sprintf("server %s: %s entries require a non-empty name", name, field.key))
 					return
+				}
+				if old, ok := oldValues[pairs[index].Name]; ok {
+					pairs[index].Value = config.RestoreMaskedSecret(pairs[index].Value, old)
 				}
 			}
 			*field.target = pairs
@@ -1679,24 +1710,25 @@ func (s *server) handleManageMCPSet(req rpcRequest) {
 			fmt.Sprintf("save MCP config: %v", err), nil))
 		return
 	}
-	// Reconnect the affected sessions in place so the new configuration takes
-	// effect without restarting the ACP runtime or the Desktop client. The
-	// reload is Runtime-owned; this method only decides when to trigger it.
-	reloaded := s.reloadManagedMCP(target)
+	// Reconnect the affected sessions in the background so a slow or hung MCP
+	// server cannot block the JSON-RPC read loop (session/cancel and reverse
+	// decision responses must remain reachable while reloading).
+	go func(target manageMCPTarget) {
+		reloaded := s.reloadManagedMCP(context.Background(), target)
+		if len(reloaded) > 0 {
+			log.Printf("[acp] reloaded MCP for session(s): %v", reloaded)
+		}
+	}(target)
 	saved, err := s.manageMCPConfigAtPath(target.Path)
 	if err != nil {
 		saved = cfg
 	}
-	response := map[string]any{
+	s.writeResponse(req.ID, map[string]any{
 		"scope":     target.Scope,
 		"sessionId": target.SessionID,
 		"path":      target.Path,
 		"servers":   manageMCPViews(saved),
-	}
-	if len(reloaded) > 0 {
-		response["reloadedSessions"] = reloaded
-	}
-	s.writeResponse(req.ID, response, nil)
+	}, nil)
 }
 
 // reloadManagedMCP reconnects the sessions affected by an MCP configuration
@@ -1704,7 +1736,7 @@ func (s *server) handleManageMCPSet(req rpcRequest) {
 // only the sessions whose working directory owns that project configuration.
 // The reload never fails the management call: a server that cannot be
 // reconnected is reported through the session's canonical warning surface.
-func (s *server) reloadManagedMCP(target manageMCPTarget) []string {
+func (s *server) reloadManagedMCP(ctx context.Context, target manageMCPTarget) []string {
 	if s == nil {
 		return nil
 	}
@@ -1722,11 +1754,14 @@ func (s *server) reloadManagedMCP(target manageMCPTarget) []string {
 		if target.Scope == "project" && rt.runtime.WorkDir != filepath.Dir(target.Path) {
 			continue
 		}
-		if err := rt.runtime.ReloadConfiguredMCP(context.Background(), agentruntime.MCPPolicy{
+		reloadCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		err := rt.runtime.ReloadConfiguredMCP(reloadCtx, agentruntime.MCPPolicy{
 			Callbacks: s.buildMCPCallbacks(rt.id),
 			Optional:  true,
 			OnError:   func(error) {},
-		}); err != nil {
+		})
+		cancel()
+		if err != nil {
 			log.Printf("[acp] reload MCP for session %s failed: %v", rt.id, err)
 			continue
 		}

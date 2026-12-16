@@ -38,10 +38,14 @@ LABEL org.opencontainers.image.source="https://github.com/oschina/mothx" \
 	org.opencontainers.image.base.name="ubuntu:24.04"
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends bash ca-certificates curl git openssh-client \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* \
+	&& groupadd --gid 1000 mothx \
+	&& useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash mothx \
+	&& mkdir -p /workspace \
+	&& chown mothx:mothx /workspace
 WORKDIR /workspace
 COPY --from=go-builder /out/mothx /usr/local/bin/mothx
-USER root
+USER mothx
 ENTRYPOINT ["mothx"]
 
 FROM debian:bookworm-slim AS runtime-debian
@@ -54,10 +58,14 @@ LABEL org.opencontainers.image.source="https://github.com/oschina/mothx" \
 	org.opencontainers.image.base.name="debian:bookworm-slim"
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends bash ca-certificates curl git openssh-client \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* \
+	&& groupadd --gid 1000 mothx \
+	&& useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash mothx \
+	&& mkdir -p /workspace \
+	&& chown mothx:mothx /workspace
 WORKDIR /workspace
 COPY --from=go-builder /out/mothx /usr/local/bin/mothx
-USER root
+USER mothx
 ENTRYPOINT ["mothx"]
 
 FROM fedora:42 AS runtime-fedora
@@ -70,10 +78,14 @@ LABEL org.opencontainers.image.source="https://github.com/oschina/mothx" \
 	org.opencontainers.image.base.name="fedora:42"
 RUN dnf -y install bash ca-certificates curl git openssh-clients \
 	&& dnf clean all \
-	&& rm -rf /var/cache/dnf
+	&& rm -rf /var/cache/dnf \
+	&& groupadd --gid 1000 mothx \
+	&& useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash mothx \
+	&& mkdir -p /workspace \
+	&& chown mothx:mothx /workspace
 WORKDIR /workspace
 COPY --from=go-builder /out/mothx /usr/local/bin/mothx
-USER root
+USER mothx
 ENTRYPOINT ["mothx"]
 
 FROM alpine:3.22 AS runtime-alpine
@@ -84,8 +96,12 @@ LABEL org.opencontainers.image.source="https://github.com/oschina/mothx" \
 	org.opencontainers.image.licenses="MIT" \
 	org.opencontainers.image.version="${VERSION}" \
 	org.opencontainers.image.base.name="alpine:3.22"
-RUN apk add --no-cache bash ca-certificates curl git openssh-client
+RUN apk add --no-cache bash ca-certificates curl git openssh-client \
+	&& addgroup -g 1000 mothx \
+	&& adduser -u 1000 -G mothx -D -h /home/mothx -s /bin/bash mothx \
+	&& mkdir -p /workspace \
+	&& chown mothx:mothx /workspace
 WORKDIR /workspace
 COPY --from=go-builder /out/mothx /usr/local/bin/mothx
-USER root
+USER mothx
 ENTRYPOINT ["mothx"]

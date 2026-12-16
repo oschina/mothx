@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -713,4 +714,38 @@ func containsSubstring(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestLoadReferenceRejectsEscapingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires privileges on Windows")
+	}
+	tmpDir := t.TempDir()
+	skillDir := filepath.Join(tmpDir, "test-skill")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("# Test\n### Ref (references/secret.md) [已加载]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(skillDir, "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("TOPSECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(skillDir, "references", "secret.md")); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(tmpDir, "")
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if content, ok := m.LoadReference("test-skill", "references/secret.md"); ok || strings.Contains(content, "TOPSECRET") {
+		t.Fatalf("escaping symlink loaded: %q, %v", content, ok)
+	}
+	if ctx := m.BuildSkillContext("test-skill"); strings.Contains(ctx, "TOPSECRET") {
+		t.Fatalf("escaping symlink leaked into context: %q", ctx)
+	}
 }

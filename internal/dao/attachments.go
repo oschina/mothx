@@ -109,4 +109,12 @@ func (d *AttachmentDAO) SetStatus(ctx context.Context, executor bun.IDB, session
 	return result.RowsAffected()
 }
 
+func (d *AttachmentDAO) Delete(ctx context.Context, executor bun.IDB, sessionID, attachmentID string) (int64, error) {
+	result, err := executor.NewDelete().Model((*AttachmentRecord)(nil)).Where("session_id = ? AND id = ?", sessionID, attachmentID).Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func IsNoRowsAttachment(err error) bool { return err == sql.ErrNoRows }

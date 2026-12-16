@@ -33,6 +33,7 @@ type AgentFactory struct {
 	toolExecutionMode        string
 	maxToolConcurrency       int
 	beforeToolCall           func(ctx BeforeToolCallContext) *ToolCallBlockResult
+	beforeToolCallUnattended func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	beforeToolExecute        func(ctx BeforeToolExecuteContext) *ToolCallBlockResult
 	forcedMode               string
 	resolveMode              func(manager *session.Manager, requestedMode string) (string, error)
@@ -76,6 +77,7 @@ type AgentFactoryOptions struct {
 	ProviderName             string
 	Allow                    *config.AllowConfig
 	BeforeToolCall           func(ctx BeforeToolCallContext) *ToolCallBlockResult
+	BeforeToolCallUnattended func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	BeforeToolExecute        func(ctx BeforeToolExecuteContext) *ToolCallBlockResult
 	ForcedMode               string
 	ResolveMode              func(manager *session.Manager, requestedMode string) (string, error)
@@ -124,6 +126,7 @@ func NewAgentFactoryWithOptions(
 		multiAgentEnabled:        opts.MultiAgentEnabled,
 		workflowsEnabled:         opts.WorkflowsEnabled,
 		beforeToolCall:           opts.BeforeToolCall,
+		beforeToolCallUnattended: opts.BeforeToolCallUnattended,
 		beforeToolExecute:        opts.BeforeToolExecute,
 		forcedMode:               opts.ForcedMode,
 		resolveMode:              opts.ResolveMode,
@@ -370,6 +373,12 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	beforeToolCall := f.beforeToolCall
 	if f.beforeToolCallForSession != nil {
 		beforeToolCall = composeBeforeToolCall(f.beforeToolCallForSession(sess), beforeToolCall)
+	}
+	// Sub-agents, auxiliary roles, and parented children run without a human in
+	// the loop; they inherit the hard high-risk command guard even when the
+	// session source itself is interactive.
+	if (opts.IsSubAgent || opts.AuxiliaryRole || opts.ParentID != "") && f.beforeToolCallUnattended != nil {
+		beforeToolCall = composeBeforeToolCall(f.beforeToolCallUnattended, beforeToolCall)
 	}
 	loopCfg := AgentLoopConfig{
 		Config:             cfg,

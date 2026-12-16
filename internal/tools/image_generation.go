@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -73,7 +74,14 @@ func (t *ImageGenerationTool) Execute(ctx context.Context, params map[string]any
 }
 
 func (t *ImageGenerationTool) executeImages(ctx context.Context, cfg config.ImageGenerationSettings, prompt string, params map[string]any) (ToolResult, error) {
-	body := map[string]any{"model": cfg.Model, "prompt": prompt, "n": intParam(params, "n", 1), "response_format": "b64_json"}
+	n := intParam(params, "n", 1)
+	if n < 1 {
+		n = 1
+	}
+	if n > 4 {
+		n = 4
+	}
+	body := map[string]any{"model": cfg.Model, "prompt": prompt, "n": n, "response_format": "b64_json"}
 	if body["model"] == "" {
 		body["model"] = "gpt-image-1"
 	}
@@ -128,10 +136,7 @@ func (t *ImageGenerationTool) executeResponses(ctx context.Context, cfg config.I
 }
 
 func (t *ImageGenerationTool) postJSON(ctx context.Context, cfg config.ImageGenerationSettings, path string, payload any, out any) error {
-	base := strings.TrimRight(cfg.BaseURL, "/")
-	if base == "" {
-		base = "https://api.openai.com/v1"
-	}
+	base := imageBaseURL(cfg)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -158,7 +163,7 @@ func (t *ImageGenerationTool) postJSON(ctx context.Context, cfg config.ImageGene
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("image_generation request failed (%s): %s", resp.Status, strings.TrimSpace(string(body)))
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out); err != nil {
 		return fmt.Errorf("decode image_generation response: %w", err)
 	}
 	return nil
@@ -190,15 +195,53 @@ func (t *ImageGenerationTool) imageResult(ctx context.Context, cfg config.ImageG
 	return ToolResult{Text: fmt.Sprintf("Generated %d image(s).", len(contents)), Contents: contents}, nil
 }
 
+func imageBaseURL(cfg config.ImageGenerationSettings) string {
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if base == "" {
+		base = "https://api.openai.com/v1"
+	}
+	return base
+}
+
+func sameOriginURL(rawURL, baseURL string) (*url.URL, bool) {
+	target, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || target == nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		return nil, false
+	}
+	base, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || base == nil || base.Host == "" {
+		return nil, false
+	}
+	return target, strings.EqualFold(target.Scheme, base.Scheme) && strings.EqualFold(target.Host, base.Host)
+}
+
 func (t *ImageGenerationTool) download(ctx context.Context, cfg config.ImageGenerationSettings, rawURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	baseURL := imageBaseURL(cfg)
+	target, ok := sameOriginURL(rawURL, baseURL)
+	if !ok {
+		return nil, fmt.Errorf("generated image URL must stay on the configured image provider origin")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return nil, err
 	}
 	if token := t.settings.ResolveImageGenerationToken(); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := t.client.Do(req)
+	client := *t.client
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("too many redirects")
+		}
+		if next == nil || next.URL == nil {
+			return fmt.Errorf("invalid redirect")
+		}
+		if _, ok := sameOriginURL(next.URL.String(), baseURL); !ok {
+			return fmt.Errorf("generated image redirect must stay on the configured image provider origin")
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

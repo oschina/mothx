@@ -132,3 +132,19 @@ func TestParseScheduleRejectsInvalidCronFields(t *testing.T) {
 		}
 	}
 }
+
+func TestNextRunMixedDayOfMonthAndWeekdayStillHonorsMonth(t *testing.T) {
+	// 15th of the month OR Monday, but only in January (month=1).
+	// 2026-02-16 is a Monday but must not match the January restriction.
+	from := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	next, _, err := ParseSchedule("0 0 15 1 1", from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Month() != time.January || next.Year() != 2027 {
+		t.Fatalf("next = %v, want a January 2027 occurrence", next)
+	}
+	if next.Day() != 15 && next.Weekday() != time.Monday {
+		t.Fatalf("next = %v, want day 15 or a Monday", next)
+	}
+}

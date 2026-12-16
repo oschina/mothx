@@ -52,7 +52,19 @@ func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
 			a.applyDatabaseIntegrity(payload)
 		})
 	case "$/cancel_request":
-		return
+		var p struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err != nil || len(p.RequestID) == 0 {
+			return
+		}
+		requestID := decisionIDString(p.RequestID)
+		a.dispatch(func() {
+			if client != a.client() {
+				return
+			}
+			a.cancelDecisionCardByRequestID(requestID)
+		})
 	default:
 		if msg.HasID() {
 			a.handleReverse(client, msg)

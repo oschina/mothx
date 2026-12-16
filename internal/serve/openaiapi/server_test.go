@@ -55,7 +55,11 @@ func (p *recordingAPIProvider) Chat(ctx context.Context, params provider.ChatPar
 	go func() {
 		defer close(ch)
 		ch <- provider.StreamEvent{Type: provider.StreamStart}
-		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "ok"}
+		if len(params.Tools) == 1 && params.Tools[0].Name == "submit_checkpoint" {
+			ch <- provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "checkpoint", Name: "submit_checkpoint", Arguments: json.RawMessage(`{"summary":"ok"}`)}}
+		} else {
+			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "ok"}
+		}
 		ch <- provider.StreamEvent{Type: provider.StreamDone}
 	}()
 	return ch

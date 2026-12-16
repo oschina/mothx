@@ -2,7 +2,25 @@
 set -euo pipefail
 
 PACKAGE="mothx-installer"
-NODE_HOME="${MOTHX_NODE_HOME:-$HOME/.mothx/node}"
+NODE_HOME="${MOTHX_NODE_HOME:-${HOME:-}/.mothx/node}"
+
+validate_node_home() {
+    local root
+    [ -n "${HOME:-}" ] || fail "HOME is not set."
+    root="${HOME%/}/.mothx"
+    case "$NODE_HOME" in
+        ""|/|.|..) fail "MOTHX_NODE_HOME must be a directory inside $root" ;;
+    esac
+    case "$NODE_HOME" in
+        *$'\n'*|*$'\r'*|*'"'*|*'`'*) fail "MOTHX_NODE_HOME contains unsupported characters." ;;
+        *..*) fail "MOTHX_NODE_HOME must not contain '..'." ;;
+    esac
+    NODE_HOME="${NODE_HOME%/}"
+    case "$NODE_HOME" in
+        "$root"/*) ;;
+        *) fail "MOTHX_NODE_HOME must be inside $root" ;;
+    esac
+}
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -14,6 +32,8 @@ info() { printf "%b[INFO]%b %s\n" "$BLUE" "$NC" "$*"; }
 success() { printf "%b[SUCCESS]%b %s\n" "$GREEN" "$NC" "$*"; }
 warn() { printf "%b[WARN]%b %s\n" "$YELLOW" "$NC" "$*"; }
 fail() { printf "%b[ERROR]%b %s\n" "$RED" "$NC" "$*" >&2; exit 1; }
+
+validate_node_home
 
 show_help() {
     cat <<'EOF'
@@ -57,7 +77,7 @@ persist_node_path() {
     grep -Fq "$marker" "$config" 2>/dev/null && return
 
     if [ "$(basename "${SHELL:-sh}")" = "fish" ]; then
-        path_line="set -gx PATH $NODE_HOME/bin \$PATH"
+        path_line="set -gx PATH \"$NODE_HOME/bin\" \$PATH"
     else
         path_line="export PATH=\"$NODE_HOME/bin:\$PATH\""
     fi
@@ -91,6 +111,17 @@ install_node_archive() {
     url="https://nodejs.org/dist/${version}/${archive}"
     info "Installing Node.js ${version} for ${os}/${node_arch}..."
     download "$url" "$tmp/$archive"
+    download "https://nodejs.org/dist/${version}/SHASUMS256.txt" "$tmp/SHASUMS256.txt"
+    expected=$(awk -v name="$archive" '$2 == name { print $1; exit }' "$tmp/SHASUMS256.txt")
+    [ -n "$expected" ] || fail "Could not find the SHA-256 checksum for $archive."
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum "$tmp/$archive" | awk '{ print $1 }')
+    elif command -v shasum >/dev/null 2>&1; then
+        actual=$(shasum -a 256 "$tmp/$archive" | awk '{ print $1 }')
+    else
+        fail "sha256sum or shasum is required to verify the Node.js download."
+    fi
+    [ "$actual" = "$expected" ] || fail "SHA-256 checksum mismatch for $archive."
     tar -xzf "$tmp/$archive" -C "$tmp"
     extracted="$tmp/${archive%.tar.gz}"
 

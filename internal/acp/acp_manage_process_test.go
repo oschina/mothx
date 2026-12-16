@@ -538,7 +538,7 @@ func TestACPStdioProcessManageSkillsMcpMemoryStats(t *testing.T) {
 	}
 	keeper, _ := servers[0].(map[string]any)
 	env, _ := keeper["env"].([]any)
-	if keeper["name"] != "keeper" || len(env) != 1 || env[0].(map[string]any)["value"] != "mcp-super-secret" {
+	if keeper["name"] != "keeper" || len(env) != 1 || env[0].(map[string]any)["value"] != config.MaskSecret("mcp-super-secret") {
 		t.Fatalf("keeper view = %#v", keeper)
 	}
 
@@ -565,7 +565,7 @@ func TestACPStdioProcessManageSkillsMcpMemoryStats(t *testing.T) {
 		t.Fatalf("keeper after set = %#v", views["keeper"])
 	}
 	env, _ = views["keeper"]["env"].([]any)
-	if len(env) != 1 || env[0].(map[string]any)["value"] != "rotated-secret" {
+	if len(env) != 1 || env[0].(map[string]any)["value"] != config.MaskSecret("rotated-secret") {
 		t.Fatalf("keeper env was not updated: %#v", views["keeper"])
 	}
 	if views["remote"]["type"] != "http" || views["remote"]["url"] != "https://mcp.example.org/x" {

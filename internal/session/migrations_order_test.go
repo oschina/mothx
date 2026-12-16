@@ -1,9 +1,13 @@
 package session
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
+
+	database "github.com/oschina/mothx/internal/db"
 )
 
 // legacyBaseSchema is the smallest pre-migration database shape: the tables
@@ -268,5 +272,56 @@ func TestEnsureCurrentSchemaConvergesPartialContentStoreMigration(t *testing.T) 
 	}
 	if after != 1 {
 		t.Fatalf("convergence migration rows = %d, want 1", after)
+	}
+}
+
+func TestSchemaRejectsNewerDatabaseWithoutMarkingIncompatible(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "future.db")
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(legacyBaseSchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (
+		version INTEGER PRIMARY KEY, name TEXT NOT NULL,
+		applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO schema_migrations(version, name) VALUES (?, 'future_migration');`,
+		currentSchemaVersion+1); err != nil {
+		t.Fatal(err)
+	}
+	err = EnsureCurrentSchema(db)
+	if err == nil {
+		t.Fatal("newer schema version was accepted")
+	}
+	if database.IsSchemaIncompatible(err) {
+		t.Fatalf("newer schema was marked incompatible (would trigger rebuild): %v", err)
+	}
+	if !errors.Is(err, errSchemaFromFuture) {
+		t.Fatalf("error = %v, want errSchemaFromFuture", err)
+	}
+}
+
+func TestSchemaMigrationCompatibilityClassification(t *testing.T) {
+	for _, err := range []error{
+		errors.New("apply schema migration 16: no such table: main.sessions"),
+		errors.New("duplicate column name: channel_type"),
+		errors.New("table entries has no column named kind"),
+	} {
+		if !isSchemaMigrationIncompatibility(err) {
+			t.Errorf("expected schema incompatibility for %v", err)
+		}
+	}
+	for _, err := range []error{
+		errors.New("disk I/O error"),
+		errors.New("database is locked"),
+		context.Canceled,
+		errors.New("context deadline exceeded"),
+	} {
+		if isSchemaMigrationIncompatibility(err) {
+			t.Errorf("transient/non-schema error classified as incompatible: %v", err)
+		}
 	}
 }

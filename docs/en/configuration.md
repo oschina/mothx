@@ -16,6 +16,8 @@ MothX uses two configuration files:
 
 Project-level configuration overrides global configuration. Providers are merged by provider ID and then by fields explicitly present in the project file. An explicitly supplied `models` array replaces that provider's inherited model list.
 
+Serve reads and saves global settings through `/api/settings`. Project and environment overrides still apply at runtime. Authentication tokens returned by `/api/serve/config` are masked references scoped to the running server process. Reload the configuration before saving after a server restart or token removal.
+
 ### Legacy Directories
 
 The current release uses `.mothx` for project files and `~/.mothx` (or `%APPDATA%\mothx` on Windows) for global files. Legacy `.vibe` and `.vibecoding` directories are neither read nor migrated. Copy any configuration you still need into the corresponding `.mothx` directory and review paths and fields.
@@ -872,25 +874,32 @@ See [Online Skill Marketplace](skillhub.md) for commands and market behavior.
 
 ### compaction
 
-Context compaction (compression) configuration for managing long conversations. MothX automatically summarizes older messages when the estimated request reaches about 80% of the model context window.
+Each summary request runs in a separate transient agent with only the selected material and compression instructions. It inherits no parent system prompt, session metadata, or tools. When the material fits, the agent has up to 10 turns and only `submit_checkpoint({"summary":"..."})` is available.
+
+If the request exceeds the estimated window or the provider rejects its size, the agent gets an overview and two read-only tools, `context_read` and `context_search`. They access only the selected history in memory. The agent can keep bounded notes between pages. The reading limit scales from 10 to 100 turns. Only submission is available on the last turn. If reading exceeds its budget, MothX can split the history at safe boundaries and carry the summary forward. Transport retries do not count toward the limit. Only a successful submission can replace history with a summary.
+
+Before each request, MothX counts the frozen system prompt, tool definitions, session information and messages to replay. At 65% of the window it summarizes eligible history. Output reservation or the tool result guard can trigger compaction earlier. Automatic compaction preserves the current user message and recent complete tool exchanges. It skips summarization when there is no safe cut. Explicit forced compaction can still create a summary-only checkpoint.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable automatic context compaction |
 | `reserveTokens` | int | `16384` | Compatibility setting also used to cap compaction summary output |
-| `keepRecentTokens` | int | `20000` | Recent message tokens to keep uncompacted |
-| `tokenizer` | string | `"auto"` | Token estimator selector. Currently `auto` and `generic` use the built-in chars/4 estimator |
+| `threshold` | number | `0.65` | Trigger ratio, greater than 0 and at most 1 |
+| `targetRatio` | number | `0.35` | Planning target above 0 and below the trigger. Protected messages and tool exchanges can exceed it |
+| `keepRecentTokens` | int | `0` | Positive values set a recent history budget. Zero uses 20% of the window bounded to 4096–65536 tokens, then adjusted for the target and fixed costs |
+| `tokenizer` | string | `"auto"` | Compatibility field. Text uses the embedded DeepSeek V3 tokenizer and media estimates depend on the model |
 | `tokenizerModel` | string | `""` | Optional model hint for future model-specific token estimators |
-| `template` | string | `"default"` | Compression summary template: `default`, `code`, or `conversation` |
+| `template` | string | `"auto"` | Selects a focus from recent requests and tool results. Overrides include `default`, `code`, `conversation`, `review`, `debug`, `architecture`, `task`, `team` and `research` |
 
 ```json
 {
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 20000,
-    "tokenizer": "auto",
-    "template": "code"
+    "threshold": 0.65,
+    "targetRatio": 0.35,
+    "keepRecentTokens": 0,
+    "template": "auto"
   }
 }
 ```

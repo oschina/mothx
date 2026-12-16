@@ -1,11 +1,13 @@
 package contextfiles
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/util"
 )
 
 // Well-known context file names used by various AI coding tools.
@@ -72,9 +74,9 @@ func LoadContextFiles(cwd string, globalConfigDir string, extraFiles []string) *
 		if !ok {
 			continue
 		}
-		if content, err := os.ReadFile(path); err == nil {
+		if content, resolved, err := util.ReadFileWithin(cwd, path); err == nil {
 			result.ProjectFiles = append(result.ProjectFiles, FileContent{
-				Path:    path,
+				Path:    resolved,
 				Name:    name,
 				Content: string(content),
 			})
@@ -100,9 +102,9 @@ func LoadContextFiles(cwd string, globalConfigDir string, extraFiles []string) *
 			if !ok {
 				continue
 			}
-			if content, err := os.ReadFile(path); err == nil {
+			if content, resolved, err := util.ReadFileWithin(parent, path); err == nil {
 				result.ParentFiles = append(result.ParentFiles, FileContent{
-					Path:    path,
+					Path:    resolved,
 					Name:    name,
 					Content: string(content),
 				})
@@ -120,9 +122,9 @@ func LoadContextFiles(cwd string, globalConfigDir string, extraFiles []string) *
 			if !ok {
 				continue
 			}
-			if content, err := os.ReadFile(path); err == nil {
+			if content, resolved, err := util.ReadFileWithin(globalConfigDir, path); err == nil {
 				result.GlobalFiles = append(result.GlobalFiles, FileContent{
-					Path:    path,
+					Path:    resolved,
 					Name:    name,
 					Content: string(content),
 				})
@@ -178,7 +180,7 @@ const DefaultRuleContent = `# Project Rules
 // Missing or unreadable files are ignored.
 func LoadRuleFile(cwd string) string {
 	path := RuleFilePath(cwd)
-	content, err := os.ReadFile(path)
+	content, _, err := util.ReadFileWithin(cwd, path)
 	if err == nil {
 		return string(content)
 	}
@@ -194,12 +196,22 @@ func RuleFilePath(cwd string) string {
 // Existing files are preserved unless overwrite is true.
 func EnsureRuleFile(cwd string, overwrite bool) (path string, content string, written bool, err error) {
 	path = RuleFilePath(cwd)
+	within, withinErr := util.IsWithinPath(cwd, path)
+	if withinErr != nil {
+		return path, "", false, withinErr
+	}
+	if !within {
+		return path, "", false, fmt.Errorf("rule file %s escapes workspace %s", path, cwd)
+	}
 	if !overwrite {
-		if existing, readErr := os.ReadFile(path); readErr == nil {
+		if existing, _, readErr := util.ReadFileWithin(cwd, path); readErr == nil {
 			return path, string(existing), false, nil
 		} else if !os.IsNotExist(readErr) {
 			return path, "", false, readErr
 		}
+	}
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return path, "", false, fmt.Errorf("rule file %s must not be a symbolic link", path)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

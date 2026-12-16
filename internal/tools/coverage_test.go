@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -327,5 +329,35 @@ func TestJobManager_GCSkipIfRecent(t *testing.T) {
 
 	if _, ok := jm.jobs[1]; !ok {
 		t.Error("stale job should NOT be removed when GC was recent")
+	}
+}
+
+func TestGrepSkipsEscapingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires privileges on Windows")
+	}
+	workDir := t.TempDir()
+	outsideDir := t.TempDir()
+	secret := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("TOPSECRET_TOKEN\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(workDir, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "normal.txt"), []byte("TOPSECRET_TOKEN\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry(workDir, sandbox.NewNoneSandbox())
+	tool := NewGrepTool(registry)
+	result, err := tool.Execute(context.Background(), map[string]any{"pattern": "TOPSECRET_TOKEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result.Text, "escape.txt") {
+		t.Fatalf("grep followed escaping symlink: %q", result.Text)
+	}
+	if !strings.Contains(result.Text, "normal.txt") {
+		t.Fatalf("grep missed regular file: %q", result.Text)
 	}
 }

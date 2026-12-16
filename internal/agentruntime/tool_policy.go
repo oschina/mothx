@@ -22,10 +22,23 @@ type ToolCallPolicyDecision struct {
 	Reason string
 }
 
+// RequiresHardCommandGuard reports whether high-risk bash commands must be
+// blocked for this source. Interactive sources keep approval semantics, while
+// channel-forced and unattended sources (cron, CLI, unknown/derived) cannot ask
+// a human and therefore apply the hard guard.
+func (p ExecutionPolicy) RequiresHardCommandGuard() bool {
+	switch p.Source {
+	case SourceWeChat, SourceFeishu, SourceCron, SourceCLI, SourceUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // EvaluateToolCall applies non-overridable source policy before approval. A
 // forced mode controls agent behavior only; it never disables this guard.
 func (p ExecutionPolicy) EvaluateToolCall(toolName string, args map[string]any) ToolCallPolicyDecision {
-	if !p.HasForcedMode() || toolName != "bash" {
+	if !p.RequiresHardCommandGuard() || toolName != "bash" {
 		return ToolCallPolicyDecision{}
 	}
 	command, _ := args["command"].(string)
@@ -34,7 +47,7 @@ func (p ExecutionPolicy) EvaluateToolCall(toolName string, args map[string]any) 
 	}
 	return ToolCallPolicyDecision{
 		Block:  true,
-		Reason: "channel execution policy blocked high risk bash command",
+		Reason: "execution policy blocked high risk bash command",
 	}
 }
 
@@ -250,7 +263,7 @@ func segmentContainsForcedGitClean(tokens []string, start int) bool {
 }
 
 func beforeToolCallForPolicy(policy ExecutionPolicy, adapterHook func(agent.BeforeToolCallContext) *agent.ToolCallBlockResult) func(agent.BeforeToolCallContext) *agent.ToolCallBlockResult {
-	if !policy.HasForcedMode() && adapterHook == nil {
+	if !policy.RequiresHardCommandGuard() && adapterHook == nil {
 		return nil
 	}
 	return func(ctx agent.BeforeToolCallContext) *agent.ToolCallBlockResult {

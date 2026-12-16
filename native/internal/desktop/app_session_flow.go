@@ -193,6 +193,10 @@ func (a *nativeApp) applyWorkspaceChoice(path string) {
 }
 
 func (a *nativeApp) selectSession(s listedSession) {
+	if a.creatingSession {
+		a.status = "请等待当前会话创建完成"
+		return
+	}
 	if a.settingsOpen {
 		a.closeSettings()
 	}

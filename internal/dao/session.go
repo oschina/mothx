@@ -551,9 +551,14 @@ func (d *SessionDAO) FindExact(ctx context.Context, table, id string) (string, e
 	err := d.db.NewSelect().Table(table).Column("id").Where("id = ?", id).Limit(1).Scan(ctx, &value)
 	return value, err
 }
+func escapeLikePrefix(prefix string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(prefix)
+}
+
 func (d *SessionDAO) PrefixIDs(ctx context.Context, table, cwd, prefix string) ([]string, error) {
 	var ids []string
-	err := d.db.NewSelect().Table(table).Column("id").Where("cwd = ? AND id LIKE ?", cwd, prefix+"%").Scan(ctx, &ids)
+	err := d.db.NewSelect().Table(table).Column("id").Where("cwd = ? AND id LIKE ? ESCAPE '\\'", cwd, escapeLikePrefix(prefix)+"%").Scan(ctx, &ids)
 	return ids, err
 }
 func (d *SessionDAO) Timestamp(ctx context.Context, table, id string) (string, error) {
@@ -688,5 +693,67 @@ func (d *SessionDAO) CapabilityEventsAfter(ctx context.Context, sessionID string
 		q.Limit(int64(limit))
 	}
 	return rows, q.Scan(ctx)
+}
+
+func reverseRunEventRecords(rows []SessionRunEventRecord) {
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+}
+
+func reverseCapabilityEventRecords(rows []SessionCapabilityEventRecord) {
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+}
+
+func (d *SessionDAO) RunEventsBefore(ctx context.Context, sessionID string, before int64, limit int) ([]SessionRunEventRecord, error) {
+	var rows []SessionRunEventRecord
+	q := d.db.NewSelect().Model(&rows).Where("session_id = ?", sessionID)
+	if before > 0 {
+		q.Where("seq < ?", before)
+	}
+	q.OrderExpr("seq DESC")
+	if limit > 0 {
+		q.Limit(int64(limit))
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, err
+	}
+	reverseRunEventRecords(rows)
+	return rows, nil
+}
+
+func (d *SessionDAO) CapabilityEventsBefore(ctx context.Context, sessionID string, before int64, limit int) ([]SessionCapabilityEventRecord, error) {
+	var rows []SessionCapabilityEventRecord
+	q := d.db.NewSelect().Model(&rows).Where("session_id = ?", sessionID)
+	if before > 0 {
+		q.Where("seq < ?", before)
+	}
+	q.OrderExpr("seq DESC")
+	if limit > 0 {
+		q.Limit(int64(limit))
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, err
+	}
+	reverseCapabilityEventRecords(rows)
+	return rows, nil
+}
+
+func (d *SessionDAO) MaxRunEventSeqForSession(ctx context.Context, sessionID string, decisionOnly bool) (int64, error) {
+	var seq int64
+	q := d.db.NewSelect().Table("session_run_events").ColumnExpr("COALESCE(MAX(seq), 0)").Where("session_id = ?", sessionID)
+	if decisionOnly {
+		q.Where("(lower(event_type) LIKE '%approval%' OR lower(event_type) LIKE '%question%')")
+	}
+	err := q.Scan(ctx, &seq)
+	return seq, err
+}
+
+func (d *SessionDAO) MaxCapabilityEventSeqForSession(ctx context.Context, sessionID string) (int64, error) {
+	var seq int64
+	err := d.db.NewSelect().Table("session_capability_events").ColumnExpr("COALESCE(MAX(seq), 0)").Where("session_id = ?", sessionID).Scan(ctx, &seq)
+	return seq, err
 }
 func IsNoRowsSession(err error) bool { return err == sql.ErrNoRows }

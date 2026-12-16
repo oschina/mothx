@@ -697,3 +697,37 @@ func TestCronJobStructFields(t *testing.T) {
 		t.Errorf("RunCount = %d, want 5", job.RunCount)
 	}
 }
+
+func TestSchedulerStopDoesNotWaitForDetachedJob(t *testing.T) {
+	store := NewSQLiteCronStore(t.TempDir())
+	job, err := store.Create(CronJob{Name: "blocked", Prompt: "p", Mode: "yolo", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	scheduler := NewSchedulerWithSessionDirAndHandler(store, nil, time.Hour, "", func(ctx context.Context, job CronJob) (bool, string, error) {
+		started <- struct{}{}
+		<-release
+		return true, "ok", nil
+	})
+	if err := scheduler.RunNow(job.ID); err != nil {
+		t.Fatalf("RunNow: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("job did not start")
+	}
+	done := make(chan struct{})
+	go func() {
+		scheduler.Stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Stop blocked on a detached in-flight job")
+	}
+	close(release)
+}

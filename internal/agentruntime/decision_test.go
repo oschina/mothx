@@ -176,3 +176,76 @@ func TestDecisionServiceResolveWithRetainsPendingOnCommitFailure(t *testing.T) {
 		t.Fatalf("attempts=%d pending=%#v", attempts, service.Pending())
 	}
 }
+
+func TestDecisionCleanupAfterFailedResolution(t *testing.T) {
+	for _, action := range []string{"clear", "cancel", "discard"} {
+		var service DecisionService
+		request := DecisionRequest{ID: "approval", RunID: "run", Kind: DecisionApproval}
+		if err := service.Register(request); err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("commit failed")
+		_, err := service.ResolveWith(DecisionResolution{ID: request.ID, Kind: request.Kind, Status: DecisionStatusResolved}, func(DecisionRequest) error {
+			switch action {
+			case "clear":
+				service.ClearRun(request.RunID)
+			case "cancel":
+				service.ClearRunWithValue(request.RunID, "cancelled")
+			case "discard":
+				service.Discard(request.ID)
+			}
+			return failure
+		})
+		if !errors.Is(err, failure) || len(service.Pending()) != 0 {
+			t.Fatalf("%s left a pending decision: %v", action, err)
+		}
+	}
+}
+
+func TestDecisionClearRunDoesNotRaceInFlightResolution(t *testing.T) {
+	var service DecisionService
+	request := DecisionRequest{ID: "approval-race", RunID: "run-race", Kind: DecisionApproval}
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	resolverCalls := 0
+	if err := service.Bind(request.ID, func(string) error {
+		resolverCalls++
+		close(started)
+		<-release
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.Resolve(DecisionResolution{
+			ID: request.ID, Kind: DecisionApproval, Status: DecisionStatusResolved, Value: "approve_once",
+		})
+		done <- err
+	}()
+	<-started
+	// Cancellation paths must not invoke the resolver a second time or overwrite
+	// the in-flight resolution.
+	if cleared := service.ClearRunWithValue(request.RunID, "cancelled"); len(cleared) != 0 {
+		t.Fatalf("ClearRunWithValue cleared in-flight decision: %#v", cleared)
+	}
+	if cleared := service.ClearRun(request.RunID); len(cleared) != 0 {
+		t.Fatalf("ClearRun cleared in-flight decision: %#v", cleared)
+	}
+	service.Discard(request.ID)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("in-flight resolution failed: %v", err)
+	}
+	if resolverCalls != 1 {
+		t.Fatalf("resolver calls = %d, want 1", resolverCalls)
+	}
+	if _, err := service.Resolve(DecisionResolution{
+		ID: request.ID, Kind: DecisionApproval, Status: DecisionStatusResolved, Value: "deny",
+	}); err == nil {
+		t.Fatal("conflicting resolution succeeded after in-flight resolution")
+	}
+}

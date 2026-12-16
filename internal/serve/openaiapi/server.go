@@ -459,7 +459,6 @@ func Run(opts RunOptions, version string) error {
 	// Apply middleware stack (inside-out)
 	var handler http.Handler = mux
 	handler = ConcurrencyMiddleware(gCfg.MaxConcurrentReqs, handler)
-	handler = CORSMiddleware(gCfg.CORS, handler)
 	handler = LoggingMiddleware(handler)
 
 	// Auth middleware wraps everything except health and the narrow public Web UI
@@ -472,9 +471,16 @@ func Run(opts RunOptions, version string) error {
 	authMux.Handle("/api/auth/logout", LoggingMiddleware(WebUILogoutHandler()))
 	authMux.Handle("/", AuthMiddlewareForConfig(srv.authConfig, handler))
 
+	// CORS runs outside auth so browser preflight requests are not rejected with
+	// 401 before they can receive the CORS headers. The request guard runs
+	// outermost and rejects foreign Host/Origin before any handler sees the
+	// request.
+	var rootHandler http.Handler = CORSMiddleware(gCfg.CORS, authMux)
+	rootHandler = RequestGuardMiddleware(gCfg.GetListenAddr(), gCfg.CORS, rootHandler)
+
 	httpServer := &http.Server{
 		Addr:         gCfg.GetListenAddr(),
-		Handler:      authMux,
+		Handler:      rootHandler,
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: time.Duration(gCfg.RequestTimeoutSecs+10) * time.Second,
 		IdleTimeout:  120 * time.Second,

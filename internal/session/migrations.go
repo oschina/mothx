@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -14,6 +15,34 @@ import (
 // Version 59 was assigned to the removed session file-effect ledger migration
 // and may still be recorded in existing databases. Do not reuse it.
 const currentSchemaVersion = 60
+
+// isSchemaMigrationIncompatibility reports whether a migration error describes
+// an incompatible existing schema shape rather than an I/O, lock, or code
+// failure. Only these deterministic shape errors justify a schema rebuild.
+func isSchemaMigrationIncompatibility(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{
+		"no such table",
+		"no such column",
+		"duplicate column name",
+		"already exists",
+		"has no column named",
+		"cannot add a column",
+	} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+// errSchemaFromFuture marks a database migrated by a newer build. It must never
+// trigger the incompatible-schema backup/rebuild path: the newer data is
+// authoritative and an older process must fail closed without writing.
+var errSchemaFromFuture = errors.New("database schema is newer than this build supports")
 
 type schemaMigration struct {
 	version int
@@ -556,7 +585,7 @@ var schemaMigrations = []schemaMigration{
 		return nil
 	}},
 	{version: 22, name: "create_channel_tool_generations", apply: func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`CREATE TABLE session_channel_tool_generations (
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS session_channel_tool_generations (
 				session_id TEXT PRIMARY KEY,
 				generation INTEGER NOT NULL DEFAULT 0,
 				updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -567,7 +596,7 @@ var schemaMigrations = []schemaMigration{
 			WHERE session_id NOT IN (SELECT id FROM sessions)`); err != nil {
 			return fmt.Errorf("cleanup orphan channel tool generations: %w", err)
 		}
-		_, err := tx.Exec(`CREATE INDEX idx_channel_tool_generations_updated_at
+		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_channel_tool_generations_updated_at
 			ON session_channel_tool_generations(updated_at)`)
 		return err
 	}},
@@ -1231,6 +1260,11 @@ func applySchemaMigrations(db schemaDatabase) error {
 	applied, err := readAppliedSchemaMigrations(db)
 	if err != nil {
 		return err
+	}
+	for version := range applied.versions {
+		if version > currentSchemaVersion {
+			return fmt.Errorf("%w: recorded version %d, supported %d", errSchemaFromFuture, version, currentSchemaVersion)
+		}
 	}
 	for _, migration := range migrations {
 		byVersion := applied.versions[migration.version]

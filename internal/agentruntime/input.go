@@ -395,6 +395,36 @@ func (s *AttachmentService) storagePath(storageKey string) (string, error) {
 	return path, nil
 }
 
+// discardArtifact removes a just-accepted generated attachment and its private
+// bytes after a later registration step (for example SetStatus) fails, so a
+// failed artifact publication cannot leave an orphan durable row/file pair.
+func (s *AttachmentService) discardArtifact(ctx context.Context, sessionID, attachmentID, storageKey string) error {
+	if s == nil {
+		return fmt.Errorf("attachment service is nil")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := validatePathComponent(sessionID); err != nil {
+		return err
+	}
+	if err := validatePathComponent(attachmentID); err != nil {
+		return err
+	}
+	if err := session.WriteRootDatabase(ctx, s.sessionDir, func(tx *dao.Tx) error {
+		_, err := dao.NewAttachmentDAO(nil).Delete(ctx, tx, sessionID, attachmentID)
+		return err
+	}); err != nil {
+		return err
+	}
+	if strings.TrimSpace(storageKey) != "" {
+		if path, err := s.storagePath(storageKey); err == nil {
+			_ = os.RemoveAll(filepath.Dir(path))
+		}
+	}
+	return nil
+}
+
 // SetStatus updates the Runtime-owned lifecycle state of an attachment. It is
 // used for explicit state transitions such as accepted -> generated -> expired;
 // adapters do not write attachment rows or statuses directly.

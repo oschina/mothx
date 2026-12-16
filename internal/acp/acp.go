@@ -4215,6 +4215,13 @@ func (s *server) shutdownAllSessionRuntimes() {
 	// (for example a session/load still connecting MCP servers) to finish before
 	// tearing down the runtimes they may be installing.
 	s.ops.shutdown()
+	s.knowledgeMu.Lock()
+	knowledgeService := s.knowledgeService
+	s.knowledgeService = nil
+	s.knowledgeMu.Unlock()
+	if knowledgeService != nil {
+		_ = knowledgeService.Close()
+	}
 	s.mu.Lock()
 	runtimes := make([]*sessionRuntime, 0, len(s.sessions))
 	for _, rt := range s.sessions {
@@ -6693,10 +6700,11 @@ func appendStringArg(details []string, key string, args map[string]any) []string
 func truncateTitle(title string) string {
 	const maxTitleLength = 160
 	title = strings.TrimSpace(strings.ReplaceAll(title, "\n", " "))
-	if len(title) <= maxTitleLength {
+	runes := []rune(title)
+	if len(runes) <= maxTitleLength {
 		return title
 	}
-	return title[:maxTitleLength-3] + "..."
+	return string(runes[:maxTitleLength-3]) + "..."
 }
 
 func normalizeStopReason(reason string) string {

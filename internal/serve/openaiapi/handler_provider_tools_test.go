@@ -189,3 +189,19 @@ func TestHandleProviderModelTestCompletesOpenAIStreamingProbe(t *testing.T) {
 		t.Fatalf("unexpected probe message: %#v", messages[0])
 	}
 }
+
+func TestHandleProviderProbeRejectsMetadataTarget(t *testing.T) {
+	body, err := json.Marshal(providerProbeRequest{
+		API:     "openai-chat",
+		BaseURL: "http://169.254.169.254/latest/meta-data",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/provider/models", bytes.NewReader(body))
+	(&Server{}).handleProviderModels(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}

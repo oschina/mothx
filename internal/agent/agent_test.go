@@ -461,6 +461,19 @@ func (p *recordingToolProvider) GetModel(id string) *provider.Model {
 	return nil
 }
 
+func compactionReplayStep(params provider.ChatParams, summary string) provider.StreamEvent {
+	if params.SystemPrompt == readingPrompt {
+		if _, pending, found := strings.Cut(params.Messages[2].Content, "Read remaining user text with "); found {
+			var start, offset int
+			fmt.Sscanf(pending, "start=%d offset=%d", &start, &offset)
+			return provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+				ID: "page", Name: "context_read", Arguments: json.RawMessage(fmt.Sprintf(`{"start":%d,"offset":%d,"notes":"old user"}`, start, offset)),
+			}}
+		}
+	}
+	return checkpointSubmission(summary)
+}
+
 func (p *compactionReplayProvider) Chat(ctx context.Context, params provider.ChatParams) <-chan provider.StreamEvent {
 	p.calls = append(p.calls, provider.ChatParams{
 		Messages: cloneMessages(params.Messages),
@@ -468,14 +481,12 @@ func (p *compactionReplayProvider) Chat(ctx context.Context, params provider.Cha
 	})
 
 	ch := make(chan provider.StreamEvent, 3)
-	callNumber := len(p.calls)
 	go func() {
 		defer close(ch)
 		ch <- provider.StreamEvent{Type: provider.StreamStart}
-		switch callNumber {
-		case 1:
-			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "## Goal\ncheckpoint"}
-		default:
+		if params.SystemPrompt == checkpointPrompt || params.SystemPrompt == readingPrompt {
+			ch <- compactionReplayStep(params, "## Goal\ncheckpoint")
+		} else {
 			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "continued"}
 		}
 		ch <- provider.StreamEvent{Type: provider.StreamDone}
@@ -914,7 +925,10 @@ func TestAgentRun(t *testing.T) {
 }
 
 func TestAgentRunEmitsErrorAfterPartialStreamOutput(t *testing.T) {
-	streamErr := fmt.Errorf("stream read error: stream error: stream ID 19; INTERNAL_ERROR; received from peer")
+	// A non-retryable stream failure must still surface the terminal error after
+	// partial output was already emitted. Retryable transport failures continue
+	// through the continuation path until cancellation.
+	streamErr := fmt.Errorf("stream read error: invalid authentication credentials")
 	responses := []provider.StreamEvent{
 		{Type: provider.StreamStart},
 		{Type: provider.StreamTextDelta, TextDelta: "partial"},
@@ -950,8 +964,8 @@ func TestAgentRunEmitsErrorAfterPartialStreamOutput(t *testing.T) {
 				t.Fatal("EventError emitted before partial text delta")
 			}
 			sawError = true
-			if event.Error == nil || !strings.Contains(event.Error.Error(), "INTERNAL_ERROR") {
-				t.Fatalf("EventError = %v, want INTERNAL_ERROR", event.Error)
+			if event.Error == nil || !strings.Contains(event.Error.Error(), "invalid authentication credentials") {
+				t.Fatalf("EventError = %v, want invalid authentication credentials", event.Error)
 			}
 		case EventDone:
 			t.Fatal("unexpected EventDone after stream error")
@@ -3035,10 +3049,13 @@ func TestRunAutoCompactsBeforePlainTextTurn(t *testing.T) {
 		eventTypes = append(eventTypes, ev.Type)
 	}
 
-	if len(p.calls) != 2 {
-		t.Fatalf("provider call count = %d, want 2 (compaction + response); event types = %#v", len(p.calls), eventTypes)
+	if len(p.calls) < 3 {
+		t.Fatalf("expected reading, compaction and response, got %d calls, events = %#v", len(p.calls), eventTypes)
 	}
-	actualCall := p.calls[1]
+	if len(p.calls[0].Tools) != 3 {
+		t.Fatal("expected adaptive compaction for oversized history")
+	}
+	actualCall := p.calls[len(p.calls)-1]
 	foundSummary := false
 	foundOldUser := false
 	for _, msg := range actualCall.Messages {
@@ -3361,18 +3378,16 @@ func TestOutputLimitEscalationDoesNotConsumeIterationBudget(t *testing.T) {
 	}
 }
 
-// TestSummarizeRecoversFromEmptyResponse proves the compaction summarizer child
-// survives provider empty responses instead of failing the whole compaction with
-// "generate summary: max iterations (1) exceeded".
 func TestSummarizeRecoversFromEmptyResponse(t *testing.T) {
-	p := &emptyRecoveringProvider{
-		models:     []*provider.Model{{ID: "model1", Name: "Model 1"}},
-		emptyTimes: 2, // first 2 empty, 3rd produces the summary
+	model := &provider.Model{ID: "model1", Name: "Model 1"}
+	recorder := &summaryRecorder{
+		MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil),
+		responses:    [][]provider.StreamEvent{nil, {checkpointSubmission("done")}},
 	}
 	a := NewWithLoopConfig(AgentLoopConfig{
 		Config: Config{
-			Provider: p,
-			Model:    p.models[0],
+			Provider: recorder,
+			Model:    model,
 			Mode:     "agent",
 		},
 		ToolExecutionMode: "sequential",
@@ -3387,8 +3402,8 @@ func TestSummarizeRecoversFromEmptyResponse(t *testing.T) {
 	if summary != "done" {
 		t.Fatalf("summary = %q, want done", summary)
 	}
-	if p.callCount != 3 {
-		t.Fatalf("callCount = %d, want 3 (2 empty + 1 success)", p.callCount)
+	if len(recorder.calls) != 2 {
+		t.Fatalf("callCount = %d, want 2 (1 empty + 1 submission)", len(recorder.calls))
 	}
 }
 
@@ -3667,7 +3682,7 @@ func TestStreamFailureContinuesAfterPartialOutput(t *testing.T) {
 	if p.callCount != 2 {
 		t.Fatalf("callCount = %d, want 2 (1 failure + 1 continuation)", p.callCount)
 	}
-	if retry == nil || !retry.RetryContinue || retry.RetryAttempt != 1 || retry.RetryMaxAttempts != 2 || retry.RetryReason != "stream_interrupted" {
+	if retry == nil || !retry.RetryContinue || retry.RetryAttempt != 1 || retry.RetryMaxAttempts != 0 || retry.RetryReason != "stream_interrupted" {
 		t.Fatalf("unexpected retry event: %+v", retry)
 	}
 	if retry.StatusMessage != "connection reset" {
@@ -3787,10 +3802,14 @@ func TestStreamFailureWithoutVisibleOutputRetriesFresh(t *testing.T) {
 	}
 }
 
-func TestStreamFailureRetriesThenErrors(t *testing.T) {
+func TestStreamFailureRetriesUntilRecovered(t *testing.T) {
+	previousDelay := streamRecoveryRetryDelay
+	streamRecoveryRetryDelay = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { streamRecoveryRetryDelay = previousDelay })
+
 	p := &streamFailureRecoveringProvider{
 		models:     []*provider.Model{{ID: "model1", Name: "Model 1"}},
-		resetTimes: 10, // always reset -> exhaust the continuation budget
+		resetTimes: 4,
 	}
 	cfg := AgentLoopConfig{
 		Config: Config{
@@ -3803,12 +3822,59 @@ func TestStreamFailureRetriesThenErrors(t *testing.T) {
 	}
 	a := NewWithLoopConfig(cfg, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
 
-	var errEvent *Event
+	var done *Event
 	retryCount := 0
 	for event := range a.Run(context.Background(), "test") {
 		switch event.Type {
 		case EventRetry:
 			retryCount++
+		case EventDone:
+			ev := event
+			done = &ev
+		}
+	}
+	if done == nil {
+		t.Fatal("expected EventDone after continuous stream-failure recovery")
+	}
+	if p.callCount != 5 {
+		t.Fatalf("callCount = %d, want 5 (1 initial + 4 recovered attempts)", p.callCount)
+	}
+	if retryCount != 4 {
+		t.Fatalf("retry event count = %d, want 4", retryCount)
+	}
+}
+
+func TestStreamFailureRetriesContinueUntilCancelled(t *testing.T) {
+	previousDelay := streamRecoveryRetryDelay
+	streamRecoveryRetryDelay = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { streamRecoveryRetryDelay = previousDelay })
+
+	p := &streamFailureRecoveringProvider{
+		models:     []*provider.Model{{ID: "model1", Name: "Model 1"}},
+		resetTimes: 100000,
+	}
+	cfg := AgentLoopConfig{
+		Config: Config{
+			Provider: p,
+			Model:    p.models[0],
+			Mode:     "agent",
+		},
+		ToolExecutionMode: "sequential",
+		MaxIterations:     20,
+	}
+	a := NewWithLoopConfig(cfg, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	retries := 0
+	var errEvent *Event
+	for event := range a.Run(ctx, "test") {
+		switch event.Type {
+		case EventRetry:
+			retries++
+			if retries == 3 {
+				cancel()
+			}
 		case EventError:
 			ev := event
 			errEvent = &ev
@@ -3817,17 +3883,13 @@ func TestStreamFailureRetriesThenErrors(t *testing.T) {
 		}
 	}
 	if errEvent == nil {
-		t.Fatal("expected EventError after exhausting stream-failure retries")
+		t.Fatal("expected cancellation error event")
 	}
-	// 1 initial + 2 continuation retries = 3 provider calls before giving up.
-	if p.callCount != 3 {
-		t.Fatalf("callCount = %d, want 3 (1 initial + 2 retries)", p.callCount)
+	if !errors.Is(errEvent.Error, context.Canceled) {
+		t.Fatalf("final error = %v, want context.Canceled", errEvent.Error)
 	}
-	if retryCount != 2 {
-		t.Fatalf("retry event count = %d, want 2", retryCount)
-	}
-	if !errors.Is(errEvent.Error, errMockConnectionReset) {
-		t.Fatalf("final error = %v, want the original connection reset", errEvent.Error)
+	if retries < 3 {
+		t.Fatalf("retry count = %d, want at least 3", retries)
 	}
 }
 
@@ -4148,7 +4210,11 @@ func (p *overflowThenRecoverProvider) Chat(ctx context.Context, params provider.
 			ch <- provider.StreamEvent{Type: provider.StreamError, Error: errors.New(msg), StopReason: "error"}
 			return
 		}
-		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "## Goal\nrecovered"}
+		if params.SystemPrompt == checkpointPrompt || params.SystemPrompt == readingPrompt {
+			ch <- compactionReplayStep(params, "## Goal\nrecovered")
+		} else {
+			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "## Goal\nrecovered"}
+		}
 		ch <- provider.StreamEvent{Type: provider.StreamDone}
 	}()
 	return ch
@@ -4187,7 +4253,7 @@ func TestRunRecoversFromContextOverflow(t *testing.T) {
 		},
 	}, registry)
 	a.LoadHistoryMessages([]provider.Message{
-		provider.NewUserMessage("old user"),
+		provider.NewUserMessage(strings.Repeat("old user ", 32)),
 		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "old assistant"}}),
 	})
 
@@ -4220,10 +4286,10 @@ func TestRunFallsBackToTruncationWhenCompactionOverflows(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 
-	// Both the initial request and the summarization request overflow.
 	p := newOverflowThenRecoverProvider(map[int]string{
 		1: "API error 400: maximum context length exceeded",
 		2: "API error 400: maximum context length exceeded",
+		3: "API error 400: maximum context length exceeded",
 	})
 	sb := sandbox.NewNoneSandbox()
 	registry := tools.NewRegistry(tmpDir, sb)
@@ -4263,11 +4329,11 @@ func TestRunFallsBackToTruncationWhenCompactionOverflows(t *testing.T) {
 	if sawError {
 		t.Fatal("run should recover via truncation fallback, not error")
 	}
-	if len(p.calls) != 3 {
-		t.Fatalf("provider call count = %d, want 3 (failed + failed compaction + retry)", len(p.calls))
+	if len(p.calls) != 4 || len(p.calls[1].Tools) != 1 || len(p.calls[2].Tools) != 3 {
+		t.Fatalf("expected overflow, direct and adaptive compaction failures, then retry, got %d calls", len(p.calls))
 	}
 
-	retryMessages := p.calls[2].Messages
+	retryMessages := p.calls[3].Messages
 	foundRecoveryNote := false
 	for _, msg := range retryMessages {
 		if strings.Contains(msg.Content, "old user 0") {
@@ -4385,13 +4451,18 @@ func TestLocalContextOverflowPreservesFinalIteration(t *testing.T) {
 	p := newOverflowThenRecoverProvider(nil)
 	p.models[0].ContextWindow = 32768
 	a := NewWithLoopConfig(AgentLoopConfig{Config: Config{Provider: p, Model: p.models[0], MaxTokens: 16384, CompactionSettings: ctxpkg.CompactionSettings{Enabled: true}}, MaxIterations: 1}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
-	for event := range a.Run(context.Background(), strings.Repeat("long request ", 12000)) {
+	request := strings.Repeat("long request ", 12000)
+	for event := range a.Run(context.Background(), request) {
 		if event.Type == EventError {
 			t.Fatal(event.Error)
 		}
 	}
-	if len(p.calls) != 2 {
-		t.Fatalf("got %d provider calls, want summary and recovered request", len(p.calls))
+	if len(p.calls) != 1 {
+		t.Fatalf("got %d provider calls, want original request with reduced output budget", len(p.calls))
+	}
+	last := p.calls[0].Messages[len(p.calls[0].Messages)-1]
+	if last.SystemInjected || len(last.Contents) != 1 || last.Contents[0].Text != request {
+		t.Fatal("active request was rewritten")
 	}
 }
 

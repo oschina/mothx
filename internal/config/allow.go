@@ -1,7 +1,9 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -258,7 +260,7 @@ func (c *AllowConfig) UpdateProject(change func(*AllowConfig) bool) (bool, error
 	defer c.mu.Unlock()
 	draft := &AllowConfig{
 		AutoEdit: c.AutoEdit, projectAutoEditSet: c.projectAutoEditSet,
-		EditPaths: append([]string(nil), c.EditPaths...),
+		EditPaths:    append([]string(nil), c.EditPaths...),
 		BashCommands: append([]string(nil), c.BashCommands...), BashPrefixes: append([]string(nil), c.BashPrefixes...),
 	}
 	if !change(draft) {
@@ -302,9 +304,21 @@ func (c *AllowConfig) SaveGlobalAutoEditValue(v bool) error {
 }
 
 func writeGlobalAllowAutoEdit(v bool) error {
+	return withConfigFileLock(GlobalAllowPath(), func() error {
+		return writeGlobalAllowAutoEditLocked(v)
+	})
+}
+
+func writeGlobalAllowAutoEditLocked(v bool) error {
 	existing := map[string]json.RawMessage{}
 	if data, err := os.ReadFile(GlobalAllowPath()); err == nil {
-		_ = json.Unmarshal(data, &existing)
+		if len(bytes.TrimSpace(data)) > 0 {
+			if err := json.Unmarshal(data, &existing); err != nil {
+				return fmt.Errorf("parse global allow config: %w", err)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	autoEditJSON, err := json.Marshal(v)
 	if err != nil {
@@ -334,6 +348,12 @@ func readAllowAutoEdit(data []byte) (bool, bool) {
 }
 
 func writeProjectAllowFile(path string, autoEdit bool, autoEditSet bool, editPaths []string, bashCommands []string, bashPrefixes []string) error {
+	return withConfigFileLock(path, func() error {
+		return writeProjectAllowFileLocked(path, autoEdit, autoEditSet, editPaths, bashCommands, bashPrefixes)
+	})
+}
+
+func writeProjectAllowFileLocked(path string, autoEdit bool, autoEditSet bool, editPaths []string, bashCommands []string, bashPrefixes []string) error {
 	out := map[string]any{}
 	if autoEditSet {
 		out["autoEdit"] = autoEdit
@@ -360,7 +380,7 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	return WritePrivateFileAtomic(path, data)
 }
 
 // normalizeMatchPath cleans a path for matching: forward slashes, trimmed

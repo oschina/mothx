@@ -3,8 +3,10 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,6 +43,94 @@ type DiscoverModelsOptions struct {
 	ForceHTTP11 bool
 	Headers     map[string]string
 	Timeout     time.Duration // zero means defaultDiscoverTimeout
+	// BlockUnsafeTargets rejects cloud-metadata/link-local destinations and
+	// validates every redirect, for network probes triggered by API clients.
+	BlockUnsafeTargets bool
+}
+
+// metadataProbeIPs lists cloud metadata addresses that are not link-local.
+var metadataProbeIPs = []net.IP{
+	net.ParseIP("100.100.100.200"),
+	net.ParseIP("fd00:ec2::254"),
+}
+
+func isUnsafeProbeIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return true
+	}
+	for _, blocked := range metadataProbeIPs {
+		if ip.Equal(blocked) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateProbeHost(ctx context.Context, host string) error {
+	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	if host == "" {
+		return fmt.Errorf("host is required")
+	}
+	lower := strings.ToLower(host)
+	if lower == "metadata" || lower == "metadata.google.internal" || lower == "instance-data" {
+		return fmt.Errorf("host %q is not allowed for provider probes", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isUnsafeProbeIP(ip) {
+			return fmt.Errorf("address %q is not allowed for provider probes", host)
+		}
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+	if err != nil {
+		return nil // let the real request report an unreachable host
+	}
+	for _, addr := range addrs {
+		if isUnsafeProbeIP(addr.IP) {
+			return fmt.Errorf("host %q resolves to a disallowed probe address", host)
+		}
+	}
+	return nil
+}
+
+// ValidateProbeEndpoint validates a user-supplied provider probe URL (and an
+// optional proxy) before the server opens a connection on the caller's behalf.
+func ValidateProbeEndpoint(ctx context.Context, rawBaseURL, rawProxyURL string) error {
+	endpoint, err := ModelsEndpoint(rawBaseURL)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return fmt.Errorf("invalid baseUrl: %w", err)
+	}
+	if u.User != nil {
+		return fmt.Errorf("baseUrl must not contain embedded credentials")
+	}
+	if err := validateProbeHost(ctx, u.Hostname()); err != nil {
+		return err
+	}
+	if proxy := strings.TrimSpace(rawProxyURL); proxy != "" {
+		pu, err := url.Parse(proxy)
+		if err != nil || pu.Scheme == "" || pu.Host == "" {
+			return fmt.Errorf("proxy URL must include scheme and host")
+		}
+		if pu.User != nil {
+			return fmt.Errorf("proxy URL must not contain embedded credentials")
+		}
+		if err := validateProbeHost(ctx, pu.Hostname()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ModelsEndpoint derives the absolute /models URL from a provider base URL.
@@ -128,9 +218,17 @@ func DiscoverModels(ctx context.Context, opts DiscoverModelsOptions) ([]Discover
 	if timeout <= 0 {
 		timeout = defaultDiscoverTimeout
 	}
+	if opts.BlockUnsafeTargets {
+		if err := ValidateProbeEndpoint(ctx, opts.BaseURL, opts.HTTPProxy); err != nil {
+			return nil, err
+		}
+	}
 	client, err := NewHTTPClientWithOptions(timeout, HTTPClientOptions{ProxyURL: opts.HTTPProxy, ForceHTTP11: opts.ForceHTTP11})
 	if err != nil {
 		return nil, fmt.Errorf("configure HTTP client: %v", err)
+	}
+	if opts.BlockUnsafeTargets {
+		attachProbeDialGuard(client)
 	}
 	return FetchDiscoveredModels(ctx, client, endpoint, opts.API, ResolveSecretRef(opts.APIKey), opts.Headers)
 }
@@ -223,6 +321,61 @@ func ParseDiscoveredModels(body []byte) ([]DiscoveredModel, error) {
 		result = append(result, DiscoveredModel{ID: id, Name: name, ContextWindow: contextWindow, MaxTokens: maxTokens, Input: input, Reasoning: reasoning})
 	}
 	return result, nil
+}
+
+func attachProbeDialGuard(client *http.Client) {
+	if client == nil {
+		return
+	}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		if req.URL.User != nil {
+			return fmt.Errorf("redirect target must not contain embedded credentials")
+		}
+		return validateProbeHost(req.Context(), req.URL.Hostname())
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		return
+	}
+	dialer := &net.Dialer{Timeout: streamConnectTimeout, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+			if isUnsafeProbeIP(ip) {
+				return nil, fmt.Errorf("address %q is not allowed for provider probes", host)
+			}
+			return dialer.DialContext(ctx, network, addr)
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		addrs, err := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+		if err != nil {
+			return nil, err
+		}
+		var lastErr error
+		for _, resolved := range addrs {
+			if isUnsafeProbeIP(resolved.IP) {
+				return nil, fmt.Errorf("host %q resolves to a disallowed probe address", host)
+			}
+		}
+		for _, resolved := range addrs {
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(resolved.IP.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("no addresses resolved for %s", host)
+		}
+		return nil, lastErr
+	}
 }
 
 func normalizeDiscoveredModelID(value string) string {

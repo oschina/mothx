@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand"
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -158,6 +160,61 @@ func RetryDelay(attempt int, baseDelayMs int) time.Duration {
 		delay = 30000
 	}
 	return time.Duration(delay) * time.Millisecond
+}
+
+// RetryDelayWithJitter adds ±20% jitter to larger backoffs so a fleet of
+// clients retrying the same upstream does not synchronize. Tiny test/backoff
+// values are returned unchanged.
+func RetryDelayWithJitter(attempt, baseDelayMs int) time.Duration {
+	delay := RetryDelay(attempt, baseDelayMs)
+	if baseDelayMs < 1000 || delay <= 0 {
+		return delay
+	}
+	spread := int64(delay) / 5
+	if spread <= 0 {
+		return delay
+	}
+	delta := rand.Int63n(2*spread+1) - spread
+	delay += time.Duration(delta)
+	if delay < 0 {
+		return 0
+	}
+	if delay > 30*time.Second {
+		delay = 30 * time.Second
+	}
+	return delay
+}
+
+// RetryAfterDelay parses an HTTP Retry-After header (seconds or HTTP-date).
+func RetryAfterDelay(header http.Header, now time.Time) (time.Duration, bool) {
+	if header == nil {
+		return 0, false
+	}
+	raw := strings.TrimSpace(header.Get("Retry-After"))
+	if raw == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.Atoi(raw); err == nil {
+		if seconds < 0 {
+			return 0, false
+		}
+		delay := time.Duration(seconds) * time.Second
+		if delay > time.Minute {
+			delay = time.Minute
+		}
+		return delay, true
+	}
+	if at, err := http.ParseTime(raw); err == nil {
+		delay := at.Sub(now)
+		if delay < 0 {
+			delay = 0
+		}
+		if delay > time.Minute {
+			delay = time.Minute
+		}
+		return delay, true
+	}
+	return 0, false
 }
 
 // FormatRetryMessage returns a user-visible message for a retry attempt.

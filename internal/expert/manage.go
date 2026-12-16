@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/oschina/mothx/internal/util"
 )
 
 // Scope identifies the writable expert layer. Builtin bundles deliberately do
@@ -198,7 +200,7 @@ func readAgentSources(bundleDir string) (map[string]string, error) {
 		if err := validateAgentID(id); err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(filepath.Join(bundleDir, agentsDirName, entry.Name()))
+		data, _, err := util.ReadFileWithin(bundleDir, filepath.Join(bundleDir, agentsDirName, entry.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("read agent %q: %w", id, err)
 		}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/oschina/mothx/internal/config"
 )
 
 type ConfigLayer string
@@ -182,6 +184,11 @@ func (s *ServeConfigState) UpdateChannel(platform string, body []byte, apply fun
 	if err != nil {
 		return channelConfigPatchResponse{}, err
 	}
+	if platform == "feishu" {
+		if value, ok := patch["appSecret"].(string); ok && s.Effective != nil {
+			patch["appSecret"] = config.RestoreMaskedSecret(value, s.Effective.Channels.Feishu.AppSecret)
+		}
+	}
 
 	root := map[string]any{}
 	var oldData []byte
@@ -234,9 +241,10 @@ func (s *ServeConfigState) UpdateChannel(platform string, body []byte, apply fun
 		}
 	}
 	s.Effective = candidate
+	maskedCandidate := MaskServeConfigForAPI(candidate)
 	return channelConfigPatchResponse{
 		Layer: s.WritableLayer, Path: s.WritablePath, Platform: platform,
-		Configured: platformObject, Effective: effectiveChannelConfig(candidate, platform),
+		Configured: maskChannelConfigured(platform, platformObject), Effective: effectiveChannelConfig(maskedCandidate, platform),
 		Restart: map[string]any{"platform": platform},
 	}, nil
 }
@@ -255,6 +263,9 @@ func (s *ServeConfigState) UpdateFull(body []byte, apply func(*Config) error) (*
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := RestoreMaskedServeConfigSecrets(s.Effective, candidate); err != nil {
+		return nil, err
+	}
 	var oldData []byte
 	oldExists := false
 	var oldInfo os.FileInfo

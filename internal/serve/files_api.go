@@ -32,7 +32,7 @@ func (rt *channelRuntime) handleFilesList(sessions activeSessionManager) http.Ha
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		root, problem := sessionWorkDirTarget(sessions, r)
+		root, problem := rt.sessionWorkDirTarget(sessions, r)
 		if root == "" {
 			filesWriteError(w, http.StatusBadRequest, "invalid_target", problem)
 			return
@@ -61,7 +61,7 @@ func (rt *channelRuntime) handleFilesContent(sessions activeSessionManager) http
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		root, problem := sessionWorkDirTarget(sessions, r)
+		root, problem := rt.sessionWorkDirTarget(sessions, r)
 		if root == "" {
 			filesWriteError(w, http.StatusBadRequest, "invalid_target", problem)
 			return

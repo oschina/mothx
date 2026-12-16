@@ -196,7 +196,7 @@ func (s *Server) HandleRetryRun(w http.ResponseWriter, r *http.Request, runID st
 	}
 	var req retryRunRequest
 	if r.Body != nil {
-		decoder := json.NewDecoder(r.Body)
+		decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 		if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 			writeErrorInfo(w, http.StatusBadRequest, agentruntime.ErrorInfo{
 				Code: "invalid_retry_request", Type: "invalid_request_error", FailureClass: agentruntime.FailureValidation,

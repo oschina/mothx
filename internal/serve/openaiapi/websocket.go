@@ -3,6 +3,7 @@ package openaiapi
 import (
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/session"
@@ -55,6 +56,8 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 	if s == nil || ws == nil {
 		return
 	}
+	// WebSocket streams are long-lived; clear the inherited HTTP deadlines.
+	_ = ws.SetDeadline(time.Time{})
 	socketDone := make(chan struct{})
 	defer close(socketDone)
 	var writeMu sync.Mutex
@@ -103,9 +106,10 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 					old.cancel()
 					old.stop()
 				}
-				// Subscribe first, then capture the boundary immediately so events
-				// published during replay are retained by the forwarder.
-				events, resync, cancel := s.getEventBroker().SubscribeWithResync(item.SessionID)
+				// Subscribe and capture the replay boundary atomically. Events with
+				// broker sequence <= boundary are covered by durable replay; later
+				// events remain in the live stream even while replay is writing.
+				events, resync, replayBoundary, cancel := s.getEventBroker().SubscribeWithResyncAndSeq(item.SessionID)
 				done := make(chan struct{})
 				var stopOnce sync.Once
 				stop := func() { stopOnce.Do(func() { close(done) }) }
@@ -115,10 +119,6 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 				// Ordinary unsubscribe closes the subscription's own done channel; it
 				// must not close resync, which is reserved for overflow detection.
 				go watchRunWebSocketResync(resync, done, socketDone, func() { _ = ws.Close() })
-				// Capture the broker boundary before replay. Events published after
-				// this point must remain in the live stream even if they arrive while
-				// the SQLite replay is still being written to the socket.
-				replayBoundary := s.getEventBroker().CurrentSeq(item.SessionID)
 				cursor := item.Cursor
 				if found {
 					if item.LiveOnly {
@@ -217,39 +217,74 @@ func (s *Server) writeRunWebSocketReplay(write func(any) error, sessionID string
 		return ErrSessionNotFound
 	}
 	sessionDir := s.settings.GetSessionDir()
-	messages, err := session.ListSessionMessagesAfter(sessionDir, sessionID, cursor.EntrySeq, 200)
-	if err != nil {
-		return err
-	}
-	for _, item := range messages {
-		for _, entry := range providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID) {
-			if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, Stream: "transcript", Event: "transcript", Seq: item.Seq, Data: messageTranscriptEvent(entry)}); err != nil {
-				return err
+	const pageSize = 500
+	for {
+		messages, err := session.ListSessionMessagesAfter(sessionDir, sessionID, cursor.EntrySeq, pageSize)
+		if err != nil {
+			return err
+		}
+		if len(messages) == 0 {
+			break
+		}
+		advanced := false
+		for _, item := range messages {
+			for _, entry := range providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID) {
+				if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, Stream: "transcript", Event: "transcript", Seq: item.Seq, Data: messageTranscriptEvent(entry)}); err != nil {
+					return err
+				}
+			}
+			if item.Seq > cursor.EntrySeq {
+				cursor.EntrySeq = item.Seq
+				advanced = true
 			}
 		}
-		if item.Seq > cursor.EntrySeq {
-			cursor.EntrySeq = item.Seq
+		if len(messages) < pageSize || !advanced {
+			break
 		}
 	}
-	runEvents, err := session.ListSessionRunEventsAfter(sessionDir, sessionID, cursor.RunSeq, 200)
-	if err != nil {
-		return err
-	}
-	for _, item := range runEvents {
-		if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "run", Event: item.Event.EventType, Seq: item.Seq, Data: sessionRunEventToEntry(item.Event, item.Seq)}); err != nil {
+	for {
+		runEvents, err := session.ListSessionRunEventsAfter(sessionDir, sessionID, cursor.RunSeq, pageSize)
+		if err != nil {
 			return err
 		}
-		cursor.RunSeq = item.Seq
+		if len(runEvents) == 0 {
+			break
+		}
+		advanced := false
+		for _, item := range runEvents {
+			if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "run", Event: item.Event.EventType, Seq: item.Seq, Data: sessionRunEventToEntry(item.Event, item.Seq)}); err != nil {
+				return err
+			}
+			if item.Seq > cursor.RunSeq {
+				cursor.RunSeq = item.Seq
+				advanced = true
+			}
+		}
+		if len(runEvents) < pageSize || !advanced {
+			break
+		}
 	}
-	capEvents, err := session.ListSessionCapabilityEventsAfter(sessionDir, sessionID, cursor.CapabilitySeq, 200)
-	if err != nil {
-		return err
-	}
-	for _, item := range capEvents {
-		if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "capability", Event: item.Event.EventType, Seq: item.Seq, Data: sessionCapabilityEventToEntry(item.Event, item.Seq)}); err != nil {
+	for {
+		capEvents, err := session.ListSessionCapabilityEventsAfter(sessionDir, sessionID, cursor.CapabilitySeq, pageSize)
+		if err != nil {
 			return err
 		}
-		cursor.CapabilitySeq = item.Seq
+		if len(capEvents) == 0 {
+			break
+		}
+		advanced := false
+		for _, item := range capEvents {
+			if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "capability", Event: item.Event.EventType, Seq: item.Seq, Data: sessionCapabilityEventToEntry(item.Event, item.Seq)}); err != nil {
+				return err
+			}
+			if item.Seq > cursor.CapabilitySeq {
+				cursor.CapabilitySeq = item.Seq
+				advanced = true
+			}
+		}
+		if len(capEvents) < pageSize || !advanced {
+			break
+		}
 	}
 	return nil
 }

@@ -127,13 +127,12 @@ func EstimateGuardTokens(msg provider.Message, estimator TokenEstimator) int {
 	if estimator == nil {
 		estimator = GenericTokenEstimator{}
 	}
-	tokens := estimator.EstimateTokens(msg)
-	if msg.Role != "toolResult" {
-		return tokens
-	}
-	floor := (estimateMessageChars(msg) + 3) / 4
-	if floor > tokens {
-		return floor
+	return guardedTokens(msg, estimator.EstimateTokens(msg))
+}
+
+func guardedTokens(msg provider.Message, tokens int) int {
+	if msg.Role == "toolResult" {
+		return max(tokens, (estimateMessageChars(msg)+3)/4)
 	}
 	return tokens
 }
