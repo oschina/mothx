@@ -314,6 +314,13 @@ func (s *server) handleManageApplicationPatch(req rpcRequest) {
 			}
 			continue
 		}
+		if section == "sandbox" {
+			level, _, _ := manageDecodeOptionalString(fields["level"])
+			if err := settings.Sandbox.ValidateLevelChange(level); err != nil {
+				s.writeResponse(req.ID, nil, acpStructuredRPCError(-32602, "application_field_invalid", err.Error(), nil))
+				return
+			}
+		}
 		// Endpoint and credential belong to one search backend. When a caller
 		// switches backend without supplying replacements, clear the old pair so
 		// a DeepSeek key can never authenticate against Yuanbao (or vice versa).

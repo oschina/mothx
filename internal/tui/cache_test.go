@@ -92,6 +92,40 @@ func TestRenderEditToolResultShowsCompactDiff(t *testing.T) {
 	}
 }
 
+func TestRenderFileMutationToolFailures(t *testing.T) {
+	reason := "write file: permission denied"
+	diff := &tools.FileDiff{
+		Path:    "blocked.txt",
+		Added:   1,
+		Unified: "--- blocked.txt\n+++ blocked.txt\n@@ -0,0 +1,1 @@\n+payload",
+	}
+	for _, toolName := range []string{"write", "edit", "insert"} {
+		for _, compact := range []bool{false, true} {
+			app := &App{compactMode: compact, translator: i18n.New(i18n.LanguageEN)}
+			result := toolResult{
+				toolName:  toolName,
+				toolArgs:  map[string]any{"path": "blocked.txt"},
+				status:    toolResultStatusCompleted,
+				summary:   "Written",
+				diff:      diff,
+				toolError: reason,
+			}
+			got := stripANSI(app.renderToolResult(result))
+			for _, success := range []string{"Written", "Applied", "Edited"} {
+				if strings.Contains(got, success) {
+					t.Fatalf("%s compact=%v rendered success marker %q in failure: %q", toolName, compact, success, got)
+				}
+			}
+			if !strings.Contains(got, "Failed") || !strings.Contains(got, reason) {
+				t.Fatalf("%s compact=%v = %q, want failure with the actual reason", toolName, compact, got)
+			}
+			if summary := app.summarizeToolResult(toolName, "File written", diff, reason); strings.Contains(summary, "Written") || !strings.Contains(summary, reason) {
+				t.Fatalf("%s summary = %q, want failure with the actual reason", toolName, summary)
+			}
+		}
+	}
+}
+
 func TestRenderBashToolResultKeepsOutputRaw(t *testing.T) {
 	app := &App{}
 	summary := "[stdout]\n\u001b[32m+added\u001b[0m\n context\r\n[exit_code]\n0"

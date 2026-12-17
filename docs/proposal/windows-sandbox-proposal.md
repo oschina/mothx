@@ -1,6 +1,7 @@
 # Windows Sandbox 方案：参考 Codex 的 Capability SID、ACL 与 Elevated Runner
 
-> 状态：Proposal（待讨论）
+> 2026-12-17 归档。Windows 平台隔离由独立的 `mothx-runner` 负责。以下内容保留 7 月的技术调研和历史状态，不代表当前 SDK 能力或 MothX 的实施清单。产品层已决定移除 Strict，参见[沙盒架构方案](sandbox-architecture-proposal.md)。
+>
 > 日期：2026-07-16
 > 关联方案：`docs/proposal/sandbox-architecture-proposal.md`
 > 实施状态：未完成（Windows backend 尚处于设计阶段）

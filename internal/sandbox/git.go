@@ -3,7 +3,7 @@ package sandbox
 import (
 	"context"
 	"path/filepath"
-	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -18,24 +18,21 @@ func GitAccessFromContext(ctx context.Context) bool {
 	return allowed
 }
 
-var gitPathPattern = regexp.MustCompile(`(?i)(^|[^[:alnum:]_])(git([[:space:]]|$)|\.git([/\\\\]|$)|--git-dir([=:]|[[:space:]])|GIT_DIR=)`)
+type gitScopeKey struct{}
 
-// GitAccessRequired conservatively identifies commands that may access Git
-// metadata. It is only an approval hint; the sandbox deny rule remains the
-// actual enforcement boundary.
-func GitAccessRequired(command, workDir string) bool {
-	if !gitPathPattern.MatchString(command) {
-		return false
-	}
-	if workDir == "" {
-		return true
-	}
-	// A command mentioning a .git path under the working tree is protected.
-	gitPath := filepath.Join(filepath.Clean(workDir), ".git")
-	return strings.Contains(strings.ToLower(command), strings.ToLower(gitPath)) || strings.Contains(strings.ToLower(command), ".git")
+func ContextWithGitScope(ctx context.Context, scope string) context.Context {
+	return context.WithValue(ContextWithGitAccess(ctx, true), gitScopeKey{}, scope)
+}
+
+func GitScope(ctx context.Context) string {
+	scope, _ := ctx.Value(gitScopeKey{}).(string)
+	return scope
 }
 
 func IsGitDeniedPath(path string) bool {
-	clean := filepath.ToSlash(filepath.Clean(path))
+	clean := "/" + filepath.ToSlash(filepath.Clean(path))
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		clean = strings.ToLower(clean)
+	}
 	return strings.HasSuffix(clean, "/.git") || strings.Contains(clean, "/.git/")
 }

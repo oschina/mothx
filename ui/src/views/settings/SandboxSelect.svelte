@@ -5,8 +5,16 @@
 
   export let sandbox;
   $: selection = !sandbox.enabled ? 'auto' : sandbox.level === 'strict' ? 'strict' : 'standard';
+  $: options = [
+    { value: 'auto', label: $t('settings.app.followMode') },
+    { value: 'standard', label: 'Standard' },
+    ...(selection === 'strict'
+      ? [{ value: 'strict', label: $t('settings.app.legacyStrictValue'), disabled: true }]
+      : [])
+  ];
 
   function selectLevel(level) {
+    if (level === 'strict') return;
     sandbox = { ...sandbox, enabled: level !== 'auto', level: level === 'auto' ? 'none' : level };
   }
 </script>
@@ -16,10 +24,6 @@
     ariaLabel={$t('settings.app.sandboxLevel')}
     value={selection}
     onValueChange={selectLevel}
-    options={[
-      { value: 'auto', label: $t('settings.app.followMode') },
-      { value: 'standard', label: 'Standard' },
-      { value: 'strict', label: 'Strict' }
-    ]}
+    {options}
   />
 </SettingsField>

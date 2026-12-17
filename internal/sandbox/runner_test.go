@@ -24,7 +24,21 @@ func TestRunnerPolicy(t *testing.T) {
 	for _, level := range []Level{LevelStandard, LevelStrict} {
 		backend := manager.sandboxes[level].(*runnerSandbox)
 		for _, grant := range []bool{false, true, false} {
-			policy, err := backend.policy(ContextWithGitAccess(t.Context(), grant), ExecOpts{WritablePaths: []string{extra}})
+			ctx := t.Context()
+			if grant {
+				scope, err := backend.GitWriteScope()
+				if level == LevelStrict {
+					if err == nil {
+						t.Fatal("legacy read-only policy granted write access")
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx = ContextWithGitScope(ctx, scope)
+			}
+			policy, err := backend.policy(ctx, ExecOpts{WritablePaths: []string{extra}})
 			if err != nil || policy.ProtectGit == grant || string(policy.Mode) != level.String() || policy.FailMode != "require" {
 				t.Fatalf("policy: %+v %v", policy, err)
 			}
@@ -34,6 +48,20 @@ func TestRunnerPolicy(t *testing.T) {
 			if runtime.GOOS == "linux" && (policy.EnvMode != "allowlist" || !slices.Contains(policy.EnvAllow, "EXAMPLE")) {
 				t.Fatal("missing environment allowlist")
 			}
+		}
+	}
+}
+
+func TestGitGrantMustMatchScopeAndDenyRules(t *testing.T) {
+	project := t.TempDir()
+	backend := NewManagerWithOptions(project, Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)
+	if _, err := backend.policy(ContextWithGitScope(t.Context(), "wrong scope"), ExecOpts{}); err == nil {
+		t.Fatal("changed Git scope accepted")
+	}
+	for _, denied := range []string{".git", ".git/index"} {
+		backend = NewManagerWithOptions(project, Options{ProtectGit: true, DeniedPaths: []string{denied}}).sandboxes[LevelStandard].(*runnerSandbox)
+		if _, err := backend.GitWriteScope(); err == nil {
+			t.Fatalf("Git grant bypassed %q", denied)
 		}
 	}
 }

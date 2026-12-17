@@ -98,7 +98,7 @@ func (t *ReadTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("path is required")
 	}
 
-	path, err := t.registry.ResolvePath(path)
+	path, err := t.registry.ResolveToolPath(ctx, path, false)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}

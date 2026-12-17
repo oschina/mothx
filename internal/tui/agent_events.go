@@ -185,11 +185,22 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 					return nil
 				})
 				_ = a.run.waitForApproval()
-				if review := a.runtime.PrepareApprovalReview(a.activeRunAgent(), event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
-					run := a.run
-					nextApproval.reviewing = true
-					reviewCmd = func() tea.Msg {
-						return approvalReviewMsg{run, nextApproval, review()}
+				if target := a.activeRunAgent(); target != nil && target.AIReviewEnabled() {
+					if review := a.runtime.PrepareApprovalReview(target, event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
+						run := a.run
+						nextApproval.reviewing = true
+						reviewCmd = func() tea.Msg {
+							return approvalReviewMsg{run, nextApproval, review()}
+						}
+					} else {
+						if err := a.rejectUnavailableApprovalReview(nextApproval); err != nil {
+							a.addCommandError(fmt.Sprintf("Failed to record approval review denial: %v", err))
+							a.cancelApprovalReviewRun(a.run)
+						} else {
+							a.resumeRunWhenNoPendingApprovals()
+						}
+						a.scheduleRender()
+						return a.listenAgentEvents()
 					}
 				}
 			}
@@ -733,8 +744,8 @@ func (a *App) appendToolResult(event agent.Event) {
 		resultEntry.status = toolResultStatusCompleted
 		resultEntry.fullContent = event.ToolResult
 		resultEntry.diff = event.ToolDiff
-		resultEntry.summary = a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff)
 		resultEntry.toolError = toolEventErrorMessage(event.ToolError)
+		resultEntry.summary = a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff, resultEntry.toolError)
 		resultEntry.executionState = event.ToolExecutionState
 		resultEntry.expanded = ""
 		// The running row was never printed. Print the coalesced terminal row
@@ -752,6 +763,7 @@ func (a *App) appendToolResult(event agent.Event) {
 	}
 
 	msgIdx := len(a.messages)
+	toolError := toolEventErrorMessage(event.ToolError)
 	resultEntry := toolResult{
 		toolCallID:     event.ToolCallID,
 		toolName:       matchedName,
@@ -760,8 +772,8 @@ func (a *App) appendToolResult(event agent.Event) {
 		msgIndex:       msgIdx,
 		fullContent:    event.ToolResult,
 		diff:           event.ToolDiff,
-		summary:        a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff),
-		toolError:      toolEventErrorMessage(event.ToolError),
+		summary:        a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff, toolError),
+		toolError:      toolError,
 		executionState: event.ToolExecutionState,
 	}
 
@@ -859,7 +871,10 @@ func (a *App) assignToolGroup() int {
 	return a.toolGroupSeq
 }
 
-func (a *App) summarizeToolResult(toolName, result string, diff *tools.FileDiff) string {
+func (a *App) summarizeToolResult(toolName, result string, diff *tools.FileDiff, toolError string) string {
+	if toolError != "" && isFileMutationTool(toolName) {
+		return formatToolFailureWithTranslator(a.translator, toolError)
+	}
 	switch toolName {
 	case "bash":
 		return compactBashOutput(result)

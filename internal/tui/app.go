@@ -1119,6 +1119,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.handleMouse(msg)
 
 	case tea.KeyMsg:
+		if handled, cmd := a.handleApprovalReviewTakeoverKey(msg); handled {
+			return a, cmd
+		}
 		if handled, cmd := a.handleApprovalKey(msg); handled {
 			return a, cmd
 		}
@@ -1481,7 +1484,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.handleSubmissionCompleted(msg)
 
 	case approvalReviewMsg:
-		if a.run != msg.run || a.run == nil || !a.hasPendingApproval(msg.request) {
+		if a.run != msg.run || a.run == nil || !a.approvalIsReviewing(msg.request) {
 			return a, nil
 		}
 		a.finishApprovalReview(msg)

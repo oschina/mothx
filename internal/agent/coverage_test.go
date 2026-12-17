@@ -132,7 +132,7 @@ func TestAgentHandleApprovalResponse(t *testing.T) {
 	a.approvalCounter++
 	approvalID := "approval-1"
 	responseCh := make(chan bool, 1)
-	a.pendingApprovals[approvalID] = responseCh
+	a.pendingApprovals[approvalID] = pendingApproval{ctx: t.Context(), response: responseCh}
 	a.approvalMu.Unlock()
 
 	go a.HandleApprovalResponse(approvalID, true)

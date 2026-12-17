@@ -95,9 +95,7 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgSettingsFieldDefaultModel), Description: fmt.Sprintf("%s / %s", valueOrDefault(s.DefaultProvider, tr(i18n.MsgAuthValueUnset)), valueOrDefault(s.DefaultModel, tr(i18n.MsgAuthValueUnset))), Value: "defaults.modelPicker"},
 			{Title: tr(i18n.MsgSettingsFieldDefaultThinking), Description: valueOrDefault(s.DefaultThinkingLevel, "medium"), Value: "defaultThinkingLevel"},
 			{Title: tr(i18n.MsgSettingsFieldDefaultMode), Description: valueOrDefault(s.DefaultMode, "yolo"), Value: "defaultMode"},
-		}
-		if s.DefaultMode == "agent" {
-			opts = append(opts, authOption{Title: tr(i18n.MsgSettingsFieldAIReview), Description: a.boolPtrSummary(&s.Approval.AIAutoReview, false), Value: "approval.aiAutoReview"})
+			{Title: tr(i18n.MsgSettingsFieldAIReview), Description: fmt.Sprintf("%s · %s", a.boolPtrSummary(&s.Approval.AIAutoReview, false), tr(i18n.MsgSettingsAIReviewHint)), Value: "approval.aiAutoReview"},
 		}
 	case authViewSettingsBehavior:
 		toolExecution := effectiveToolExecutionSettings(s)
@@ -159,6 +157,8 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 		level := s.Sandbox.EffectiveLevel().String()
 		if !s.Sandbox.Enabled {
 			level = tr(i18n.MsgSettingsFollowMode)
+		} else if level == "strict" {
+			level = tr(i18n.MsgSettingsLegacyStrict)
 		}
 		opts = []authOption{
 			{Title: tr(i18n.MsgSettingsFieldLevel), Description: level, Value: "sandbox.level"},
@@ -266,7 +266,7 @@ func (a *App) selectSettingsFieldValue(value string) {
 		next.Compaction.Enabled = !next.Compaction.Enabled
 		a.saveAuthSettingsPatch("compaction.enabled", map[string]any{"compaction": next.Compaction})
 	case "sandbox.level":
-		level := cycleString(next.Sandbox.EffectiveLevel().String(), []string{"none", "standard", "strict"}, "none")
+		level := cycleString(next.Sandbox.EffectiveLevel().String(), []string{"none", "standard"}, "none")
 		a.saveAuthSettingsPatch(value, map[string]any{"sandbox": config.SettingsSectionPatch{"enabled": level != "none", "level": level}})
 	case "retry.enabled":
 		next.Retry.Enabled = !next.Retry.Enabled

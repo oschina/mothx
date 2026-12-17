@@ -558,6 +558,28 @@ func (r *Registry) WorkspaceView(workDir string, sb sandbox.Sandbox, additional 
 	}
 }
 
+func (r *Registry) ResolveToolPath(ctx context.Context, path string, write bool) (string, error) {
+	resolved, err := r.ResolvePath(path)
+	if err != nil {
+		return "", err
+	}
+	if err := r.checkFileAccess(ctx, resolved, write); err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+func (r *Registry) checkFileAccess(ctx context.Context, path string, write bool) error {
+	backend, ok := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
+	if !ok {
+		backend = r.GetSandbox()
+	}
+	if policy, ok := backend.(interface{ CheckFileAccess(string, bool) error }); ok {
+		return policy.CheckFileAccess(path, write)
+	}
+	return nil
+}
+
 // ResolvePath resolves a user-provided path to an absolute path constrained to the work directory.
 func (r *Registry) ResolvePath(path string) (string, error) {
 	r.mu.RLock()

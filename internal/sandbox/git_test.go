@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestProtectedGitPathsResolvesWorktreeGitFile(t *testing.T) {
+func TestGitWritePathsRejectsUnregisteredDirectory(t *testing.T) {
 	project := t.TempDir()
 	realGit := filepath.Join(t.TempDir(), "worktree-git")
 	if err := os.Mkdir(realGit, 0o755); err != nil {
@@ -17,33 +17,16 @@ func TestProtectedGitPathsResolvesWorktreeGitFile(t *testing.T) {
 	if err := os.WriteFile(gitFile, []byte("gitdir: "+realGit+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	paths := protectedGitPaths(project)
-	realGit, err := filepath.EvalSymlinks(realGit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(paths) != 2 || paths[0] != gitFile || paths[1] != realGit {
-		t.Fatalf("protected paths = %#v", paths)
+	if _, err := gitWritePaths(project); err == nil {
+		t.Fatal("unverified external directory accepted")
 	}
 }
 
 func TestProtectedGitPathsKeepsMissingGitDirectory(t *testing.T) {
 	project := t.TempDir()
-	paths := protectedGitPaths(project)
-	if len(paths) != 1 || paths[0] != filepath.Join(project, ".git") {
+	paths, err := gitWritePaths(project)
+	if err != nil || len(paths) != 1 || paths[0] != filepath.Join(project, ".git") {
 		t.Fatalf("protected paths = %#v", paths)
-	}
-}
-
-func TestGitAccessRequired(t *testing.T) {
-	if !GitAccessRequired("git status", "") {
-		t.Fatal("git command should require Git access approval")
-	}
-	if !GitAccessRequired("cat .git/config", t.TempDir()) {
-		t.Fatal(".git path should require Git access approval")
-	}
-	if GitAccessRequired("go test ./...", t.TempDir()) {
-		t.Fatal("ordinary command should not require Git access approval")
 	}
 }
 

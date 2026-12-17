@@ -26,7 +26,7 @@ func (r *Registry) WriteFile(ctx context.Context, path, content, owner string) (
 	if r == nil {
 		return "", fmt.Errorf("registry is nil")
 	}
-	resolved, err := r.ResolvePath(path)
+	resolved, err := r.ResolveToolPath(ctx, path, true)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +88,7 @@ func (t *WriteTool) Execute(ctx context.Context, params map[string]any) (ToolRes
 		return ToolResult{}, fmt.Errorf("path is required")
 	}
 
-	path, err := t.registry.ResolvePath(path)
+	path, err := t.registry.ResolveToolPath(ctx, path, true)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}

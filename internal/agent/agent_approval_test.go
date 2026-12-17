@@ -76,8 +76,11 @@ func TestRequestToolApprovalIDsAreUniqueAcrossAgents(t *testing.T) {
 		t.Fatalf("child approval ID %q does not embed the agent ID", childEvent.ApprovalID)
 	}
 
-	lead.HandleApprovalResponse(leadEvent.ApprovalID, true)
-	child.HandleApprovalResponse(childEvent.ApprovalID, true)
+	manager := NewAgentManager(nil)
+	manager.Register(NewAgentAdapter(child))
+	childEvent.AgentID = child.ID()
+	lead.ApprovalResponder(manager, leadEvent)(true)
+	lead.ApprovalResponder(manager, childEvent)(true)
 	for name, result := range map[string]chan bool{"lead": leadResult, "child": childResult} {
 		select {
 		case approved := <-result:

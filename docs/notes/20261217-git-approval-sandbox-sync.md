@@ -1,8 +1,22 @@
-# Git 审批后沙盒权限与 Codex 对照进度
+# Git 审批与沙盒重构记录
 
 更新时间：2026-12-17
 
-## 问题现象
+设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
+
+## 本轮结论
+
+Linux bwrap 下普通仓库的单条、复合、多行提交和真实关联工作树的暂存加提交均通过。`-P` 可以无人值守地完成允许、拒绝和无效回复处理。关闭代审后，没有人工通道的 CLI 仍明确报错。
+
+| 议题 | 当前实现 | 重构目标 |
+|---|---|---|
+| 产品边界 | SDK 执行 Bash，文件工具检查路径，设置界面移除 Strict 新选项 | 保留旧只读配置，继续核对多平台隔离 |
+| 审批者 | 新安装默认开启，已有全局文件缺字段时保留人工审批 | 所有入口使用同一全局偏好，用户可主动接管 |
+| 审查结果 | `allow`、`deny`，无效回复、缺少证据和超时拒绝本次调用 | 拒绝后允许继续独立工作，补齐失败原因展示 |
+| 常见操作 | 已识别简单 HTTP(S) 读取、单次 Git 元数据授权 | 核对复杂命令、其他仓库与额外可写根 |
+| 用户意图 | 记录主循环的真实用户请求及后续补充，排除系统注入消息 | 验证后台恢复和派生任务的授权来源 |
+
+## 初始问题（修复前）
 
 在 Agent 模式批准 `git commit` 后，Git 仍报错：
 
@@ -12,70 +26,78 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 
 说明审批通过了工具调用，但执行时没有把对应的 Git 元数据写权限带入沙盒。
 
-## 本地复现
+### 最初复现
 
-使用临时仓库（不触碰用户工作区）在真实 Linux bwrap 沙盒中复现，结果如下：
+使用临时仓库在真实 Linux bwrap 沙盒中复现，未触碰用户工作区。
 
-| 场景 | 当前结果 |
+| 场景 | 修复前结果 |
 |---|---|
 | Standard + 单条 `git commit -m "single"` | 正常提交，审批为 `git_access` |
 | Standard + `git add file && git commit -m "compound"` | 只触发普通 `bash` 审批，`.git` 保持只读，提交失败 |
 | Standard + 多行提交说明 `git commit -m 'title\n\nbody'` | 只触发普通 `bash` 审批，`.git` 保持只读，提交失败 |
 | Strict + 单条 `git commit -m "strict"` | 审批为 `git_access`，但工作区仍只读，`.git/index.lock` 创建失败 |
 
-## 根因
+### 当时的根因
 
-1. `internal/agentruntime/tool_policy.go` 只有“单条且可完整解析为 `git`”的命令才标记 `GitAccess`；复合命令、带引号/换行的命令退化为普通 Bash 审批，不会解除 `.git` 保护。
-2. `internal/sandbox/runner.go` 的 `policy` 在获得 Git 授权后只关闭 `ProtectGit`，没有处理 Strict 模式下工作区根目录本身只读的问题。
-3. 批准语义混在一起：
-   - 普通 Bash 批准只允许调用运行，不自动扩大沙盒权限；
-   - `git_access` 需要移除 `.git` 只读限制；
-   - 如果当前是 Strict，还需要为该次调用临时开放工作区写权限，否则 Git 不能更新索引、对象和引用。
-4. `internal/sandbox/git.go` 的旧启发式 `GitAccessRequired` 按字符串扫描，容易把 `rg git ...` 之类误判为 Git 操作，也无法准确描述复合命令。
+1. `internal/agentruntime/tool_policy.go` 只有单条且可完整解析为 `git` 的命令才标记 `GitAccess`。复合命令、带引号或换行的命令退化为普通 Bash 审批，不会解除 `.git` 保护。
+2. `internal/sandbox/runner.go` 在获得 Git 授权后只关闭 `ProtectGit`，没有处理 Strict 下工作区根目录只读的问题。此前以临时开放项目根处理，重构不再沿用这一产品设计。
+3. `internal/sandbox/git.go` 的旧启发式 `GitAccessRequired` 按字符串扫描，不能准确描述复合命令的操作范围。
 
-## 对照本地 Codex（`/home/free/src/codex`）
+## 早期 Codex 对照记录
 
-关键结论：
+以下路径相对当时参考的 Codex 源码，仅说明设计来源。
 
-- Codex 将命令拆成独立段，按 shell 控制符（`&&`、`||`、`;`、`|`、子 shell）分别评估，参见 `codex-rs/prompts/templates/permissions/approval_policy/on_request.md`。
-- 普通受限沙盒中的未知命令默认直接在沙盒内运行（`OnRequest`），不因“未识别”就弹窗；危险命令、黑名单、需要权限提升的命令才请求审批，参见 `codex-rs/core/src/exec_policy.rs:873-956`。
-- 获批命令的权限由沙盒策略的 `for_approved_command` 计算，而不是把审批等同于关闭整个沙盒；该函数会授予工作区根及受保护元数据（含 `.git`）写权限，同时保留显式 deny 限制，参见 `codex-rs/protocol/src/permissions/target.rs:45-95`。
-- 受限命令如果请求了额外权限，`sandbox_override_for_first_attempt` 会区分“带限制的提升”和“完全绕过沙盒”；用户批准后才启用提升，参见 `codex-rs/core/src/tools/sandboxing.rs:261-294`、`codex-rs/core/src/tools/orchestrator.rs:214-245`。
-- 在沙盒拒绝后，Codex 才会根据审批策略决定是否重新请求提升；在 `OnRequest` 下不会静默把失败命令无沙盒重跑，参见 `codex-rs/core/src/tools/orchestrator.rs:390-503`。
-- Codex 的 `.git` 保护采用工作区只读 carveout（可读不可写），并以路径/命令段为单位评估；`git status`/`git diff` 这类只读查询无需人工审批（当元数据可读时）。
+- 按 shell 控制符分别评估命令段，参见 `codex-rs/prompts/templates/permissions/approval_policy/on_request.md`。
+- 普通受限沙盒中的未知命令在 `OnRequest` 下不因未识别就弹窗，参见 `codex-rs/core/src/exec_policy.rs:873-956`。
+- `for_approved_command` 计算获批命令的工作区及受保护元数据写权限，同时保留显式 deny，参见 `codex-rs/protocol/src/permissions/target.rs:45-95`。
+- 区分带限制的提升和完全退出沙盒，参见 `codex-rs/core/src/tools/sandboxing.rs:261-294`、`codex-rs/core/src/tools/orchestrator.rs:214-245`。
+- 沙盒拒绝后按策略决定是否重新申请提升，不能静默无沙盒重跑，参见 `codex-rs/core/src/tools/orchestrator.rs:390-503`。
+- `.git` 可读、写受保护时，`git status`、`git diff` 这类只读查询无需人工审批。
 
-## 当前实现进度
+## 第一轮复核（重构前）
 
-1. **统一授权语义（已实现）**
-   - 保持普通 Bash 审批不扩大沙盒权限。
-   - `git_access` 授权同时携带“需要解除 `.git` 保护”和“当前沙盒下需要临时工作区写权限”的语义，不改变会话默认 sandbox。
-   - 授权只作用于当前 tool call 的 context，不影响后续调用或子 Agent。
-2. **修复命令识别（已实现）**
-   - 对复合命令逐段识别 Git 操作；至少一段需要写 Git 元数据时进入 `git_access`，但仍保留高危命令硬保护和黑名单。
-   - 正确处理单双引号与多行参数，不能仅因引号/换行把 `git commit -m 'title\n\nbody'` 退化成普通 Bash 审批；无法完整解析的命令保持保守拒绝/人工审批。
-   - 替换旧的 `GitAccessRequired` 字符串启发式，避免 `rg git` 误报。
-3. **修复沙盒策略（已完成基础修复）**
-   - Standard：授权后关闭 `.git` 只读保护，工作区本来可写，完成 `git commit`。
-   - Strict：仅对获批调用临时将当前项目根视为可写（同时保留其他受保护路径和环境限制），下一次调用恢复只读。
-   - 检查 worktree 的 `.git` 文件及其指向的真实 gitdir，确保 index/objects/refs 所在目录可写，同时避免放开无关路径。
-4. **审批呈现与 AI 代审（已调整）**
-   - 将提示从“允许 Git 元数据访问”明确为包含实际权限范围（例如“本次允许写入 `.git`；Strict 下同时临时允许当前项目写入”）。
-   - AI 代审已从“仅一次性 Git 查询”扩展为 Agent 模式下的全部审批请求（普通 Bash、单次 `git_access`、启用 `confirmBeforeWrite` 的 `write`/`edit`/`insert`）；`git commit` 等写操作仍会产生审批请求，但开启 `aiAutoReview` 时可进入 AI 代审，不再固定仅人工确认。审查只决定本次审批结论，不改变沙盒授权语义和单次授权范围。
-5. **跨入口一致性（待验证）**
-   - TUI/Web/Native/ACP 继续消费同一 `git_access` 决策事件，不新增 adapter-local 规则。
-   - 无交互渠道继续拒绝 `git_access`。
-6. **测试（基础回归已通过）**
-   - 新增真实临时仓库回归：Standard 单条、Standard 复合、多行提交说明、Strict 单条、worktree、取消/拒绝后不执行、下一次调用重新保护。
-   - 增加命令分类测试：`git add && git commit`、引号/换行、非 Git `rg git`、危险复合命令、黑名单覆盖。
-   - 运行 `go test ./internal/agentruntime ./internal/sandbox ./internal/agent ./internal/architecture` 及相关跨入口定向测试，清理测试临时目录。
+`internal/agentruntime/tool_policy.go` 已能对支持的复合命令逐段识别，处理引号与多行参数。`internal/agent/agent.go` 经调用上下文传递一次 `git_access`，普通 Bash 审批不会自行扩大沙盒权限。`internal/sandbox/runner.go` 根据本次上下文构造 SDK 策略。
 
-## 已有改动与状态
+| Linux bwrap 场景 | 复核结果 | 证据 |
+|---|---|---|
+| 普通仓库，Standard 单条、复合、多行提交 | 三项通过 | `TestApprovedGitCommitInSandbox` 的 `single`、`compound`、`multiline` |
+| 普通仓库，旧 Strict 单条提交 | 通过，记录旧行为 | 同一测试的 `strict`，当前会临时开放项目根 |
+| 关联工作树，Standard 获批后 `git add` | 失败，`index.lock` 所在目录只读 | 临时执行实验，外部 gitdir 未纳入可写范围 |
+| 关联工作树，旧 Strict 获批后 `git add` | 失败，无法写入对象数据库 | 临时执行实验，解析 gitdir 后仍缺少共享对象目录 |
 
-- `internal/agentruntime/tool_policy.go`：命令解析支持带引号内容和多行参数；复合命令逐段评估；`git` 写操作在受保护沙盒中标记 `GitAccess`，不再要求命令必须只有一个段。
-- `internal/sandbox/runner.go`：`git_access` 授权会关闭 `.git` 写保护；Strict 模式下仅对该次调用临时允许当前项目根及解析到的 gitdir 写入，不改变后续命令的只读模式。
-- `internal/agent/agent.go`、`internal/agent/agent_approval.go`：沿用一次 `git_access` 审批，不改变普通 Bash 审批语义；授权通过调用 context 传递，不持久化。
-- `internal/agentruntime/approval_review_test.go`：新增真实 Linux bwrap 临时仓库测试，覆盖普通提交、复合命令、多行提交说明、Strict 提交，以及命令分类与沙盒审批事件。
-- `internal/agent/agent_approval.go`、`internal/agentruntime/approval_review.go`：AI 代审覆盖 Agent 模式全部审批请求；审查材料包含工具名、操作、工作目录、沙盒等级和脱敏后的简短用户意图，不包含文件内容或主会话历史；审查提示与审计范围按工具名记录。
-- 已运行并通过：`go test ./internal/agentruntime ./internal/sandbox ./internal/agent ./internal/architecture`（含完整 `internal/agentruntime` 测试与真实 Linux 沙盒提交用例），以及 TUI/ACP/Serve approval 定向测试。
-- 仍需继续：补充 worktree `.git` 指向真实 gitdir 的回归用例、取消/拒绝后不执行与下一次调用重新保护；核对 TUI/Web/Native 的 `git_access` 文案是否明确说明 Strict 下的临时项目写权限；运行跨入口定向测试；清理 `sandbox.GitAccessRequired` 旧启发式及对应测试/文档中的遗留描述。
-- 当前未启动 QEMU；测试临时目录使用 `/var/tmp` 的 `TemporaryDirectory`，结束后自动清理。
+复核普通仓库使用 `go test -count=1 -v -run '^TestApprovedGitCommitInSandbox$' ./internal/agentruntime`。外层环境限制 bwrap 时，四个子用例会全部 `SKIP`，包仍可能显示通过。换到可用的 Linux bwrap 环境复跑，确认四项均实际执行。
+
+关联工作树实验在 `/var/tmp` 下分别创建临时主仓库和外部 linked worktree，将后者作为工作区，启用 `ProtectGit`，直接向 runner 适配层传入单次 Git 授权，再暂存新文件。该实验只验证授权后的执行权限，未覆盖前端审批。临时测试未入库。现有 `TestProtectedGitPathsResolvesWorktreeGitFile` 只验证路径解析。
+
+命令分类、审批事件与 AI 代审定向测试通过。此前开发记录还报告 `go test ./internal/agentruntime ./internal/sandbox ./internal/agent ./internal/architecture` 及 TUI、ACP、Serve 审批定向测试通过。这些结果不覆盖新方案的默认开启、失败不转人工及跨端接管语义。
+
+## 本轮实现与验收
+
+- [x] `TestApprovedGitCommitInSandbox` 在 Linux bwrap 实跑 `single`、`compound`、`multiline`、`worktree`，每次仅一次 `git_access`，检查提交计数。旧 Strict 用例改由 `TestRunnerPolicy` 验证不能授权写入。
+- [x] `TestGitGrantMustMatchScopeAndDenyRules` 检查权限清单变化和显式 `.git` 拒绝。`TestRunSandboxFileAccess` 检查读写、递归搜索、配置保护与旧只读策略。
+- [x] `TestRoutineSandboxCommands` 区分普通公开读取、上传、内网地址和混合命令。URL 形式检查不验证 DNS 或重定向目标，沙盒保留宿主网络。
+- [x] `TestRunPrintAIApproval` 使用模拟模型和真实决策记录验证允许、拒绝、旧 `ask_user` 无效及硬限制先行。`TestAIReviewGlobalMigration` 覆盖新安装、旧配置和显式关闭。
+- [x] `TestBackgroundApprovalReviewUsesSubmittedIntent` 验证后台任务使用本次提交的意图，没有意图时不调用模型。`TestRequestToolApprovalIDsAreUniqueAcrossAgents` 验证主任务与子任务分别收到自己的决议。`TestWorktreeStartCommandRejectsInvalidSandbox` 验证工作树启动命令不会因无效策略而直接在宿主执行。
+- [x] `TestApprovalReviewReservation` 和 TUI 的 `TestManualApprovalDiscardsLateReview` 覆盖主动接管和迟到回复。设置选项和中英文用户手册已更新。
+- [ ] SDK 的 `ProtectGit` 对整次进程生效。普通仓库授权期间，嵌套仓库和额外可写根还缺逐仓库隔离。需继续验收并发、取消、非标准 Git 布局、macOS 和 Windows。
+- [ ] 补齐后台恢复及子任务的可信意图、真实模型误判率、跨端接管与旧审计重放测试。当前模拟模型测试只验证决策协议。
+
+## TUI 仍弹出人工审批框
+
+有两条不同路径会出现同一界面。已有全局配置缺少 `approval.aiAutoReview` 时，Agent 会等待人工决策。旧设置页按默认模式隐藏开关，所以默认 Yolo、当前会话 Agent 时很难发现这个偏好。另一条路径发生在已开启代审时，TUI 启动审核后仍把请求交给人工弹框，导致焦点被抢走，输入中的 `y`、`n` 或回车还可能提前决定审批。
+
+现在 `/settings` →「默认值」始终提供「Agent AI 自动审批」，仅 Agent 模式生效。后台审核只显示工具名和 `F2` 提示。用户接管时，`DecisionService.TakeOverApprovalReview` 先取消审核并撤销已返回结果的提交资格，保留原请求等待人工决策。并发请求分别处理，审批和问题全部解决后才恢复运行。拒绝写入后保留输入草稿，写入失败显示实际错误。
+
+在 80 列终端启动编译后的 `bin/mothx -M agent`，使用独立临时目录、默认 Yolo 的旧配置、写入确认和本地模拟模型。验证了手动拒绝、打开开关后自动允许、AI 拒绝、返回无效结论、超时及 `F2` 接管后拒绝六种情况。只在自动允许时生成目标文件。保存开关没有改变默认模式。审核中的 `y`、`n` 留在输入框，人工拒绝后草稿仍在。
+
+## 测试记录
+
+Linux 上 11 个相关 Go 包的审批与沙盒定向 `-race` 测试、架构检查、Web 的 306 项单测、构建和端到端冒烟测试均通过。Native 设置相关测试和静态检查、npm 与 PyPI 安装包测试通过。
+
+最后一次根模块 `go test -timeout 20m ./...` 只有 `internal/cron` 的 `TestUserVisibleJobsHidesMaintenanceFromEveryUserSurface` 因临时目录清理失败。此前渠道子任务事件测试有间歇性失败，Native 全量有两项英文能力菜单断言失败。独立导出未修改的 `HEAD` 后，Cron 清理失败、渠道事件超时和两项 Native 菜单失败都可复现。没有修改这些无关测试。
+
+TUI 复测期间的 `make test` 仅 `internal/acp` 超过包级 10 分钟时限。当时运行的 `TestLoadLegacySessionMigratesContentStore` 与审批、审核、决策相关用例单独跑 `-race` 通过，`go test -timeout 20m ./internal/acp` 整包通过。
+
+## 待定边界
+
+审核提示沿用 `/rule` 对强推的禁止，允许用户委托的本地提交。明确要求整理未共享的本地提交时可以审查 `rebase`。个人远端分支是否允许强推例外仍待决定，当前未开放。提示词约束不能替代强制拦截。

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -21,24 +22,170 @@ func TestManualApprovalDiscardsLateReview(t *testing.T) {
 	if err := app.run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
 		t.Fatal(err)
 	}
-	app.approvalQueue = []pendingApproval{request, {approvalID: "next", toolName: "bash"}}
-	app.showNextApproval()
-	app.finishApproval(false, "denied", false)
+	next := pendingApproval{approvalID: "next", toolName: "bash"}
+	app.approvalQueue = []pendingApproval{request, next}
+	app.takeOverApprovalReviewIntoManual(request)
 	app.Update(approvalReviewMsg{run: app.run, request: request, result: agentruntime.ApprovalReview{Verdict: "allow", ReasonCode: "within_intent"}})
+	if app.currentApproval.approvalID != request.approvalID || app.waitingForApproval != true || len(app.approvalQueue) != 1 {
+		t.Fatal("late review affected the pending takeover")
+	}
+	app.finishApproval(false, "denied", false)
 	if !app.waitingForApproval || app.currentApproval.approvalID != "next" || len(app.approvalQueue) != 0 {
 		t.Fatal("late review affected the next approval")
 	}
 }
 
 func TestInconclusiveReviewKeepsManualPrompt(t *testing.T) {
-	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	settings := config.DefaultSettings()
+	settings.Approval.AIAutoReview = false
+	app := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.run = newTUIRun()
+	app.agent = agent.New(agent.Config{ID: "agent-main", Mode: "agent", Settings: settings}, tools.NewRegistry(t.TempDir(), nil))
 	request := pendingApproval{approvalID: "git", toolName: "git_access", reviewing: true}
+	if err := app.run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
+		t.Fatal(err)
+	}
 	app.approvalQueue = []pendingApproval{request}
-	app.showNextApproval()
 	app.Update(approvalReviewMsg{run: app.run, request: request})
 	if !app.waitingForApproval || app.currentApproval.reviewing || app.currentApproval.approvalID != "git" || len(app.approvalQueue) != 0 {
 		t.Fatal("manual prompt was lost or duplicated")
+	}
+	if pending := app.run.decisions.Pending(); len(pending) != 1 || pending[0].ID != request.approvalID {
+		t.Fatalf("pending decisions = %#v, want the manual prompt to keep the request pending", pending)
+	}
+}
+
+func aiReviewTestApp(t *testing.T, settings *config.Settings) *App {
+	t.Helper()
+	if settings == nil {
+		settings = config.DefaultSettings()
+	}
+	settings.Approval.AIAutoReview = true
+	app := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	app.agent = agent.New(agent.Config{ID: "agent-main", Mode: "agent", Settings: settings}, tools.NewRegistry(t.TempDir(), nil))
+	return app
+}
+
+func TestInconclusiveReviewDeniesWhenAIAutoReviewEnabled(t *testing.T) {
+	app := aiReviewTestApp(t, nil)
+	app.run = newTUIRun()
+	request := pendingApproval{approvalID: "git", toolName: "git_access", reviewing: true}
+	next := pendingApproval{approvalID: "next", toolName: "bash"}
+	if err := app.run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
+		t.Fatal(err)
+	}
+	denials := 0
+	if err := app.run.decisions.Bind(request.approvalID, func(value string) error {
+		if value != "false" {
+			t.Fatalf("resolution value = %q, want false", value)
+		}
+		denials++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.approvalQueue = []pendingApproval{request, next}
+	app.Update(approvalReviewMsg{run: app.run, request: request})
+	if denials != 1 {
+		t.Fatalf("denials = %d, want exactly one rejection", denials)
+	}
+	if pending := app.run.decisions.Pending(); len(pending) != 0 {
+		t.Fatalf("pending decisions = %#v, want the request rejected", pending)
+	}
+	if !app.waitingForApproval || app.currentApproval.approvalID != "next" || len(app.approvalQueue) != 0 {
+		t.Fatal("rejected review did not advance to the next approval")
+	}
+	app.Update(approvalReviewMsg{run: app.run, request: request, result: agentruntime.ApprovalReview{Verdict: "allow", ReasonCode: "within_intent"}})
+	if app.currentApproval.approvalID != "next" || len(app.approvalQueue) != 0 {
+		t.Fatal("late result affected the next approval")
+	}
+}
+
+func TestUnstartedReviewDeniesThroughDecisionPath(t *testing.T) {
+	workDir := t.TempDir()
+	sessionDir := filepath.Join(workDir, "sessions")
+	sess := session.New(workDir, sessionDir)
+	if err := sess.Init(); err != nil {
+		t.Fatalf("init session: %v", err)
+	}
+	sessionID := sess.GetHeader().ID
+	run := newTUIRun(sessionID, sessionDir)
+	app := aiReviewTestApp(t, nil)
+	app.run = run
+
+	const approvalID = "approval-agent-main-unstarted-1"
+	app.handleAgentEvent(agent.Event{
+		Type:         agent.EventToolApprovalRequest,
+		ApprovalID:   approvalID,
+		ToolCallID:   "call-1",
+		ApprovalTool: "bash",
+		ApprovalArgs: map[string]any{"command": "ls"},
+	})
+
+	if app.waitingForApproval || len(app.approvalQueue) != 0 || app.currentApproval.approvalID != "" {
+		t.Fatal("AI review that could not start fell back to a manual prompt")
+	}
+	if pending := run.decisions.Pending(); len(pending) != 0 {
+		t.Fatalf("pending decisions = %#v, want the request rejected", pending)
+	}
+	events, err := session.ListSessionRunEvents(sessionDir, sessionID)
+	if err != nil {
+		t.Fatalf("list session run events: %v", err)
+	}
+	resolved := 0
+	for _, event := range events {
+		if event.EventType != "decision_resolved" {
+			continue
+		}
+		var data struct {
+			Decision agentruntime.DecisionRecord `json:"decision"`
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			t.Fatalf("unmarshal decision event: %v", err)
+		}
+		if data.Decision.ID == approvalID {
+			if data.Decision.Value != "false" {
+				t.Fatalf("decision value = %q, want false", data.Decision.Value)
+			}
+			resolved++
+		}
+	}
+	if resolved != 1 {
+		t.Fatalf("decision_resolved events for %s = %d, want 1", approvalID, resolved)
+	}
+}
+
+func TestUnavailableReviewPersistenceFailureCancelsRun(t *testing.T) {
+	workDir := t.TempDir()
+	sessionDir := filepath.Join(workDir, "sessions")
+	sess := session.New(workDir, sessionDir)
+	if err := sess.Init(); err != nil {
+		t.Fatalf("init session: %v", err)
+	}
+	run := newTUIRun(sess.GetHeader().ID, sessionDir)
+	run.execution.SetRunStore(agentruntime.RunStore{SessionDir: sessionDir})
+	if _, err := run.execution.Begin(context.Background(), run.id); err != nil {
+		t.Fatalf("begin run: %v", err)
+	}
+	app := aiReviewTestApp(t, nil)
+	app.run = run
+	request := pendingApproval{approvalID: "approval-agent-main-failed-1", toolName: "bash", reviewing: true}
+	next := pendingApproval{approvalID: "next", toolName: "bash"}
+	if err := run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
+		t.Fatalf("register decision: %v", err)
+	}
+	app.approvalQueue = []pendingApproval{request, next}
+	app.showNextApproval()
+	run.execution.SetEventSink(agentruntime.RunEventSinkFunc(func(agentruntime.RunEvent) (string, error) {
+		return "", errors.New("decision persistence failed")
+	}))
+	app.Update(approvalReviewMsg{run: run, request: request})
+
+	if got := run.execution.State(); got != agentruntime.RunStateCancelling {
+		t.Fatalf("run state = %q, want cancelling after an unpersistable review denial", got)
+	}
+	if app.waitingForApproval || len(app.approvalQueue) != 0 {
+		t.Fatal("canceled run still waits for a manual approval")
 	}
 }
 

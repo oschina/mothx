@@ -142,7 +142,7 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
     "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": false,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
@@ -926,7 +926,7 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `false` | 启用沙箱执行 |
-| `level` | string | `"none"` | 沙箱级别: `"none"`, `"standard"`, `"strict"` |
+| `level` | string | `"none"` | 沙箱级别: `"none"` 或 `"standard"`；旧版 `"strict"` 仅按只读兼容接受 |
 | `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
 | `allowNetwork` | bool | `false` | 已弃用。沙箱保留宿主机的网络访问能力。 |
 | `allowedRead` | []string | *(平台默认)* | 沙箱内可读路径 |
@@ -954,11 +954,11 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 
 | 级别 | 文件系统 | 网络 | 用途 |
 |------|---------|------|------|
-| `none` | 完全访问 | ✓ | 无沙箱 (YOLO 模式默认) |
-| `standard` | 项目可读写 | ✓ | 日常开发 (Agent 模式) |
-| `strict` | 项目只读 | ✓ | 代码审查/分析 (Plan 模式) |
+| `none` | 完全访问 | 宿主网络 | 无沙箱 (YOLO/OS 模式默认) |
+| `standard` | 项目可读写 | 宿主网络 | 日常开发 (Agent 模式) |
+| `strict`（旧版） | 项目只读 | 宿主网络 | 仅只读兼容，不再作为新选项提供 |
 
-后端不可用时，`standard` 会记录原因并回退到直接执行，`strict` 会拒绝执行。每条命令有独立的临时存储。两种模式都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
+需要沙盒时，若后端不可用，Runtime 拒绝执行 Bash。每条命令有独立的临时存储。两种级别都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
 
 #### allowedRead 平台默认值
 
@@ -1125,28 +1125,28 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 ### approval
 
-Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要用户确认。
+Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要审批。
 
-在 TUI、Web 或 Native 的应用设置中，选择默认模式 **Agent** 即可看到 **Agent AI 自动审批**。切换到 Yolo 或 OS 会隐藏开关并保留原有偏好。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
+在 TUI 空闲时打开 `/settings` → **默认值** → **Agent AI 自动审批**，按回车切换。该开关始终可见，只在 Agent 模式生效。用 `/mode` 查看当前会话模式，用 `/mode agent` 切换当前会话，无需修改默认模式。Web 和 Native 的应用设置在默认模式为 Agent 时显示该开关。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
 
-「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒默认跟随模式（Native 显示 `auto`），Agent 自动使用 Standard，Yolo 和 OS 默认不开启。选择 Standard 或 Strict 会为所有模式启用对应的沙盒要求。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
+「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒选择器提供**跟随模式**（Native 显示 `auto`）和 **Standard**：跟随模式下 Agent 自动使用 Standard，Yolo 和 OS 默认不开启沙盒；选择 Standard 会为所有模式启用该沙盒要求。旧版 **Strict** 值仅按只读方式兼容接受，不再作为新选项提供；旧版 Strict 配置保留其只读意图，绝不会被静默放宽。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
 | `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
-| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审 Agent 模式下的所有审批请求 |
+| `aiAutoReview` | bool | `true`（新安装） | 允许独立 Agent 代审 Agent 模式下的所有审批请求。新安装默认开启；已有的设置文件若省略该字段，保留原来的纯人工行为；显式设为 `false` 则所有审批请求由用户自己决定 |
 
 #### 审批流程
 
-Agent 会逐段检查沙盒命令。`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 可直接执行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。只有后端需要额外权限时，Git 查询才进入单次授权流程。
+已有权限范围内的常规操作直接执行，绝不调用审查模型：`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 无需对话框或 AI 审查即可运行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。正常本地 `git add`/`git commit` 受支持；Git 元数据受保护时，Runtime 仅为该次调用申请单次授权（`git_access`），覆盖所需 worktree 范围，完成后恢复保护。只有后端需要额外权限时，Git 查询才进入单次授权流程。
 
-任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 `aiAutoReview` 时由独立审查 Agent 先决定，否则等待人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 AI 代审（新安装默认开启）时由独立审查 Agent 决定；显式关闭时请求等待用户，没有人工通道则拒绝该调用。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
 
-开启 AI 代审后，Agent 模式下所有本来会弹给用户确认的审批请求都会先交给独立审查 Agent，包括普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
+AI 代审覆盖 Agent 模式下所有审批请求：普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。结论只能是允许或拒绝，且只对本次生效。审查最多 15 秒，且不延长原审批期限。审查失败、超时或证据不足时拒绝本次调用，绝不自动转人工。
 
-审查期间可在 TUI、Web 或 ACP 客户端直接回答同一请求。人工先回答时会取消 AI 审查。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
+TUI 在后台审查时只显示状态，按 `F2` 可取消该次 AI 审查并打开人工审批框。Web 或 ACP 客户端可以直接回答未决请求。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
 
 #### 示例配置
 

@@ -2,10 +2,10 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
@@ -14,7 +14,7 @@ import (
 
 var (
 	sensitiveReviewText = regexp.MustCompile(`(?i)password|passwd|secret|bearer|token|api[_ -]?key|credential|密码|密钥|口令|[A-Za-z0-9_-]{24,}`)
-	reviewSecretText    = regexp.MustCompile(`(?i)\b(password|passwd|secret|bearer|token|api[_ -]?key|credential)\s*[:=]\s*\S+`)
+	reviewSecretText    = regexp.MustCompile(`(?i)\b(?:(?:password|passwd|secret|bearer|token|api[_ -]?key|credential|authorization|cookie)\s*[:=]\s*\S+|(?:basic|bearer)\s+\S+|https?://[^/\s@]+@)`)
 )
 
 // ApprovalReviewRequest is the bounded, sanitized material given to the
@@ -27,6 +27,8 @@ type ApprovalReviewRequest struct {
 	WorkDir   string `json:"workDir,omitempty"`
 	Sandbox   string `json:"sandbox,omitempty"`
 	Intent    string `json:"intent"`
+	Async     bool   `json:"async,omitempty"`
+	Grant     string `json:"grant,omitempty"`
 }
 
 func truncateReviewText(text string, limit int) string {
@@ -45,8 +47,10 @@ func sanitizeReviewText(text string, limit int) string {
 }
 
 func sanitizeReviewOperation(text string, limit int) string {
-	text = reviewSecretText.ReplaceAllString(strings.TrimSpace(text), "[redacted]")
-	return truncateReviewText(text, limit)
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > limit || reviewSecretText.MatchString(text) || strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 func approvalReviewOperation(tool string, args map[string]any) string {
@@ -62,28 +66,7 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		}
 		return ""
 	}
-	sanitized := make(map[string]any)
-	for key, value := range args {
-		switch key {
-		case "content", "contents", "oldText", "newText", "old_string", "new_string", "patch", "diff":
-			continue
-		}
-		switch v := value.(type) {
-		case string:
-			if len(v) > 2048 {
-				sanitized[key] = "[large value omitted]"
-			} else {
-				sanitized[key] = sanitizeReviewOperation(v, 512)
-			}
-		case bool, float64, int, int64:
-			sanitized[key] = v
-		}
-	}
-	data, err := json.Marshal(sanitized)
-	if err != nil || len(data) > 4096 {
-		return ""
-	}
-	return string(data)
+	return ""
 }
 
 func reviewUserIntent(messages []provider.Message) string {
@@ -95,42 +78,99 @@ func reviewUserIntent(messages []provider.Message) string {
 		if strings.TrimSpace(message.Content) == "" {
 			return ""
 		}
-		return sanitizeReviewText(message.Content, 512)
+		if utf8.RuneCountInString(message.Content) > 4096 {
+			return ""
+		}
+		return sanitizeReviewText(message.Content, 4096)
 	}
 	return ""
 }
 
-// ApprovalReviewInput reports whether an Agent-mode approval request may be
-// delegated to the independent review agent. When AI review is enabled, every
-// approval-worthy tool call is eligible; hard capability blocks and explicit
-// non-interactive denials happen before an approval request is ever created.
-func (a *Agent) ApprovalReviewInput(tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
-	ctx := a.runCtx.Load()
-	if ctx == nil || a.config.Mode != "agent" || a.config.Settings == nil || !a.config.Settings.Approval.AIAutoReview || tool == "" || args == nil {
+func (a *Agent) appendReviewIntent(msg provider.Message) {
+	if a.reviewIntent == "" || msg.Role != "user" || msg.SystemInjected {
+		return
+	}
+	update := reviewUserIntent([]provider.Message{msg})
+	combined := a.reviewIntent + "\nUser update: " + update
+	if update == "" || utf8.RuneCountInString(combined) > 4096 {
+		a.reviewIntent = ""
+		return
+	}
+	a.reviewIntent = combined
+}
+
+func (a *Agent) AIReviewEnabled() bool {
+	return a != nil && a.config.Mode == "agent" && a.config.Settings != nil && a.config.Settings.Approval.AIAutoReview
+}
+
+type pendingApproval struct {
+	ctx      context.Context
+	response chan bool
+}
+
+func (a *Agent) ApprovalResponder(manager *AgentManager, event Event) func(bool) {
+	deliver := a.HandleApprovalResponse
+	if manager != nil && event.AgentID != "" && event.AgentID != a.ID() {
+		if target, ok := manager.Get(event.AgentID); ok {
+			deliver = target.HandleApprovalResponse
+		}
+	}
+	return func(approved bool) { deliver(event.ApprovalID, approved) }
+}
+
+func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
+	a.approvalMu.Lock()
+	ctx := a.pendingApprovals[id].ctx
+	a.approvalMu.Unlock()
+	if active := a.runCtx.Load(); ctx == nil && active != nil {
+		ctx = *active
+	}
+	if ctx == nil || !a.AIReviewEnabled() || tool == "" || args == nil {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	operation := approvalReviewOperation(tool, args)
 	if operation == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
-	intent := reviewUserIntent(a.GetMessages())
+	a.mu.RLock()
+	intent := a.reviewIntent
+	a.mu.RUnlock()
 	if intent == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent}
+	request.Async, _ = args["async"].(bool)
+	if tool == "git_access" {
+		grant, _ := args["reason"].(string)
+		request.Grant = sanitizeReviewOperation(grant, 4096)
+		if request.Grant == "" {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+	}
 	if a.registry != nil {
 		request.WorkDir = sanitizeReviewOperation(a.registry.GetWorkDir(), 1024)
+		if request.WorkDir == "" {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+		if tool == "write" || tool == "edit" || tool == "insert" {
+			target, err := a.registry.ResolvePath(operation)
+			if err != nil || sanitizeReviewOperation(target, 1024) == "" {
+				return nil, nil, nil, ApprovalReviewRequest{}, false
+			}
+			request.Operation = target
+		}
 	}
 	if backend := a.approvalSandbox(); backend != nil {
 		request.Sandbox = backend.Level().String()
 	}
-	return *ctx, a.config.Provider, a.config.Model, request, true
+	return ctx, a.config.Provider, a.config.Model, request, true
 }
 
 type BashDecision struct {
-	Required  bool
-	Decided   bool
-	GitAccess bool
+	BlockReason string
+	Required    bool
+	Decided     bool
+	GitAccess   bool
 }
 
 type BashApprovalPolicy func(string, sandbox.Sandbox, []string) BashDecision
@@ -169,16 +209,6 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 
 func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
 	if (toolName == "write" || toolName == "edit" || toolName == "insert") && a.config.Mode == "agent" {
-		// Auto-approve edits globally when AllowAutoEdit is on.
-		if a.config.Allow != nil && a.config.Allow.GetAutoEdit() {
-			return false
-		}
-		// Auto-approve edits whose path matches the allow.json whitelist.
-		if a.config.Allow != nil {
-			if p, ok := args["path"].(string); ok && a.config.Allow.MatchEditPath(p) {
-				return false
-			}
-		}
 		return a.config.Settings != nil &&
 			a.config.Settings.Approval.ConfirmBeforeWrite != nil &&
 			*a.config.Settings.Approval.ConfirmBeforeWrite
@@ -291,7 +321,7 @@ func (a *Agent) RequestToolApproval(ctx context.Context, ch chan<- Event, toolCa
 	a.approvalCounter++
 	approvalID := fmt.Sprintf("approval-%s-%d-%s", a.id, a.approvalCounter, session.GenerateID())
 	responseCh := make(chan bool, 1)
-	a.pendingApprovals[approvalID] = responseCh
+	a.pendingApprovals[approvalID] = pendingApproval{ctx: ctx, response: responseCh}
 	a.approvalMu.Unlock()
 
 	// Send approval request event. It goes through the context-aware send so a
@@ -333,8 +363,8 @@ func (a *Agent) HandleApprovalResponse(approvalID string, approved bool) {
 	a.approvalMu.Lock()
 	defer a.approvalMu.Unlock()
 
-	if ch, ok := a.pendingApprovals[approvalID]; ok {
-		ch <- approved
+	if pending, ok := a.pendingApprovals[approvalID]; ok {
+		pending.response <- approved
 		delete(a.pendingApprovals, approvalID)
 	}
 }

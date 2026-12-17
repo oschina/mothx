@@ -288,6 +288,7 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	var sb sandbox.Sandbox
 	var sandboxErr error
 	if f.parentSandboxError != nil {
+		sb = f.parentSandbox
 		sandboxErr = f.parentSandboxError
 	} else if f.resolveSandbox != nil {
 		inherited := sandbox.LevelNone

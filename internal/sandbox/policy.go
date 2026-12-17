@@ -7,7 +7,57 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/oschina/mothx/internal/platform"
 )
+
+type filePolicy struct {
+	level      Level
+	projectDir string
+	configDir  string
+	options    Options
+	err        error
+}
+
+func newFilePolicy(projectDir string, level Level, opts Options) filePolicy {
+	root, err := canonicalSandboxPath(projectDir)
+	configDir, configErr := canonicalSandboxPath(platform.ConfigDir())
+	if err == nil {
+		err = configErr
+	}
+	return filePolicy{level: level, projectDir: root, configDir: configDir, options: opts, err: err}
+}
+
+func (policy filePolicy) Level() Level      { return policy.level }
+func (policy filePolicy) IsAvailable() bool { return false }
+func (policy filePolicy) Name() string      { return "unavailable" }
+
+func (policy filePolicy) CheckFileAccess(path string, write bool) error {
+	if policy.err != nil {
+		return policy.err
+	}
+	if pathContains(policy.configDir, path) && !(pathContains(filepath.Join(policy.configDir, "worktrees"), policy.projectDir) && pathContains(policy.projectDir, path)) {
+		return fmt.Errorf("sandbox protects MothX configuration")
+	}
+	for _, denied := range policy.options.DeniedPaths {
+		if pathContains(denied, path) {
+			return fmt.Errorf("sandbox denies access to %q", path)
+		}
+	}
+	if write {
+		if policy.level == LevelStrict || IsGitDeniedPath(path) {
+			return fmt.Errorf("sandbox protects %q from direct writes", path)
+		}
+		rel, _ := filepath.Rel(policy.projectDir, path)
+		for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+			switch strings.ToLower(part) {
+			case ".mothx", ".mcp.json", ".codex", ".agents", ".claude":
+				return fmt.Errorf("sandbox protects project configuration %q", path)
+			}
+		}
+	}
+	return nil
+}
 
 // NormalizeOptions resolves sandbox path rules against projectDir and rejects
 // ambiguous allow/deny overlaps before a backend constructs any mounts.
@@ -55,10 +105,6 @@ func NormalizeOptions(projectDir string, opts Options) (Options, error) {
 	if runtime.GOOS == "linux" {
 		filtered := opts.DeniedPaths[:0]
 		for _, deny := range opts.DeniedPaths {
-			// Git metadata is part of the project and must remain visible.
-			if IsGitDeniedPath(deny) {
-				continue
-			}
 			if deny == "/home" && pathContains(deny, base) {
 				continue
 			}

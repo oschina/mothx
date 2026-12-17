@@ -87,7 +87,7 @@ func (a *nativeApp) settingsDefaultsCard(p palette) {
 					kit.StringSelect(&a.settingsForm.DefaultMode, []string{"agent", "yolo", "os"}).Key("defaultMode").Style(s.Width(150))
 				})
 				if a.settingsForm.DefaultMode == "agent" && a.settingsForm.HasAIReview {
-					settingRow(p, iconCheck, "Agent AI 自动审批", "代审 Agent 模式下的所有审批请求", func() {
+					settingRow(p, iconCheck, "Agent AI 自动审批", "开启时由 AI 独立代审，你可随时主动接管；审查失败会拒绝该次操作，不会自动转人工审批；关闭时由你审批。", func() {
 						kit.BoolSwitch(&a.settingsForm.AIAutoReview, "").Key("ai-auto-review")
 					})
 				}
@@ -248,8 +248,12 @@ func (a *nativeApp) settingsSafetyCard(p palette) {
 		}
 		groupRows(p,
 			func() {
-				settingRow(p, iconSliders, "沙箱级别", "auto 跟随模式，其他级别应用于所有模式", func() {
-					kit.StringSelect(&a.settingsForm.SandboxLevel, []string{"auto", "standard", "strict"}).Key("sandboxLevel").Style(s.Width(150))
+				desc := "auto 跟随模式，其他级别应用于所有模式"
+				if a.settingsForm.SandboxLevel == "strict" {
+					desc = "旧值 Strict（只读）；选择 auto 或 standard 更新。"
+				}
+				settingRow(p, iconSliders, "沙箱级别", desc, func() {
+					kit.StringSelect(&a.settingsForm.SandboxLevel, []string{"auto", "standard"}).Key("sandboxLevel").Style(s.Width(150))
 				})
 			},
 			func() {

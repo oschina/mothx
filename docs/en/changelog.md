@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- TUI, Web and Native show AI approval review only for the Agent default mode. Advanced security groups a single sandbox selector with write confirmation and Bash prefixes.
+- The TUI always shows **Agent AI approval review** under `/settings` → **Defaults**. When enabled, reviews run in the background in Agent mode. Press `F2` to take over one request. Web and Native show the switch when Agent is the default mode. Advanced security groups a single sandbox selector with write confirmation and Bash prefixes.
 
 - Agent checks each step of shell pipelines and command chains. Routine searches, focused Go tests and Git inspections run inside the built-in sandbox without approval.
 

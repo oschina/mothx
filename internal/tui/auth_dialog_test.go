@@ -1570,13 +1570,29 @@ func TestSettingsModeControls(t *testing.T) {
 	}
 	for _, mode := range []string{"agent", "yolo", "os", "agent"} {
 		settings.DefaultMode = mode
-		if has(app.authSettingsTopLevelOptions(authViewSettingsDefaults), "approval.aiAutoReview") != (mode == "agent") || !settings.Approval.AIAutoReview {
+		if !has(app.authSettingsTopLevelOptions(authViewSettingsDefaults), "approval.aiAutoReview") || !settings.Approval.AIAutoReview {
 			t.Fatalf("unexpected review control for %s", mode)
 		}
 	}
 	advanced := app.authSettingsTopLevelOptions(authViewSettingsSandbox)
 	if has(app.authSettingsRootOptions(), "approval") || has(advanced, "sandbox.enabled") || !has(advanced, "approval.bashBlacklist") || !has(advanced, "sandbox.level") {
 		t.Fatal("expected one advanced security menu")
+	}
+}
+
+func TestSettingsLegacyStrictSandboxIsReadOnly(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Sandbox.Enabled = true
+	settings.Sandbox.Level = "strict"
+	app := &App{settings: settings, translator: i18n.New(i18n.LanguageEN)}
+
+	options := app.authSettingsTopLevelOptions(authViewSettingsSandbox)
+	index := slices.IndexFunc(options, func(option authOption) bool { return option.Value == "sandbox.level" })
+	if index < 0 {
+		t.Fatal("missing sandbox.level")
+	}
+	if got := options[index].Description; got != "Strict (legacy, read-only)" {
+		t.Fatalf("legacy strict description = %q", got)
 	}
 }
 

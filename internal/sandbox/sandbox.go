@@ -109,6 +109,8 @@ type AvailabilityErrorProvider interface {
 
 // Manager manages sandbox selection based on mode and availability.
 type Manager struct {
+	projectDir  string
+	options     Options
 	sandboxes   map[Level]Sandbox
 	active      Sandbox
 	initErr     error
@@ -127,8 +129,10 @@ func NewManagerWithOptions(projectDir string, opts Options) *Manager {
 		opts = normalized
 	}
 	m := &Manager{
-		initErr:   normalizeErr,
-		sandboxes: make(map[Level]Sandbox),
+		projectDir: projectDir,
+		options:    opts,
+		initErr:    normalizeErr,
+		sandboxes:  make(map[Level]Sandbox),
 	}
 
 	// Register sandbox implementations
@@ -137,6 +141,14 @@ func NewManagerWithOptions(projectDir string, opts Options) *Manager {
 	m.sandboxes[LevelStrict] = newPlatformSandboxWithOptions(projectDir, LevelStrict, opts)
 
 	return m
+}
+
+func (m *Manager) FilePolicy(level Level) Sandbox {
+	policy := newFilePolicy(m.projectDir, level, m.options)
+	if m.initErr != nil {
+		policy.err = m.initErr
+	}
+	return policy
 }
 
 // SetLevel activates the requested execution policy. Standard sandboxing is

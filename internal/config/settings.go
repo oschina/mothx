@@ -535,6 +535,13 @@ func (s SandboxSettings) EffectiveLevel() sandbox.Level {
 	return sandbox.LevelStandard
 }
 
+func (s SandboxSettings) ValidateLevelChange(level string) error {
+	if level == "strict" && s.Level != "strict" {
+		return fmt.Errorf("strict is a legacy read-only setting; select standard or follow mode")
+	}
+	return nil
+}
+
 type RetrySettings struct {
 	Enabled     bool `json:"enabled"`
 	MaxRetries  int  `json:"maxRetries"`
@@ -563,7 +570,7 @@ type WorktreeSettings struct {
 }
 
 type ApprovalSettings struct {
-	AIAutoReview bool `json:"aiAutoReview,omitempty"`
+	AIAutoReview bool `json:"aiAutoReview"`
 	// BashWhitelist is a list of command prefixes that auto-approve in agent mode
 	BashWhitelist []string `json:"bashWhitelist,omitempty"`
 	// BashBlacklist is a list of command prefixes that always require approval (even in yolo mode if configured)
@@ -1194,6 +1201,7 @@ func DefaultSettings() *Settings {
 		Retry:      RetrySettings{Enabled: true, MaxRetries: 5, BaseDelayMs: 3000},
 		Worktree:   WorktreeSettings{Enabled: boolPtr(true), BranchPrefix: "mothx"},
 		Approval: ApprovalSettings{
+			AIAutoReview:       true,
 			ConfirmBeforeWrite: boolPtr(false),
 		},
 	}
@@ -1413,6 +1421,11 @@ func GlobalSettingsPath() string {
 	return filepath.Join(ConfigDir(), "settings.json")
 }
 
+func decodeExistingGlobalSettings(data []byte, settings *Settings) error {
+	settings.Approval.AIAutoReview = false
+	return json.Unmarshal(data, settings)
+}
+
 func ProjectSettingsPath() string {
 	return ProjectPath("settings.json")
 }
@@ -1433,7 +1446,7 @@ func LoadSettingsFor(cwd string) (*Settings, error) {
 	s := DefaultSettings()
 	globalPath := GlobalSettingsPath()
 	if data, err := os.ReadFile(globalPath); err == nil {
-		if err := json.Unmarshal(data, s); err != nil {
+		if err := decodeExistingGlobalSettings(data, s); err != nil {
 			return nil, fmt.Errorf("parse global settings %s: %w", globalPath, err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -1520,7 +1533,7 @@ func LoadSettingsWithMeta() (*Settings, LoadMeta, error) {
 	}
 	if data, err := os.ReadFile(globalPath); err == nil {
 		candidate := *s
-		if err := json.Unmarshal(data, &candidate); err != nil {
+		if err := decodeExistingGlobalSettings(data, &candidate); err != nil {
 			if backupErr := backupCorruptSettings(globalPath); backupErr != nil {
 				return nil, meta, fmt.Errorf("parse global settings: %w (backup failed: %v)", err, backupErr)
 			}
@@ -1660,7 +1673,7 @@ func LoadGlobalSettingsOrDefault() (*Settings, error) {
 	s := DefaultSettings()
 	globalPath := GlobalSettingsPath()
 	if data, err := os.ReadFile(globalPath); err == nil {
-		if err := json.Unmarshal(data, s); err != nil {
+		if err := decodeExistingGlobalSettings(data, s); err != nil {
 			return nil, fmt.Errorf("parse global settings: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -1784,6 +1797,8 @@ func saveGlobalSettingsPatchLocked(updates map[string]any) error {
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read global settings %s: %w", settingsPath, err)
+	} else {
+		existing["approval"] = json.RawMessage(`{"aiAutoReview":true}`)
 	}
 	// Output limits are configured per model. Drop the retired global setting
 	// whenever this sparse file is rewritten.

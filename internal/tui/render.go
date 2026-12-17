@@ -49,6 +49,17 @@ func (a *App) renderToolResult(result toolResult) string {
 	if result.status == toolResultStatusRunning {
 		return toolStyle.Render(formatToolExecutionStartWithTranslator(a.translator, result))
 	}
+	if result.toolError != "" && isFileMutationTool(result.toolName) {
+		failure := formatToolFailureWithTranslator(a.translator, result.toolError)
+		header := formatToolHeader(result)
+		if a.compactMode {
+			if idx := strings.IndexByte(failure, '\n'); idx >= 0 {
+				failure = failure[:idx]
+			}
+			return toolStyle.Render(fmt.Sprintf("%s %s", header, failure))
+		}
+		return toolStyle.Render(header + "\n" + failure)
+	}
 	if result.toolName == "bash" {
 		if a.compactMode {
 			return toolStyle.Render(formatBashCommandLine(a.translator, result))
@@ -252,10 +263,33 @@ func formatTokens(count int) string {
 }
 
 func (a *App) renderFooter() string {
+	reviewAlert := a.approvalReviewFooterLine()
 	if out := a.renderExternalFooter(); out != "" {
+		if reviewAlert != "" {
+			return reviewAlert + "\n" + out
+		}
 		return out
 	}
-	return a.renderBuiltinFooter()
+	builtin := a.renderBuiltinFooter()
+	if reviewAlert != "" {
+		return reviewAlert + "\n" + builtin
+	}
+	return builtin
+}
+
+func (a *App) approvalReviewFooterLine() string {
+	if a.waitingForApproval {
+		return ""
+	}
+	reviewing, ok := a.approvalReviewInFlight()
+	if !ok {
+		return ""
+	}
+	line := " " + a.renderApprovalReviewFooterAlert(reviewing.toolName)
+	if a.width > 0 && xansi.StringWidth(line) > a.width {
+		line = xansi.Truncate(line, a.width, "…")
+	}
+	return line
 }
 
 func (a *App) renderExternalFooter() string {
@@ -623,4 +657,8 @@ func (a *App) renderApprovalFooterAlert() string {
 		return warningStyle.Render(alert)
 	}
 	return strings.Repeat(" ", lipgloss.Width(alert))
+}
+
+func (a *App) renderApprovalReviewFooterAlert(toolName string) string {
+	return warningStyle.Render(a.translator.Text(i18n.MsgFooterAIReviewAlert, toolName))
 }

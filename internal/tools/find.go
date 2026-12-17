@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	gofd "github.com/startvibecoding/go-fd"
@@ -68,7 +69,7 @@ func (t *FindTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	searchPath := t.registry.GetWorkDir()
 	if v, ok := params["path"].(string); ok && v != "" {
 		var err error
-		searchPath, err = t.registry.ResolvePath(v)
+		searchPath, err = t.registry.ResolveToolPath(ctx, v, false)
 		if err != nil {
 			return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 		}
@@ -98,6 +99,17 @@ func (t *FindTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("find search failed: %w", err)
 	}
 
+	visible := paths[:0]
+	for _, path := range paths {
+		target := path
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(searchPath, target)
+		}
+		if t.registry.checkFileAccess(ctx, target, false) == nil {
+			visible = append(visible, path)
+		}
+	}
+	paths = visible
 	if len(paths) == 0 {
 		return NewTextToolResult("(no files found)"), nil
 	}

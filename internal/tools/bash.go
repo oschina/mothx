@@ -185,6 +185,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		sb = t.registry.GetSandbox()
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
+	if sb != nil && sb.Level() != sandbox.LevelNone && !usesRunner && !sb.IsAvailable() {
+		cancel()
+		return ToolResult{}, fmt.Errorf("required sandbox %s is unavailable", sb.Level())
+	}
 	if platform.IsWindows() && !usesRunner {
 		shells := t.windowsShellCandidates()
 		for i, candidate := range shells {
@@ -227,7 +231,7 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 				}
 			}
 			if sandbox.GitAccessFromContext(ctx) {
-				cmdCtx = sandbox.ContextWithGitAccess(cmdCtx, true)
+				cmdCtx = sandbox.ContextWithGitScope(cmdCtx, sandbox.GitScope(ctx))
 			}
 			return t.runSandboxCommand(cmdCtx, starter, shell, command, opts, async, cancel)
 		}

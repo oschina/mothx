@@ -1,41 +1,64 @@
 package sandbox
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-// protectedGitPaths resolves the project Git metadata directory. A worktree's
-// .git is often a file containing `gitdir: <path>` rather than a directory.
-func protectedGitPaths(projectDir string) []string {
-	gitEntry := filepath.Join(projectDir, ".git")
-	paths := []string{gitEntry}
-	data, err := os.ReadFile(gitEntry)
-	text := strings.TrimSpace(string(data))
-	if err != nil || !strings.HasPrefix(strings.ToLower(text), "gitdir:") {
-		return paths
+func gitPointer(path, prefix string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 8192 {
+		return "", fmt.Errorf("invalid Git metadata file %q", path)
 	}
-	gitDir := strings.TrimSpace(text[len("gitdir:"):])
-	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Join(projectDir, gitDir)
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
 	}
-	if canonical, err := canonicalSandboxPath(gitDir); err == nil {
-		paths = append(paths, canonical)
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 8193))
+	value, ok := strings.CutPrefix(strings.TrimSpace(string(data)), prefix)
+	value = strings.TrimSpace(value)
+	if err != nil || len(data) > 8192 || !ok || value == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return "", fmt.Errorf("invalid Git pointer %q", path)
 	}
-	return uniquePaths(paths)
+	if !filepath.IsAbs(value) {
+		value = filepath.Join(filepath.Dir(path), value)
+	}
+	return filepath.EvalSymlinks(value)
 }
 
-func uniquePaths(paths []string) []string {
-	seen := make(map[string]struct{}, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, path := range paths {
-		path = filepath.Clean(path)
-		if _, ok := seen[path]; ok {
+func gitWritePaths(projectDir string) ([]string, error) {
+	entry := filepath.Join(projectDir, ".git")
+	info, err := os.Lstat(entry)
+	if os.IsNotExist(err) || err == nil && info.IsDir() {
+		return []string{entry}, nil
+	}
+	dir, err := gitPointer(entry, "gitdir:")
+	if err != nil {
+		return nil, err
+	}
+	common, err := gitPointer(filepath.Join(dir, "commondir"), "")
+	if err != nil || filepath.Base(common) != ".git" || filepath.Dir(dir) != filepath.Join(common, "worktrees") {
+		return nil, fmt.Errorf("cannot verify Git common directory for %q", entry)
+	}
+	backlink, err := gitPointer(filepath.Join(dir, "gitdir"), "")
+	if err != nil || backlink != entry {
+		return nil, fmt.Errorf("Git worktree registration does not match %q", entry)
+	}
+	paths := []string{dir}
+	for _, name := range []string{"objects", "refs", "logs"} {
+		path := filepath.Join(common, name)
+		info, err := os.Lstat(path)
+		if name == "logs" && os.IsNotExist(err) {
 			continue
 		}
-		seen[path] = struct{}{}
-		out = append(out, path)
+		if err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("invalid Git shared directory %q", path)
+		}
+		paths = append(paths, path)
 	}
-	return out
+	return paths, nil
 }

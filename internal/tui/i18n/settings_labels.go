@@ -58,6 +58,7 @@ const (
 	MsgSettingsFieldLevel              MessageID = "settings.field.level"
 	MsgSettingsAdvancedSecurity        MessageID = "settings.advanced_security"
 	MsgSettingsFollowMode              MessageID = "settings.follow_mode"
+	MsgSettingsLegacyStrict            MessageID = "settings.legacy_strict"
 	MsgSettingsFieldBwrapPath          MessageID = "settings.field.bwrap_path"
 	MsgSettingsFieldAllowedRead        MessageID = "settings.field.allowed_read"
 	MsgSettingsFieldAllowedWrite       MessageID = "settings.field.allowed_write"
@@ -72,6 +73,7 @@ const (
 	MsgSettingsFieldBaseDelay          MessageID = "settings.field.base_delay"
 	MsgSettingsFieldConfirmBeforeWrite MessageID = "settings.field.confirm_before_write"
 	MsgSettingsFieldAIReview           MessageID = "settings.field.ai_auto_review"
+	MsgSettingsAIReviewHint            MessageID = "settings.field.ai_auto_review_hint"
 	MsgSettingsFieldBashWhitelist      MessageID = "settings.field.bash_whitelist"
 	MsgSettingsFieldBashBlacklist      MessageID = "settings.field.bash_blacklist"
 
@@ -149,6 +151,7 @@ func init() {
 		MsgSettingsFieldLevel:              {"Sandbox", "沙盒"},
 		MsgSettingsAdvancedSecurity:        {"Advanced security", "高级安全设置"},
 		MsgSettingsFollowMode:              {"Follow mode", "跟随模式"},
+		MsgSettingsLegacyStrict:            {"Strict (legacy, read-only)", "Strict（旧值，只读）"},
 		MsgSettingsFieldBwrapPath:          {"Bwrap Path", "Bwrap 路径"},
 		MsgSettingsFieldAllowedRead:        {"Allowed Read", "允许读取"},
 		MsgSettingsFieldAllowedWrite:       {"Allowed Write", "允许写入"},
@@ -163,6 +166,7 @@ func init() {
 		MsgSettingsFieldBaseDelay:          {"Base Delay", "基础延迟"},
 		MsgSettingsFieldConfirmBeforeWrite: {"Confirm Before Write", "写入前确认"},
 		MsgSettingsFieldAIReview:           {"Agent AI approval review", "Agent AI 自动审批"},
+		MsgSettingsAIReviewHint:            {"Agent mode only · AI decides; F2 takes over; a failed review rejects this operation; off = you approve", "仅 Agent 模式生效 · AI 自动决定，F2 可接管；审查失败即拒绝本次操作；关闭后由你审批"},
 		MsgSettingsFieldBashWhitelist:      {"Bash Whitelist", "Bash 白名单"},
 		MsgSettingsFieldBashBlacklist:      {"Bash Blacklist", "Bash 黑名单"},
 		MsgSettingsCategoryProviders:       {"Providers", "Provider"}, MsgSettingsCategoryDefaults: {"Defaults", "默认值"}, MsgSettingsCategoryBehavior: {"Behavior", "行为"}, MsgSettingsCategoryWebSearch: {"MothX Local Web Search", "MothX 本地 Web 搜索"}, MsgSettingsCategoryContextFiles: {"Context Files", "上下文文件"}, MsgSettingsCategoryStatusLine: {"Status Line", "状态栏"}, MsgSettingsCategoryCompaction: {"Compaction", "上下文压缩"}, MsgSettingsCategorySandbox: {"Sandbox", "沙箱"}, MsgSettingsCategoryPaths: {"Paths", "路径"}, MsgSettingsCategoryRetry: {"Retry", "重试"}, MsgSettingsCategoryApproval: {"Approval", "审批"},

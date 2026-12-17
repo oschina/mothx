@@ -47,7 +47,7 @@ func TestNormalizeOptionsRejectsOverlappingAllowAndDeny(t *testing.T) {
 	}
 }
 
-func TestNormalizeOptionsKeepsGitVisible(t *testing.T) {
+func TestNormalizeOptionsPreservesExplicitGitDeny(t *testing.T) {
 	project := t.TempDir()
 	opts, err := NormalizeOptions(project, Options{
 		DeniedPaths: []string{filepath.Join(project, ".git")},
@@ -55,14 +55,8 @@ func TestNormalizeOptionsKeepsGitVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "linux" {
-		if len(opts.DeniedPaths) != 1 || !IsGitDeniedPath(opts.DeniedPaths[0]) {
-			t.Fatalf("explicit deny lost: %v", opts.DeniedPaths)
-		}
-		return
-	}
-	if len(opts.DeniedPaths) != 0 {
-		t.Fatalf("denied paths = %#v, want .git removed", opts.DeniedPaths)
+	if len(opts.DeniedPaths) != 1 || !IsGitDeniedPath(opts.DeniedPaths[0]) {
+		t.Fatalf("explicit deny lost: %v", opts.DeniedPaths)
 	}
 }
 

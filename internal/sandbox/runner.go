@@ -5,6 +5,7 @@ package sandbox
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -19,21 +20,19 @@ import (
 )
 
 type runnerSandbox struct {
-	level      Level
-	projectDir string
-	options    Options
-	init       sync.Once
-	engine     *runner.Runner
-	err        error
+	filePolicy
+	init   sync.Once
+	engine *runner.Runner
+	err    error
 }
 
 func newPlatformSandboxWithOptions(projectDir string, level Level, opts Options) Sandbox {
-	root, err := canonicalSandboxPath(projectDir)
-	return &runnerSandbox{projectDir: root, level: level, options: opts, err: err}
+	policy := newFilePolicy(projectDir, level, opts)
+	return &runnerSandbox{filePolicy: policy, err: policy.err}
 }
 
-func (backend *runnerSandbox) Level() Level            { return backend.level }
 func (backend *runnerSandbox) GitWriteProtected() bool { return backend.options.ProtectGit }
+
 func (backend *runnerSandbox) Name() string {
 	switch runtime.GOOS {
 	case "linux":
@@ -93,6 +92,34 @@ func (backend *runnerSandbox) probe() {
 	backend.err = fmt.Errorf("mothx-runner: %s unavailable", backend.Name())
 }
 
+func (backend *runnerSandbox) GitWriteScope() (string, error) {
+	_, scope, err := backend.gitGrant()
+	return scope, err
+}
+
+func (backend *runnerSandbox) gitGrant() ([]string, string, error) {
+	if backend.level == LevelStrict {
+		return nil, "", fmt.Errorf("legacy strict sandbox is read-only; migrate to standard to enable project writes")
+	}
+	paths, err := gitWritePaths(backend.projectDir)
+	if err != nil {
+		return nil, "", err
+	}
+	masks, err := backend.maskedPaths()
+	if err != nil {
+		return nil, "", err
+	}
+	for _, denied := range masks {
+		for _, path := range append(paths, filepath.Join(backend.projectDir, ".git")) {
+			if pathsOverlap(denied, path) {
+				return nil, "", fmt.Errorf("Git access conflicts with a denied path")
+			}
+		}
+	}
+	data, err := json.Marshal(paths)
+	return paths, string(data), err
+}
+
 func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner.Policy, error) {
 	masks, err := backend.maskedPaths()
 	if err != nil {
@@ -105,13 +132,26 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 		WorkspaceRoots: []string{backend.projectDir},
 		ExtraWritable:  append([]string{}, backend.options.AllowedWrite...),
 		CredentialMask: masks,
-		ProtectGit:     backend.options.ProtectGit && !gitAccess,
+		ProtectGit:     backend.options.ProtectGit,
 		EnvMode:        "inherit",
 	}
 	policy.ExtraWritable = append(policy.ExtraWritable, opts.WritablePaths...)
-	if gitAccess && backend.level == LevelStrict {
-		policy.ExtraWritable = append(policy.ExtraWritable, backend.projectDir)
-		policy.ExtraWritable = append(policy.ExtraWritable, protectedGitPaths(backend.projectDir)...)
+	if gitAccess {
+		paths, scope, err := backend.gitGrant()
+		if err != nil {
+			return runner.Policy{}, err
+		}
+		if scope != GitScope(ctx) {
+			return runner.Policy{}, fmt.Errorf("Git write scope changed after approval")
+		}
+		if paths[0] == filepath.Join(backend.projectDir, ".git") {
+			policy.ProtectGit = false
+		}
+		for _, path := range paths {
+			if !pathContains(backend.projectDir, path) {
+				policy.ExtraWritable = append(policy.ExtraWritable, path)
+			}
+		}
 	}
 	if runtime.GOOS == "linux" {
 		policy.EnvMode = "allowlist"

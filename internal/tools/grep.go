@@ -99,7 +99,7 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	if v, ok := params["path"].(string); ok && v != "" {
 		searchPath = v
 	}
-	resolvedSearchPath, err := t.registry.ResolvePath(searchPath)
+	resolvedSearchPath, err := t.registry.ResolveToolPath(ctx, searchPath, false)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}
@@ -146,7 +146,7 @@ func (t *GrepTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	searchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	files, err := collectGrepFiles(searchCtx, searchPath, includeGlob)
+	files, err := t.collectGrepFiles(searchCtx, searchPath, includeGlob)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("grep search failed: %w", err)
 	}
@@ -335,7 +335,7 @@ func searchGrepFile(searcher *searcher.Searcher, path string) (results []*printe
 	return results, err, nil
 }
 
-func collectGrepFiles(ctx context.Context, root string, includeGlob *globset.GlobSet) ([]grepFile, error) {
+func (t *GrepTool) collectGrepFiles(ctx context.Context, root string, includeGlob *globset.GlobSet) ([]grepFile, error) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return nil, err
@@ -351,14 +351,14 @@ func collectGrepFiles(ctx context.Context, root string, includeGlob *globset.Glo
 	stack.LoadBaseRules(root)
 
 	var files []grepFile
-	err = walkGrepDir(ctx, root, root, stack, includeGlob, &files)
+	err = t.walkGrepDir(ctx, root, root, stack, includeGlob, &files)
 	if err != nil {
 		return nil, err
 	}
 	return files, nil
 }
 
-func walkGrepDir(ctx context.Context, root, dir string, stack *ignore.IgnoreStack, includeGlob *globset.GlobSet, files *[]grepFile) error {
+func (t *GrepTool) walkGrepDir(ctx context.Context, root, dir string, stack *ignore.IgnoreStack, includeGlob *globset.GlobSet, files *[]grepFile) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -388,11 +388,11 @@ func walkGrepDir(ctx context.Context, root, dir string, stack *ignore.IgnoreStac
 		}
 		path := filepath.Join(dir, entry.Name())
 		isDir := entry.IsDir()
-		if stack.IsIgnored(path, isDir) {
+		if t.registry.checkFileAccess(ctx, path, false) != nil || stack.IsIgnored(path, isDir) {
 			continue
 		}
 		if isDir {
-			if err := walkGrepDir(ctx, root, path, stack.Clone(), includeGlob, files); err != nil {
+			if err := t.walkGrepDir(ctx, root, path, stack.Clone(), includeGlob, files); err != nil {
 				return err
 			}
 			continue

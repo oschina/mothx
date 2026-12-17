@@ -142,7 +142,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": false,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
@@ -927,7 +927,7 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable sandboxed execution |
-| `level` | string | `"none"` | Sandbox level: `"none"`, `"standard"`, `"strict"` |
+| `level` | string | `"none"` | Sandbox level: `"none"` or `"standard"`; a legacy `"strict"` is accepted read-only for compatibility |
 | `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
 | `allowNetwork` | bool | `false` | Deprecated. The sandbox preserves host network access. |
 | `allowedRead` | []string | *(platform-specific)* | Paths readable inside the sandbox |
@@ -955,11 +955,11 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
 
 | Level | File System | Network | Use Case |
 |-------|------------|---------|----------|
-| `none` | Full access | ✓ | No sandboxing (YOLO mode default) |
-| `standard` | Project read-write | ✓ | Everyday development (Agent mode) |
-| `strict` | Project read-only | ✓ | Code review / analysis (Plan mode) |
+| `none` | Full access | Host network | No sandboxing (YOLO/OS mode default) |
+| `standard` | Project read-write | Host network | Everyday development (Agent mode) |
+| `strict` (legacy) | Project read-only | Host network | Read-only compatibility only; no longer offered as a new choice |
 
-If the backend is unavailable, `standard` falls back to direct execution with a diagnostic and `strict` refuses to run. Each command gets temporary storage. `allowedWrite` grants additional write access in both modes. Reads are allowed by default, including the home directory. `allowedRead` does not limit reads to the listed paths. The runner masks existing `deniedPaths` and MothX configuration data while keeping the active managed worktree and Windows BusyBox accessible. The sandbox does not isolate the network.
+If a required sandbox backend is unavailable, the Runtime blocks Bash execution. Each command gets temporary storage. `allowedWrite` grants additional write access in both modes. Reads are allowed by default, including the home directory. `allowedRead` does not limit reads to the listed paths. The runner masks existing `deniedPaths` and MothX configuration data while keeping the active managed worktree and Windows BusyBox accessible. The sandbox does not isolate the network.
 
 #### Platform Defaults for allowedRead
 
@@ -1126,28 +1126,28 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 ### approval
 
-Agent mode approval configuration. Controls which Bash commands auto-execute and which require user confirmation.
+Agent mode approval configuration. Controls which Bash commands auto-execute and which require approval.
 
-In the TUI, Web or Native application settings, select **Agent** as the default mode to see **Agent AI approval review**. Switching to Yolo or OS hides the switch and preserves its value. Serve's risk-based channel approvals control messaging channels separately.
+When the TUI is idle, open `/settings` → **Defaults** → **Agent AI approval review** and press Enter to toggle it. The setting is always visible and applies only in Agent mode. Use `/mode` to check the current session and `/mode agent` to switch it without changing the default. Web and Native show the switch when the default mode is Agent. Serve's risk-based channel approvals control messaging channels separately.
 
-**Advanced security** groups sandbox settings, write confirmation and Bash prefixes. **Follow mode** (`auto` in Native) uses Standard for Agent and leaves the sandbox off by default for Yolo and OS. Selecting Standard or Strict applies that sandbox requirement to all modes. Existing explicit settings remain in effect. To restore mode defaults, select **Follow mode** in the relevant application or Serve settings.
+**Advanced security** groups sandbox settings, write confirmation and Bash prefixes. The sandbox selector offers **Follow mode** (`auto` in Native) and **Standard**: Follow mode uses Standard for Agent and leaves the sandbox off by default for Yolo and OS; selecting Standard applies that sandbox requirement to all modes. The legacy **Strict** value is accepted read-only for compatibility and is not offered as a new choice; a legacy Strict configuration keeps its read-only intent and is never silently widened. Existing explicit settings remain in effect. To restore mode defaults, select **Follow mode** in the relevant application or Serve settings.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
 | `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
-| `aiAutoReview` | bool | `false` | Global opt-in for an independent Agent to review approval requests in Agent mode |
+| `aiAutoReview` | bool | `true` (new installs) | Independent Agent reviews approval requests in Agent mode. New installs enable it by default; existing settings files that omit the field keep the previous manual behavior; an explicit `false` means the user approves every request |
 
 #### Approval Flow
 
-Agent checks each part of a sandboxed command. Commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run directly. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Git inspections enter one-time approval only on backends that require extra access.
+Routine operations within existing permissions run directly and never call the review model: commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run without a dialog or AI review. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Normal local `git add`/`git commit` is supported; when Git metadata is protected, the runtime requests one-time authorization (`git_access`) for that call only, covering the needed worktree scope, and restores the protection afterwards. Git inspections enter one-time approval only on backends that require extra access.
 
-Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When `aiAutoReview` is enabled the independent reviewer decides it first; otherwise it waits for manual approval. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When AI review is enabled (the default for new installs) the independent reviewer decides it; when it is explicitly disabled the request waits for the user, and with no human channel the call is refused. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
 
-AI review covers every approval request in Agent mode once `aiAutoReview` is enabled: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. Approval or denial applies once. Review takes at most 15 seconds and never extends the original deadline. Insufficient context, timeouts and invalid responses fall back to manual approval.
+AI review covers every approval request in Agent mode: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval.
 
-You can answer the same request in the TUI, Web UI, or an ACP client while the review runs. Answering first cancels the AI review. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
+The TUI shows a status line during background review. Press `F2` to cancel that review and open the manual approval dialog. Web UI and ACP clients can answer the pending request directly. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 
 #### Example Configurations
 

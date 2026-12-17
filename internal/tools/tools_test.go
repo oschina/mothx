@@ -20,6 +20,45 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func TestRunSandboxFileAccess(t *testing.T) {
+	project := t.TempDir()
+	registry := NewRegistry(project, sandbox.NewNoneSandbox())
+	registry.RegisterDefaults()
+	manager := sandbox.NewManagerWithOptions(project, sandbox.Options{DeniedPaths: []string{"private.txt"}})
+	ctx := ContextWithRunSandbox(t.Context(), manager.FilePolicy(sandbox.LevelStandard))
+	for _, name := range []string{"private.txt", "visible.txt"} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte("marker"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"ls", "find", "grep"} {
+		tool, _ := registry.Get(name)
+		pattern := "marker"
+		if name == "find" {
+			pattern = "*.txt"
+		}
+		result, err := tool.Execute(ctx, map[string]any{"pattern": pattern})
+		if err != nil || strings.Contains(result.Text, "private.txt") || !strings.Contains(result.Text, "visible.txt") {
+			t.Fatalf("%s result=%q err=%v", name, result.Text, err)
+		}
+	}
+	for _, name := range []string{"private.txt", ".git/config", ".mothx/settings.json", ".mcp.json"} {
+		if _, err := registry.WriteFile(ctx, name, "blocked", "test"); err == nil {
+			t.Errorf("wrote %s", name)
+		}
+	}
+	if _, err := registry.ResolveToolPath(ctx, "private.txt", false); err == nil {
+		t.Error("read denied file")
+	}
+	if _, err := registry.WriteFile(ctx, "visible.txt", "ok", "test"); err != nil {
+		t.Fatal(err)
+	}
+	ctx = ContextWithRunSandbox(t.Context(), manager.FilePolicy(sandbox.LevelStrict))
+	if _, err := registry.WriteFile(ctx, "visible.txt", "blocked", "test"); err == nil {
+		t.Error("legacy read-only policy allowed a write")
+	}
+}
+
 func TestOperationIDContext(t *testing.T) {
 	ctx := ContextWithOperationID(context.Background(), "tool:stable-1")
 	if got, ok := OperationIDFromContext(ctx); !ok || got != "tool:stable-1" {

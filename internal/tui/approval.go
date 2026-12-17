@@ -32,7 +32,14 @@ type approvalOption struct {
 
 // showNextApproval pops the next approval request from the queue and displays it.
 func (a *App) showNextApproval() {
-	if len(a.approvalQueue) == 0 {
+	index := -1
+	for i, pending := range a.approvalQueue {
+		if !pending.reviewing {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
 		a.waitingForApproval = false
 		a.pendingApprovalID = ""
 		a.currentApproval = pendingApproval{}
@@ -40,8 +47,8 @@ func (a *App) showNextApproval() {
 		a.approvalCursor = 0
 		return
 	}
-	next := a.approvalQueue[0]
-	a.approvalQueue = a.approvalQueue[1:]
+	next := a.approvalQueue[index]
+	a.approvalQueue = append(a.approvalQueue[:index], a.approvalQueue[index+1:]...)
 	a.currentApproval = next
 	a.pendingApprovalID = next.approvalID
 	a.waitingForApproval = true
@@ -52,6 +59,81 @@ func (a *App) showNextApproval() {
 	a.messages = append(a.messages, a.renderApprovalRequest(next, len(a.approvalQueue)))
 	a.updateViewportContent()
 	a.scheduleRender()
+}
+
+func (a *App) hasPendingApprovals() bool {
+	if a.waitingForApproval && a.currentApproval.approvalID != "" {
+		return true
+	}
+	return len(a.approvalQueue) > 0
+}
+
+func (a *App) resumeRunWhenNoPendingApprovals() {
+	if a.hasPendingApprovals() {
+		return
+	}
+	a.resumeRunAfterDecision()
+}
+
+func (a *App) firstReviewingApprovalIndex() int {
+	for i, pending := range a.approvalQueue {
+		if pending.reviewing {
+			return i
+		}
+	}
+	return -1
+}
+
+func findApprovalQueueIndex(queue []pendingApproval, pending pendingApproval) int {
+	for i, queued := range queue {
+		if queued.approvalID == pending.approvalID && queued.agentID == pending.agentID {
+			return i
+		}
+	}
+	return -1
+}
+
+func (a *App) approvalIsReviewing(p pendingApproval) bool {
+	index := findApprovalQueueIndex(a.approvalQueue, p)
+	return index >= 0 && a.approvalQueue[index].reviewing
+}
+
+func (a *App) approvalReviewInFlight() (pendingApproval, bool) {
+	if index := a.firstReviewingApprovalIndex(); index >= 0 {
+		return a.approvalQueue[index], true
+	}
+	return pendingApproval{}, false
+}
+
+func (a *App) takeOverApprovalReview(approvalID string) bool {
+	if approvalID == "" || a.run == nil || a.run.decisions == nil {
+		return false
+	}
+	return a.run.decisions.TakeOverApprovalReview(approvalID)
+}
+
+func (a *App) takeOverApprovalReviewIntoManual(pending pendingApproval) {
+	if index := findApprovalQueueIndex(a.approvalQueue, pending); index >= 0 {
+		a.approvalQueue[index].reviewing = false
+	}
+	a.showNextApproval()
+	a.scheduleRender()
+}
+
+func (a *App) handleApprovalReviewTakeoverKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+	if msg.Type != tea.KeyF2 || a.waitingForApproval {
+		return false, nil
+	}
+	index := a.firstReviewingApprovalIndex()
+	if index < 0 {
+		return false, nil
+	}
+	pending := a.approvalQueue[index]
+	if !a.takeOverApprovalReview(pending.approvalID) {
+		return true, nil
+	}
+	a.takeOverApprovalReviewIntoManual(pending)
+	return true, nil
 }
 
 func (a *App) clearApprovalState() {
@@ -210,10 +292,8 @@ func (a *App) finishApproval(approved bool, label string, approveQueuedAllowed b
 		a.currentApproval = pendingApproval{}
 		a.currentApprovalIdx = -1
 		a.approvalCursor = 0
-		a.resumeRunAfterDecision()
 	}
-	a.input.Reset()
-	a.resetInputHistoryNavigation()
+	a.resumeRunWhenNoPendingApprovals()
 	a.scheduleRender()
 }
 
@@ -224,6 +304,10 @@ func (a *App) approveQueuedAllowedBashApprovals() int {
 	kept := a.approvalQueue[:0]
 	approved := 0
 	for _, p := range a.approvalQueue {
+		if p.reviewing {
+			kept = append(kept, p)
+			continue
+		}
 		if p.toolName == "bash" && a.allow.MatchBashCommand(approvalCommand(p.args)) {
 			if err := a.resolveApprovalDecision(p, true); err != nil {
 				a.addCommandError(fmt.Sprintf("Failed to record approval: %v", err))
@@ -260,6 +344,26 @@ func (a *App) resolveApprovalDecision(pending pendingApproval, approved bool) er
 	return nil
 }
 
+func (a *App) aiAutoReviewActive() bool {
+	target := a.activeRunAgent()
+	return target != nil && target.AIReviewEnabled()
+}
+
+func (a *App) rejectUnavailableApprovalReview(pending pendingApproval) error {
+	return a.resolveApprovalDecision(pending, false)
+}
+
+func (a *App) cancelApprovalReviewRun(run *tuiRun) {
+	if run == nil {
+		run = a.run
+	}
+	if run == nil {
+		return
+	}
+	run.cancel()
+	a.clearApprovalState()
+}
+
 func (a *App) hasPendingApproval(p pendingApproval) bool {
 	if p.approvalID == "" {
 		return false
@@ -267,17 +371,16 @@ func (a *App) hasPendingApproval(p pendingApproval) bool {
 	if a.waitingForApproval && a.currentApproval.approvalID == p.approvalID && a.currentApproval.agentID == p.agentID {
 		return true
 	}
-	for _, queued := range a.approvalQueue {
-		if queued.approvalID == p.approvalID && queued.agentID == p.agentID {
-			return true
-		}
-	}
-	return false
+	return findApprovalQueueIndex(a.approvalQueue, p) >= 0
 }
 
 func (a *App) finishApprovalReview(msg approvalReviewMsg) {
+	if !a.approvalIsReviewing(msg.request) {
+		return
+	}
 	approved, decided := msg.result.Decision()
-	if decided && msg.result.Audit != nil {
+	decided = decided && msg.result.Audit != nil && a.aiAutoReviewActive()
+	if decided {
 		value := "false"
 		if approved {
 			value = "true"
@@ -288,28 +391,35 @@ func (a *App) finishApprovalReview(msg approvalReviewMsg) {
 		} else {
 			a.addCommandStatus("AI · " + msg.result.ReasonCode)
 		}
-	} else {
-		decided = false
 	}
-	if a.currentApproval.approvalID == msg.request.approvalID {
-		a.currentApproval.reviewing = false
+	cancelled := false
+	if !decided && a.aiAutoReviewActive() {
+		if err := a.rejectUnavailableApprovalReview(msg.request); err != nil {
+			a.addCommandError(fmt.Sprintf("Failed to record approval review denial: %v", err))
+			a.cancelApprovalReviewRun(msg.run)
+			cancelled = true
+		} else {
+			a.addCommandStatus("AI · review_unavailable")
+			decided = true
+		}
+	}
+	if cancelled {
+		a.invalidateToolModalCache()
+		a.scheduleRender()
+		return
+	}
+	if index := findApprovalQueueIndex(a.approvalQueue, msg.request); index >= 0 {
 		if decided {
-			a.showNextApproval()
-			if !a.waitingForApproval {
-				a.resumeRunAfterDecision()
-			}
+			a.approvalQueue = append(a.approvalQueue[:index], a.approvalQueue[index+1:]...)
+		} else {
+			a.approvalQueue[index].reviewing = false
 		}
-	} else {
-		for index, pending := range a.approvalQueue {
-			if pending.approvalID == msg.request.approvalID {
-				if decided {
-					a.approvalQueue = append(a.approvalQueue[:index], a.approvalQueue[index+1:]...)
-				} else {
-					a.approvalQueue[index].reviewing = false
-				}
-				break
-			}
-		}
+	}
+	if !a.waitingForApproval {
+		a.showNextApproval()
+	}
+	if decided {
+		a.resumeRunWhenNoPendingApprovals()
 	}
 	a.invalidateToolModalCache()
 	a.scheduleRender()
@@ -390,9 +500,6 @@ func (a *App) renderApprovalDialog() string {
 	}
 
 	title := a.translator.Text(i18n.MsgApprovalTitle, a.currentApproval.toolName)
-	if a.currentApproval.reviewing {
-		title = a.translator.Text(i18n.MsgApprovalReviewing, a.currentApproval.toolName)
-	}
 	if len(a.approvalQueue) > 0 {
 		title += a.translator.Text(i18n.MsgApprovalPendingCount, len(a.approvalQueue))
 	}

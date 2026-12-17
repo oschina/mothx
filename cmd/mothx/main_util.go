@@ -273,6 +273,14 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 	err = agent.ConsumeEvents(runCtx, eventCh, agent.EventHandlerFunc(func(_ context.Context, event agent.Event) error {
 		switch event.Type {
 		case agent.EventToolApprovalRequest:
+			if a.AIReviewEnabled() {
+				approved, err := runtime.ReviewUnattendedApproval(runCtx, a, runID, event)
+				if err != nil {
+					return fmt.Errorf("record print mode approval: %w", err)
+				}
+				a.ApprovalResponder(agentMgr, event)(approved)
+				return nil
+			}
 			if jsonOut {
 				printJSONEmit(printJSONEvent{
 					Type:  "error",

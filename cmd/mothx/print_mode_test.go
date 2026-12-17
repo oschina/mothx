@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,6 +17,73 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
+type printReviewProvider struct {
+	*provider.MockProvider
+	path    string
+	verdict string
+	calls   int
+}
+
+func (mock *printReviewProvider) Chat(ctx context.Context, params provider.ChatParams) <-chan provider.StreamEvent {
+	mock.calls++
+	var call *provider.ToolCallBlock
+	switch mock.calls {
+	case 1:
+		args, _ := json.Marshal(map[string]string{"path": mock.path, "content": "verified"})
+		call = &provider.ToolCallBlock{ID: "write-1", Name: "write", Arguments: args}
+	case 2:
+		if len(params.Tools) == 1 && params.Tools[0].Name == "submit_approval_review" {
+			call = &provider.ToolCallBlock{ID: "review-1", Name: params.Tools[0].Name, Arguments: json.RawMessage(mock.verdict)}
+		}
+	}
+	events := []provider.StreamEvent{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}}
+	if call != nil {
+		events[1] = provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: call}
+		events[2].StopReason = "toolUse"
+	}
+	return provider.NewMockProvider(mock.Name(), mock.Models(), events).Chat(ctx, params)
+}
+
+func TestRunPrintAIApproval(t *testing.T) {
+	for _, test := range []struct{ name, path, verdict, reason string }{
+		{"allow", "result", `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested"}`, "within_intent"},
+		{"deny", "result", `{"verdict":"deny","reasonCode":"unclear_scope","summary":"Unclear"}`, "unclear_scope"},
+		{"invalid", "result", `{"verdict":"ask_user","reasonCode":"unclear_scope","summary":"Unclear"}`, "review_failed"},
+		{"blocked", ".git/config", "", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			manager := session.New(dir, t.TempDir())
+			if err := manager.Init(); err != nil {
+				t.Fatal(err)
+			}
+			mock := &printReviewProvider{MockProvider: provider.NewMockProvider("mock", []*provider.Model{{ID: "model", ContextWindow: 128000}}, nil), path: test.path, verdict: test.verdict}
+			registry := tools.NewRegistry(dir, nil)
+			registry.RegisterDefaults()
+			settings := config.DefaultSettings()
+			settings.Approval.ConfirmBeforeWrite = config.BoolPtr(true)
+			if err := runPrint([]string{"write result"}, mock, "mock", mock.Models()[0], "agent", provider.ThinkingOff, settings, registry, manager, "", "", false, false, false, nil); err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(filepath.Join(dir, test.path))
+			if test.name == "allow" && string(content) != "verified" || test.name != "allow" && !os.IsNotExist(err) {
+				t.Fatalf("content=%q err=%v", content, err)
+			}
+			records, err := agentruntime.LoadDecisionRecords(manager.GetSessionDir(), manager.GetHeader().ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.reason == "" {
+				if len(records) != 0 || mock.calls != 2 {
+					t.Fatalf("hard limit triggered review: %v", records)
+				}
+			} else if len(records) != 2 || records[0].ExpiresAt.IsZero() || records[1].Status != "resolved" || !strings.Contains(string(records[1].Payload), test.reason) || mock.calls != 3 {
+				t.Fatalf("calls=%d decisions=%+v", mock.calls, records)
+			}
+		})
+	}
+}
+
 func TestRunPrintFailsWhenApprovalWouldBeRequired(t *testing.T) {
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model1", Name: "Model 1", ContextWindow: 128000}}, []provider.StreamEvent{
 		{Type: provider.StreamStart},
@@ -24,6 +93,7 @@ func TestRunPrintFailsWhenApprovalWouldBeRequired(t *testing.T) {
 	registry := tools.NewRegistry(t.TempDir(), nil)
 	registry.RegisterDefaults()
 	settings := config.DefaultSettings()
+	settings.Approval.AIAutoReview = false
 	settings.Approval.BashWhitelist = []string{"go "}
 
 	err := runPrint(

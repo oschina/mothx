@@ -85,7 +85,7 @@ func (t *InsertTool) Execute(ctx context.Context, params map[string]any) (ToolRe
 			return ToolResult{}, fmt.Errorf("%s is not supported; use edit for text-matched insertion", key)
 		}
 	}
-	path, err = t.registry.ResolvePath(path)
+	path, err = t.registry.ResolveToolPath(ctx, path, true)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}

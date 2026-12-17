@@ -29,7 +29,7 @@ func resolveRunSandbox(mode, directory string, settings *config.Settings, manage
 	}
 	backend, err := manager.GetForLevel(level)
 	if err != nil {
-		return nil, fmt.Errorf("bash requires %s sandbox: %w", level, err)
+		return manager.FilePolicy(level), fmt.Errorf("bash requires %s sandbox: %w", level, err)
 	}
 	return backend, nil
 }

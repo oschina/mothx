@@ -1655,6 +1655,9 @@ func TestLoadSettingsAppliesProjectOverridesAndEnv(t *testing.T) {
 
 func TestProjectCannotEnableAIApproval(t *testing.T) {
 	t.Setenv("MOTHX_DIR", t.TempDir())
+	if err := os.WriteFile(GlobalSettingsPath(), []byte(`{"approval":{"aiAutoReview":false}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	workDir := t.TempDir()
 	project := ProjectPathFor(workDir, "settings.json")
 	if err := os.MkdirAll(filepath.Dir(project), 0700); err != nil {
@@ -1671,8 +1674,36 @@ func TestProjectCannotEnableAIApproval(t *testing.T) {
 
 func TestDefaultSettingsConfirmBeforeWrite(t *testing.T) {
 	s := DefaultSettings()
-	if s.Approval.ConfirmBeforeWrite == nil || *s.Approval.ConfirmBeforeWrite || s.Approval.AIAutoReview {
-		t.Fatal("workspace edits should be automatic and AI review opt-in")
+	if s.Approval.ConfirmBeforeWrite == nil || *s.Approval.ConfirmBeforeWrite || !s.Approval.AIAutoReview {
+		t.Fatal("workspace edits and AI review should be automatic")
+	}
+}
+
+func TestAIReviewGlobalMigration(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Chdir(t.TempDir())
+	settings, err := LoadSettings()
+	if err != nil || !settings.Approval.AIAutoReview {
+		t.Fatalf("new installation: %v", err)
+	}
+	settings.Approval.AIAutoReview = false
+	if err := SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGlobalSettingsPatch(map[string]any{"approval": SettingsSectionPatch{"confirmBeforeWrite": true}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(GlobalSettingsPath())
+	if err != nil || !strings.Contains(string(data), `"aiAutoReview": false`) {
+		t.Fatalf("explicit false not persisted: %v", err)
+	}
+	if err := os.WriteFile(GlobalSettingsPath(), []byte(`{"approval":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, load := range []func() (*Settings, error){LoadSettings, LoadGlobalSettingsOrDefault, func() (*Settings, error) { return LoadSettingsFor(".") }} {
+		if loaded, err := load(); err != nil || loaded.Approval.AIAutoReview {
+			t.Fatalf("legacy settings silently enabled AI: %v", err)
+		}
 	}
 }
 

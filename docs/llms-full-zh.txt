@@ -1618,7 +1618,7 @@ Source: https://mothx.net/zh/changelog.md
 
 ## 未发布
 
-- TUI、Web 和 Native 仅在默认模式为 Agent 时显示 AI 自动审批。沙盒开关和等级合并为一个选项，写入确认与 Bash 前缀移至高级安全设置。
+- TUI 在 `/settings` →「默认值」中始终显示「Agent AI 自动审批」。开启后，Agent 模式在后台审查，按 `F2` 可接管单次审批。Web 和 Native 在默认模式为 Agent 时显示开关。沙盒开关和等级合并为一个选项，写入确认与 Bash 前缀移至高级安全设置。
 
 - Agent 逐段检查管道和连续命令。常用搜索、指定用例的 Go 测试和 Git 查询在内置沙盒中直接运行，无需审批。
 
@@ -6877,7 +6877,7 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
     "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": false,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
@@ -7661,7 +7661,7 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `false` | 启用沙箱执行 |
-| `level` | string | `"none"` | 沙箱级别: `"none"`, `"standard"`, `"strict"` |
+| `level` | string | `"none"` | 沙箱级别: `"none"` 或 `"standard"`；旧版 `"strict"` 仅按只读兼容接受 |
 | `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
 | `allowNetwork` | bool | `false` | 已弃用。沙箱保留宿主机的网络访问能力。 |
 | `allowedRead` | []string | *(平台默认)* | 沙箱内可读路径 |
@@ -7689,11 +7689,11 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 
 | 级别 | 文件系统 | 网络 | 用途 |
 |------|---------|------|------|
-| `none` | 完全访问 | ✓ | 无沙箱 (YOLO 模式默认) |
-| `standard` | 项目可读写 | ✓ | 日常开发 (Agent 模式) |
-| `strict` | 项目只读 | ✓ | 代码审查/分析 (Plan 模式) |
+| `none` | 完全访问 | 宿主网络 | 无沙箱 (YOLO/OS 模式默认) |
+| `standard` | 项目可读写 | 宿主网络 | 日常开发 (Agent 模式) |
+| `strict`（旧版） | 项目只读 | 宿主网络 | 仅只读兼容，不再作为新选项提供 |
 
-后端不可用时，`standard` 会记录原因并回退到直接执行，`strict` 会拒绝执行。每条命令有独立的临时存储。两种模式都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
+需要沙盒时，若后端不可用，Runtime 拒绝执行 Bash。每条命令有独立的临时存储。两种级别都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
 
 #### allowedRead 平台默认值
 
@@ -7860,28 +7860,28 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 ### approval
 
-Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要用户确认。
+Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要审批。
 
-在 TUI、Web 或 Native 的应用设置中，选择默认模式 **Agent** 即可看到 **Agent AI 自动审批**。切换到 Yolo 或 OS 会隐藏开关并保留原有偏好。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
+在 TUI 空闲时打开 `/settings` → **默认值** → **Agent AI 自动审批**，按回车切换。该开关始终可见，只在 Agent 模式生效。用 `/mode` 查看当前会话模式，用 `/mode agent` 切换当前会话，无需修改默认模式。Web 和 Native 的应用设置在默认模式为 Agent 时显示该开关。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
 
-「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒默认跟随模式（Native 显示 `auto`），Agent 自动使用 Standard，Yolo 和 OS 默认不开启。选择 Standard 或 Strict 会为所有模式启用对应的沙盒要求。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
+「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒选择器提供**跟随模式**（Native 显示 `auto`）和 **Standard**：跟随模式下 Agent 自动使用 Standard，Yolo 和 OS 默认不开启沙盒；选择 Standard 会为所有模式启用该沙盒要求。旧版 **Strict** 值仅按只读方式兼容接受，不再作为新选项提供；旧版 Strict 配置保留其只读意图，绝不会被静默放宽。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
 | `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
-| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审 Agent 模式下的所有审批请求 |
+| `aiAutoReview` | bool | `true`（新安装） | 允许独立 Agent 代审 Agent 模式下的所有审批请求。新安装默认开启；已有的设置文件若省略该字段，保留原来的纯人工行为；显式设为 `false` 则所有审批请求由用户自己决定 |
 
 #### 审批流程
 
-Agent 会逐段检查沙盒命令。`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 可直接执行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。只有后端需要额外权限时，Git 查询才进入单次授权流程。
+已有权限范围内的常规操作直接执行，绝不调用审查模型：`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 无需对话框或 AI 审查即可运行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。正常本地 `git add`/`git commit` 受支持；Git 元数据受保护时，Runtime 仅为该次调用申请单次授权（`git_access`），覆盖所需 worktree 范围，完成后恢复保护。只有后端需要额外权限时，Git 查询才进入单次授权流程。
 
-任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 `aiAutoReview` 时由独立审查 Agent 先决定，否则等待人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 AI 代审（新安装默认开启）时由独立审查 Agent 决定；显式关闭时请求等待用户，没有人工通道则拒绝该调用。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
 
-开启 AI 代审后，Agent 模式下所有本来会弹给用户确认的审批请求都会先交给独立审查 Agent，包括普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
+AI 代审覆盖 Agent 模式下所有审批请求：普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。结论只能是允许或拒绝，且只对本次生效。审查最多 15 秒，且不延长原审批期限。审查失败、超时或证据不足时拒绝本次调用，绝不自动转人工。
 
-审查期间可在 TUI、Web 或 ACP 客户端直接回答同一请求。人工先回答时会取消 AI 审查。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
+TUI 在后台审查时只显示状态，按 `F2` 可取消该次 AI 审查并打开人工审批框。Web 或 ACP 客户端可以直接回答未决请求。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
 
 #### 示例配置
 
@@ -12525,7 +12525,7 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 │  │                                                          ││
 │  │   Network                                                ││
 │  │   ┌─────────────────────────────────────────────────┐   ││
-│  │   │  Blocked (standard/strict)                      │   ││
+│  │   │  Host network (not isolated)                    │   ││
 │  │   └─────────────────────────────────────────────────┘   ││
 │  │                                                          ││
 │  └─────────────────────────────────────────────────────────┘│
@@ -12537,9 +12537,11 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 
 | 级别 | 模式 | 文件系统 | 网络 | 用途 |
 |------|------|----------|------|------|
-| **none** | YOLO | 完全访问 | 允许 | 系统管理、网络操作 |
-| **standard** | Agent | 项目读写，系统只读 | 禁止 | 日常开发 |
-| **strict** | Plan | 项目只读，系统只读 | 禁止 | 代码审查、分析 |
+| **none** | YOLO / OS（默认） | 完全访问 | 宿主网络 | 系统管理、网络操作 |
+| **standard** | Agent | 项目读写，系统只读 | 宿主网络 | 日常开发 |
+| **strict**（旧版） | 只读规划 | 项目只读，系统只读 | 宿主网络 | 代码审查、分析 |
+
+`mothx-runner` 沙箱隔离的是文件系统和进程，而不是网络：命令保留宿主机网络访问。**Strict** 是仅保留只读兼容的旧级别，新设置只提供**跟随模式**和 **Standard**。
 
 ### 详细对比
 
@@ -12549,31 +12551,32 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 | 写入项目文件 | ✓ | ✓ | ✗ |
 | 读取系统文件 | ✓ | ✓ | ✓ |
 | 写入系统文件 | ✓ | ✗ | ✗ |
-| 网络访问 | ✓ | ✗ | ✗ |
+| 网络访问（宿主） | ✓ | ✓ | ✓ |
 | 安装软件包 | ✓ | ✗ | ✗ |
 | 修改配置 | ✓ | ✗ | ✗ |
 
 ## 模式与沙箱
 
-### Plan 模式 (严格沙箱)
+### 只读规划（旧版 Strict 级别）
 
-**用途:** 只读分析和规划
+**用途:** 保持当前执行模式的只读分析和规划
 
-```bash
-mothx --mode plan
-mothx -M plan
+```text
+/plan <任务>
 ```
 
 **特性:**
 - 项目目录: 只读
 - 系统目录: 只读
-- 网络: 禁止
+- 网络: 宿主网络（保留）
 
 **适用场景:**
 - 代码审查
 - 项目分析
 - 学习代码库
 - 制定开发计划
+
+旧版 `--mode plan` 与 `strict` 沙箱级别仍按兼容方式接受并保持只读，不再作为新选项提供。
 
 ### Agent 模式 (标准沙箱)
 
@@ -12587,7 +12590,7 @@ mothx -M agent --sandbox
 **特性:**
 - 项目目录: 读写
 - 系统目录: 只读
-- 网络: 禁止
+- 网络: 宿主网络（保留）
 
 **适用场景:**
 - 编写代码
@@ -12607,7 +12610,7 @@ mothx -M yolo
 **特性:**
 - 项目目录: 完全访问
 - 系统目录: 完全访问
-- 网络: 允许
+- 网络: 宿主网络
 
 **适用场景:**
 - 系统管理
@@ -12651,7 +12654,7 @@ mothx --sandbox
 mothx --no-sandbox
 
 # 结合模式使用
-mothx --sandbox --mode plan
+mothx --sandbox --mode agent
 ```
 
 ### 配置文件方式
@@ -12711,7 +12714,7 @@ bwrap --version
 │                                                              │
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                    Network Namespace                     ││
-│  │  No network access (standard/strict)                    ││
+│  │  Host network (not isolated)                            ││
 │  └─────────────────────────────────────────────────────────┘│
 │                                                              │
 │  ┌─────────────────────────────────────────────────────────┐│
@@ -12737,7 +12740,6 @@ bwrap \
   --proc /proc \
   --dev /dev \
   --chdir /home/user/project \
-  --unshare-net \
   --unshare-pid \
   --die-with-parent \
   -- sh -c "go build ./..."
@@ -12751,11 +12753,12 @@ bwrap \
   --proc /proc \
   --dev /dev \
   --chdir /home/user/project \
-  --unshare-net \
   --unshare-pid \
   --die-with-parent \
   -- sh -c "go vet ./..."
 ```
+
+示例省略 `--unshare-net`，因为 MothX 在沙箱内保留宿主机网络访问。
 
 ## 沙箱配置详解
 
@@ -12822,7 +12825,7 @@ alias mothx='mothx --sandbox'
 
 ### 3. 审查高风险操作
 
-对于以下操作，建议人工审查:
+以下操作需要审查（默认由 AI 审查者决定；关闭 AI 代审后由用户决定）:
 
 - 删除文件
 - 修改系统配置
@@ -12855,7 +12858,6 @@ mothx --sandbox
 | 操作 | none | standard | strict |
 |------|------|----------|--------|
 | 安装系统软件 | ✓ | ✗ | ✗ |
-| 访问网络 | ✓ | ✗ | ✗ |
 | 修改系统文件 | ✓ | ✗ | ✗ |
 | 访问其他项目 | ✓ | ✗ | ✗ |
 | Docker 操作 | ✓ | ✗ | ✗ |
@@ -12903,26 +12905,30 @@ find . -type l -ls
 
 ## 审批机制
 
-MothX 使用多层审批系统保障 Agent 模式安全。
+MothX 使用多层审批系统保障 Agent 模式安全。常规操作直接执行，不弹窗也不调用 AI 审查；只有需要额外权限或命中风险规则的操作才会产生审批请求。
 
 ### 工作原理
 
 在 Agent 模式下，执行 bash 命令依次经过以下检查：
 
-1. **黑名单检查（最高优先级）**：命令前缀匹配 `bashBlacklist` → 始终需要审批，即使项目允许规则匹配。
-2. **项目允许规则**：命令匹配 `.mothx/allow.json` 中的 `bashCommands`（精确）或 `bashPrefixes`（前缀）→ 自动批准。
-3. **设置白名单**：命令前缀匹配 `settings.json` 中的 `bashWhitelist` → 自动批准。
-4. **默认行为**：非白名单命令 → 通过交互式对话框请求用户审批。开启 `approval.aiAutoReview` 后，Agent 模式下的所有审批请求会先交给独立审查 Agent；上下文不足、超时、无效响应或缺少用户意图时回退到人工审批。
+1. 来源限制、只读任务和沙盒硬限制优先。审批不能取消这些限制。
+2. Runtime 逐段判断可解析的命令。`git status`、`git diff` 和简单公开下载如 `curl -fsSL https://example.org/file` 通常直接执行。匹配 `bashBlacklist`、上传、推送和其他风险操作需要审批。URL 检查无法保证 DNS 解析或重定向后的目的地。
+3. 需要写入受保护元数据的 `git add`、`git commit` 只申请一次 `git_access`。请把非 Git 命令与这类写操作分开执行。
+4. 对未直接判定的命令，检查项目 `bashCommands`、`bashPrefixes` 和全局 `bashWhitelist`。没有匹配时交给选定的审批者。
 
 ### AI 自动审批（`aiAutoReview`）
 
-`approval.aiAutoReview` 是全局开关（默认 `false`）。开启后，Agent 模式下所有审批请求都交给短生命周期的 `approval-review` Agent 代审：普通 Bash 审批、单次 Git 元数据访问（`git_access`），以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。硬性的能力限制和无人值守拒绝发生在审批请求产生之前，不交给 AI。
+`approval.aiAutoReview` 在新安装中默认开启。已有的设置文件若省略该字段，保留原来的纯人工行为；显式设为 `false` 则所有审批请求由用户自己决定。开启后，Agent 模式下所有审批请求都交给短生命周期的 `approval-review` Agent 代审：普通 Bash 审批、单次 Git 元数据访问（`git_access`），以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。硬性的能力限制和无人值守拒绝发生在审批请求产生之前，不交给 AI。
 
-审查 Agent 收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和脱敏后的简短用户请求；它没有文件或 Shell 工具，唯一可调用的是 `submit_approval_review`。审查最多 15 秒且不延长原审批期限；允许或拒绝只对本次生效，人工接管会取消 AI 审查，审计记录保存审查模型、结论、原因码、授权范围、耗时和 token 用量。关闭开关后，所有请求恢复人工审批。
+审查 Agent 收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和脱敏后的简短用户请求；它没有文件或 Shell 工具，唯一可调用的是 `submit_approval_review`。结论只能是允许或拒绝，且只对本次生效。审查最多 15 秒且不延长原审批期限；审查失败、超时或证据不足时拒绝本次调用，绝不自动转人工。用户可以随时回答未决请求主动接管，先到且有效的决议生效并取消 AI 审查。审计记录保存审查模型、结论、原因码、授权范围、耗时和 token 用量。
+
+`mothx -M agent -P "执行任务"` 同样使用代审。关闭代审后，非交互命令遇到审批请求会报错。需要手动审批时使用交互入口。
 
 ### 交互式审批对话框
 
-当命令需要审批时，TUI 会显示对话框，提供以下选项：
+在 `/settings` → **默认值** → **Agent AI 自动审批** 选择审批者。AI 审查期间输入框保持可用。按 `F2` 接管当前请求后，AI 不能再对它作出决定，后续请求仍按原设置处理。
+
+当用户是审批者时（关闭了 AI 代审，或主动接管了未决请求），TUI 会显示对话框，提供以下选项：
 
 - **审批一次** — 仅此次执行该命令。
 - **拒绝** — 拒绝该命令。
@@ -12937,8 +12943,7 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 
 - `bashCommands`：自动批准的精确命令字符串。
 - `bashPrefixes`：自动批准的命令前缀。尾部空格有效。
-- `autoEdit`：自动批准 write/edit 工具（文件不存在时默认为 `true`）。
-- `editPaths`：自动批准路径的 glob 模式。
+- 兼容读取 `autoEdit` 与 `editPaths`。显式开启 `confirmBeforeWrite` 后，项目规则不能跳过写入确认。
 
 ```json
 {
@@ -12952,26 +12957,14 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 ```json
 {
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn "],
+    "aiAutoReview": true,
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"]
   }
 }
 ```
 
-### 默认白名单
-
-```json
-[
-  "go ",
-  "make ",
-  "git ",
-  "npm ",
-  "yarn ",
-  "node ",
-  "python ",
-  "pip "
-]
-```
+默认的额外白名单为空。Runtime 会直接识别常规开发命令，无需允许整个解释器或工具链。
 
 ### 审批流程图
 
@@ -12984,7 +12977,7 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 │  │                                                           │
 │  ▼                                                           │
 │  检查模式                                                    │
-│  ├─ Plan 模式 → 拒绝 (只读)                                  │
+│  ├─ 只读规划 → 拒绝写入 (只读)                                │
 │  ├─ Agent 模式 → 继续检查                                    │
 │  └─ YOLO 模式 → 自动批准（黑名单除外）                         │
 │                                                              │
@@ -12993,16 +12986,17 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 │  └─ 否则继续                                                 │
 │                                                              │
 │  Agent 模式下:                                               │
-│  ├─ 匹配项目 allow.json → 自动批准                            │
-│  ├─ 匹配设置白名单 → 自动批准                                  │
-│  └─ 否则 → 开启时 AI 代审 → 交互式审批对话框                   │
+│  ├─ 风险操作或需要额外权限 → 交给选定的审批者                  │
+│  ├─ 已有权限内的常规操作 → 直接执行                            │
+│  ├─ 其余简单命令匹配允许规则 → 直接执行                        │
+│  └─ 否则 → AI 代审（默认） → 仅关闭或接管时由用户决定          │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### 安全建议
 
-1. **保持默认白名单**: 仅允许常见的安全命令
+1. **限制白名单范围**：只添加必要且具体的命令前缀。
 2. **添加黑名单**: 对于危险命令如 `rm -rf`、`sudo` 等添加到黑名单
 3. **使用项目允许规则**: 优先使用 `.mothx/allow.json` 而非全局白名单管理项目特定命令
 4. **定期审查**: 检查审批日志，了解 Agent 执行的命令
@@ -13066,16 +13060,9 @@ mothx --no-sandbox
 2. 确认用户有权限执行 bwrap
 3. 检查文件系统权限
 
-### 网络访问失败
+### 网络访问
 
-```
-错误: network is unreachable
-```
-
-**解决方案:**
-
-1. 使用 YOLO 模式
-2. 或配置 `allowNetwork: true`
+沙箱保留宿主网络访问，沙箱内命令保持正常网络连通；`allowNetwork` 已弃用，不再控制该行为。如果网络操作仍然失败，请检查是否有审批或允许规则拦截（例如需要单次授权的上传或远端变更），以及目标端点本身在宿主机上是否可达。
 
 ### 文件访问失败
 

@@ -253,6 +253,19 @@ func toolPath(args map[string]any) string {
 	return path
 }
 
+func isFileMutationTool(toolName string) bool {
+	switch toolName {
+	case "write", "edit", "insert":
+		return true
+	default:
+		return false
+	}
+}
+
+func formatToolFailureWithTranslator(tr i18n.Translator, toolError string) string {
+	return tr.Text(i18n.MsgToolResultFailed, strings.TrimSpace(toolError))
+}
+
 func summarizeWriteToolResult(result string) string {
 	lines := strings.Split(result, "\n")
 	diff := ""

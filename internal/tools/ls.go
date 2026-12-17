@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -60,7 +61,7 @@ func (t *LsTool) Execute(ctx context.Context, params map[string]any) (ToolResult
 	dirPath := t.registry.GetWorkDir()
 	if v, ok := params["path"].(string); ok && v != "" {
 		var err error
-		if dirPath, err = t.registry.ResolvePath(v); err != nil {
+		if dirPath, err = t.registry.ResolveToolPath(ctx, v, false); err != nil {
 			return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 		}
 	}
@@ -82,7 +83,7 @@ func (t *LsTool) Execute(ctx context.Context, params map[string]any) (ToolResult
 	truncated := false
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(name, ".") || t.registry.checkFileAccess(ctx, filepath.Join(dirPath, name), false) != nil {
 			continue
 		}
 

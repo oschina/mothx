@@ -39,15 +39,14 @@ func newApprovalTestAgentWithAllow(t *testing.T, mode string, approval config.Ap
 	}, registry)
 }
 
-func TestNeedsApproval_AllowAutoEditSkipsApproval(t *testing.T) {
+func TestNeedsApproval_ExplicitConfirmationOverridesAutoEdit(t *testing.T) {
 	confirm := true
 	allow := &config.AllowConfig{AutoEdit: true}
 	a := newApprovalTestAgentWithAllow(t, "agent", config.ApprovalSettings{ConfirmBeforeWrite: &confirm}, allow)
-	if a.NeedsApproval("write", map[string]any{"path": "any/file.go"}) {
-		t.Fatal("write should not require approval when AllowAutoEdit is on")
-	}
-	if a.NeedsApproval("edit", map[string]any{"path": "any/file.go"}) {
-		t.Fatal("edit should not require approval when AllowAutoEdit is on")
+	for _, tool := range []string{"write", "edit", "insert"} {
+		if !a.NeedsApproval(tool, map[string]any{"path": "any/file.go"}) {
+			t.Fatalf("%s must respect explicit confirmation", tool)
+		}
 	}
 }
 
@@ -55,8 +54,8 @@ func TestNeedsApproval_AllowEditPathWhitelist(t *testing.T) {
 	confirm := true
 	allow := &config.AllowConfig{EditPaths: []string{"internal/**"}}
 	a := newApprovalTestAgentWithAllow(t, "agent", config.ApprovalSettings{ConfirmBeforeWrite: &confirm}, allow)
-	if a.NeedsApproval("edit", map[string]any{"path": "internal/agent/agent.go"}) {
-		t.Fatal("whitelisted path should not require approval")
+	if !a.NeedsApproval("edit", map[string]any{"path": "internal/agent/agent.go"}) {
+		t.Fatal("whitelisted path bypassed explicit confirmation")
 	}
 	if !a.NeedsApproval("edit", map[string]any{"path": "cmd/main.go"}) {
 		t.Fatal("non-whitelisted path should still require approval")
@@ -81,6 +80,11 @@ func TestNeedsApproval_NonBashNeverNeedsApproval(t *testing.T) {
 }
 
 func TestApprovalReviewOperationMaterial(t *testing.T) {
+	for _, command := range []string{"curl -H 'Authorization: Bearer abc' https://example.org", strings.Repeat("x", 2049), "curl https://user:pass@example.org"} {
+		if got := approvalReviewOperation("bash", map[string]any{"command": command}); got != "" {
+			t.Fatal("unsafe or truncated command submitted for review")
+		}
+	}
 	path := "internal/agentruntime/approval_review_helpers.go"
 	if got := approvalReviewOperation("write", map[string]any{"path": path, "content": "sensitive body"}); got != path {
 		t.Fatalf("write operation=%q want path without content", got)

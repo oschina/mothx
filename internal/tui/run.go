@@ -280,6 +280,9 @@ func (a *App) resumeRunAfterDecision() {
 	if a.run == nil {
 		return
 	}
+	if a.run.decisions != nil && len(a.run.decisions.Pending()) > 0 {
+		return
+	}
 	err := a.run.resume()
 	if err == nil || errors.Is(err, agentruntime.ErrExecutionNotActive) || errors.Is(err, agentruntime.ErrExecutionNotWaiting) {
 		return

@@ -11,6 +11,18 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func TestWorktreeStartCommandRejectsInvalidSandbox(t *testing.T) {
+	project := t.TempDir()
+	level := sandbox.LevelStandard
+	manager := &WorktreeManager{sandboxLevel: &level, sandboxOptions: sandbox.Options{DeniedPaths: []string{project}}}
+	if err := manager.runStartCommand(t.Context(), project, "echo unsafe > marker"); err == nil {
+		t.Fatal("invalid sandbox allowed worktree start command")
+	}
+	if _, err := os.Stat(filepath.Join(project, "marker")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected fallback to host execution: %v", err)
+	}
+}
+
 func TestWorktreeManagerRunnerStartCommand(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	configDir := t.TempDir()

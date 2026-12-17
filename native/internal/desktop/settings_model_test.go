@@ -276,7 +276,7 @@ func TestPatchValidationDomains(t *testing.T) {
 	// Server will validate these; the client should send matching values.
 	form.DefaultMode = "agent"
 	form.ToolMode = "sequential"
-	form.SandboxLevel = "strict"
+	form.SandboxLevel = "standard"
 	form.ToolConcurrency = "1"
 	form.ReserveTokens = "0"
 
@@ -290,8 +290,55 @@ func TestPatchValidationDomains(t *testing.T) {
 		t.Errorf("toolExecution = %#v", te)
 	}
 	sb := patch["sandbox"].(map[string]any)
-	if sb["level"] != "strict" || sb["enabled"] != true {
+	if sb["level"] != "standard" || sb["enabled"] != true {
 		t.Errorf("sandbox level = %v", sb["level"])
+	}
+}
+
+func TestLegacyStrictSandboxStaysReadOnlyOnUnrelatedSave(t *testing.T) {
+	view := fullApplicationSettingsView()
+	view.Sandbox.Enabled = true
+	view.Sandbox.Level = "strict"
+	form := applicationSettingsFormFromView(view)
+	if form.SandboxLevel != "strict" {
+		t.Fatalf("legacy strict selection = %q", form.SandboxLevel)
+	}
+
+	form.BwrapPath = "/opt/bwrap"
+	form.EnablePlanTool = false
+	patch := applicationSettingsPatch(view, &form)
+	sandbox := patch["sandbox"].(map[string]any)
+	if _, ok := sandbox["level"]; ok {
+		t.Fatalf("unrelated save rewrote legacy strict level: %#v", sandbox)
+	}
+	if _, ok := sandbox["enabled"]; ok {
+		t.Fatalf("unrelated save rewrote legacy strict enabled flag: %#v", sandbox)
+	}
+}
+
+func TestAIAutoReviewPreservesLegacyServerAndWritesExplicitFalse(t *testing.T) {
+	view := fullApplicationSettingsView()
+	form := applicationSettingsFormFromView(view)
+	if form.HasAIReview {
+		t.Fatal("legacy server response should not synthesize an AI review preference")
+	}
+
+	form.ConfirmWrite = true
+	form.AIAutoReview = true
+	patch := applicationSettingsPatch(view, &form)
+	approval := patch["approval"].(map[string]any)
+	if _, ok := approval["aiAutoReview"]; ok {
+		t.Fatalf("legacy server response must not be overwritten: %#v", approval)
+	}
+
+	disabled := false
+	view.Approval.AIAutoReview = &disabled
+	form = applicationSettingsFormFromView(view)
+	form.ConfirmWrite = true
+	patch = applicationSettingsPatch(view, &form)
+	approval = patch["approval"].(map[string]any)
+	if approval["aiAutoReview"] != false {
+		t.Fatalf("explicit false was not written back: %#v", approval)
 	}
 }
 

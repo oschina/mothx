@@ -28,7 +28,7 @@ A sandbox is a security mechanism that restricts a program's file system and net
 │  │                                                          ││
 │  │   Network                                                ││
 │  │   ┌─────────────────────────────────────────────────┐   ││
-│  │   │  Blocked (standard/strict)                      │   ││
+│  │   │  Host network (not isolated)                    │   ││
 │  │   └─────────────────────────────────────────────────┘   ││
 │  │                                                          ││
 │  └─────────────────────────────────────────────────────────┘│
@@ -40,9 +40,11 @@ A sandbox is a security mechanism that restricts a program's file system and net
 
 | Level | Mode | File System | Network | Use Case |
 |-------|------|------------|---------|----------|
-| **none** | YOLO | Full access | Allowed | System administration, network operations |
-| **standard** | Agent | Project R/W, System R/O | Disabled | Daily development |
-| **strict** | Plan | Project R/O, System R/O | Disabled | Code review, analysis |
+| **none** | YOLO / OS (default) | Full access | Host network | System administration, network operations |
+| **standard** | Agent | Project R/W, System R/O | Host network | Daily development |
+| **strict** (legacy) | Read-only planning | Project R/O, System R/O | Host network | Code review, analysis |
+
+The `mothx-runner` sandbox isolates the file system and process, not the network: commands keep the host's network access. **Strict** is a legacy level kept read-only for compatibility; new settings offer only **Follow mode** and **Standard**.
 
 ### Detailed Comparison
 
@@ -52,31 +54,32 @@ A sandbox is a security mechanism that restricts a program's file system and net
 | Write project files | ✓ | ✓ | ✗ |
 | Read system files | ✓ | ✓ | ✓ |
 | Write system files | ✓ | ✗ | ✗ |
-| Network access | ✓ | ✗ | ✗ |
+| Network access (host) | ✓ | ✓ | ✓ |
 | Install packages | ✓ | ✗ | ✗ |
 | Modify configuration | ✓ | ✗ | ✗ |
 
 ## Modes and Sandboxes
 
-### Plan Mode (Strict Sandbox)
+### Read-Only Planning (Legacy Strict Level)
 
-**Purpose:** Read-only analysis and planning
+**Purpose:** Read-only analysis and planning that keeps the current execution mode
 
-```bash
-mothx --mode plan
-mothx -M plan
+```text
+/plan <task>
 ```
 
 **Features:**
 - Project directory: Read-only
 - System directory: Read-only
-- Network: Disabled
+- Network: Host network (retained)
 
 **Use Cases:**
 - Code review
 - Project analysis
 - Learning codebase
 - Creating development plans
+
+Legacy `--mode plan` and a legacy `strict` sandbox level are still accepted for compatibility and stay read-only; they are no longer offered as new choices.
 
 ### Agent Mode (Standard Sandbox)
 
@@ -90,7 +93,7 @@ mothx -M agent --sandbox
 **Features:**
 - Project directory: Read/write
 - System directory: Read-only
-- Network: Disabled
+- Network: Host network (retained)
 
 **Use Cases:**
 - Writing code
@@ -110,7 +113,7 @@ mothx -M yolo
 **Features:**
 - Project directory: Full access
 - System directory: Full access
-- Network: Allowed
+- Network: Host network
 
 **Use Cases:**
 - System administration
@@ -154,7 +157,7 @@ mothx --sandbox
 mothx --no-sandbox
 
 # Combine with mode
-mothx --sandbox --mode plan
+mothx --sandbox --mode agent
 ```
 
 ### Configuration File
@@ -214,7 +217,7 @@ bwrap --version
 │                                                              │
 │  ┌─────────────────────────────────────────────────────────┐│
 │  │                    Network Namespace                     ││
-│  │  No network access (standard/strict)                    ││
+│  │  Host network (not isolated)                            ││
 │  └─────────────────────────────────────────────────────────┘│
 │                                                              │
 │  ┌─────────────────────────────────────────────────────────┐│
@@ -240,7 +243,6 @@ bwrap \
   --proc /proc \
   --dev /dev \
   --chdir /home/user/project \
-  --unshare-net \
   --unshare-pid \
   --die-with-parent \
   -- sh -c "go build ./..."
@@ -254,11 +256,12 @@ bwrap \
   --proc /proc \
   --dev /dev \
   --chdir /home/user/project \
-  --unshare-net \
   --unshare-pid \
   --die-with-parent \
   -- sh -c "go vet ./..."
 ```
+
+The examples omit `--unshare-net` because MothX keeps the host network access inside the sandbox.
 
 ## Sandbox Configuration Details
 
@@ -325,7 +328,7 @@ alias mothx='mothx --sandbox'
 
 ### 3. Review High-Risk Operations
 
-The following operations should be reviewed by humans:
+The following operations require review (AI reviewer by default, or the user when AI review is disabled):
 
 - Deleting files
 - Modifying system configuration
@@ -358,7 +361,6 @@ mothx --sandbox
 | Operation | none | standard | strict |
 |-----------|------|----------|--------|
 | Install system software | ✓ | ✗ | ✗ |
-| Access network | ✓ | ✗ | ✗ |
 | Modify system files | ✓ | ✗ | ✗ |
 | Access other projects | ✓ | ✗ | ✗ |
 | Docker operations | ✓ | ✗ | ✗ |
@@ -406,26 +408,30 @@ find . -type l -ls
 
 ## Approval Mechanism
 
-MothX uses a multi-layer approval system for Agent mode.
+MothX uses a multi-layer approval system for Agent mode. Routine operations run directly without dialogs or AI review; only operations that need extra permissions or hit a risk rule produce an approval request.
 
 ### How It Works
 
 In Agent mode, executing bash commands goes through the following checks:
 
-1. **Blacklist check (highest priority)**: Command prefix matches `bashBlacklist` → Always require approval, even if project allow rules match.
-2. **Project allow rules**: Command matches `bashCommands` (exact) or `bashPrefixes` (prefix) in `.mothx/allow.json` → Auto-approve.
-3. **Settings whitelist**: Command prefix matches `bashWhitelist` in `settings.json` → Auto-approve.
-4. **Default behavior**: Non-whitelisted commands → Require approval via the interactive dialog. When `approval.aiAutoReview` is enabled, every Agent-mode approval request is first reviewed by the independent reviewer agent; uncertainty, timeouts, invalid responses, and missing user intent fall back to manual approval.
+1. Source restrictions, read-only tasks and hard sandbox limits take precedence. Approval cannot lift these limits.
+2. The Runtime checks each command segment it can parse. `git status`, `git diff` and simple downloads such as `curl -fsSL https://example.org/file` normally run directly. Blacklisted commands, uploads, pushes and other risky operations require approval. URL checks cannot guarantee where DNS or redirects will lead.
+3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. Run unrelated commands separately.
+4. For commands without a definitive classification, the Runtime checks project `bashCommands` and `bashPrefixes` and the global `bashWhitelist`. If none match, the selected reviewer decides.
 
 ### AI Approval Review (`aiAutoReview`)
 
-`approval.aiAutoReview` is a global opt-in (default `false`) that delegates all Agent-mode approval requests to a short-lived `approval-review` agent: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
+`approval.aiAutoReview` is enabled by default for new installs. Existing settings files that omit the field keep the previous manual behavior, and an explicit `false` means the user approves every request. When enabled, a short-lived `approval-review` agent decides all Agent-mode approval requests: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
 
-The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. Review takes at most 15 seconds and never extends the original deadline. Allow/deny applies once, manual takeover cancels the AI review, and audit records include the reviewer model, verdict, reason code, scope, duration, and token usage. Turning the switch off restores manual approval for every request.
+The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval. The user can answer the pending request at any time and take over; the first valid decision wins and cancels the AI review. Audit records include the reviewer model, verdict, reason code, scope, duration, and token usage.
+
+`mothx -M agent -P "run the task"` also supports AI review. With AI review off, print mode reports an error when approval is required. Use an interactive session for manual approval.
 
 ### Interactive Approval Dialog
 
-When a command requires approval, the TUI displays a dialog with:
+Choose the reviewer under `/settings` → **Defaults** → **Agent AI approval review**. You can keep typing during review. Press `F2` to take over the current request. The AI can no longer decide that request. Future requests still follow your setting.
+
+When the user is the approver (AI review is disabled, or the user takes over a pending request), the TUI displays a dialog with:
 
 - **Approve Once** — Run the command this time only.
 - **Deny** — Reject the command.
@@ -440,8 +446,7 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 
 - `bashCommands`: Exact command strings that auto-approve.
 - `bashPrefixes`: Command prefixes that auto-approve. Trailing spaces are significant.
-- `autoEdit`: Auto-approve write/edit tools (defaults to `true` when no file exists).
-- `editPaths`: Glob patterns for auto-approve paths.
+- The legacy `autoEdit` and `editPaths` fields remain readable. They cannot override an explicit `confirmBeforeWrite` requirement.
 
 ```json
 {
@@ -455,26 +460,14 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 ```json
 {
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn "],
+    "aiAutoReview": true,
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"]
   }
 }
 ```
 
-### Default Whitelist
-
-```json
-[
-  "go ",
-  "make ",
-  "git ",
-  "npm ",
-  "yarn ",
-  "node ",
-  "python ",
-  "pip "
-]
-```
+The additional whitelist defaults to empty. The Runtime recognizes routine development commands without requiring broad permission for an interpreter or toolchain.
 
 ### Approval Flow Diagram
 
@@ -487,7 +480,7 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 │  │                                                           │
 │  ▼                                                           │
 │  Check mode                                                  │
-│  ├─ Plan mode → Deny (read-only)                             │
+│  ├─ Read-only planning → Deny writes (read-only)             │
 │  ├─ Agent mode → Continue checking                           │
 │  └─ YOLO mode → Auto-approve unless blacklisted              │
 │                                                              │
@@ -496,16 +489,17 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 │  └─ Otherwise continue                                       │
 │                                                              │
 │  In Agent mode:                                              │
-│  ├─ Project allow.json matches → Auto-approve                │
-│  ├─ Matches settings whitelist → Auto-approve                │
-│  └─ Otherwise → AI review if enabled → interactive dialog    │
+│  ├─ Risk or extra permission → Selected reviewer             │
+│  ├─ Routine within existing permissions → Run directly       │
+│  ├─ Other simple command matches allow rule → Run directly   │
+│  └─ Otherwise → Selected reviewer                            │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### Security Recommendations
 
-1. **Keep default whitelist**: Only allow common safe commands
+1. **Limit the whitelist** to specific command prefixes you need.
 2. **Add blacklist**: Add dangerous commands like `rm -rf`, `sudo` to blacklist
 3. **Use project allow rules**: Prefer `.mothx/allow.json` over global whitelist for project-specific commands
 4. **Regular review**: Check approval logs to understand Agent-executed commands
@@ -569,16 +563,9 @@ Error: bwrap: Permission denied
 2. Confirm user has permission to execute bwrap
 3. Check file system permissions
 
-### Network Access Failure
+### Network Access
 
-```
-Error: network is unreachable
-```
-
-**Solution:**
-
-1. Use YOLO mode
-2. Or configure `allowNetwork: true`
+The sandbox preserves host network access, so sandboxed commands keep normal network connectivity; `allowNetwork` is deprecated and no longer controls this. If a network operation still fails, check whether an approval or allow rule blocks it (for example an upload or a remote change that needs one-time authorization) and whether the endpoint is reachable from the host itself.
 
 ### File Access Failure
 

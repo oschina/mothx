@@ -250,12 +250,9 @@ func (m *WorktreeManager) runStartCommand(ctx context.Context, directory, comman
 	if m.sandboxLevel != nil {
 		level = *m.sandboxLevel
 	}
-	if err := sbMgr.SetLevel(level); err != nil {
+	sb, err := sbMgr.GetForLevel(level)
+	if err != nil {
 		return fmt.Errorf("worktree start command sandbox unavailable: %w", err)
-	}
-	sb := sbMgr.GetActive()
-	if sb == nil {
-		return fmt.Errorf("sandbox is unavailable for the worktree start command")
 	}
 	var stderr bytes.Buffer
 	var runErr error

@@ -146,6 +146,7 @@ const (
 	MsgReasonSuffix                       MessageID = "error.reason_suffix"
 	MsgToolResultLines                    MessageID = "tool.result.lines"
 	MsgToolResultApplied                  MessageID = "tool.result.applied"
+	MsgToolResultFailed                   MessageID = "tool.result.failed"
 	MsgBackgroundStartFailed              MessageID = "background.start_failed"
 	MsgBackgroundSubmitted                MessageID = "background.submitted"
 	MsgLoading                            MessageID = "common.loading"
@@ -233,6 +234,7 @@ const (
 	MsgFooterToolModalHints               MessageID = "footer.tool_modal_hints"
 	MsgFooterMainHints                    MessageID = "footer.main_hints"
 	MsgFooterApprovalAlert                MessageID = "footer.approval_alert"
+	MsgFooterAIReviewAlert                MessageID = "footer.ai_review_alert"
 	MsgLanguageConfiguredSource           MessageID = "settings.language.configured_source"
 	MsgLanguageScopeGlobal                MessageID = "settings.language.scope.global"
 	MsgLanguageScopeProject               MessageID = "settings.language.scope.project"
@@ -799,6 +801,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgReasonSuffix:                     " (reason: %s)",
 		MsgToolResultLines:                  "%d lines",
 		MsgToolResultApplied:                "Applied",
+		MsgToolResultFailed:                 "Failed: %s",
 		MsgBackgroundStartFailed:            "Background run failed to start: ",
 		MsgBackgroundSubmitted:              "Background run submitted: %s",
 		MsgLoading:                          "Loading...",
@@ -885,6 +888,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterToolModalHints:             "Left/Right:switch PgUp/PgDn:page Up/Down:scroll Esc/Ctrl+O:close",
 		MsgFooterMainHints:                  "Tab:mode Esc:abort Ctrl+O:details Ctrl+E:ESM Ctrl+R:preview Ctrl+G:events",
 		MsgFooterApprovalAlert:              "! APPROVAL REQUIRED: ↑/↓ Enter",
+		MsgFooterAIReviewAlert:              "AI is reviewing %s · F2 take over",
 		MsgLanguageConfiguredSource:         "%s",
 		MsgLanguageScopeGlobal:              "Global default",
 		MsgLanguageScopeProject:             "Current project",
@@ -1349,6 +1353,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgReasonSuffix:                 "（原因：%s）",
 		MsgToolResultLines:              "%d 行",
 		MsgToolResultApplied:            "已应用",
+		MsgToolResultFailed:             "失败：%s",
 		MsgBackgroundStartFailed:        "后台任务启动失败：",
 		MsgBackgroundSubmitted:          "后台任务已提交：%s",
 		MsgLoading:                      "加载中...",
@@ -1435,6 +1440,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterToolModalHints:         "左/右:切换 PgUp/PgDn:翻页 上/下:滚动 Esc/Ctrl+O:关闭",
 		MsgFooterMainHints:              "Tab:模式 Esc:中止 Ctrl+O:详情 Ctrl+E:ESM Ctrl+R:预览 Ctrl+G:事件",
 		MsgFooterApprovalAlert:          "! 需要审批：↑/↓ Enter",
+		MsgFooterAIReviewAlert:          "AI 正在审核 %s · F2 接管",
 		MsgLanguageConfiguredSource:     "%s",
 		MsgLanguageScopeGlobal:          "全局默认",
 		MsgLanguageScopeProject:         "当前项目",

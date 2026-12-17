@@ -6117,6 +6117,11 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 			notifyReview("reviewing")
 			reviews = make(chan agentruntime.ApprovalReview, 1)
 			go func() { reviews <- review() }()
+		} else if parent.AIReviewEnabled() {
+			s.deletePending(id)
+			s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "reject-once", "cancelled")
+			_ = s.notifyRequest(id, "$/cancel_request", map[string]any{"requestId": id})
+			return false
 		}
 	}
 	timer := time.NewTimer(time.Until(deadline))
@@ -6134,10 +6139,6 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 		case result := <-reviews:
 			reviews = nil
 			approved, decided := result.Decision()
-			if !decided || result.Audit == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
-				notifyReview("manual")
-				continue
-			}
 			s.mu.Lock()
 			pending := s.pending[id] == ch
 			if pending {
@@ -6146,6 +6147,11 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 			s.mu.Unlock()
 			if !pending {
 				continue
+			}
+			if !decided || result.Audit == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
+				s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "reject-once", "cancelled")
+				_ = s.notifyRequest(id, "$/cancel_request", map[string]any{"requestId": id})
+				return false
 			}
 			value := "reject-once"
 			if approved {

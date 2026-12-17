@@ -2842,6 +2842,17 @@ func (rt *channelRuntime) handleSettings(srv *openaiapi.Server) http.HandlerFunc
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
+			if err := global.Sandbox.ValidateLevelChange(settings.Sandbox.Level); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if raw := incomingRaw["approval"]; len(raw) != 0 {
+				settings.Approval = global.Approval
+				if err := json.Unmarshal(raw, &settings.Approval); err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+			}
 			config.MergeMaskedSettingsSecrets(global, &settings)
 			restoredJSON, err := json.Marshal(&settings)
 			if err != nil {

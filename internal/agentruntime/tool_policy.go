@@ -1,6 +1,8 @@
 package agentruntime
 
 import (
+	"net/netip"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -15,8 +17,9 @@ type CommandRisk string
 
 var literalShellToken = regexp.MustCompile(`^([ \t]+|&&|\|\||[;|\n]|'[^']*'|"[^"$\x60\\]*"|[^ \t\r\n;&|<>\x60$(){}\\'"#]+)`)
 
-func literalCommands(command string, blacklist []string) [][]string {
+func literalCommands(command string, blacklist []string) ([][]string, bool) {
 	var commands [][]string
+	blacklisted := false
 	segment := command
 	var fields []string
 	var word strings.Builder
@@ -24,7 +27,7 @@ func literalCommands(command string, blacklist []string) [][]string {
 	for command != "" {
 		token := literalShellToken.FindString(command)
 		if token == "" {
-			return nil
+			return nil, false
 		}
 		command = command[len(token):]
 		switch token[0] {
@@ -42,12 +45,10 @@ func literalCommands(command string, blacklist []string) [][]string {
 					segment = command
 					continue
 				}
-				return nil
+				return nil, false
 			}
 			raw := strings.TrimSpace(segment[:len(segment)-len(token)-len(command)])
-			if blacklistedSegment(raw, fields, blacklist) {
-				return nil
-			}
+			blacklisted = blacklisted || blacklistedSegment(raw, fields, blacklist)
 			commands = append(commands, fields)
 			segment = command
 			fields = nil
@@ -55,7 +56,7 @@ func literalCommands(command string, blacklist []string) [][]string {
 			if token[0] == '\'' || token[0] == '"' {
 				token = token[1 : len(token)-1]
 			} else if strings.ContainsAny(token, "*?[") {
-				return nil
+				return nil, false
 			}
 			word.WriteString(token)
 			inWord = true
@@ -64,10 +65,10 @@ func literalCommands(command string, blacklist []string) [][]string {
 	if inWord {
 		fields = append(fields, word.String())
 	}
-	if len(fields) == 0 || blacklistedSegment(strings.TrimSpace(segment), fields, blacklist) {
-		return nil
+	if len(fields) == 0 {
+		return nil, false
 	}
-	return append(commands, fields)
+	return append(commands, fields), blacklisted || blacklistedSegment(strings.TrimSpace(segment), fields, blacklist)
 }
 
 func blacklistedSegment(raw string, fields, blacklist []string) bool {
@@ -85,7 +86,7 @@ func blacklistedSegment(raw string, fields, blacklist []string) bool {
 
 func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
 	ask := agent.BashDecision{Required: true, Decided: true}
-	commands := literalCommands(command, blacklist)
+	commands, required := literalCommands(command, blacklist)
 	if len(commands) == 0 {
 		return ask
 	}
@@ -93,8 +94,8 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 	protection, reportsGitProtection := backend.(interface{ GitWriteProtected() bool })
 	gitProtected := !reportsGitProtection || protection.GitWriteProtected()
 	gitAccess := false
-	required := false
 	unknown := false
+	gitOnly := true
 	for _, fields := range commands {
 		if fields[0] == "git" {
 			if gitInspection(fields) {
@@ -110,6 +111,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 			}
 			continue
 		}
+		gitOnly = false
 		segmentRequired, known := commandApproval(fields)
 		if segmentRequired || containsHighRiskBash(strings.Join(fields, " ")) {
 			required = true
@@ -129,6 +131,9 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		return agent.BashDecision{}
 	}
 	if gitAccess {
+		if !gitOnly {
+			return agent.BashDecision{Required: true, Decided: true, BlockReason: "Run Git metadata changes separately from other commands"}
+		}
 		return agent.BashDecision{Required: required, Decided: true, GitAccess: true}
 	}
 	if required {
@@ -142,6 +147,8 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 
 func commandApproval(fields []string) (required, known bool) {
 	switch fields[0] {
+	case "curl":
+		return !routineCurl(fields), true
 	case "ls", "pwd", "cat", "head", "tail", "wc", "grep", "whoami", "cd", "echo", "printf",
 		"which", "type", "uname", "stat", "du", "df", "tree", "dirname", "basename",
 		"realpath", "readlink", "nl", "cut", "uniq", "tr", "true", "false", "gofmt", "pytest":
@@ -186,6 +193,32 @@ func commandApproval(fields []string) (required, known bool) {
 		return !gitInspection(fields), true
 	}
 	return false, false
+}
+
+func routineCurl(fields []string) bool {
+	if len(fields) < 2 {
+		return false
+	}
+	for _, flag := range fields[1 : len(fields)-1] {
+		if len(flag) < 2 || flag[0] != '-' || strings.Trim(flag[1:], "fsSLI") != "" {
+			return false
+		}
+	}
+	raw := fields[len(fields)-1]
+	target, err := url.Parse(raw)
+	if err != nil || target.Scheme != "https" && target.Scheme != "http" || target.User != nil || target.RawQuery != "" || strings.ContainsAny(raw, "{}[]\\") {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(target.Hostname()), ".")
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.IsGlobalUnicast() && !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast()
+	}
+	_, suffix, ok := strings.Cut(host, ".")
+	if !ok || suffix == "" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return false
+	}
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	return len(last) >= 2 && last[0] >= 'a' && last[0] <= 'z'
 }
 
 var sedPrintRange = regexp.MustCompile(`^[0-9]+(,([0-9]+|\$))?p$`)

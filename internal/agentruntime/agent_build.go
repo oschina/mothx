@@ -248,8 +248,11 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	var backend sandbox.Sandbox
 	var sandboxErr error
-	if _, hasBash := registry.Get("bash"); hasBash {
-		backend, sandboxErr = resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
+	for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep"} {
+		if _, ok := registry.Get(name); ok {
+			backend, sandboxErr = resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
+			break
+		}
 	}
 	beforeToolCall := beforeToolCallForPolicy(policy, opts.BeforeToolCall)
 	beforeToolExecute := beforeToolExecuteForRuntime(r)

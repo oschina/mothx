@@ -353,9 +353,9 @@ func checkSandbox(cwd string, settings *config.Settings) []Check {
 	}
 	manager := sandbox.NewManagerWithOptions(cwd, options)
 	check := Check{ID: "sandbox", Status: StatusWarn, Title: "Sandbox", Detail: "No sandbox backend for this platform"}
-	if err := manager.SetLevel(sandbox.LevelStrict); err != nil {
+	if backend, err := manager.GetForLevel(sandbox.LevelStandard); err != nil {
 		check.Detail = err.Error()
-	} else if backend := manager.GetActive(); backend.Level() == sandbox.LevelStrict {
+	} else {
 		check.Status = StatusOK
 		check.Detail = "mothx-runner / " + backend.Name()
 	}

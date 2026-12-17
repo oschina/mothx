@@ -203,7 +203,7 @@ func TestHandleSettingsPUTIsSparseAndPreservesUnknownFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := &channelRuntime{}
-	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"tuilang":"en"}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"tuilang":"en","approval":{"confirmBeforeWrite":true}}`))
 	rec := httptest.NewRecorder()
 	rt.handleSettings(nil).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -225,5 +225,14 @@ func TestHandleSettingsPUTIsSparseAndPreservesUnknownFields(t *testing.T) {
 	}
 	if !strings.Contains(string(after["tuilang"]), "en") {
 		t.Fatalf("requested field was not updated: %s", afterData)
+	}
+	updated, err := config.LoadGlobalSettingsOrDefault()
+	if err != nil || !updated.Approval.AIAutoReview || !*updated.Approval.ConfirmBeforeWrite {
+		t.Fatalf("sparse approval update lost reviewer: %v", err)
+	}
+	rec = httptest.NewRecorder()
+	rt.handleSettings(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"sandbox":{"enabled":true,"level":"strict"}}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("legacy level accepted: %d", rec.Code)
 	}
 }

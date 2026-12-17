@@ -109,7 +109,7 @@
         tmpSize: ''
       },
       retry: { enabled: true, maxRetries: 5, baseDelayMs: 3000 },
-      approval: { bashWhitelist: [], bashBlacklist: [], confirmBeforeWrite: '', aiAutoReview: false },
+      approval: { bashWhitelist: [], bashBlacklist: [], confirmBeforeWrite: '', aiAutoReview: false, hasAIAutoReview: false },
       providers: []
     };
   }
@@ -133,6 +133,7 @@
 
   function formFromConfig(cfg = {}) {
     const base = defaultForm();
+    const hasAIAutoReview = typeof cfg.approval?.aiAutoReview === 'boolean';
     return {
       defaults: {
         defaultProvider: stringValue(cfg.defaultProvider, ''),
@@ -209,7 +210,8 @@
         bashWhitelist: arrayValue(cfg.approval?.bashWhitelist),
         bashBlacklist: arrayValue(cfg.approval?.bashBlacklist),
         confirmBeforeWrite: triBool(cfg.approval?.confirmBeforeWrite),
-        aiAutoReview: cfg.approval?.aiAutoReview === true
+        aiAutoReview: hasAIAutoReview ? cfg.approval.aiAutoReview : false,
+        hasAIAutoReview
       },
       providers: providersFromConfig(cfg.providers || {})
     };
@@ -352,7 +354,7 @@
       else delete cfg.approval[key];
     }
     writeTriBool(cfg.approval, 'confirmBeforeWrite', form.approval.confirmBeforeWrite);
-    cfg.approval.aiAutoReview = form.approval.aiAutoReview;
+    if (form.approval.hasAIAutoReview) cfg.approval.aiAutoReview = form.approval.aiAutoReview;
 
     return cfg;
   }
@@ -904,7 +906,18 @@
         />
       </SettingsField>
       {#if form.defaults.defaultMode === 'agent'}
-        <SettingsSwitch title={$t('settings.app.aiAutoReview')} bind:checked={form.approval.aiAutoReview} />
+        {#if form.approval.hasAIAutoReview}
+          <SettingsSwitch
+            title={$t('settings.app.aiAutoReview')}
+            description={$t('settings.app.aiAutoReviewHint')}
+            bind:checked={form.approval.aiAutoReview}
+          />
+        {:else}
+          <SettingsField
+            label={$t('settings.app.aiAutoReview')}
+            hint={$t('settings.app.aiAutoReviewUnavailable')}
+          />
+        {/if}
       {/if}
       <SettingsField label={$t('settings.app.enablePlanTool')}>
         <SettingsSelect

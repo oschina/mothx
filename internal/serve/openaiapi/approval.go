@@ -314,7 +314,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		risk = "high"
 		details["command"] = command
 		details["workDir"] = sess.WorkDir
-	case "write", "edit", "delete":
+	case "write", "edit", "insert", "delete":
 		path := approvalPath(args)
 		summary = approvalCapitalize(toolName) + " " + path
 		risk = "high"
@@ -322,6 +322,9 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		details["operation"] = toolName
 	case "git_access":
 		summary = "Allow Git metadata access once: " + approvalCommand(args)
+		if grant, ok := args["reason"].(string); ok && grant != "" {
+			reason = grant
+		}
 		details["command"] = approvalCommand(args)
 		details["workDir"] = sess.WorkDir
 	}
@@ -349,6 +352,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	if sess == nil || a == nil || ev.ApprovalID == "" {
 		return nil
 	}
+	respond := a.ApprovalResponder(sess.AgentMgr, ev)
 
 	// Approval registration and run cancellation share approvalMu. Once a run is
 	// cancelling, a late approval event is denied and recorded as cancelled rather
@@ -358,7 +362,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	runStatus := sess.activeRunStatus
 	if runID == "" || runStatus != "running" || (sess.activeRunAgent != nil && sess.activeRunAgent != a) {
 		sess.approvalMu.Unlock()
-		a.HandleApprovalResponse(ev.ApprovalID, false)
+		respond(false)
 		if runID != "" {
 			request := s.approvalRequestFromEvent(sess, runID, ev)
 			resolution := &SessionApprovalResolution{ApprovalID: ev.ApprovalID, SessionID: sess.ID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
@@ -382,7 +386,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	// the lock self-deadlocks the Agent exactly when it emits an approval request.
 	sess.approvalMu.Unlock()
 	if err := s.recordSessionApprovalRequest(sess, request); err != nil {
-		a.HandleApprovalResponse(request.ApprovalID, false)
+		respond(false)
 		return nil
 	}
 
@@ -393,7 +397,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	runStillActive := sess.activeRunID == runID && sess.activeRunStatus == "running" && (sess.activeRunAgent == nil || sess.activeRunAgent == a)
 	if !runStillActive {
 		sess.approvalMu.Unlock()
-		a.HandleApprovalResponse(request.ApprovalID, false)
+		respond(false)
 		resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
 		if err := s.recordSessionApprovalResolution(sess, request, resolution); err != nil {
 			provider.DebugLogf("record cancelled approval resolution %q for session %q: %v", request.ApprovalID, sess.ID, err)
@@ -419,18 +423,19 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		provider.DebugLogf("register approval decision %q: %v", request.ApprovalID, err)
 		delete(sess.pendingApprovals, request.ApprovalID)
 		sess.approvalMu.Unlock()
-		a.HandleApprovalResponse(request.ApprovalID, false)
+		respond(false)
 		return nil
 	}
 	_ = sess.Decisions.Bind(request.ApprovalID, func(action string) error {
-		if a != nil {
-			a.HandleApprovalResponse(request.ApprovalID, approvalGranted(action))
-		}
+		respond(approvalGranted(action))
 		return nil
 	})
 	sess.approvalMu.Unlock()
 
 	review := sess.Runtime.PrepareApprovalReview(a, request.ApprovalID, ev.ApprovalTool, ev.ApprovalArgs)
+	if review == nil && a.AIReviewEnabled() {
+		review = func() agentruntime.ApprovalReview { return agentruntime.ApprovalReview{} }
+	}
 	if review != nil {
 		sess.approvalMu.Lock()
 		if _, ok := sess.pendingApprovals[request.ApprovalID]; !ok {
@@ -467,10 +472,10 @@ func (s *Server) reviewSessionApproval(sess *APISession, request SessionApproval
 		sess.approvalMu.Unlock()
 		return
 	}
-	pending.Request.Reviewing = false
-	sess.pendingApprovals[request.ApprovalID] = pending
 	sess.approvalMu.Unlock()
-	s.publishSessionRuntime(sess)
+	if _, err := s.resolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "deny_once"}); err != nil {
+		provider.DebugLogf("unable to resolve automatic approval %q: %v", request.ApprovalID, err)
+	}
 }
 
 func (s *Server) resolveSessionApproval(id, approvalID string, response SessionApprovalResponse) (*SessionApprovalResolution, error) {

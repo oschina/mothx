@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -492,6 +493,7 @@ type Agent struct {
 	// a.mu because sendEvent is called while the loop already holds the message
 	// lock (steering injection), and a re-entrant RLock would deadlock.
 	runCtx             atomic.Pointer[context.Context]
+	reviewIntent       string
 	backgroundPlanning atomic.Pointer[bool]
 	// droppedEvents counts events skipped because the run context finished while
 	// the consumer was no longer reading. Reported once when the run ends.
@@ -520,7 +522,7 @@ type Agent struct {
 	toolAliases map[string]string
 
 	// Approval mechanism for agent mode
-	pendingApprovals map[string]chan bool // approvalID -> response channel
+	pendingApprovals map[string]pendingApproval
 	approvalMu       sync.Mutex
 	approvalCounter  int64
 
@@ -879,7 +881,7 @@ func New(cfg Config, registry *tools.Registry) *Agent {
 		config:           loopConfig,
 		registry:         registry,
 		abort:            make(chan struct{}),
-		pendingApprovals: make(map[string]chan bool),
+		pendingApprovals: make(map[string]pendingApproval),
 		pendingQuestions: make(map[string]chan string),
 		context: &AgentContext{
 			Messages: make([]provider.Message, 0),
@@ -933,7 +935,7 @@ func NewWithLoopConfig(cfg AgentLoopConfig, registry *tools.Registry) *Agent {
 		config:           cfg,
 		registry:         registry,
 		abort:            make(chan struct{}),
-		pendingApprovals: make(map[string]chan bool),
+		pendingApprovals: make(map[string]pendingApproval),
 		pendingQuestions: make(map[string]chan string),
 		context: &AgentContext{
 			Messages: make([]provider.Message, 0),
@@ -1476,6 +1478,11 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 		messages = append(messages, msg)
 	}
 	if newMessage != nil {
+		if a.AIReviewEnabled() {
+			a.mu.Lock()
+			a.reviewIntent = reviewUserIntent(messages[len(messages)-1:])
+			a.mu.Unlock()
+		}
 		plan := a.planning(messages, true)
 		a.backgroundPlanning.Store(&plan.ReadOnly)
 		systemPrompt += plan.Prompt
@@ -1651,6 +1658,11 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 		wallClock = policy.MaxWallClock
 	}
 	runStart := time.Now()
+	if a.AIReviewEnabled() {
+		a.mu.Lock()
+		a.reviewIntent = reviewUserIntent(a.messages)
+		a.mu.Unlock()
+	}
 	a.setRunContext(runCtx)
 	defer a.setRunContext(nil)
 	go func() {
@@ -1782,6 +1794,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			if len(steeringMessages) > 0 {
 				a.mu.Lock()
 				for _, msg := range steeringMessages {
+					a.appendReviewIntent(msg)
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 					a.messages = append(a.messages, msg)
@@ -2538,6 +2551,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 					a.mu.Lock()
+					a.appendReviewIntent(msg)
 					a.messages = append(a.messages, msg)
 					a.messageIDs = append(a.messageIDs, "")
 					a.context.Messages = append(a.context.Messages, msg)
@@ -2619,6 +2633,7 @@ func (a *Agent) injectFollowUpMessages(ctx context.Context, ch chan<- Event) boo
 		a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 		a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 		a.mu.Lock()
+		a.appendReviewIntent(msg)
 		a.messages = append(a.messages, msg)
 		a.messageIDs = append(a.messageIDs, "")
 		a.context.Messages = append(a.context.Messages, msg)
@@ -3044,15 +3059,39 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	// Check if tool needs user approval based on mode. Git metadata has an
 	// independent one-shot approval because it is protected by the sandbox.
 	gitAccessApproved := false
+	var gitScope string
 	if tc.Name == "bash" && a.config.SandboxError != nil {
 		reason := a.config.SandboxError.Error()
 		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: a.config.SandboxError})
 		return toolResult(reason, nil, true)
 	}
 	approval := a.bashDecision(tc.Name, params)
+	if approval.BlockReason != "" {
+		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: approval.BlockReason, ToolError: fmt.Errorf("%s", approval.BlockReason)})
+		return toolResult(approval.BlockReason, nil, true)
+	}
+	if tc.Name == "write" || tc.Name == "edit" || tc.Name == "insert" {
+		if path, ok := params["path"].(string); ok && path != "" && a.config.RunSandbox != nil && a.sandboxed() {
+			resolved, err := a.registry.ResolveToolPath(tools.ContextWithRunSandbox(ctx, a.config.RunSandbox), path, true)
+			if err != nil {
+				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
+				return toolResult(err.Error(), nil, true)
+			}
+			params = maps.Clone(params)
+			params["path"] = resolved
+		}
+	}
 	if approval.GitAccess {
 		if command, ok := bashCommandArg(params); ok {
-			request := map[string]any{"command": command, "reason": "This command needs Git metadata access for this run. Allow once?"}
+			if backend, ok := a.approvalSandbox().(interface{ GitWriteScope() (string, error) }); ok {
+				scope, err := backend.GitWriteScope()
+				if err != nil {
+					a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
+					return toolResult(err.Error(), nil, true)
+				}
+				gitScope = scope
+			}
+			request := map[string]any{"command": command, "reason": "Allow Git metadata writes for this command only: " + gitScope, "workDir": a.registry.GetWorkDir()}
 			request["agentId"] = string(a.ID())
 			if async, _ := params["async"].(bool); async {
 				request["async"] = true
@@ -3068,7 +3107,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	if !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, params)
 		if !approved {
-			reason := "Tool execution denied by user"
+			reason := "Tool execution denied by reviewer"
 			a.sendEvent(ch, Event{
 				Type:       EventToolExecutionEnd,
 				ToolCallID: tc.ID,
@@ -3092,8 +3131,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	toolCtx = ContextWithParentMode(toolCtx, a.config.Mode)
 	toolCtx = ContextWithWorkDir(toolCtx, a.registry.GetWorkDir())
 	toolCtx = tools.ContextWithQuestionAsker(toolCtx, a)
-	toolCtx = sandbox.ContextWithGitAccess(toolCtx, gitAccessApproved)
-	if tc.Name == "bash" && a.config.RunSandbox != nil {
+	if gitAccessApproved {
+		toolCtx = sandbox.ContextWithGitScope(toolCtx, gitScope)
+	}
+	if a.config.RunSandbox != nil {
 		toolCtx = tools.ContextWithRunSandbox(toolCtx, a.config.RunSandbox)
 	}
 
