@@ -35,6 +35,7 @@ fi
 
 # Copy binary
 cp "${BINARY_FILE}" "${BUILD_DIR}/${ZIP_NAME}/${BINARY_NAME}.exe"
+cp "bin/mothx-runner-windows-${ARCH}.exe" "${BUILD_DIR}/${ZIP_NAME}/mothx-runner.exe"
 
 # Copy documentation
 echo "Copying documentation..."
@@ -69,6 +70,7 @@ echo Installing %BINARY_NAME% to %INSTALL_DIR%...
 
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
 copy /Y "%BINARY_NAME%" "%INSTALL_DIR%\"
+copy /Y "mothx-runner.exe" "%INSTALL_DIR%\" || exit /b 1
 
 :: Add to PATH if not already present
 echo %PATH% | find /I "%INSTALL_DIR%" > nul
@@ -99,6 +101,7 @@ set INSTALL_DIR=%LOCALAPPDATA%\mothx
 if exist "%INSTALL_DIR%\%BINARY_NAME%" (
     echo Removing %INSTALL_DIR%\%BINARY_NAME%...
     del /F "%INSTALL_DIR%\%BINARY_NAME%"
+    del /F "%INSTALL_DIR%\mothx-runner.exe"
     rmdir /Q "%INSTALL_DIR%" 2>nul
     echo Done.
 ) else (

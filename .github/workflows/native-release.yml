@@ -149,6 +149,9 @@ jobs:
             mkdir -p "$(dirname "$output")"
             GOOS="$goos" GOARCH="$goarch" go build -trimpath \
               -ldflags "$ldflags" -o "$output" ./cmd/mothx
+            if [[ "$goos" == windows ]]; then
+              GOOS=windows GOARCH="$goarch" go build -trimpath -o "$(dirname "$output")/mothx-runner.exe" github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+            fi
           }
           case "${{ matrix.target }}" in
             darwin/universal)

@@ -914,26 +914,29 @@ Before each request, MothX counts the frozen system prompt, tool definitions, se
 
 ### sandbox
 
-Sandbox configuration for secure command execution. Uses [bubblewrap (bwrap)](https://github.com/containers/bubblewrap) on Linux.
+Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux, macOS and Windows. Run `mothx doctor` to probe the backend.
+
+- Linux requires working `bwrap` on `PATH`. Landlock alone cannot enforce path masks.
+- macOS uses Seatbelt through `sandbox-exec`.
+- Windows uses `windows-token` with a restricted token and Job Object. Keep the matching `mothx-runner.exe` beside `mothx.exe` or on `PATH`. The backend limits writes and applies ACLs to specific paths. It does not restrict general reads.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable sandboxed execution |
 | `level` | string | `"none"` | Sandbox level: `"none"`, `"standard"`, `"strict"` |
-| `bwrapPath` | string | `""` (auto) | Custom path to the `bwrap` binary |
-| `allowNetwork` | bool | `false` | Allow network access inside sandbox |
+| `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
+| `allowNetwork` | bool | `false` | Deprecated. The sandbox preserves host network access. |
 | `allowedRead` | []string | *(platform-specific)* | Paths readable inside the sandbox |
 | `allowedWrite` | []string | `[]` | Additional paths writable inside the sandbox |
 | `deniedPaths` | []string | *(platform-specific)* | Paths explicitly denied inside the sandbox |
-| `passEnv` | []string | *(platform-specific)* | Environment variables passed into the sandbox |
-| `tmpSize` | string | `"100m"` | Size limit for the sandbox's `/tmp` tmpfs mount |
+| `passEnv` | []string | *(platform-specific)* | Additional environment variables on Linux. Windows and macOS inherit the environment. |
+| `tmpSize` | string | `"100m"` | Legacy field. Validated but no size limit is enforced by runner. |
 
 ```json
 {
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "bwrapPath": "/usr/bin/bwrap",
     "allowNetwork": false,
     "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
@@ -949,8 +952,10 @@ Sandbox configuration for secure command execution. Uses [bubblewrap (bwrap)](ht
 | Level | File System | Network | Use Case |
 |-------|------------|---------|----------|
 | `none` | Full access | ✓ | No sandboxing (YOLO mode default) |
-| `standard` | Project read-write | ✗ | Everyday development (Agent mode) |
-| `strict` | Project read-only | ✗ | Code review / analysis (Plan mode) |
+| `standard` | Project read-write | ✓ | Everyday development (Agent mode) |
+| `strict` | Project read-only | ✓ | Code review / analysis (Plan mode) |
+
+If the backend is unavailable, `standard` falls back to direct execution with a diagnostic and `strict` refuses to run. Each command gets temporary storage. `allowedWrite` grants additional write access in both modes. Reads are allowed by default, including the home directory. `allowedRead` does not limit reads to the listed paths. The runner masks existing `deniedPaths` and MothX configuration data while keeping the active managed worktree and Windows BusyBox accessible. The sandbox does not isolate the network.
 
 #### Platform Defaults for allowedRead
 

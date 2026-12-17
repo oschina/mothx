@@ -59,10 +59,6 @@ func NormalizeOptions(projectDir string, opts Options) (Options, error) {
 			if IsGitDeniedPath(deny) {
 				continue
 			}
-			// Bubblewrap already replaces the real user home with an isolated
-			// tmpfs before mounting the project. The historical default /home
-			// deny therefore conflicts with the normal Linux layout where all
-			// development projects live below /home; treat it as redundant.
 			if deny == "/home" && pathContains(deny, base) {
 				continue
 			}
@@ -154,6 +150,11 @@ func canonicalSandboxPath(path string) (string, error) {
 	}
 }
 
+func pathContains(parent, path string) bool {
+	rel, err := filepath.Rel(parent, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
 func pathsOverlap(a, b string) bool {
-	return a == b || strings.HasPrefix(a, b+string(os.PathSeparator)) || strings.HasPrefix(b, a+string(os.PathSeparator))
+	return pathContains(a, b) || pathContains(b, a)
 }

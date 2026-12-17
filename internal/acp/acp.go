@@ -1320,7 +1320,7 @@ func Run(opts RunOptions) (runErr error) {
 			level = sandbox.LevelStrict
 		}
 		if err := sbMgr.SetLevel(level); err != nil {
-			return &startupError{Code: "config_invalid", Message: "sandbox is unavailable", Fix: "Disable strict sandbox or install bwrap", Cause: err}
+			return &startupError{Code: "config_invalid", Message: "sandbox is unavailable", Fix: "Run mothx doctor to check the platform sandbox backend", Cause: err}
 		}
 		worktreeSandboxLevel = level
 		if err := sbMgr.FallbackError(); err != nil {

@@ -257,16 +257,33 @@ func (m *WorktreeManager) runStartCommand(ctx context.Context, directory, comman
 	if sb == nil {
 		return fmt.Errorf("sandbox is unavailable for the worktree start command")
 	}
-	cmd := sb.WrapCommand(ctx, platform.DefaultShell(), command, sandbox.ExecOpts{WorkDir: directory})
-	if cmd == nil {
-		return fmt.Errorf("sandbox produced no command for the worktree start command")
-	}
 	var stderr bytes.Buffer
-	cmd.Stdout = io.Discard
-	cmd.Stderr = &stderr
-	runErr := cmd.Run()
-	if cleanup, ok := sb.(sandbox.CommandCleanupProvider); ok {
-		cleanup.CleanupCommand(cmd)
+	var runErr error
+	opts := sandbox.ExecOpts{WorkDir: directory}
+	switch backend := sb.(type) {
+	case sandbox.CommandStarter:
+		process, err := backend.StartCommand(ctx, platform.DefaultShell(), command, opts, io.Discard, &stderr)
+		runErr = err
+		if err == nil {
+			code, err := process.Wait()
+			runErr = err
+			if err == nil && code != 0 {
+				runErr = fmt.Errorf("exit status %d", code)
+			}
+		}
+	case sandbox.CommandWrapper:
+		cmd := backend.WrapCommand(ctx, platform.DefaultShell(), command, opts)
+		if cmd == nil {
+			return fmt.Errorf("sandbox produced no command for the worktree start command")
+		}
+		cmd.Stdout = io.Discard
+		cmd.Stderr = &stderr
+		runErr = cmd.Run()
+		if cleanup, ok := sb.(sandbox.CommandCleanupProvider); ok {
+			cleanup.CleanupCommand(cmd)
+		}
+	default:
+		return fmt.Errorf("unsupported sandbox backend %s", sb.Name())
 	}
 	if runErr != nil {
 		if ctx.Err() == context.DeadlineExceeded {

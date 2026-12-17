@@ -1,0 +1,113 @@
+//go:build linux || darwin || windows
+
+package sandbox
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oschina/mothx/internal/platform"
+)
+
+func TestRunnerPolicy(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	project := t.TempDir()
+	secret := filepath.Join(project, "secret")
+	extra := t.TempDir()
+	manager := NewManagerWithOptions(project, Options{ProtectGit: true, DeniedPaths: []string{secret}, PassEnv: []string{"EXAMPLE"}})
+	for _, level := range []Level{LevelStandard, LevelStrict} {
+		backend := manager.sandboxes[level].(*runnerSandbox)
+		for _, grant := range []bool{false, true, false} {
+			policy, err := backend.policy(ContextWithGitAccess(t.Context(), grant), ExecOpts{WritablePaths: []string{extra}})
+			if err != nil || policy.ProtectGit == grant || string(policy.Mode) != level.String() || policy.FailMode != "require" {
+				t.Fatalf("policy: %+v %v", policy, err)
+			}
+			if !slices.Contains(policy.CredentialMask, filepath.Join(backend.projectDir, "secret")) || !slices.Contains(policy.ExtraWritable, extra) {
+				t.Fatal("missing deny or write rule")
+			}
+			if runtime.GOOS == "linux" && (policy.EnvMode != "allowlist" || !slices.Contains(policy.EnvAllow, "EXAMPLE")) {
+				t.Fatal("missing environment allowlist")
+			}
+		}
+	}
+}
+
+func TestRunnerCommands(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	project := t.TempDir()
+	secret := filepath.Join(project, "secret")
+	if err := os.WriteFile(secret, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(project, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOTHX_RUNNER_TEST_PRIVATE", "private")
+	manager := NewManagerWithOptions(project, Options{
+		AllowedRead: platform.SandboxPaths(), DeniedPaths: append(platform.DeniedPaths(), secret), ProtectGit: true,
+	})
+	for _, level := range []Level{LevelStandard, LevelStrict} {
+		t.Run(level.String(), func(t *testing.T) {
+			backend := manager.sandboxes[level].(*runnerSandbox)
+			if err := backend.AvailabilityError(); err != nil {
+				t.Skip(err)
+			}
+			shell := "/bin/sh"
+			if runtime.GOOS == "windows" {
+				var ok bool
+				if shell, ok = platform.WindowsBusyboxPath(); !ok {
+					t.Skip("no BusyBox")
+				}
+			}
+			run := func(command string) (int, string) {
+				t.Helper()
+				var stdout, stderr bytes.Buffer
+				opts := ExecOpts{WorkDir: project, EnvVars: map[string]string{"CHECK": "hello"}, Timeout: 10 * time.Second}
+				process, err := backend.StartCommand(t.Context(), shell, command, opts, &stdout, &stderr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, err := process.Wait()
+				if err != nil {
+					t.Fatalf("%s: %v %s", command, err, stderr.String())
+				}
+				return code, stdout.String()
+			}
+			if runtime.GOOS == "windows" {
+				if code, output := run(`echo "$CHECK"`); code != 0 || strings.TrimSpace(output) != "hello" {
+					t.Fatalf("environment: %d %q", code, output)
+				}
+			} else if code, output := run(`echo "$CHECK" | /usr/bin/wc -c && /usr/bin/git --version`); code != 0 || !strings.HasPrefix(strings.TrimSpace(output), "6\ngit version") {
+				t.Fatalf("pipeline and git: %d %q", code, output)
+			}
+			if runtime.GOOS == "linux" {
+				if code, _ := run(`test -r /proc/self/status && test -z "$MOTHX_RUNNER_TEST_PRIVATE" && test -d .git`); code != 0 {
+					t.Fatal("proc, environment filtering or Git visibility failed")
+				}
+				if code, _ := run(`echo change > .git/index`); code == 0 {
+					t.Fatal("protected Git metadata writable")
+				}
+			}
+			if _, output := run("cat secret"); output != "" {
+				t.Fatal("denied file readable")
+			}
+			run("echo changed > secret")
+			if content, err := os.ReadFile(secret); err != nil || string(content) != "private" {
+				t.Fatal("denied file modified")
+			}
+			if code, _ := run(`echo ok > "${TMPDIR:-$TEMP}/check"`); code != 0 {
+				t.Fatalf("task temp write status %d", code)
+			}
+			if code, _ := run("echo ok > " + level.String()); (code == 0) != (level == LevelStandard) {
+				t.Fatalf("write status %d", code)
+			}
+		})
+	}
+}

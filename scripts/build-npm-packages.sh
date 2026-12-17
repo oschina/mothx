@@ -125,6 +125,7 @@ for PLATFORM_KEY in "${!PLATFORMS[@]}"; do
   # Determine binary name inside package
   if [ "$OS" = "win32" ]; then
     INNER_BINARY="mothx.exe"
+    cp "$BUILD_DIR/${BINARY_NAME/mothx-windows/mothx-runner-windows}" "$PKG_DIR/bin/mothx-runner.exe"
   else
     INNER_BINARY="mothx"
   fi

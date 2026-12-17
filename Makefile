@@ -30,6 +30,7 @@ PLATFORM_BINARIES = \
 	bin/mothx-linux-musl-amd64 bin/mothx-linux-musl-arm64 \
 	bin/mothx-darwin-amd64 bin/mothx-darwin-arm64 \
 	bin/mothx-windows-amd64.exe bin/mothx-windows-arm64.exe \
+	bin/mothx-runner-windows-amd64.exe bin/mothx-runner-windows-arm64.exe \
 	bin/mothx-freebsd-amd64 bin/mothx-freebsd-arm64 \
 	bin/mothx-openbsd-amd64 bin/mothx-openbsd-arm64 \
 	bin/mothx-netbsd-amd64
@@ -165,6 +166,9 @@ docs-models:
 # Build for current platform
 build:
 	go build $(GOBUILD_FLAGS) $(LDFLAGS) -o bin/$(BINARY_NAME) ./cmd/mothx
+ifeq ($(shell go env GOOS),windows)
+	go build $(GOBUILD_FLAGS) -o bin/mothx-runner.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+endif
 
 # Platform builds
 build-linux:
@@ -204,6 +208,8 @@ build-windows:
 	@mkdir -p bin
 	GOOS=windows GOARCH=amd64 go build $(GOBUILD_FLAGS) $(LDFLAGS) -o bin/$(BINARY_NAME)-windows-amd64.exe ./cmd/mothx
 	GOOS=windows GOARCH=arm64 go build $(GOBUILD_FLAGS) $(LDFLAGS) -o bin/$(BINARY_NAME)-windows-arm64.exe ./cmd/mothx
+	GOOS=windows GOARCH=amd64 go build $(GOBUILD_FLAGS) -o bin/mothx-runner-windows-amd64.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+	GOOS=windows GOARCH=arm64 go build $(GOBUILD_FLAGS) -o bin/mothx-runner-windows-arm64.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
 
 build-freebsd:
 	@echo "Building for FreeBSD..."
@@ -232,6 +238,9 @@ build-all: build-linux build-linux-musl build-darwin build-windows build-freebsd
 # Install
 install:
 	go install $(GOBUILD_FLAGS) $(LDFLAGS) ./cmd/mothx
+ifeq ($(shell go env GOOS),windows)
+	go install $(GOBUILD_FLAGS) github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+endif
 
 # Go tests (the historical default, including race detection)
 test:

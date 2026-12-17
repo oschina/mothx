@@ -18,6 +18,10 @@ func TestProtectedGitPathsResolvesWorktreeGitFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths := protectedGitPaths(project)
+	realGit, err := filepath.EvalSymlinks(realGit)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(paths) != 2 || paths[0] != gitFile || paths[1] != realGit {
 		t.Fatalf("protected paths = %#v", paths)
 	}
@@ -50,32 +54,5 @@ func TestGitAccessContext(t *testing.T) {
 	}
 	if GitAccessFromContext(context.Background()) {
 		t.Fatal("unexpected Git access on empty context")
-	}
-}
-
-func TestGitAccessCommandRemovesOnlyGitDeny(t *testing.T) {
-	project := t.TempDir()
-	gitDir := filepath.Join(project, ".git")
-	other := filepath.Join(project, "secret")
-	if err := os.Mkdir(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(other, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	s := NewBwrapSandboxWithOptions(project, LevelStandard, Options{
-		DeniedPaths: []string{other},
-		ProtectGit:  true,
-	})
-	cmd := s.WrapCommandWithGitAccess(context.Background(), "/bin/sh", "true", ExecOpts{WorkDir: project})
-	if cmd == nil {
-		t.Fatal("expected command")
-	}
-	args := cmd.Args
-	if indexArgs(args, "--tmpfs", gitDir) >= 0 {
-		t.Fatalf("git deny should be removed: %#v", args)
-	}
-	if indexArgs(args, "--tmpfs", other) < 0 {
-		t.Fatalf("non-Git deny should remain: %#v", args)
 	}
 }

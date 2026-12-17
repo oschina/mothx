@@ -41,6 +41,10 @@ func NewJobManager() *JobManager {
 
 // AddJob adds a new background job.
 func (jm *JobManager) AddJob(cmd *exec.Cmd, command string, cancel context.CancelFunc) *BackgroundJob {
+	return jm.addJob(cmd, cmd.Process.Pid, command, cancel)
+}
+
+func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel context.CancelFunc) *BackgroundJob {
 	jm.mu.Lock()
 	defer jm.mu.Unlock()
 
@@ -50,7 +54,7 @@ func (jm *JobManager) AddJob(cmd *exec.Cmd, command string, cancel context.Cance
 	job := &BackgroundJob{
 		ID:        jm.nextID,
 		Command:   command,
-		PID:       cmd.Process.Pid,
+		PID:       pid,
 		StartTime: time.Now(),
 		cmd:       cmd,
 		cancel:    cancel,
@@ -98,7 +102,7 @@ func (jm *JobManager) KillJob(id int) error {
 		job.cancel()
 	}
 
-	if job.cmd.Process != nil {
+	if job.cmd != nil && job.cmd.Process != nil {
 		return killCommandProcess(job.cmd)
 	}
 	return nil
@@ -113,15 +117,21 @@ func (jm *JobManager) RemoveJob(id int) {
 
 // MarkDone marks a job as finished and stores output.
 func (job *BackgroundJob) MarkDone(stdout, stderr []byte, err error) {
+	code := 0
+	if job.cmd != nil && job.cmd.ProcessState != nil {
+		code = job.cmd.ProcessState.ExitCode()
+	}
+	job.markDone(stdout, stderr, code, err)
+}
+
+func (job *BackgroundJob) markDone(stdout, stderr []byte, code int, err error) {
 	job.mu.Lock()
 	defer job.mu.Unlock()
 	job.done = true
 	job.stdout = stdout
 	job.stderr = stderr
 	job.err = err
-	if job.cmd.ProcessState != nil {
-		job.exitCode = job.cmd.ProcessState.ExitCode()
-	}
+	job.exitCode = code
 }
 
 // IsDone returns whether the job is finished.

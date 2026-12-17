@@ -88,6 +88,7 @@ for row in "${PLATFORMS[@]}"; do
 
   if [[ "$PLATFORM_KEY" == win32-* ]]; then
     INNER_BINARY="mothx.exe"
+    cp "${BINARY_PATH/mothx-windows/mothx-runner-windows}" "$WORK_DIR/src/mothx_installer/bin/mothx-runner.exe"
   else
     INNER_BINARY="mothx"
   fi

@@ -83,6 +83,7 @@ build_windows_installer() {
     mkdir -p "$payload_dir" "$roundtrip_dir"
 
     cp "$binary" "${payload_dir}/${BINARY_NAME}.exe"
+    cp "${ROOT_DIR}/bin/mothx-runner-windows-${arch}.exe" "${payload_dir}/mothx-runner.exe"
     cp "$WIN_README" "${payload_dir}/README.txt"
     sed -e "s|{{VERSION}}|${VERSION}|g" "$WIN_UNINSTALL_TEMPLATE" > "${payload_dir}/uninstall.bat"
 

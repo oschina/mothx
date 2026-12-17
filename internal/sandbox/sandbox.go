@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"time"
 )
@@ -67,11 +68,21 @@ type Options struct {
 	ProtectGit   bool
 }
 
+type CommandWrapper interface {
+	WrapCommand(ctx context.Context, shell, cmd string, opts ExecOpts) *exec.Cmd
+}
+
+type Process interface {
+	PID() int
+	Wait() (int, error)
+}
+
+type CommandStarter interface {
+	StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error)
+}
+
 // Sandbox is the interface for sandbox implementations.
 type Sandbox interface {
-	// WrapCommand wraps a command for execution inside the sandbox.
-	WrapCommand(ctx context.Context, shell, cmd string, opts ExecOpts) *exec.Cmd
-
 	// IsAvailable checks if the sandbox can be used on this system.
 	IsAvailable() bool
 
@@ -187,4 +198,26 @@ func (m *Manager) GetForLevel(level Level) (Sandbox, error) {
 		return nil, fmt.Errorf("sandbox %s not available", level)
 	}
 	return sb, nil
+}
+
+// FormatSandboxInfo returns a human-readable description of the sandbox state.
+func FormatSandboxInfo(s Sandbox) string {
+	if s == nil || s.Level() == LevelNone {
+		return "🔓 No sandbox"
+	}
+
+	available := "✓"
+	if !s.IsAvailable() {
+		available = "✗"
+	}
+
+	name := s.Name()
+	switch s.Level() {
+	case LevelStrict:
+		return fmt.Sprintf("🔒 Strict sandbox [%s: %s] - read-only project, host network", name, available)
+	case LevelStandard:
+		return fmt.Sprintf("🔒 Standard sandbox [%s: %s] - read-write project, host network", name, available)
+	default:
+		return "🔓 No sandbox"
+	}
 }

@@ -88,6 +88,9 @@ dist-windows-arm64: runtime-helper-windows-arm64
 	GOFLAGS="-tags=mygo_nowebview" MYGO_LDFLAGS="-X main.NativeBuildVersion=$(VERSION)" $(MYGO) build -version "$(VERSION)" -platform windows/arm64
 
 runtime-helper-host:
+ifeq ($(HOST_OS),windows)
+	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=$(HOST_ARCH) $(GO) build -trimpath -o native/resources/windows-$(HOST_ARCH)/bin/mothx-runner.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+endif
 	cd .. && CGO_ENABLED=0 GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/$(HOST_OS)-$(HOST_ARCH)/bin/mothx$(RUNTIME_EXE) ./cmd/mothx
 
 runtime-helper-linux-amd64:
@@ -101,10 +104,10 @@ runtime-helper-darwin-universal:
 	cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/darwin-amd64/bin/mothx ./cmd/mothx
 
 runtime-helper-windows-amd64:
-	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/windows-amd64/bin/mothx.exe ./cmd/mothx
+	$(MAKE) runtime-helper-host HOST_OS=windows HOST_ARCH=amd64
 
 runtime-helper-windows-arm64:
-	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/windows-arm64/bin/mothx.exe ./cmd/mothx
+	$(MAKE) runtime-helper-host HOST_OS=windows HOST_ARCH=arm64
 
 clean:
 	@rm -rf $(OUT)

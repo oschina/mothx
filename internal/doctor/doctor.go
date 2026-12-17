@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -20,6 +19,7 @@ import (
 	"github.com/oschina/mothx/internal/mcp"
 	"github.com/oschina/mothx/internal/platform"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/serve"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/skills"
@@ -101,7 +101,7 @@ func RunWithOptions(opts Options) Response {
 			repairs = RepairSessionContent(context.Background(), settings, opts.RepairSessionContent)
 		}
 	}
-	checks = append(checks, checkSandbox(settings)...)
+	checks = append(checks, checkSandbox(cwd, settings)...)
 	checks = append(checks, checkMCP(cwd)...)
 	checks = append(checks, checkSessions(settings))
 	checks = append(checks, checkSessionIntegrity(settings))
@@ -346,12 +346,20 @@ func checkEnvironmentOverrides() []Check {
 	return checks
 }
 
-func checkSandbox(settings *config.Settings) []Check {
-	if p, err := exec.LookPath("bwrap"); err == nil {
-		checks := []Check{{ID: "sandbox", Status: StatusOK, Title: "Sandbox", Detail: p}}
-		return appendSandboxConfig(checks, settings)
+func checkSandbox(cwd string, settings *config.Settings) []Check {
+	var options sandbox.Options
+	if settings != nil {
+		options = settings.Sandbox.Options()
 	}
-	return appendSandboxConfig([]Check{{ID: "sandbox", Status: StatusWarn, Title: "Sandbox", Detail: "bwrap not found"}}, settings)
+	manager := sandbox.NewManagerWithOptions(cwd, options)
+	check := Check{ID: "sandbox", Status: StatusWarn, Title: "Sandbox", Detail: "No sandbox backend for this platform"}
+	if err := manager.SetLevel(sandbox.LevelStrict); err != nil {
+		check.Detail = err.Error()
+	} else if backend := manager.GetActive(); backend.Level() == sandbox.LevelStrict {
+		check.Status = StatusOK
+		check.Detail = "mothx-runner / " + backend.Name()
+	}
+	return appendSandboxConfig([]Check{check}, settings)
 }
 
 func appendSandboxConfig(checks []Check, settings *config.Settings) []Check {

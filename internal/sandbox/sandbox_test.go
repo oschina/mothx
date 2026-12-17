@@ -6,24 +6,6 @@ import (
 	"testing"
 )
 
-func TestProbeBwrapCapabilities(t *testing.T) {
-	path, err := exec.LookPath("bwrap")
-	if err != nil {
-		t.Skip("bwrap unavailable")
-	}
-	caps, ok := probeBwrapCapabilities(path)
-	if !ok || !caps.complete() {
-		t.Fatalf("bwrap capabilities = %#v, ok=%v", caps, ok)
-	}
-}
-
-func TestProbeBwrapCapabilitiesMissing(t *testing.T) {
-	caps, ok := probeBwrapCapabilities("/definitely/missing/bwrap")
-	if ok || caps.complete() {
-		t.Fatalf("missing bwrap probe = %#v, ok=%v", caps, ok)
-	}
-}
-
 func TestLevelString(t *testing.T) {
 	tests := []struct {
 		level    Level
@@ -125,43 +107,6 @@ func TestNoneSandboxWrapCommandUsesPlatformShellArgs(t *testing.T) {
 		cmd.Args[3] != "-Command" ||
 		cmd.Args[4] != "echo hello" {
 		t.Fatalf("expected PowerShell arguments, got %#v", cmd.Args)
-	}
-}
-
-func TestNewBwrapSandbox(t *testing.T) {
-	sb := NewBwrapSandbox("/tmp", LevelStandard)
-
-	if sb == nil {
-		t.Fatal("expected non-nil sandbox")
-	}
-
-	if sb.Name() != "bwrap" {
-		t.Errorf("expected name 'bwrap', got '%s'", sb.Name())
-	}
-
-	if sb.Level() != LevelStandard {
-		t.Errorf("expected level %d, got %d", LevelStandard, sb.Level())
-	}
-}
-
-func TestBwrapSandboxName(t *testing.T) {
-	sb := NewBwrapSandbox("/tmp", LevelStrict)
-
-	if sb.Name() != "bwrap" {
-		t.Errorf("expected name 'bwrap', got '%s'", sb.Name())
-	}
-}
-
-func TestBwrapSandboxLevel(t *testing.T) {
-	sb := NewBwrapSandbox("/tmp", LevelStrict)
-
-	if sb.Level() != LevelStrict {
-		t.Errorf("expected level %d, got %d", LevelStrict, sb.Level())
-	}
-
-	sb = NewBwrapSandbox("/tmp", LevelStandard)
-	if sb.Level() != LevelStandard {
-		t.Errorf("expected level %d, got %d", LevelStandard, sb.Level())
 	}
 }
 
@@ -302,118 +247,6 @@ func TestManagerStrictDoesNotFallBack(t *testing.T) {
 	m.sandboxes[LevelStrict] = unavailableSandbox{level: LevelStrict}
 	if err := m.SetLevel(LevelStrict); err == nil {
 		t.Fatal("strict sandbox unexpectedly fell back")
-	}
-}
-
-func TestBwrapWrapCommand(t *testing.T) {
-	sb := NewBwrapSandbox("/tmp", LevelStandard)
-
-	cmd := sb.WrapCommand(context.Background(), "/bin/bash", "echo hello", ExecOpts{
-		WorkDir:       "/tmp",
-		WritablePaths: []string{"/tmp/extra"},
-		ReadOnlyPaths: []string{"/opt/readonly"},
-		NetworkAccess: true,
-		EnvVars:       map[string]string{"FOO": "bar"},
-	})
-
-	if cmd == nil {
-		t.Fatal("expected non-nil command")
-	}
-	// cmd.Args should contain bwrap or fallback to raw command
-	if len(cmd.Args) == 0 {
-		t.Error("expected non-empty args")
-	}
-}
-
-func TestBwrapStrictLevel(t *testing.T) {
-	sb := NewBwrapSandbox("/tmp", LevelStrict)
-
-	cmd := sb.WrapCommand(context.Background(), "/bin/bash", "ls", ExecOpts{
-		WorkDir: "/tmp",
-	})
-
-	if cmd == nil {
-		t.Fatal("expected non-nil command")
-	}
-}
-
-func TestBwrapCapabilitiesRequireEveryRuntimeFlag(t *testing.T) {
-	complete := BwrapCapabilities{
-		UnshareUser: true, UnsharePID: true, UnshareIPC: true, UnshareUTS: true,
-		NewSession: true, DieWithParent: true, MountProc: true, MountDev: true,
-		MountTmpfs: true, TmpfsSize: true, MountBind: true, ChangeDir: true,
-		Hostname: true,
-	}
-	if !complete.complete() {
-		t.Fatal("complete capability set was rejected")
-	}
-
-	complete.Hostname = false
-	if complete.complete() {
-		t.Fatal("capability set without --hostname was accepted")
-	}
-}
-
-func TestBwrapArgsUseCompleteIsolationProfile(t *testing.T) {
-	project := t.TempDir()
-	sb := NewBwrapSandboxWithOptions(project, LevelStandard, Options{TmpSize: "4096"})
-	args := sb.buildBwrapArgs(ExecOpts{WorkDir: project}, "/bin/sh", "hostname && ps")
-
-	for _, flag := range []string{
-		"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-		"--new-session", "--die-with-parent", "--proc", "--dev",
-		"--size", "--tmpfs", "--hostname", "--chdir",
-	} {
-		if indexArgs(args, flag) < 0 {
-			t.Fatalf("missing %s in bwrap profile: %#v", flag, args)
-		}
-	}
-	if indexArgs(args, "--size", "4096", "--tmpfs", "/tmp") < 0 {
-		t.Fatalf("tmpfs size must immediately precede /tmp mount: %#v", args)
-	}
-	if indexArgs(args, "--hostname", "sandbox") < 0 {
-		t.Fatalf("sandbox hostname missing: %#v", args)
-	}
-	if indexArgs(args, "--chdir", project) < 0 {
-		t.Fatalf("work directory missing: %#v", args)
-	}
-}
-
-func TestBwrapArgsDoNotRebindDevDevices(t *testing.T) {
-	project := t.TempDir()
-	s := NewBwrapSandboxWithOptions(project, LevelStandard, Options{
-		AllowedRead: []string{"/dev/null", "/dev/urandom", "/etc/ssl"},
-	})
-	args := s.buildBwrapArgs(ExecOpts{WorkDir: project}, "/bin/sh", "git status")
-	if indexArgs(args, "--ro-bind", "/dev/null", "/dev/null") >= 0 {
-		t.Fatalf("/dev/null must be provided by --dev, not rebound: %#v", args)
-	}
-	if indexArgs(args, "--ro-bind", "/dev/urandom", "/dev/urandom") >= 0 {
-		t.Fatalf("/dev/urandom must be provided by --dev, not rebound: %#v", args)
-	}
-	if indexArgs(args, "--ro-bind", "/etc/ssl", "/etc/ssl") < 0 {
-		t.Fatalf("non-device allowed read path was skipped: %#v", args)
-	}
-}
-func TestBwrapNormalizesHumanReadableTmpSize(t *testing.T) {
-	project := t.TempDir()
-	s := NewBwrapSandboxWithOptions(project, LevelStandard, Options{TmpSize: "100m"})
-	args := s.buildBwrapArgs(ExecOpts{WorkDir: project}, "/bin/sh", "true")
-	if indexArgs(args, "--size", "104857600", "--tmpfs", "/tmp") < 0 {
-		t.Fatalf("human-readable tmpSize was not converted to bytes: %#v", args)
-	}
-	if indexArgs(args, "--size", "100m") >= 0 {
-		t.Fatalf("bwrap received human-readable tmpSize: %#v", args)
-	}
-}
-
-func TestBwrapArgsPreserveHostNetwork(t *testing.T) {
-	project := t.TempDir()
-	for _, opts := range []ExecOpts{{WorkDir: project}, {WorkDir: project, NetworkAccess: true}} {
-		args := NewBwrapSandbox(project, LevelStandard).buildBwrapArgs(opts, "/bin/sh", "true")
-		if indexArgs(args, "--unshare-net") >= 0 {
-			t.Fatalf("sandbox must preserve host network access: %#v", args)
-		}
 	}
 }
 

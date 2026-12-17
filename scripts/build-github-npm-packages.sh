@@ -87,6 +87,7 @@ for platform in "${!PLATFORMS[@]}"; do
   binary_name="mothx"
   if [[ "${OS_MAP[$platform]}" == "win32" ]]; then
     binary_name="mothx.exe"
+    cp "${binary/mothx-windows/mothx-runner-windows}" "$package_dir/bin/mothx-runner.exe"
   fi
   cp "$binary" "$package_dir/bin/$binary_name"
   chmod +x "$package_dir/bin/$binary_name" 2>/dev/null || true

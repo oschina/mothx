@@ -13,6 +13,15 @@ import (
 	"github.com/oschina/mothx/internal/session"
 )
 
+func TestSandboxCheckReportsInvalidPolicy(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Sandbox.TmpSize = "invalid"
+	checks := checkSandbox(t.TempDir(), settings)
+	if checks[0].Status != StatusWarn || !strings.Contains(checks[0].Detail, "tmpSize") {
+		t.Fatalf("sandbox check: %+v", checks)
+	}
+}
+
 func TestRunReportsMissingProviderKeyWithoutLeakingConfiguredValue(t *testing.T) {
 	configDir := t.TempDir()
 	workDir := t.TempDir()

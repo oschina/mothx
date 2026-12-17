@@ -168,16 +168,22 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 
 	workDir := t.registry.GetWorkDir()
 
+	envVars := t.executionEnvVars()
 	env := os.Environ()
-	for key, value := range t.executionEnvVars() {
+	for key, value := range envVars {
 		env = appendEnvValue(env, key, value)
 	}
 
 	sb := t.registry.GetSandbox()
-	if platform.IsWindows() {
+	starter, usesRunner := sb.(sandbox.CommandStarter)
+	if platform.IsWindows() && !usesRunner {
 		shells := t.windowsShellCandidates()
 		for i, candidate := range shells {
 			cmd, runtimeLabel := t.buildWindowsCommand(cmdCtx, sb, candidate, command, workDir, env, timeout)
+			if cmd == nil {
+				cancel()
+				return ToolResult{}, fmt.Errorf("unsupported Windows sandbox backend")
+			}
 			result, err, launchErr := t.runCommand(cmd, command, workDir, async, cancel, runtimeLabel, nil)
 			if launchErr && i < len(shells)-1 {
 				continue
@@ -189,13 +195,32 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 
 	var cmd *exec.Cmd
 	var cleanup func()
-	if sb != nil && sb.IsAvailable() {
-		opts := sandbox.ExecOpts{WorkDir: workDir, Timeout: timeout, EnvVars: t.executionEnvVars()}
+	if usesRunner || (sb != nil && sb.IsAvailable()) {
+		opts := sandbox.ExecOpts{WorkDir: workDir, Timeout: timeout, EnvVars: envVars}
 		additionalDirs := t.registry.GetAdditionalDirectories()
 		if sb.Level() == sandbox.LevelStrict {
 			opts.ReadOnlyPaths = additionalDirs
 		} else {
 			opts.WritablePaths = additionalDirs
+		}
+		if usesRunner {
+			if platform.IsWindows() {
+				shell = t.windowsShellCandidates()[0]
+				if shell != "powershell.exe" {
+					opts.EnvVars["PATH"] = prefixPathValue(os.Getenv("PATH"), filepath.Dir(shell))
+				}
+			}
+			for _, entry := range nonInteractiveEnv(nil) {
+				key, value, _ := strings.Cut(entry, "=")
+				_, configured := opts.EnvVars[key]
+				if _, inherited := os.LookupEnv(key); !configured && !inherited {
+					opts.EnvVars[key] = value
+				}
+			}
+			if sandbox.GitAccessFromContext(ctx) {
+				cmdCtx = sandbox.ContextWithGitAccess(cmdCtx, true)
+			}
+			return t.runSandboxCommand(cmdCtx, starter, shell, command, opts, async, cancel)
 		}
 		if sandbox.GitAccessFromContext(ctx) {
 			gitSB, supported := sb.(sandbox.GitAccessSandbox)
@@ -203,8 +228,11 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 				return ToolResult{}, fmt.Errorf("sandbox backend cannot grant one-shot Git access")
 			}
 			cmd = gitSB.WrapCommandWithGitAccess(cmdCtx, shell, command, opts)
+		} else if wrapper, ok := sb.(sandbox.CommandWrapper); ok {
+			cmd = wrapper.WrapCommand(cmdCtx, shell, command, opts)
 		} else {
-			cmd = sb.WrapCommand(cmdCtx, shell, command, opts)
+			cancel()
+			return ToolResult{}, fmt.Errorf("unsupported sandbox backend %s", sb.Name())
 		}
 		t.configureCommand(cmd)
 		if cleaner, ok := sb.(sandbox.CommandCleanupProvider); ok {
@@ -219,6 +247,9 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 
 func (t *BashTool) executionEnvVars() map[string]string {
 	vars := t.registry.EnvVars()
+	if vars == nil {
+		vars = make(map[string]string)
+	}
 	for key, value := range config.LoadEnv().List() {
 		vars[key] = value
 	}
@@ -274,7 +305,11 @@ func (t *BashTool) buildWindowsCommand(ctx context.Context, sb sandbox.Sandbox, 
 				opts.EnvVars["PATH"] = prefixPathValue(os.Getenv("PATH"), filepath.Dir(busyboxPath))
 			}
 		}
-		return sb.WrapCommand(ctx, shell, command, opts), runtimeForShell(shell)
+		wrapper, ok := sb.(sandbox.CommandWrapper)
+		if !ok {
+			return nil, ""
+		}
+		return wrapper.WrapCommand(ctx, shell, command, opts), runtimeForShell(shell)
 	}
 
 	if shell != "powershell.exe" {
@@ -290,6 +325,31 @@ func (t *BashTool) buildWindowsCommand(ctx context.Context, sb sandbox.Sandbox, 
 	cmd.Env = env
 	t.configureCommand(cmd)
 	return cmd, runtimeForShell(shell)
+}
+
+func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.CommandStarter, shell, command string, opts sandbox.ExecOpts, async bool, cancel context.CancelFunc) (ToolResult, error) {
+	stdout, stderr := newLimitedBuffer(1<<20), newLimitedBuffer(1<<20)
+	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, stderr)
+	if err != nil {
+		cancel()
+		return ToolResult{}, err
+	}
+	if async {
+		job := t.jobManager.addJob(nil, process.PID(), command, cancel)
+		go func() {
+			defer cancel()
+			code, err := process.Wait()
+			job.markDone(stdout.Bytes(), stderr.Bytes(), code, err)
+		}()
+		return backgroundResult(runtimeForShell(shell), command), nil
+	}
+	code, err := process.Wait()
+	result, err, _ := formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
+	return result, err
+}
+
+func backgroundResult(runtimeLabel, command string) ToolResult {
+	return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command))
 }
 
 func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error, bool) {
@@ -323,7 +383,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			}
 			job.MarkDone(stdout.Bytes(), stderr.Bytes(), err)
 		}()
-		return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command)), nil, false
+		return backgroundResult(runtimeLabel, command), nil, false
 	}
 
 	const maxSyncOutput = 1 << 20 // 1 MB per stream
@@ -340,6 +400,14 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 		return ToolResult{}, err, true
 	}
 
+	exitCode := 0
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		exitCode = exitErr.ExitCode()
+	}
+	return formatCommandResult(command, workDir, runtimeLabel, stdout, stderr, exitCode, err)
+}
+
+func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *limitedBuffer, exitCode int, err error) (ToolResult, error, bool) {
 	stdoutStr := strings.TrimRight(platform.DecodeProcessOutput(stdout.Bytes()), "\n")
 	stderrStr := platform.DecodeProcessOutput(stderr.Bytes())
 	stderrStr = strings.TrimRight(stderrStr, "\n")
@@ -348,13 +416,6 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 	}
 	if stderrStr == "" {
 		stderrStr = "(no output)"
-	}
-
-	exitCode := 0
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		}
 	}
 
 	var result strings.Builder

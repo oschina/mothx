@@ -217,6 +217,7 @@ try {
 
         New-Item -ItemType Directory -Force -Path $InstallBin | Out-Null
         Copy-Item -LiteralPath $sourceExe -Destination (Join-Path $InstallBin "mothx.exe") -Force
+        Copy-Item -LiteralPath (Join-Path $extractDir "mothx-runner.exe") -Destination $InstallBin -Force
 
         foreach ($name in @("README.txt", "uninstall.bat")) {
             $source = Join-Path $extractDir $name

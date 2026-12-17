@@ -913,26 +913,29 @@ MothX 会自动搜索并加载以下文件:
 
 ### sandbox
 
-沙箱执行配置。在 Linux 上使用 [bubblewrap (bwrap)](https://github.com/containers/bubblewrap)。
+Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 `mothx-runner` SDK。运行 `mothx doctor` 可检查后端是否可用。
+
+- Linux 需要 `PATH` 中有可用的 `bwrap`。仅靠 Landlock 无法屏蔽指定路径。
+- macOS 通过 `sandbox-exec` 使用 Seatbelt。
+- Windows 的 `windows-token` 后端使用受限令牌和 Job Object。请将配套的 `mothx-runner.exe` 放在 `mothx.exe` 同目录或 `PATH` 中。该后端限制写入，使用 ACL 保护指定路径，默认允许一般读取。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `false` | 启用沙箱执行 |
 | `level` | string | `"none"` | 沙箱级别: `"none"`, `"standard"`, `"strict"` |
-| `bwrapPath` | string | `""` (自动) | 自定义 `bwrap` 二进制文件路径 |
-| `allowNetwork` | bool | `false` | 沙箱内是否允许网络访问 |
+| `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
+| `allowNetwork` | bool | `false` | 已弃用。沙箱保留宿主机的网络访问能力。 |
 | `allowedRead` | []string | *(平台默认)* | 沙箱内可读路径 |
 | `allowedWrite` | []string | `[]` | 沙箱内额外可写路径 |
 | `deniedPaths` | []string | *(平台默认)* | 沙箱内明确禁止访问的路径 |
-| `passEnv` | []string | *(平台默认)* | 传入沙箱的环境变量 |
-| `tmpSize` | string | `"100m"` | 沙箱 `/tmp` tmpfs 挂载的大小限制 |
+| `passEnv` | []string | *(平台默认)* | Linux 额外传入的环境变量。Windows 和 macOS 继承环境变量。 |
+| `tmpSize` | string | `"100m"` | 兼容旧配置。仍校验格式，runner 不执行容量限制。 |
 
 ```json
 {
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "bwrapPath": "/usr/bin/bwrap",
     "allowNetwork": false,
     "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
@@ -948,8 +951,10 @@ MothX 会自动搜索并加载以下文件:
 | 级别 | 文件系统 | 网络 | 用途 |
 |------|---------|------|------|
 | `none` | 完全访问 | ✓ | 无沙箱 (YOLO 模式默认) |
-| `standard` | 项目可读写 | ✗ | 日常开发 (Agent 模式) |
-| `strict` | 项目只读 | ✗ | 代码审查/分析 (Plan 模式) |
+| `standard` | 项目可读写 | ✓ | 日常开发 (Agent 模式) |
+| `strict` | 项目只读 | ✓ | 代码审查/分析 (Plan 模式) |
+
+后端不可用时，`standard` 会记录原因并回退到直接执行，`strict` 会拒绝执行。每条命令有独立的临时存储。两种模式都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
 
 #### allowedRead 平台默认值
 

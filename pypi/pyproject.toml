@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mothx-installer"
-version = "1.3.109"
+version = "1.4.111rc3"
 description = "AI coding assistant for the terminal"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -42,4 +42,4 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-mothx_installer = ["bin/mothx", "bin/mothx.exe", "bin/vibecoding", "bin/vibecoding.exe"]
+mothx_installer = ["bin/mothx", "bin/mothx.exe", "bin/mothx-runner.exe", "bin/vibecoding", "bin/vibecoding.exe"]
