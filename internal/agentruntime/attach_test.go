@@ -49,7 +49,7 @@ func TestAttachSessionResourcesBindsSandboxToWorkDir(t *testing.T) {
 	workDir := t.TempDir()
 	mgr := attachTestSession(t, workDir)
 	oldSandboxMgr := sandbox.NewManager(serverDir)
-	if err := oldSandboxMgr.SetLevel(sandbox.LevelNone); err != nil {
+	if err := oldSandboxMgr.SetLevel(sandbox.LevelStandard); err != nil {
 		t.Fatalf("set old sandbox level: %v", err)
 	}
 	registry := tools.NewRegistry(workDir, oldSandboxMgr.GetActive())
@@ -69,8 +69,13 @@ func TestAttachSessionResourcesBindsSandboxToWorkDir(t *testing.T) {
 	if got, want := runtime.SandboxMgr.GetActive().Level(), oldSandboxMgr.GetActive().Level(); got != want {
 		t.Fatalf("rebound sandbox level = %s, want %s", got, want)
 	}
-	if registry.GetSandbox() != runtime.SandboxMgr.GetActive() {
-		t.Fatal("registry still holds the previous work directory's sandbox")
+	if runtime.SandboxMgr.GetActive().Level() != sandbox.LevelNone {
+		if registry.GetSandbox() != runtime.SandboxMgr.GetActive() {
+			t.Fatal("registry still holds the previous work directory's sandbox")
+		}
+		if registry.GetSandbox() == oldSandboxMgr.GetActive() {
+			t.Fatal("registry still uses the shared server sandbox")
+		}
 	}
 	if got := oldSandboxMgr.ProjectDir(); got != serverDir {
 		t.Fatalf("shared sandbox manager was mutated to %q, want %q", got, serverDir)

@@ -926,11 +926,19 @@ func TestLoadSessionBindsSandboxToSessionWorkDir(t *testing.T) {
 	sessionCwd := t.TempDir()
 	newTestSession(t, sessionCwd, dir, "sandbox-cwd", 0)
 
+	settings := config.DefaultSettings()
+	settings.SessionDir = dir
+	settings.Sandbox.Enabled = true
+	settings.Sandbox.Level = "standard"
+	sandboxMgr := sandbox.NewManager(serverCwd)
+	if err := sandboxMgr.SetLevel(sandbox.LevelStandard); err != nil {
+		t.Fatalf("set server sandbox level: %v", err)
+	}
 	var out bytes.Buffer
 	s := &server{
-		settings:   &config.Settings{SessionDir: dir},
+		settings:   settings,
 		cwd:        serverCwd,
-		sbMgr:      sandbox.NewManager(serverCwd),
+		sbMgr:      sandboxMgr,
 		sessions:   make(map[string]*sessionRuntime),
 		toolTitles: make(map[string]string),
 		mcpNotify:  make(map[string]bool),
@@ -954,11 +962,13 @@ func TestLoadSessionBindsSandboxToSessionWorkDir(t *testing.T) {
 	if rt.runtime.SandboxMgr == s.sbMgr {
 		t.Fatal("session reused the server-cwd sandbox manager")
 	}
-	if rt.registry.GetSandbox() != rt.runtime.SandboxMgr.GetActive() {
-		t.Fatal("session registry still holds the server work directory's sandbox")
-	}
-	if rt.registry.GetSandbox() == s.sbMgr.GetActive() {
-		t.Fatal("session registry reused the shared server sandbox")
+	if rt.runtime.SandboxMgr.GetActive().Level() != sandbox.LevelNone {
+		if rt.registry.GetSandbox() != rt.runtime.SandboxMgr.GetActive() {
+			t.Fatal("session registry still holds the server work directory's sandbox")
+		}
+		if rt.registry.GetSandbox() == s.sbMgr.GetActive() {
+			t.Fatal("session registry reused the shared server sandbox")
+		}
 	}
 	if got := s.sbMgr.ProjectDir(); got != serverCwd {
 		t.Fatalf("shared sandbox manager was mutated to %q, want %q", got, serverCwd)
