@@ -1137,15 +1137,15 @@ In the TUI, Web or Native application settings, select **Agent** as the default 
 | `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
 | `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
-| `aiAutoReview` | bool | `false` | Global opt-in for an independent Agent to review selected Git requests |
+| `aiAutoReview` | bool | `false` | Global opt-in for an independent Agent to review approval requests in Agent mode |
 
 #### Approval Flow
 
 Agent checks each part of a sandboxed command. Commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run directly. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Git inspections enter one-time approval only on backends that require extra access.
 
-Any blacklisted or high-risk step, or a compound command whose scope is unclear, requires manual approval. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When `aiAutoReview` is enabled the independent reviewer decides it first; otherwise it waits for manual approval. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
 
-AI review covers exact, one-time Git inspections. Supported commands are `git status` (optionally with `--short`, `--porcelain` or `-sb`), `git diff --stat` and `git diff --name-only` (optionally with `--cached` immediately after `diff`), `git branch --show-current`, `git rev-parse HEAD`, `git rev-parse --show-toplevel` and `git ls-files`. The reviewer receives the command and a short, screened user request. Its only tool is `submit_approval_review`. Approval or denial applies once. Review takes at most 15 seconds and never extends the original deadline. Insufficient context, timeouts and invalid responses fall back to manual approval.
+AI review covers every approval request in Agent mode once `aiAutoReview` is enabled: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. Approval or denial applies once. Review takes at most 15 seconds and never extends the original deadline. Insufficient context, timeouts and invalid responses fall back to manual approval.
 
 You can answer the same request in the TUI, Web UI, or an ACP client while the review runs. Answering first cancels the AI review. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 

@@ -448,10 +448,15 @@ workflow_cancel   # 取消 workflow 运行
   "approval": {
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": true,
+    "aiAutoReview": false
   }
 }
 ```
+
+### AI 自动审批
+
+在 Agent 模式下开启全局 `approval.aiAutoReview` 后，所有审批请求都会交给独立的短生命周期 `approval-review` Agent：普通 Bash 审批、单次 `git_access`，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。沙盒内常规操作不会产生审批请求；硬性能力拦截和无人值守拒绝不会进入审查。审查 Agent 只会收到脱敏后的操作信息和简短用户意图，通过 `submit_approval_review` 返回一次性的 `allow`/`deny`/`ask_user`，不确定或超时时回退人工审批，并记录模型、结论、原因码、授权范围和 token 用量。
 
 ### 项目级 Bash 自动审批
 
@@ -483,6 +488,7 @@ workflow_cancel   # 取消 workflow 运行
 - **YOLO 模式安全**：即使在 YOLO 模式下，黑名单仍然有效
 - **`--print` 快速失败**：遇到需审批命令时直接失败
 - **项目允许规则**：通过 `.mothx/allow.json` 配置项目级 bash 自动审批
+- **AI 自动审批**：可选开启，由独立 Agent 代审 Agent 模式下所有审批请求
 
 ---
 

@@ -1561,9 +1561,15 @@ Source: https://mothx.net/en/changelog.md
 
 ## Unreleased
 
+- TUI, Web and Native show AI approval review only for the Agent default mode. Advanced security groups a single sandbox selector with write confirmation and Bash prefixes.
+
+- Agent checks each step of shell pipelines and command chains. Routine searches, focused Go tests and Git inspections run inside the built-in sandbox without approval.
+
+- The mode picker now offers Agent, Yolo, and OS. Agent runs routine Bash commands in a sandbox by default and supports optional AI review of every approval request in global settings. `/plan` supports read-only discussion, session replay and version-specific confirmation.
+
 ### 💥 Behavior Changes
 
-- **The built-in `deepseek-openai` provider now defaults to the OpenAI Responses API.** Its preset uses `api: "openai-responses"` against `https://api.deepseek.com` instead of Chat Completions, so new and default configurations use the Responses endpoint (`/responses`). MothX applies DeepSeek's documented stateless compatibility profile: `store`, `conversation`, `previous_response_id`, `include`, prompt-cache fields, `service_tier`, `safety_identifier`, `truncation`, and background runs are omitted, assistant images and unsupported file references are removed from input, and only function, `apply_patch`, and supported web tools are sent. Both official presets (`deepseek-openai` and `deepseek-anthropic`) now list only the currently documented `deepseek-flash` (text and image input) and `deepseek-v4-pro` (text) models; `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` were removed, and the default model is now `deepseek-flash`. Requests from sessions still carrying those retired Responses model ids are mapped to `deepseek-flash`, so existing configurations keep working instead of receiving a 400 from DeepSeek. Hosted web search is enabled by default on the official Responses endpoint. When its server tool conflicts with names DeepSeek reserves (such as `find`) or with custom tools, the sanitizer keeps hosted search and removes the conflicting client declarations instead of silently dropping the hosted capability; local `web_fetch` remains available. Set `api: "openai-chat"` explicitly to keep the Chat Completions endpoint.
+- **The built-in `deepseek-openai` provider now defaults to the OpenAI Responses API.** Its preset uses `api: "openai-responses"` against `https://api.deepseek.com` instead of Chat Completions, so new and default configurations use the Responses endpoint (`/responses`). MothX applies DeepSeek's documented stateless compatibility profile: `store`, `conversation`, `previous_response_id`, `include`, prompt-cache fields, `service_tier`, `safety_identifier`, and `truncation` are omitted, configured stateful modes (`previous_response_id`, `conversation`) and background runs are rejected during request validation instead of silently losing context, assistant images and unsupported file references are removed from input, and only function, `apply_patch`, and supported web tools are sent. Both official presets (`deepseek-openai` and `deepseek-anthropic`) now list only the currently documented `deepseek-flash` (text and image input) and `deepseek-v4-pro` (text) models; `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` were removed, and the default model is now `deepseek-flash`. Requests from sessions still carrying those retired Responses model ids are mapped to `deepseek-flash`, so existing configurations keep working instead of receiving a 400 from DeepSeek. Both official channels declare DeepSeek's hosted `deepseek_web_search` and `deepseek_read_url` tools by default, map `safety_check: {"level":"high"}`, and parse `usage.server_tool_use` counters. When the hosted tools conflict with names DeepSeek reserves (such as `find`) or with custom tools, the sanitizer keeps hosted search, aliases conflicting client functions to provider-safe wire names (for example `find` → `find_files`) consistently across the request, prompt, tool list, and execution/history mapping, and removes only names without a safe alias instead of silently dropping the hosted capability or advertising unavailable tools; local `web_fetch` is omitted when the hosted `deepseek_read_url` tool is declared. Provider presets also accept optional `stopSequences`, `userId`, and `safetyCheck` request defaults. Set `api: "openai-chat"` explicitly to keep the Chat Completions endpoint.
 
 - **SQLite connections now take Linux OFD locks and open in defensive mode.** A POSIX record lock belongs to the (process, inode) pair, so any `close(2)` of any descriptor of a database file drops every lock this process holds on it; MothX opens the session database with a plain `os.OpenFile` (the write-permission probe on the entry-write path and the migration-failure snapshot copy), which silently stripped SQLite's writer lock and left the database unprotected against the other MothX processes sharing one session directory. Database files now use Open File Description locks, which survive such a close, and a process still using POSIX locks keeps conflicting with them, so a directory shared with an older build stays mutually exclusive. The driver also rejects a `_pragma` DSN value holding more than one SQL statement, and every connection opens with SQLite's defensive mode, which turns `PRAGMA writable_schema=ON`, `PRAGMA journal_mode=OFF` and `PRAGMA schema_version=N` into no-ops and refuses direct writes to a virtual table's shadow tables and to `sqlite_dbpage`; FTS5 content written through the virtual table, WAL, `REINDEX`, `quick_check` and `VACUUM INTO` are unaffected. Set `MOTHX_SQLITE_OFD_LOCK=0`, `MOTHX_SQLITE_STRICT_PRAGMAS=0` or `MOTHX_SQLITE_DEFENSIVE=0` to fall back, and `MOTHX_SQLITE_FDATASYNC=1` to opt into committing with `fdatasync(2)`; `mothx doctor` reports the modes in effect.
 
@@ -1571,11 +1577,24 @@ Source: https://mothx.net/en/changelog.md
 
 - **DeepSeek's Anthropic endpoint now uses the official model catalog.** The built-in `deepseek-anthropic` preset exposes `deepseek-flash` (text+image input) and `deepseek-v4-pro` (text-only) instead of the undocumented `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` ids. Requests from sessions still carrying those retired ids are mapped to `deepseek-flash`, so older configurations keep working instead of receiving a 400 from DeepSeek.
 
+- **Context compaction now triggers on the full request budget and uses new defaults.** Automatic compaction runs when the frozen system prompt, tool definitions, session information and messages to replay reach `compaction.threshold` (default `0.65` of the model context window; output reservation and the tool-result guard can trigger it earlier) instead of about 80%. Planning uses `compaction.targetRatio` (default `0.35`) and `compaction.keepRecentTokens` (default `0` derives a budget from 20% of the window clamped to 4096–65536 tokens and adjusted for fixed costs), preserves the current user message and recent complete tool exchanges, and skips summarization when no safe cut exists; explicit forced compaction can still produce a summary-only checkpoint. Text is estimated with the embedded DeepSeek V3 tokenizer, and `compaction.template` defaults to `auto`, selecting a focus from recent requests and tool results (or `default`, `code`, `conversation`, `review`, `debug`, `architecture`, `task`, `team`, `research`).
+
+- **Project-level `.mothx/mcp.json` servers require explicit trust, and stdio servers no longer inherit host credentials.** Servers declared by a project configuration are skipped until that configuration is trusted; the trust ledger stores a content digest (saving through the management UI approves the new content automatically) so editing the file invalidates approval. MCP stdio servers now inherit only a non-secret base environment allowlist (such as PATH, HOME, locale, temporary-directory and OS/shell variables) plus the server's explicit `env` entries instead of all of `os.Environ()`.
+
+- **Serve endpoints no longer return plaintext credentials and apply local request guards.** `GET /api/settings` and `GET /api/serve/config` return masked secret references/values; sending a masked value back preserves the stored secret, while authentication tokens are scoped to the running server process and must be reloaded after a restart or token removal. `PUT /api/settings` is a sparse patch of the submitted top-level keys that preserves unknown fields and rolls back if applying the settings fails, with a 4 MiB body limit. The OpenAI-compatible Serve API validates loopback Host headers, rejects foreign Origin/Referer on state-changing and WebSocket requests, requires JSON Content-Type for state-changing bodies, and serves CORS preflight outside authentication. ACP `mothx/manage/mcp/set` now returns immediately and reloads MCP servers asynchronously (each session bounded by 15 seconds); its response no longer includes `reloadedSessions`.
+
+- **The high-risk bash guard applies to every unattended or forced source.** The hard block on dangerous commands is no longer limited to channel-enforced mode: channel, Cron, CLI and unknown-source runs are covered, and subtrees, helper roles and child runs inherit the guard. Interactive approval remains independent.
+
+- **macOS Seatbelt separates read-only and read-write paths, and the container images run as non-root.** The sandbox profile no longer grants write access to `~/.mothx` and applies read-only rules to `AllowedRead`/`ReadOnlyPaths`; all Docker runtime stages now run as the non-root user `mothx` and own `/workspace`.
+
 ### ✨ New Features
 
 - **TUI `/model` and `/defaultModel` walk one picker flow and continue into `/think`.** Both commands use the same provider → model picker over the factory-resolved catalog, so `/model` switches the provider too; confirming applies the choice to the running process only for `/model`, while `/defaultModel [project|global]` persists it to the scoped `settings.json`, and `/model <id>` keeps its direct switch. Whenever the chosen model supports reasoning, the thinking-level dialog follows every model change: `/model` keeps the confirmed level in this process, `/defaultModel` saves it as the scoped `defaultThinkingLevel`, Esc at the thinking step skips the level while keeping the model change, and a non-reasoning model ends the flow after the model step. The old single-list `/model` dialog is gone.
 
 - **`mothx acp` now speaks ACP v1 and ACP v2 on one endpoint.** The connection negotiates its wire version during `initialize`: v1 clients keep today's behavior unchanged, while v2 clients get the v2 initialize shape (`capabilities`/`info`, `-32022` version errors), v2 session setup responses (`configId` config options, `type`-tagged slash commands), the v2 prompt lifecycle (`session/prompt` acknowledges the inserted user message with `{messageId}` and reports completion as a `state_update` carrying `stopReason`, including `error` after insertion), `requires_action` state while an approval or question blocks the run, `$/cancel_request` cancellation for pending decisions on `session/cancel`/`session/close`, `session/resume` history replay via `replayFrom` with `replay_complete` plus a current-state snapshot, and v2 tool-call/plan/diff/config/permission translations. v2 prompts honor `idempotencyKey` through the shared durable submission store, so a retry returns the original `messageId` instead of inserting twice. The MothX artifact projection becomes the `_mothx_artifact` custom update on v2 connections. Tool content streams as `tool_call_content_chunk`, execute-kind tools (bash) project as Agent-owned display terminals (`terminal_update` + `terminal_output_chunk` + `exitStatus`) referenced via `ToolCallContent.terminal`, subagents use the standard `subagent_update` on the parent session, and a prompt whose user message was not yet inserted is answered with `-32800` on cancel/close. Session-not-found errors use `-32002` with `data.sessionId` on v2, a `method` message carrying `id: null` is rejected with `-32600`, and replayed user messages reuse the prompt's `messageId`. Subagent content events are delivered on the child's announced `sessionId`, and `state_update.background` lists child agents still running while the session foreground is idle, plus async bash jobs projected as Agent-owned terminals. Session-not-found errors use `-32002` with `data.sessionId` across session-scoped requests, unfinished supervised (ESM) objectives appear as synthetic `esm_<id>` tool calls in the background list, and a capability-gated method returns `-32601` when its capability was not advertised. Vendored ACP v1/v2 schema fixtures and wire-conformance tests pin both encodings.
+
+- **New Moark Model: `deepseek-v4.1-flash-1214`**
+  - Added `deepseek-v4.1-flash-1214` to the `moark` provider at the top of the preset list, with the same parameters as the other DeepSeek V4.1 Flash entries: a 1M context window, reasoning support, and text+image input; no default max_tokens is sent. Because preset order is also the fallback when no default model is configured, an unconfigured Moark session now defaults to `deepseek-v4.1-flash-1214`.
 
 - **New Moark Model: `qwen4-35b-a3b`**
   - Added `qwen4-35b-a3b` to the `moark` provider: a multimodal reasoning model with a 1M context window, text+image input, a 65,536-token output ceiling, and the endpoint's thinking switch (no `reasoning_effort`) for thinking levels.
@@ -1588,6 +1607,8 @@ Source: https://mothx.net/en/changelog.md
 
 - **New Volcengine Model: `minimax-m4`**
   - Added `minimax-m4` to the `volcengine`, `volcengine-agentplan`, and `volcengine-codingplan` presets: MiniMax's reasoning model with a 1,048,576-token context window and text+image input. The standard channel declares the verified 262,144-token output ceiling, while the plan channels use their shared 100,000-token output cap.
+
+- **Adaptive context compaction for histories larger than the context window.** Each summary request runs in an isolated transient agent that inherits no parent system prompt, session metadata or tools; when the selected material fits, it has up to 10 turns and only `submit_checkpoint({"summary":"..."})`. If the request is estimated over the window or the provider rejects its size, the agent receives an overview plus read-only `context_read` and `context_search` tools over the selected history in memory, can keep bounded work notes between pages, and gets a reading budget scaled from 10 to 100 turns (only submission is available on the last turn). Transport retries do not consume turns; if the budget is exhausted or the material still does not fit, MothX splits it at safe message boundaries and carries the summary forward. Only a successfully submitted checkpoint replaces history, and cancellation or failure never commits a partial summary.
 
 ### 🔧 Improvements
 
@@ -1605,11 +1626,23 @@ Source: https://mothx.net/en/changelog.md
 - **vibe-browser v0.1.8**
   - Upgraded the browser automation SDK with live accessibility-snapshot refs (`@N` plus strict `loc=css:`, `xpath=`, `loc=href:`, and `loc=role:` targets), `snapshot locators=true` output for stable role/name locators, and serialized direct-mode SDK commands so concurrent callers cannot interleave a navigation with an action. It also adds configurable wait timeouts for selector/text/URL waits, navigation `waitUntil` waits that follow the navigated frame's lifecycle events instead of any load event, direct connection to a DevTools page WebSocket endpoint, and the `PUT /json/new` target creation newer Chromium requires. The browser tool forwards the `locators` snapshot option and an optional `timeout` (milliseconds, default 30 seconds) for `wait_for_selector`, `wait_for_text`, and `wait_for_url`; every selector field accepts the v0.1.7 target forms, and the built-in `vibe-browser` Skill and tool docs document both.
 
+- **Configuration persistence is atomic and cross-process safe.** Settings, `env.json`, allow-lists, Serve and A2A configuration writes use a shared 0600 atomic-replace writer with a process mutex and OS file lock (Unix flock / Windows LockFileEx); default settings creation uses `O_EXCL`, and a corrupt `allow.json` is no longer silently overwritten. Sparse settings patches keep unknown fields, and an apply failure restores the previous file.
+
+- **MCP client and server lifecycles are bounded and cancellable.** Unix stdio servers run in their own process group and Cancel/Close terminates the whole group; clients send `notifications/cancelled` for abandoned requests; the stdio server handles `tools/call` asynchronously and supports cancellation. Tool/resource/prompt pagination caps cumulative entries (5000), total bytes (32 MiB) and rejects repeated cursors.
+
+- **Provider retries honor `Retry-After` and jitter, and SSE parsing is more tolerant.** OpenAI, Anthropic and Google retries wait for the `Retry-After` header (seconds or HTTP date, capped at one minute) and add ±20% jitter to larger backoffs. The shared SSE reader accepts `data:` without a space, aggregates multi-line data frames, supports gateways that put one complete event per line, limits a single line to 16 MiB, and reports invalid JSON instead of silently dropping it.
+
+- **Serve streaming, replay and trajectory requests no longer load or block without bound.** WebSocket replay paginates all three event streams in 500-event pages instead of truncating at 200, and the broker's atomic subscribe+resync+seq API removes the replay boundary race. Session trajectory reads fetch a bounded window per stream (with SQL high-water queries) instead of the entire history; request bodies are limited (16 MiB run submission, 4 MiB settings, 10 MiB chat, 1 MiB for most JSON endpoints); SSE/non-streaming runs observe client disconnects, the broker stops spinning after close, and SSE write errors are propagated.
+
+- **MothX Native ACP lifecycle fixes.** The ACP client has a synchronous `Shutdown(timeout)` that waits for process exit and escalates to kill, and Linux children request parent-death signals; `$/cancel_request` cancels matching pending decision cards, an incompatible protocol version triggers an immediate rollback when one is pending, and selecting another session is blocked while a new session is being created so drafts and attachments are not lost.
+
+- **Smaller hardening and cleanup.** HTTP stats `pageSize` is capped at 200 in the DB, HTTP and standalone server; installers validate their target directory (Windows uninstall only removes a real MothX install via PowerShell, `install.sh` bounds `MOTHX_NODE_HOME` under `$HOME/.mothx` and verifies the Node.js archive SHA-256), Windows temp script names use a GUID, npm scripts pass values via argv/env and validate semver, channel logs record message length instead of content, ACP titles truncate by rune, the `[diag-submit]` log is removed, and the repository is `gofmt`-clean.
+
 ### 🐛 Bug Fixes
 
 - **DeepSeek Anthropic streaming now follows the documented compatibility rules.** The final `message_delta.usage` is authoritative instead of "first value wins", including explicit zeros and `server_tool_use` search counters; the nameless `data: {"error":...}` wait-timeout frame is preserved and retried before any visible output; `tool_choice` maps `none`/`required`/`function` (forcing is downgraded to `auto` while thinking, where DeepSeek rejects it); DeepSeek thinking keeps a requested `top_p` while dropping `temperature`; assistant images are replaced with `[Unsupported Image]` instead of causing a 400; and user/tool-result files map to document blocks, with text decoded inline and Files API references carrying the required beta header.
 
-- **DeepSeek Anthropic advanced request features are now mapped instead of dropped.** `ChatParams` carries `stop_sequences` (16 sequences / 512 bytes enforced), Anthropic `metadata.user_id`, DeepSeek's `safety_check: {"level":"high"}`, and per-tool `defer_loading`; an all-deferred request keeps the first client tool loaded as the API requires. Tool-search `tool_reference`/`tool_addition` blocks can be sent and replayed, tool results carry image and tool-reference blocks inside `tool_result.content`, and hosted `server_tool_use`/web-result blocks preserve their streamed input and original wire JSON across turns. DeepSeek's official Anthropic channel now enables `deepseek_web_search` and `deepseek_read_url` by default, never mixes in another server tool, clears client `defer_loading` because DeepSeek forbids lazy tools alongside those hosted tools, and removes client declarations whose names collide with DeepSeek's reserved web actions such as `find`.
+- **DeepSeek Anthropic advanced request features are now mapped instead of dropped.** `ChatParams` carries `stop_sequences` (16 sequences / 512 bytes enforced), Anthropic `metadata.user_id`, DeepSeek's `safety_check: {"level":"high"}`, and per-tool `defer_loading`; an all-deferred request keeps the first client tool loaded as the API requires. Tool-search `tool_reference`/`tool_addition` blocks can be sent and replayed; DeepSeek tool results carry image and tool-reference blocks inside `tool_result.content` while other Anthropic-compatible endpoints keep their historical top-level media layout, and hosted `server_tool_use`/web-result blocks preserve their streamed input and original wire JSON across turns. DeepSeek's official Anthropic channel now enables `deepseek_web_search` and `deepseek_read_url` by default, never mixes in another server tool, clears client `defer_loading` because DeepSeek forbids lazy tools alongside those hosted tools, and aliases client declarations whose names collide with DeepSeek's reserved web actions such as `find` (`find` → `find_files`) instead of dropping them.
 
 - Restored TUI sessions render assistant replies as Markdown and support `/btw` and `/compact` immediately. `/sessions set` and `del` check the resolved session ID when protecting the current session. Help and completion now include `fork`.
 - `/allowautoedit` and `/alloweditpath` apply permission changes after a successful save. `/allowautoedit` rejects invalid scopes. `/cron run` requests immediate execution from the scheduler. `/env list` opens the variable list, and `set`, `unset`, and `clear` update the configuration directly.
@@ -1629,6 +1662,14 @@ Source: https://mothx.net/en/changelog.md
 - **The TUI no longer prints a long submitted line twice.** Transcript lines queued for Bubble Tea's unmanaged print path are hard-wrapped one cell narrower than the terminal. The print path is the only one that does not clamp its lines to the terminal width (the managed frame runs every line through `ansi.Truncate`), and Bubble Tea only erases the rest of a printed row for lines narrower than the terminal: a row that reaches or exceeds the last column therefore wraps in the terminal and either leaves the tail of its last physical row holding stale content from the previously rendered frame (the input box's own wrapped line, reading as the submitted input printed twice) or leaves an extra row between the wrapped rows. Thinking and assistant blocks hit this structurally, because their first row is the prefix plus a full wrap width, i.e. exactly the terminal width. The one-cell margin keeps every printed row inside the terminal, so the renderer always erases the rest of the row, nothing depends on the terminal's last-column behaviour, and the common case of East Asian Ambiguous punctuation (… — “ ” · →) that terminals render one cell wider than the width calculation is absorbed.
 - **The TUI no longer lets split-paste coalescing swallow a real Enter.** An Enter is only deferred and coalesced into a paste when it still belongs to the same machine-speed burst as the preceding input events (a real split paste). When the user presses Enter and keeps typing, the Enter submits immediately and the following keys start the next input, instead of being appended to the still-unsubmitted input as a pasted newline (which showed an extra line of the input content in the input box, missing its first character). Batches whose timestamps are distorted because the update loop stalled while keys piled up are treated as submits too.
 - **TUI sessions now generate and show titles for every provider.** A successful Run starts one Runtime-owned, best-effort title request after the submission completion barrier, using the provider and model that executed the Run; DeepSeek's in-band title still wins when present, while providers without that extension use a Runtime-built transient title subagent: it has no session manager, persists no messages/reasoning/tool results, registers only `read`, `ls`, and an in-memory `set_title` tool, accepts a title only through a `set_title` tool call, and inherits the main Agent's thinking level and effective max tokens. A missing native title, assistant text without `set_title`, or a failed subagent leaves the session untitled for a later retry instead of persisting the first user message as if it were AI-generated. Existing titles are never overwritten, one request is serialized per session, and cancellation cannot leave a late durable write. The footer truncates only when the complete `mode | model | path | title` first row exceeds the terminal width; it truncates (and, if necessary, omits) the title before the path, and the second-row status column no longer reduces the first row's available width. The TUI title path emits no process-log lines, so best-effort title work cannot corrupt the managed terminal UI.
+
+- **Security hardening across file access, probes and token handling.** Skills, context files, expert bundles and grep resolve symlinks within their root (`util.ReadFileWithin` with `EvalSymlinks`/`Lstat`) and grep skips symlinks instead of reading host files. Provider probe endpoints validate scheme/host and block loopback, private, link-local and cloud-metadata addresses while validating redirects; ACP provider discovery redacts API keys from errors. SkillHub sends its bearer token only to the configured HTTPS (or loopback) origin and drops it across cross-origin redirects; image generation downloads from the same origin only, validates redirects, caps the response body, and limits `n` to 1–4. Install/uninstall scripts no longer pass untrusted values to shell deletion or predictable temp paths.
+
+- **Runtime correctness and lifecycle fixes.** Lease-loss watchers capture the watched run/generation and re-check under the transition lock so an old generation's signal cannot cancel a new Run; decision cleanup respects `resolving`, re-checks pending state, and rejects duplicate resolvers. Stream failures now retry with backoff until cancellation, lease loss or an unrecoverable error instead of stopping after a fixed two retries. Follow-up runs persist the intermediate assistant entry before continuing; blocked tool calls mark their execution record interrupted; the artifact collector holds its lock across Register/Close and cleans up failed status writes; Shutdown releases only the SubmissionCoordinator it cleared; the ownership cache evicts entries at a 1024 bound; Cron `Stop` waits boundedly, `RunNow` no longer races the WaitGroup, durable completion failures surface on the job, and DOM+DOW schedules honor the month constraint.
+
+- **Session and knowledge-base persistence fixes.** The entry-write path checks permissions instead of opening and closing the database file (which stripped POSIX locks); session deletion removes `session_child_runs` and can retry EventStore cleanup after the session is gone; a schema newer than the build is rejected without rebuilding, migration 22 is idempotent, `requiredSchema` checks `rows.Err`, and compatibility rebuilds only trigger on schema-shape errors. EventStore manifest failures leave a recoverable layout instead of failing the append after partial state; knowledge-base deletion cascades through all `knowledge_*` tables and snapshots/FTS, legacy migration takes a cross-process lock, and background index jobs are cancelled and awaited on close. `RunInTx` rolls back when commit fails, and DAO dynamic identifiers are whitelisted while LIKE prefixes escape metacharacters.
+
+- **Serve, ACP and client fixes.** Draft `path` targets in files/git APIs are checked against `allowedWorkDirs`; ACP `manage/mcp/set` avoids synchronous reload stalls in its read loop; ACP read-only probes and Cron jobs stay bounded; macOS Seatbelt read-only paths remain read-only; SSE/WebSocket requests clear inherited HTTP timeouts and CORS preflight no longer gets a 401; the trajectory and provider tool endpoints enforce their limits; native shutdown, cancellation and session-creation flows no longer orphan ACP processes or lose input.
 
 ## v1.3.109
 
@@ -5965,7 +6006,7 @@ mothx [flags] [message...]
 |-----------|-------|---------|-------------|
 | `--provider` | `-p` | Default from config file | LLM provider (deepseek-openai, deepseek-anthropic or custom name) |
 | `--model` | `-m` | Default from config file | Model ID |
-| `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
+| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
@@ -6029,7 +6070,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 |------|-------|---------|-------------|
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
-| `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
+| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | From config | Thinking level |
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
@@ -6282,7 +6323,7 @@ Generate or refresh a project `AGENTS.md` file that documents project convention
 mothx systeminit [guidance...]
 ```
 
-This CLI subcommand runs non-interactively. In TUI and ACP, `/systeminit` runs interactively and uses the `question` tool to ask clarifying questions before generating the file.
+`systeminit` keeps the current execution mode. In a legacy read-only session, select a writable mode first. The CLI runs non-interactively and stops if approval is required. In Agent mode, TUI and ACP can ask clarifying questions before writing the file.
 
 | Argument | Description |
 |----------|-------------|
@@ -6385,8 +6426,8 @@ mothx --provider my-custom-provider
 ### Choose Mode
 
 ```bash
-# Plan mode - read-only analysis
-mothx --mode plan
+# Read-only planning
+mothx "/plan inspect the changes"
 
 # Agent mode - standard read/write
 mothx -M agent
@@ -6497,7 +6538,10 @@ Commands available during interactive sessions:
 
 | Command | Description |
 |---------|-------------|
-| `/mode [plan\|agent\|yolo\|os]` | Switch or show the current mode |
+| `/mode [agent\|yolo\|os]` | Switch or show the current mode |
+| `/plan <task>` | Start read-only planning. Discuss revisions with ordinary messages or `/plan continue` |
+| `/plan execute <version>` | Submit the latest confirmed plan under the current permissions |
+| `/plan end` | Exit planning without starting implementation |
 | `/model [model_id]` | Switch or show the current model |
 | `/defaultModel [project\|global]` | Change the persisted default model |
 | `/auth` | Configure provider credentials and endpoints |
@@ -6560,7 +6604,7 @@ The `/sessions` picker supports Up/Down to select, Enter to switch, `n` to start
 |----------|----------|
 | `Enter` | Submit the current prompt |
 | `Alt+Enter` / `Ctrl+J` | Insert a newline in the prompt editor |
-| `Tab` | Cycle mode (`plan` → `agent` → `yolo`) |
+| `Tab` | Cycle mode (`agent` → `yolo` → `os`) |
 | `Esc` | Abort current operation, approval, or question prompt |
 | `Ctrl+O` | Open latest tool/details modal; press again, `Esc`, or `q` to close |
 | `Ctrl+E` | Open the ESM progress panel; press again, `Esc`, or `q` to close |
@@ -6621,6 +6665,8 @@ MothX uses two configuration files:
 > **Windows:** `%APPDATA%` resolves to `C:\Users\<Username>\AppData\Roaming`, so the full path is typically `C:\Users\<Username>\AppData\Roaming\mothx\settings.json`.
 
 Project-level configuration overrides global configuration. Providers are merged by provider ID and then by fields explicitly present in the project file. An explicitly supplied `models` array replaces that provider's inherited model list.
+
+Serve reads and saves global settings through `/api/settings`. Project and environment overrides still apply at runtime. Authentication tokens returned by `/api/serve/config` are masked references scoped to the running server process. Reload the configuration before saving after a server restart or token removal.
 
 ### Legacy Directories
 
@@ -6743,9 +6789,10 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     "baseDelayMs": 3000
   },
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "],
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": false,
+    "aiAutoReview": false
   }
 }
 ```
@@ -6759,7 +6806,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. Legacy `router` values from older builds are treated as `plan` |
+| `defaultMode` | string | `"yolo"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
@@ -6844,6 +6891,9 @@ Multi-provider configuration. Each provider is an object keyed by a user-chosen 
 | `headers` | object | — | `{}` | Optional custom HTTP headers applied to every provider request; values support the same `${ENV}` and `!cmd` resolution as `apiKey` |
 | `thinkingFormat` | string | — | auto-detect | Thinking parameter format (see below) |
 | `cacheControl` | bool | — | `false` | Enable Anthropic prompt caching; set `true` when using Claude models |
+| `stopSequences` | array | — | `[]` | Optional stop sequences for providers that support them (Anthropic Messages: at most 16 sequences, 512 bytes each) |
+| `userId` | string | — | `""` | Optional metadata user identifier sent as Anthropic `metadata.user_id` |
+| `safetyCheck` | string | — | `""` | Optional content-safety review level; DeepSeek supports `"high"` (`""` or `"low"` leaves it disabled) |
 | `models` | array | — | `[]` | List of available models |
 
 #### vendor field
@@ -7309,10 +7359,13 @@ Default run mode:
 
 | Value | Description |
 |-------|-------------|
-| `plan` | Read-only analysis mode — no file writes, sandboxed |
-| `agent` | Standard read/write mode — Bash requires approval |
-| `yolo` | Full access mode — all tools auto-execute |
-| `os` | Shell-only mode — exposes Bash with YOLO-level approval behavior and no sandbox; high-risk protections still apply |
+| `agent` | Bash uses the standard sandbox by default. Routine commands run automatically. Bash is blocked if the sandbox is unavailable |
+| `yolo` | Runs ordinary operations automatically with the sandbox off by default |
+| `os` | Exposes only Bash with Yolo approval rules and the sandbox off by default |
+
+All three modes honor explicit sandbox restrictions, command blacklists, and source-specific hard guards. Legacy `plan` sessions remain read-only.
+
+`/plan inspect changes` starts read-only planning and keeps your execution mode. Follow-up messages and `/plan continue` remain read-only, including after reopening the session. OS plans using existing context only. Choose **Execute plan** in Web or Native, or send `/plan execute <version>` from the latest response as a separate message. Execution uses the current permissions. Stale and duplicate confirmations cannot start implementation. A change in mode or sandbox policy requires fresh confirmation. `/plan end` exits without executing the plan.
 
 `router` was a beta session mode that bound external ACP workers per session;
 the mode has been removed. A legacy `defaultMode` of `router` is normalized to
@@ -7475,25 +7528,32 @@ See [Online Skill Marketplace](skillhub.md) for commands and market behavior.
 
 ### compaction
 
-Context compaction (compression) configuration for managing long conversations. MothX automatically summarizes older messages when the estimated request reaches about 80% of the model context window.
+Each summary request runs in a separate transient agent with only the selected material and compression instructions. It inherits no parent system prompt, session metadata, or tools. When the material fits, the agent has up to 10 turns and only `submit_checkpoint({"summary":"..."})` is available.
+
+If the request exceeds the estimated window or the provider rejects its size, the agent gets an overview and two read-only tools, `context_read` and `context_search`. They access only the selected history in memory. The agent can keep bounded notes between pages. The reading limit scales from 10 to 100 turns. Only submission is available on the last turn. If reading exceeds its budget, MothX can split the history at safe boundaries and carry the summary forward. Transport retries do not count toward the limit. Only a successful submission can replace history with a summary.
+
+Before each request, MothX counts the frozen system prompt, tool definitions, session information and messages to replay. At 65% of the window it summarizes eligible history. Output reservation or the tool result guard can trigger compaction earlier. Automatic compaction preserves the current user message and recent complete tool exchanges. It skips summarization when there is no safe cut. Explicit forced compaction can still create a summary-only checkpoint.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable automatic context compaction |
 | `reserveTokens` | int | `16384` | Compatibility setting also used to cap compaction summary output |
-| `keepRecentTokens` | int | `20000` | Recent message tokens to keep uncompacted |
-| `tokenizer` | string | `"auto"` | Token estimator selector. Currently `auto` and `generic` use the built-in chars/4 estimator |
+| `threshold` | number | `0.65` | Trigger ratio, greater than 0 and at most 1 |
+| `targetRatio` | number | `0.35` | Planning target above 0 and below the trigger. Protected messages and tool exchanges can exceed it |
+| `keepRecentTokens` | int | `0` | Positive values set a recent history budget. Zero uses 20% of the window bounded to 4096–65536 tokens, then adjusted for the target and fixed costs |
+| `tokenizer` | string | `"auto"` | Compatibility field. Text uses the embedded DeepSeek V3 tokenizer and media estimates depend on the model |
 | `tokenizerModel` | string | `""` | Optional model hint for future model-specific token estimators |
-| `template` | string | `"default"` | Compression summary template: `default`, `code`, or `conversation` |
+| `template` | string | `"auto"` | Selects a focus from recent requests and tool results. Overrides include `default`, `code`, `conversation`, `review`, `debug`, `architecture`, `task`, `team` and `research` |
 
 ```json
 {
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 20000,
-    "tokenizer": "auto",
-    "template": "code"
+    "threshold": 0.65,
+    "targetRatio": 0.35,
+    "keepRecentTokens": 0,
+    "template": "auto"
   }
 }
 ```
@@ -7508,26 +7568,29 @@ Context compaction (compression) configuration for managing long conversations. 
 
 ### sandbox
 
-Sandbox configuration for secure command execution. Uses [bubblewrap (bwrap)](https://github.com/containers/bubblewrap) on Linux.
+Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux, macOS and Windows. Run `mothx doctor` to probe the backend.
+
+- Linux requires working `bwrap` on `PATH`. Landlock alone cannot enforce path masks.
+- macOS uses Seatbelt through `sandbox-exec`.
+- Windows uses `windows-token` with a restricted token and Job Object. Keep the matching `mothx-runner.exe` beside `mothx.exe` or on `PATH`. The backend limits writes and applies ACLs to specific paths. It does not restrict general reads.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable sandboxed execution |
 | `level` | string | `"none"` | Sandbox level: `"none"`, `"standard"`, `"strict"` |
-| `bwrapPath` | string | `""` (auto) | Custom path to the `bwrap` binary |
-| `allowNetwork` | bool | `false` | Allow network access inside sandbox |
+| `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
+| `allowNetwork` | bool | `false` | Deprecated. The sandbox preserves host network access. |
 | `allowedRead` | []string | *(platform-specific)* | Paths readable inside the sandbox |
 | `allowedWrite` | []string | `[]` | Additional paths writable inside the sandbox |
 | `deniedPaths` | []string | *(platform-specific)* | Paths explicitly denied inside the sandbox |
-| `passEnv` | []string | *(platform-specific)* | Environment variables passed into the sandbox |
-| `tmpSize` | string | `"100m"` | Size limit for the sandbox's `/tmp` tmpfs mount |
+| `passEnv` | []string | *(platform-specific)* | Additional environment variables on Linux. Windows and macOS inherit the environment. |
+| `tmpSize` | string | `"100m"` | Legacy field. Validated but no size limit is enforced by runner. |
 
 ```json
 {
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "bwrapPath": "/usr/bin/bwrap",
     "allowNetwork": false,
     "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
@@ -7543,8 +7606,10 @@ Sandbox configuration for secure command execution. Uses [bubblewrap (bwrap)](ht
 | Level | File System | Network | Use Case |
 |-------|------------|---------|----------|
 | `none` | Full access | ✓ | No sandboxing (YOLO mode default) |
-| `standard` | Project read-write | ✗ | Everyday development (Agent mode) |
-| `strict` | Project read-only | ✗ | Code review / analysis (Plan mode) |
+| `standard` | Project read-write | ✓ | Everyday development (Agent mode) |
+| `strict` | Project read-only | ✓ | Code review / analysis (Plan mode) |
+
+If the backend is unavailable, `standard` falls back to direct execution with a diagnostic and `strict` refuses to run. Each command gets temporary storage. `allowedWrite` grants additional write access in both modes. Reads are allowed by default, including the home directory. `allowedRead` does not limit reads to the listed paths. The runner masks existing `deniedPaths` and MothX configuration data while keeping the active managed worktree and Windows BusyBox accessible. The sandbox does not isolate the network.
 
 #### Platform Defaults for allowedRead
 
@@ -7713,54 +7778,36 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 Agent mode approval configuration. Controls which Bash commands auto-execute and which require user confirmation.
 
+In the TUI, Web or Native application settings, select **Agent** as the default mode to see **Agent AI approval review**. Switching to Yolo or OS hides the switch and preserves its value. Serve's risk-based channel approvals control messaging channels separately.
+
+**Advanced security** groups sandbox settings, write confirmation and Bash prefixes. **Follow mode** (`auto` in Native) uses Standard for Agent and leaves the sandbox off by default for Yolo and OS. Selecting Standard or Strict applies that sandbox requirement to all modes. Existing explicit settings remain in effect. To restore mode defaults, select **Follow mode** in the relevant application or Serve settings.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `bashWhitelist` | []string | *(see below)* | Command prefixes that auto-approve in agent mode |
+| `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
-| `confirmBeforeWrite` | bool | `true` | Require user approval before `Write`/`Edit` tools run in agent mode |
-
-#### Default Whitelist
-
-```json
-["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "]
-```
+| `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
+| `aiAutoReview` | bool | `false` | Global opt-in for an independent Agent to review approval requests in Agent mode |
 
 #### Approval Flow
 
-```
-Agent requests tool execution
-│
-▼
-Check mode
-├─ Plan mode → Deny (read-only)
-├─ Agent mode → Continue checking
-└─ YOLO mode → Auto-approve unless blacklisted
-│
-▼
-Blacklist check (highest priority):
-├─ Command matches blacklist → Require user approval
-└─ Otherwise continue
-│
-▼
-In Agent mode:
-├─ Project allow.json matches → Auto-approve (see below)
-├─ Command matches settings whitelist → Auto-approve
-├─ Write/Edit tool + confirmBeforeWrite=true → Require user approval
-├─ Non-Bash tool → Auto-approve
-└─ Otherwise → Require user approval
-│
-▼
-In --print mode:
-  Commands that would need approval → Fail immediately
-```
+Agent checks each part of a sandboxed command. Commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run directly. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Git inspections enter one-time approval only on backends that require extra access.
+
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When `aiAutoReview` is enabled the independent reviewer decides it first; otherwise it waits for manual approval. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+
+AI review covers every approval request in Agent mode once `aiAutoReview` is enabled: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. Approval or denial applies once. Review takes at most 15 seconds and never extends the original deadline. Insufficient context, timeouts and invalid responses fall back to manual approval.
+
+You can answer the same request in the TUI, Web UI, or an ACP client while the review runs. Answering first cancels the AI review. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 
 #### Example Configurations
 
-**Only allow git and npm:**
+**Allow additional Git commands**
+
+Prefix rules cannot bypass manual review for commands such as `git push`, `npm publish`, `make test publish`, or `go test -exec=helper`. Quotes alone do not trigger approval. Command substitution and file redirection still require confirmation.
 ```json
 {
   "approval": {
-    "bashWhitelist": ["git ", "npm "]
+    "bashWhitelist": ["git log ", "git show "]
   }
 }
 ```
@@ -10072,10 +10119,15 @@ See the [Workflow Mode](workflow.md) documentation for full syntax and best prac
   "approval": {
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": true,
+    "aiAutoReview": false
   }
 }
 ```
+
+### AI Approval Review
+
+In Agent mode, enabling global `approval.aiAutoReview` delegates every approval request to an independent short-lived `approval-review` agent: ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine sandboxed operations do not create approval requests; hard capability blocks and unattended denials never reach the reviewer. The reviewer only sees sanitized operation details and a short user intent, returns one-time `allow`/`deny`/`ask_user` via `submit_approval_review`, falls back to manual approval on uncertainty or timeout, and records model, verdict, reason code, scope, and token usage.
 
 ### Project-Level Bash Auto-Approval
 
@@ -10107,6 +10159,7 @@ When approval is required, the TUI shows a dialog with:
 - **YOLO mode safety**: Even in YOLO mode, blacklist still applies
 - **`--print` fast fail**: Exits immediately when approval is needed
 - **Project allow rules**: Per-project bash auto-approval via `.mothx/allow.json`
+- **AI approval review**: Opt-in independent review of all Agent-mode approval requests
 
 ---
 
@@ -12863,7 +12916,13 @@ In Agent mode, executing bash commands goes through the following checks:
 1. **Blacklist check (highest priority)**: Command prefix matches `bashBlacklist` → Always require approval, even if project allow rules match.
 2. **Project allow rules**: Command matches `bashCommands` (exact) or `bashPrefixes` (prefix) in `.mothx/allow.json` → Auto-approve.
 3. **Settings whitelist**: Command prefix matches `bashWhitelist` in `settings.json` → Auto-approve.
-4. **Default behavior**: Non-whitelisted commands → Require user approval via the interactive dialog.
+4. **Default behavior**: Non-whitelisted commands → Require approval via the interactive dialog. When `approval.aiAutoReview` is enabled, every Agent-mode approval request is first reviewed by the independent reviewer agent; uncertainty, timeouts, invalid responses, and missing user intent fall back to manual approval.
+
+### AI Approval Review (`aiAutoReview`)
+
+`approval.aiAutoReview` is a global opt-in (default `false`) that delegates all Agent-mode approval requests to a short-lived `approval-review` agent: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
+
+The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. Review takes at most 15 seconds and never extends the original deadline. Allow/deny applies once, manual takeover cancels the AI review, and audit records include the reviewer model, verdict, reason code, scope, duration, and token usage. Turning the switch off restores manual approval for every request.
 
 ### Interactive Approval Dialog
 
@@ -12940,7 +12999,7 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 │  In Agent mode:                                              │
 │  ├─ Project allow.json matches → Auto-approve                │
 │  ├─ Matches settings whitelist → Auto-approve                │
-│  └─ Otherwise → Interactive approval dialog                  │
+│  └─ Otherwise → AI review if enabled → interactive dialog    │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘
 ```

@@ -1618,9 +1618,15 @@ Source: https://mothx.net/zh/changelog.md
 
 ## 未发布
 
+- TUI、Web 和 Native 仅在默认模式为 Agent 时显示 AI 自动审批。沙盒开关和等级合并为一个选项，写入确认与 Bash 前缀移至高级安全设置。
+
+- Agent 逐段检查管道和连续命令。常用搜索、指定用例的 Go 测试和 Git 查询在内置沙盒中直接运行，无需审批。
+
+- 模式选择精简为 Agent、Yolo 和 OS。Agent 默认在沙盒内执行常规 Bash 命令，支持在全局设置中开启 AI 代审所有审批请求。`/plan` 支持多轮只读讨论、恢复和按版本确认实施。
+
 ### 💥 行为变更
 
-- **内置 `deepseek-openai` 供应商默认改用 OpenAI Responses API。** 其预设的 `api` 从 Chat Completions 改为 `"openai-responses"`，仍指向 `https://api.deepseek.com`，因此新建与默认配置会直接使用 Responses 原生端点（`/responses`）。MothX 会按 DeepSeek 文档应用其无状态兼容配置：省略 `store`、`conversation`、`previous_response_id`、`include`、prompt cache 字段、`service_tier`、`safety_identifier`、`truncation` 与后台运行，移除输入中的 assistant 图片和不支持的文件引用，只发送 function、`apply_patch` 与受支持的联网工具。两个官方预设（`deepseek-openai` 与 `deepseek-anthropic`）现在都只列出当前文档中的 `deepseek-flash`（文本与图片输入）和 `deepseek-v4-pro`（文本）；`deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已移除，默认模型改为 `deepseek-flash`。仍在使用这些旧 Responses 模型 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。官方 Responses 端点现在默认启用托管网页搜索。当服务端工具与 DeepSeek 保留的函数名（例如 `find`）或 custom 工具冲突时，sanitizer 会保留托管搜索并移除冲突的客户端声明，而不是静默丢掉托管能力；本地 `web_fetch` 仍然可用。如需继续使用 Chat Completions 端点，请在配置中显式设置 `api: "openai-chat"`。
+- **内置 `deepseek-openai` 供应商默认改用 OpenAI Responses API。** 其预设的 `api` 从 Chat Completions 改为 `"openai-responses"`，仍指向 `https://api.deepseek.com`，因此新建与默认配置会直接使用 Responses 原生端点（`/responses`）。MothX 会按 DeepSeek 文档应用其无状态兼容配置：省略 `store`、`conversation`、`previous_response_id`、`include`、prompt cache 字段、`service_tier`、`safety_identifier` 与 `truncation`；显式配置的有状态模式（`previous_response_id`、`conversation`）和后台运行会在请求校验阶段直接拒绝，而不是静默丢失上下文；输入中的 assistant 图片与不支持的文件引用会被移除，只发送 function、`apply_patch` 与受支持的联网工具。两个官方预设（`deepseek-openai` 与 `deepseek-anthropic`）现在都只列出当前文档中的 `deepseek-flash`（文本与图片输入）和 `deepseek-v4-pro`（文本）；`deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已移除，默认模型改为 `deepseek-flash`。仍在使用这些旧 Responses 模型 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。两个官方渠道都默认声明 DeepSeek 托管工具 `deepseek_web_search` 与 `deepseek_read_url`，映射 `safety_check: {"level":"high"}`，并解析 `usage.server_tool_use` 计数。当服务端工具与 DeepSeek 保留的函数名（例如 `find`）或 custom 工具冲突时，sanitizer 会保留托管搜索，并把冲突的客户端函数在请求、提示词、工具列表以及执行/历史映射中一致地改名为安全的 wire 名称（例如 `find` → `find_files`），仅在不存在安全别名时才移除，避免静默丢掉托管能力或暴露不可用工具；声明托管 `deepseek_read_url` 时不再暴露本地 `web_fetch`。Provider 预设同时支持可选的 `stopSequences`、`userId`、`safetyCheck` 请求默认值。如需继续使用 Chat Completions 端点，请在配置中显式设置 `api: "openai-chat"`。
 
 - **SQLite 连接改用 Linux OFD 文件锁，并以防御模式打开。** POSIX 记录锁属于（进程, inode）对，因此进程内对某个数据库文件的任意描述符执行 `close(2)` 都会丢掉该进程在该文件上持有的全部锁；MothX 会用普通 `os.OpenFile` 打开 session 数据库（写入路径上的可写性探测、迁移失败时的快照拷贝），这会静默剥离 SQLite 的写锁，使数据库对共享同一 session 目录的其他 MothX 进程失去保护。数据库文件现在使用 Open File Description 锁，可以跨越这类 close 存活；仍使用 POSIX 锁的进程与 OFD 锁依然互相冲突，因此与旧版本共享目录时互斥仍然成立。驱动同时拒绝包含多条语句的 `_pragma` DSN 值，并且所有连接以 SQLite 防御模式打开：`PRAGMA writable_schema=ON`、`PRAGMA journal_mode=OFF`、`PRAGMA schema_version=N` 变为空操作，直接写入虚拟表的影子表与 `sqlite_dbpage` 会被拒绝；通过虚拟表写入的 FTS5 内容、WAL、`REINDEX`、`quick_check` 与 `VACUUM INTO` 不受影响。设置 `MOTHX_SQLITE_OFD_LOCK=0`、`MOTHX_SQLITE_STRICT_PRAGMAS=0` 或 `MOTHX_SQLITE_DEFENSIVE=0` 可回退，`MOTHX_SQLITE_FDATASYNC=1` 可选择改用 `fdatasync(2)` 提交；`mothx doctor` 会报告当前生效的模式。
 
@@ -1628,11 +1634,24 @@ Source: https://mothx.net/zh/changelog.md
 
 - **DeepSeek 的 Anthropic 端点改用官方模型目录。** 内置 `deepseek-anthropic` 预设现在提供 `deepseek-flash`（文本+图片输入）与 `deepseek-v4-pro`（仅文本），不再列出未见于官方文档的 `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp`。仍在使用旧 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。
 
+- **上下文压缩现在按完整请求预算触发并采用新默认值。** 冻结的系统提示词、工具定义、会话信息与待重放消息合计达到 `compaction.threshold`（默认占模型上下文窗口的 `0.65`；输出预留和工具结果保护可能提前触发）时自动压缩，不再等到约 80%。规划使用 `compaction.targetRatio`（默认 `0.35`）与 `compaction.keepRecentTokens`（默认 `0` 按窗口的 20% 推导预算，限制在 4096–65536 tokens 内，再按固定开销调整），保留当前用户消息与最近的完整工具调用组，没有安全切点时跳过摘要；手动强制压缩仍可生成仅含摘要的检查点。文本使用内置 DeepSeek V3 分词器估算，`compaction.template` 默认 `auto`，根据近期请求和工具结果选择摘要侧重点（也可指定 `default`、`code`、`conversation`、`review`、`debug`、`architecture`、`task`、`team`、`research`）。
+
+- **项目级 `.mothx/mcp.json` 的 MCP 服务器需要显式信任，stdio 服务器不再继承宿主凭据。** 项目配置声明的服务器在配置获批前会被跳过；信任账本记录配置内容摘要（通过管理界面保存会自动批准新内容），因此编辑文件会使批准失效。MCP stdio 服务器现在只继承非敏感基础环境白名单（PATH、HOME、区域设置、临时目录和系统/Shell 变量等）以及该服务器显式配置的 `env`，不再继承整个 `os.Environ()`。
+
+- **Serve 端点不再返回明文凭据，并增加本机请求防护。** `GET /api/settings` 与 `GET /api/serve/config` 返回脱敏后的密钥引用/值；将脱敏值原样写回会保留已存密钥，认证 Token 则绑定当前服务进程，服务重启或 Token 被删除后必须重新加载配置再保存。`PUT /api/settings` 只对请求中出现的顶层键做稀疏 patch，保留未知字段，应用失败时回滚，请求体上限 4 MiB。OpenAI 兼容 Serve API 校验 loopback Host、在状态变更和 WebSocket 请求上拒绝外部 Origin/Referer、要求状态变更请求体使用 JSON Content-Type，并把 CORS 预检放在认证外层。ACP `mothx/manage/mcp/set` 立即返回并异步重载 MCP 服务器（每会话超时 15 秒），响应中不再包含 `reloadedSessions`。
+
+- **高危 bash 硬拦截覆盖所有无人值守或强制来源。** 对危险命令的硬拦截不再仅限渠道强制模式：渠道、Cron、CLI 与未知来源的运行都会生效，子代理子树、辅助角色和子运行继承该拦截；交互式审批保持独立。
+
+- **macOS Seatbelt 分离只读与读写路径，容器镜像改为非 root 运行。** 沙箱配置不再授予 `~/.mothx` 写权限，并对 `AllowedRead`/`ReadOnlyPaths` 应用只读规则；Docker 所有 runtime 阶段都以非 root 用户 `mothx` 运行并拥有 `/workspace`。
+
 ### ✨ 新功能
 
 - **TUI `/model` 与 `/defaultModel` 走同一个选择流程并继续进入 `/think`。** 两个命令使用同一个 provider → model 选择器（factory 解析的统一模型目录），`/model` 因此也能切换 provider：确认后 `/model` 只作用于当前进程，`/defaultModel [project|global]` 则落盘到对应 scope 的 `settings.json`；`/model <id>` 保留直接切换。只要所选模型支持 reasoning，每次模型变更后都会进入思考等级对话框：`/model` 的等级只保留在本进程，`/defaultModel` 将其保存为对应 scope 的 `defaultThinkingLevel`；在思考步骤按 Esc 跳过等级、模型变更照常生效；不支持 reasoning 的模型在模型步骤后直接结束。旧的单级 `/model` 对话框已移除。
 
 - **`mothx acp` 现在在同一端点上同时支持 ACP v1 与 ACP v2。** 连接在 `initialize` 阶段协商协议版本：v1 客户端保持现有行为不变；v2 客户端获得 v2 握手结构（`capabilities`/`info`，版本不匹配返回 `-32022`）、v2 会话建立响应（`configId` 配置项、带 `type` 的斜杠命令）、v2 Prompt 生命周期（`session/prompt` 在用户消息插入后返回 `{messageId}`，完成通过携带 `stopReason` 的 `state_update` 报告，插入后的失败使用 `error`）、审批/提问阻塞时的 `requires_action` 状态、`session/cancel`/`session/close` 对待决决策发送 `$/cancel_request`、`session/resume` 支持 `replayFrom` 历史重放（含 `replay_complete` 与当前状态快照），以及 v2 工具调用/计划/Diff/配置/权限投影。v2 Prompt 支持 `idempotencyKey`，复用共享持久化提交存储，重试返回原始 `messageId` 而不是重复插入。MothX 制品投影在 v2 连接上改为 `_mothx_artifact` 自定义更新。工具内容以 `tool_call_content_chunk` 流式追加，execute 类工具（bash）投影为 Agent 自有 display terminal（`terminal_update` + `terminal_output_chunk` + `exitStatus`）并通过 `ToolCallContent.terminal` 引用，子代理在父会话使用标准 `subagent_update`，尚未插入用户消息的 prompt 在取消/关闭时以 `-32800` 结束。v2 下会话不存在返回 `-32002` + `data.sessionId`，带 `id: null` 的 `method` 消息以 `-32600` 拒绝，重放的用户消息复用 prompt 返回的 `messageId`。子代理的内容事件投递到其 announce 的子会话 `sessionId`，`state_update.background` 列出会话前台 idle 时仍在运行的子代理，以及投影为 Agent 自有 terminal 的异步 bash job。各类会话请求的会话不存在统一返回 `-32002` + `data.sessionId`，未完成的监督目标（ESM）以合成 `esm_<id>` tool-call 出现在后台列表，能力门控方法在未 advertise 对应能力时返回 `-32601`。内置 ACP v1/v2 schema fixture 与 wire 一致性测试固化两套编码。
+
+- **Moark 新增模型：`deepseek-v4.1-flash-1214`**
+  - 在 `moark` 供应商预设列表顶部新增 `deepseek-v4.1-flash-1214`，参数与其他 DeepSeek V4.1 Flash 条目一致：1M 上下文窗口、支持思考、文本/图片输入；默认不发送 max_tokens。由于预设顺序同时是未配置默认模型时的回退顺序，未显式配置的 Moark 会话现在默认使用 `deepseek-v4.1-flash-1214`。
 
 - **Moark 新增模型：`qwen4-35b-a3b`**
   - `moark` 供应商新增 `qwen4-35b-a3b`：多模态推理模型，1M 上下文窗口，支持文本+图片输入，最大输出 65,536 tokens，并通过端点支持的 thinking 开关（而非 `reasoning_effort`）控制思考等级。
@@ -1645,6 +1664,8 @@ Source: https://mothx.net/zh/changelog.md
 
 - **火山引擎新增模型：`minimax-m4`**
   - `volcengine`、`volcengine-agentplan` 与 `volcengine-codingplan` 预设新增 `minimax-m4`：MiniMax 推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入。标准版声明实测 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
+
+- **超出上下文窗口的历史可使用主动阅读式压缩。** 每次摘要请求都在独立的临时 Agent 中运行，不继承主 Agent 的系统提示词、会话元数据或工具；待压缩内容能放入窗口时最多执行 10 轮，唯一可用的工具是 `submit_checkpoint({"summary":"..."})`。如果预计超出窗口或供应商因请求过大而拒绝，临时 Agent 会收到概览，并可用只读的 `context_read` 和 `context_search` 访问内存中的待压缩历史，在翻页之间保留有长度限制的工作笔记，轮数上限根据阅读量在 10 至 100 轮之间调整（末轮只能提交）。传输重试不消耗轮数；预算耗尽或内容仍然放不下时，MothX 沿安全消息边界分段并逐段传递摘要。只有成功提交的检查点才能替换历史，取消或失败绝不提交局部摘要。
 
 ### 🔧 改进
 
@@ -1662,11 +1683,23 @@ Source: https://mothx.net/zh/changelog.md
 - **`vibe-browser` 升级至 v0.1.8**
   - 升级浏览器自动化 SDK，新增可执行的无障碍快照引用（`@N`，以及严格的 `loc=css:`、`xpath=`、`loc=href:`、`loc=role:` 目标）、`snapshot locators=true` 输出的稳定角色/名称定位器，并让直连模式的 SDK 命令串行执行，避免并发调用把导航与操作交错。同时新增 selector/text/URL 等待的可配置超时、按被导航 frame 生命周期事件判定的 `waitUntil` 导航等待（不再被其他页面 load 事件提前唤醒）、直接连接 DevTools page WebSocket 端点，以及新版 Chromium 所需的 `PUT /json/new` 建标签方式。Browser 工具转发 `locators` 快照选项，并为 `wait_for_selector`、`wait_for_text`、`wait_for_url` 转发可选 `timeout`（毫秒，默认 30 秒）；所有 selector 字段接受 v0.1.7 的目标形式，内置 `vibe-browser` Skill 与工具文档同步记录两项能力。
 
+- **配置持久化改为原子写入并支持跨进程互斥。** Settings、`env.json`、允许列表、Serve 与 A2A 配置统一使用 0600 原子替换写入器，结合进程内互斥与操作系统文件锁（Unix flock / Windows LockFileEx）；默认配置创建使用 `O_EXCL`，损坏的 `allow.json` 不再被静默覆盖。稀疏设置 patch 保留未知字段，应用失败时恢复原文件。
+
+- **MCP 客户端与服务端生命周期可控且可取消。** Unix stdio 服务器运行在独立进程组中，Cancel/Close 会终止整个进程组；客户端为被放弃的请求发送 `notifications/cancelled`；stdio 服务端异步处理 `tools/call` 并支持取消。工具/资源/Prompt 分页限制累计条目（5000）、累计字节（32 MiB），并拒绝重复 cursor。
+
+- **供应商重试遵循 `Retry-After` 并加入抖动，SSE 解析更稳健。** OpenAI、Anthropic 与 Google 重试会等待 `Retry-After` 响应头（秒数或 HTTP 日期，上限 1 分钟），并为较大退避加入 ±20% 抖动。共享 SSE 读取器支持无空格的 `data:`、聚合多行 data 帧、兼容每行一个完整事件的网关、限制单行 16 MiB，非法 JSON 会返回错误而不是被静默丢弃。
+
+- **Serve 流式、回放与轨迹请求不再无界加载或阻塞。** WebSocket 回放按 500 条分页读取全部三类事件流，不再在 200 条处截断，broker 的原子 subscribe+resync+seq 接口消除了回放边界竞态。会话轨迹读取改为每类事件流按窗口查询（配合 SQL high-water 查询），不再加载完整历史；请求体设置上限（run 提交 16 MiB、settings 4 MiB、chat 10 MiB、多数 JSON 端点 1 MiB）；SSE/非流式运行监听客户端断开，broker 关闭后停止空转，SSE 写错误会被传播。
+
+- **MothX Native 的 ACP 生命周期修复。** ACP 客户端新增同步的 `Shutdown(timeout)`，等待进程退出并在超时后强杀，Linux 子进程请求父进程死亡信号；`$/cancel_request` 会取消匹配的待决决策卡片，协议版本不兼容时若存在待决回滚则立即触发，新建会话期间禁止切换会话，避免草稿与附件丢失。
+
+- **其他加固与清理。** HTTP stats 的 `pageSize` 在数据库、HTTP 与独立服务器统一限制为 200；安装脚本校验目标目录（Windows 卸载仅通过 PowerShell 删除真正的 MothX 安装，`install.sh` 限制 `MOTHX_NODE_HOME` 位于 `$HOME/.mothx` 下并校验 Node.js 压缩包 SHA-256）；Windows 临时脚本名使用 GUID；npm 脚本通过 argv/env 传值并校验 semver；渠道日志只记录消息长度不记录正文；ACP 标题按 rune 截断；移除 `[diag-submit]` 日志；全仓通过 `gofmt`。
+
 ### 🐛 缺陷修复
 
 - **DeepSeek Anthropic 流式响应现在遵循官方兼容规则。** 以最终 `message_delta.usage` 为准，不再采用「首次值优先」，包括显式零值与 `server_tool_use` 搜索计数；保留无名 `data: {"error":...}` 等待超时帧，并在尚未产生可见输出时重试；`tool_choice` 支持 `none`/`required`/`function`（Thinking 模式下 DeepSeek 会拒绝强制调用，因此降级为 `auto`）；DeepSeek Thinking 模式保留请求的 `top_p`、移除 `temperature`；assistant 图片替换为 `[Unsupported Image]`，不再触发 400；用户与工具结果中的文件映射为 document 块，文本内联解码，Files API 引用自动携带所需 beta 请求头。
 
-- **DeepSeek Anthropic 的高级请求能力不再被丢弃。** `ChatParams` 现在承载 `stop_sequences`（限制 16 条 / 单条 512 字节）、Anthropic `metadata.user_id`、DeepSeek 的 `safety_check: {"level":"high"}` 以及工具级 `defer_loading`；当所有工具都延迟加载时，首个客户端工具保持立即可见以满足 API 要求。Tool-search 的 `tool_reference`/`tool_addition` 块可发送并回放，工具结果会把图片与 tool-reference 放在 `tool_result.content` 内，托管工具 `server_tool_use`/网页结果块会在跨轮对话中保留流式输入与原始 wire JSON。DeepSeek 官方 Anthropic 渠道现在默认启用 `deepseek_web_search` 与 `deepseek_read_url`，不会在同一请求中混入其他服务端工具；由于 DeepSeek 不允许这些托管工具与延迟加载共存，客户端工具的 `defer_loading` 会被清除；与 `find` 等 DeepSeek 网页保留动作名冲突的客户端声明也会被移除。
+- **DeepSeek Anthropic 的高级请求能力不再被丢弃。** `ChatParams` 现在承载 `stop_sequences`（限制 16 条 / 单条 512 字节）、Anthropic `metadata.user_id`、DeepSeek 的 `safety_check: {"level":"high"}` 以及工具级 `defer_loading`；当所有工具都延迟加载时，首个客户端工具保持立即可见以满足 API 要求。Tool-search 的 `tool_reference`/`tool_addition` 块可发送并回放；DeepSeek 的工具结果会把图片与 tool-reference 放在 `tool_result.content` 内，其他 Anthropic 兼容端点保持原有的顶层媒体布局；托管工具 `server_tool_use`/网页结果块会在跨轮对话中保留流式输入与原始 wire JSON。DeepSeek 官方 Anthropic 渠道现在默认启用 `deepseek_web_search` 与 `deepseek_read_url`，不会在同一请求中混入其他服务端工具；由于 DeepSeek 不允许这些托管工具与延迟加载共存，客户端工具的 `defer_loading` 会被清除；与 `find` 等 DeepSeek 网页保留动作名冲突的客户端声明会被改名为安全别名（`find` → `find_files`）而不是直接移除。
 
 - TUI 恢复会话时按 Markdown 渲染历史回复，可立即使用 `/btw` 追问或用 `/compact` 压缩历史。`/sessions set` 和 `del` 按解析后的完整 ID 保护当前会话，帮助和补全已列出 `fork`。
 - `/allowautoedit` 和 `/alloweditpath` 在保存成功后才更新生效权限，`/allowautoedit` 会拒绝无效作用域。`/cron run` 调用调度器立即执行。`/env list` 打开变量列表，`set`、`unset` 和 `clear` 可直接修改配置。
@@ -1686,6 +1719,14 @@ Source: https://mothx.net/zh/changelog.md
 - **TUI 发送长行时不再重复显示输入内容。** 交给 Bubble Tea 非受管打印路径的转录行会先按比终端窄一格的宽度硬换行。打印路径是唯一不会把行裁到终端宽度的路径（受管帧每行都会过 `ansi.Truncate`），而 Bubble Tea 只会为窄于终端宽度的打印行擦除行尾：因此刚好占满或超出末列的行由终端自动换行后，会在最后一个物理行尾部留下上一帧的残留内容（正是输入框自己的换行内容），或在两行之间多出一个空行；思考/助手块因为首行是「前缀 + 整行换行宽度」必然正好等于终端宽度而最容易命中。留出一格余量后每条打印行都在终端内，渲染器总会擦除行尾，也不再依赖终端的末列行为，并吸收终端把东亚歧义宽度标点（… — “ ” · →）渲染得比宽度计算宽一格的常见情况。
 - **TUI 回车不再被“拆分粘贴”误吞。** 回车只有在仍与前一个输入事件属于同一批机器速度的突发（真实拆分粘贴）时才会被延后并合并为粘贴；用户按下回车后继续输入时，回车会立即提交，后面的按键作为下一条输入重新开始，而不再作为粘贴换行追加到尚未提交的输入框里（表现为输入框多出一行输入内容、且该行少了第一个字）。更新循环卡顿导致按键堆积时（时间戳失真）同样按提交处理。
 - **TUI 会话现在可为所有供应商生成并显示标题。** 成功 Run 越过 submission completion barrier 后，会使用实际执行该 Run 的供应商与模型发起一次由 Runtime 统一拥有的 best-effort 标题请求；DeepSeek 的带内标题仍然优先，没有该扩展的供应商改用由 Runtime 构建的 transient 标题 subagent：它不绑定 session manager，不持久化消息、思考内容或工具结果，只注册 `read`、`ls` 和仅内存的 `set_title` 工具，只接受通过 `set_title` tool call 提交的标题，并继承主 Agent 的 thinking level 与实际 max tokens。原生标题缺失、只有 assistant 文本而未调用 `set_title`，或 subagent 失败时，会保持会话无标题并等待后续重试，不再把第一条用户消息冒充 AI 生成标题持久化。已有标题永不覆盖，每个会话只串行一个请求，取消时不会留下迟到的持久化写入。footer 只有在完整的 `mode | model | path | title` 首行超过终端宽度时才截断；先截断（必要时省略）title，仍不够时才截断 path，第二行状态列不再压缩首行可用宽度。TUI 标题链路不输出任何进程日志，best-effort 标题任务不会破坏受管终端 UI。
+
+- **文件访问、探测与令牌处理的安全加固。** skills、contextfiles、expert bundle 与 grep 均在根目录内解析符号链接（`util.ReadFileWithin` 结合 `EvalSymlinks`/`Lstat`），grep 跳过符号链接而不是读取宿主文件。Provider 探测端点校验 scheme/host，阻断 loopback、私网、link-local 与云元数据地址并校验重定向；ACP provider discovery 错误信息对 API Key 脱敏。SkillHub 仅向配置的 HTTPS（或 loopback）来源发送 Bearer Token，跨源重定向时不携带凭据；图像生成仅从同源下载、校验重定向、限制响应体长度，并将 `n` 限制在 1–4。安装/卸载脚本不再把不可信值传给 shell 删除逻辑或可预测的临时路径。
+
+- **运行时正确性与生命周期修复。** 租约丢失 watcher 捕获被监视的 run/generation 并在 transition 锁内复核，旧代信号不再误杀新 Run；决策清理尊重 `resolving`、提交前复核 pending 并拒绝重复 resolver。流失败现在持续退避重试直到取消、丢失租约或不可恢复错误，不再固定重试两次后终止。Follow-up 继续前先持久化中间 assistant 条目；被阻止的工具调用将执行记录标记为 interrupted；ArtifactCollector 在 Register/Close 全程持锁并清理状态写入失败的文件；Shutdown 仅释放自己清空的 SubmissionCoordinator；ownership cache 以 1024 上限淘汰条目；Cron `Stop` 有界等待、`RunNow` 不再与 WaitGroup 竞态、持久化完成失败会反映到作业状态、DOM+DOW 调度遵守月份约束。
+
+- **会话与知识库持久化修复。** 入口写入路径改为检查权限而不打开/关闭数据库文件（避免剥离 POSIX 锁）；删除会话会删除 `session_child_runs`，并在会话已不存在时重试清理 EventStore；版本高于当前构建的 schema 会被拒绝而不触发重建，migration 22 幂等，`requiredSchema` 检查 `rows.Err`，兼容重建只在 schema 形状错误时触发。EventStore manifest 写入失败会留下可恢复布局，而不是在部分状态后让 Append 失败；知识库删除显式级联清理全部 `knowledge_*` 子表与快照/FTS，legacy 迁移增加跨进程锁，后台索引任务在关闭时取消并等待。`RunInTx` 在 Commit 失败时回滚，DAO 动态标识符使用白名单，LIKE 前缀转义元字符。
+
+- **Serve、ACP 与客户端修复。** files/git API 的草稿 `path` 目标按 `allowedWorkDirs` 校验；ACP `manage/mcp/set` 避免在读循环中同步重载造成阻塞；ACP 只读探测与 Cron 任务保持有界并发；macOS Seatbelt 只读路径保持只读；SSE/WebSocket 请求清除继承的 HTTP 超时，CORS 预检不再返回 401；轨迹与 provider tool 端点执行请求上限；Native 的关闭、取消与新建会话流程不再遗留孤儿 ACP 进程或丢失输入。
 
 ## v1.3.109
 
@@ -6026,7 +6067,7 @@ mothx [flags] [message...]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 (deepseek-openai, deepseek-anthropic 或自定义名称) |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | `off` | 思考级别 (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | 启用多 Agent 工具和命令 |
 | `--workflows` | - | `false` | 启用 JavaScript workflow 工具和 `/workflows` 命令 |
@@ -6090,7 +6131,7 @@ mothx acp [flags]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | 配置文件中的默认值 | 思考级别 |
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
@@ -6383,7 +6424,7 @@ mothx doctor
 mothx systeminit [guidance...]
 ```
 
-此 CLI 子命令以非交互方式运行。在 TUI 和 ACP 中，`/systeminit` 以交互方式运行，会先使用 `question` 工具提问几个澄清问题，再生成文件。
+`systeminit` 沿用当前执行模式。旧版只读会话需要先选择可写模式。CLI 以非交互方式运行，遇到需要审批的操作会停止。TUI 和 ACP 在 Agent 模式下可先提问澄清需求，再生成文件。
 
 | 参数 | 描述 |
 |------|------|
@@ -6429,8 +6470,8 @@ mothx --provider my-custom-provider
 ### 选择模式
 
 ```bash
-# Plan 模式 - 只读分析
-mothx --mode plan
+# 只读规划
+mothx "/plan 检查改动"
 
 # Agent 模式 - 标准读写
 mothx -M agent
@@ -6582,7 +6623,10 @@ mothx acp --sandbox --mode agent
 
 | 命令 | 描述 |
 |------|------|
-| `/mode [plan\|agent\|yolo\|os]` | 切换或显示当前模式 |
+| `/mode [agent\|yolo\|os]` | 切换或显示当前模式 |
+| `/plan <任务>` | 开始只读规划，直接发消息或使用 `/plan continue` 继续讨论 |
+| `/plan execute <版本>` | 确认最新版本，按当前权限提交实施请求 |
+| `/plan end` | 结束规划，不启动实施 |
 | `/model [model_id]` | 切换或显示当前模型 |
 | `/defaultModel [project\|global]` | 修改持久化的默认模型 |
 | `/auth` | 配置 provider 凭证与端点 |
@@ -6645,7 +6689,7 @@ mothx acp --sandbox --mode agent
 |--------|------|
 | `Enter` | 提交当前 prompt |
 | `Alt+Enter` / `Ctrl+J` | 在 prompt 编辑器中插入换行 |
-| `Tab` | 循环切换模式（`plan` → `agent` → `yolo`） |
+| `Tab` | 循环切换模式（`agent` → `yolo` → `os`） |
 | `Esc` | 中止当前操作、审批或问题提示 |
 | `Ctrl+O` | 打开最新工具/详情 Modal；再次按下、`Esc` 或 `q` 可关闭 |
 | `Ctrl+E` | 打开 ESM 进度面板；再次按下、`Esc` 或 `q` 可关闭 |
@@ -6706,6 +6750,8 @@ MothX 使用两个配置文件:
 > **Windows 用户：** `%APPDATA%` 实际展开为 `C:\Users\<用户名>\AppData\Roaming`，所以完整路径通常是 `C:\Users\<用户名>\AppData\Roaming\mothx\settings.json`。
 
 项目级配置会覆盖全局配置。`providers` 先按 provider ID 合并，再按项目文件中显式出现的 provider 字段覆盖；若显式提供 `models`，该数组会替换继承的模型列表。
+
+Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项目和环境变量覆盖。`/api/serve/config` 返回的认证 Token 是当前服务进程生成的脱敏引用。服务重启或 Token 被删除后，请重新加载配置再保存。
 
 ### 旧目录
 
@@ -6828,9 +6874,10 @@ MothX 使用两个配置文件:
     "baseDelayMs": 3000
   },
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "],
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": false,
+    "aiAutoReview": false
   }
 }
 ```
@@ -6844,7 +6891,7 @@ MothX 使用两个配置文件:
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
 | `defaultModel` | string | `"deepseek-flash"` | 默认使用的模型 ID |
-| `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。旧版本遗留的 `router` 值会被当作 `plan` |
+| `defaultMode` | string | `"yolo"` | 可选 `agent`、`yolo` 或 `os`。使用 `/plan` 开始只读规划 |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
 | `statusLine` | object | *(见下文)* | 仅 TUI 生效的外部状态行命令设置 |
@@ -6929,6 +6976,9 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
 | `headers` | object | — | `{}` | 可选自定义 HTTP 请求头，会附加到每次 provider 请求；值支持与 `apiKey` 相同的 `${ENV}` 和 `!cmd` 解析 |
 | `thinkingFormat` | string | — | 自动检测 | 思考参数格式 (见下文) |
 | `cacheControl` | bool | — | `false` | 启用 Anthropic 提示缓存；使用 Claude 模型时设为 `true` |
+| `stopSequences` | array | — | `[]` | 可选的停止序列（Anthropic Messages 最多 16 条，单条 512 字节） |
+| `userId` | string | — | `""` | 可选元数据用户标识，作为 Anthropic `metadata.user_id` 发送 |
+| `safetyCheck` | string | — | `""` | 可选内容安全审核级别；DeepSeek 支持 `"high"`（`""` 或 `"low"` 表示关闭） |
 | `models` | array | — | `[]` | 可用模型列表 |
 
 #### vendor 字段
@@ -7394,10 +7444,13 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 
 | 值 | 描述 |
 |----|------|
-| `plan` | 只读分析模式 — 无文件写入，有沙箱 |
-| `agent` | 标准读写模式 — Bash 需要审批 |
-| `yolo` | 完全访问模式 — 所有工具自动执行 |
-| `os` | 仅 Shell 模式 — 只提供 Bash，使用 YOLO 级审批行为且不启用沙箱；高风险保护仍然生效 |
+| `agent` | Bash 默认使用标准沙箱，常规命令直接执行。沙箱不可用时阻止 Bash |
+| `yolo` | 默认关闭沙箱，普通操作自动执行 |
+| `os` | 仅提供 Bash，默认关闭沙箱，沿用 Yolo 审批策略 |
+
+三种模式均保留显式沙箱限制、黑名单和适用于当前来源的硬性保护。旧版 `plan` 会话保持只读。
+
+`/plan 检查改动` 开始只读规划，保留原执行模式。直接提问或输入 `/plan continue` 继续讨论，恢复会话后仍保持只读。OS 只能使用已有上下文规划。在 Web 或 Native 点击「执行计划」，或将最新答复末尾的 `/plan execute <版本>` 作为单独消息发送，即可按当前权限提交实施请求。旧版本和重复请求无法启动实施。模式或沙盒等权限改变时需要重新确认。`/plan end` 只退出规划。
 
 `router` 曾是为每个会话绑定外部 ACP worker 的 Beta 会话模式，现已移除。旧配置中
 遗留的 `defaultMode: "router"` 会被当作 `plan` 处理而不会报错：`plan` 是该意图的
@@ -7559,25 +7612,32 @@ MothX 会自动搜索并加载以下文件:
 
 ### compaction
 
-上下文压缩配置，用于管理长对话。当估算请求达到模型上下文窗口约 80% 时，MothX 会自动总结较旧的消息以继续对话。
+每次摘要请求都由独立的临时 Agent 处理。它只接收待压缩内容和压缩指令，不继承主 Agent 的系统提示词、会话元数据或工具。内容能放入窗口时，最多执行 10 轮，唯一可用的工具是 `submit_checkpoint({"summary":"..."})`。
+
+如果预计超出窗口，或供应商因请求过大而拒绝，临时 Agent 会收到概览，并可用 `context_read` 和 `context_search` 只读访问内存中的待压缩历史。翻页时可以保留有长度限制的工作笔记。轮数上限根据阅读量在 10 至 100 轮之间调整，末轮只能提交。阅读预算耗尽时，MothX 可沿安全边界分段，逐段传递摘要。传输重试不计入轮数。只有成功提交的摘要才能替换历史。
+
+每次发送前，MothX 会计入冻结的系统提示词、工具定义、会话信息和即将重放的消息。预计输入达到窗口的 65% 时，自动总结可归档的历史。输出预留或工具结果保护可能使压缩提前触发。自动压缩保留当前用户原文和最近的完整工具调用组。若没有可安全归档的历史，会跳过摘要。手动强制压缩仍可生成仅含摘要的检查点。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `true` | 启用自动上下文压缩 |
 | `reserveTokens` | int | `16384` | 兼容配置，同时用于限制压缩摘要输出上限 |
-| `keepRecentTokens` | int | `20000` | 保留的最近消息 token 数 |
-| `tokenizer` | string | `"auto"` | token 估算器选择器。目前 `auto` 和 `generic` 都使用内置 chars/4 估算器 |
+| `threshold` | number | `0.65` | 自动压缩触发比例，取值大于 0 且不超过 1 |
+| `targetRatio` | number | `0.35` | 规划压缩后占用的目标比例，必须大于 0 且小于触发比例。保护原文和工具组可能使实际用量超过目标 |
+| `keepRecentTokens` | int | `0` | 正数指定近期历史的预算。0 按窗口的 20% 计算，限制在 4096 至 65536，再根据目标和固定开销调整 |
+| `tokenizer` | string | `"auto"` | 兼容字段。文本使用内置 DeepSeek V3 分词器，媒体按模型估算 |
 | `tokenizerModel` | string | `""` | 预留的模型提示，用于后续模型专用 token 估算器 |
-| `template` | string | `"default"` | 压缩摘要模板：`default`、`code` 或 `conversation` |
+| `template` | string | `"auto"` | 根据近期请求和工具结果选择摘要侧重点。可指定 `default`、`code`、`conversation`、`review`、`debug`、`architecture`、`task`、`team` 或 `research` |
 
 ```json
 {
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 20000,
-    "tokenizer": "auto",
-    "template": "code"
+    "threshold": 0.65,
+    "targetRatio": 0.35,
+    "keepRecentTokens": 0,
+    "template": "auto"
   }
 }
 ```
@@ -7592,26 +7652,29 @@ MothX 会自动搜索并加载以下文件:
 
 ### sandbox
 
-沙箱执行配置。在 Linux 上使用 [bubblewrap (bwrap)](https://github.com/containers/bubblewrap)。
+Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 `mothx-runner` SDK。运行 `mothx doctor` 可检查后端是否可用。
+
+- Linux 需要 `PATH` 中有可用的 `bwrap`。仅靠 Landlock 无法屏蔽指定路径。
+- macOS 通过 `sandbox-exec` 使用 Seatbelt。
+- Windows 的 `windows-token` 后端使用受限令牌和 Job Object。请将配套的 `mothx-runner.exe` 放在 `mothx.exe` 同目录或 `PATH` 中。该后端限制写入，使用 ACL 保护指定路径，默认允许一般读取。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `enabled` | bool | `false` | 启用沙箱执行 |
 | `level` | string | `"none"` | 沙箱级别: `"none"`, `"standard"`, `"strict"` |
-| `bwrapPath` | string | `""` (自动) | 自定义 `bwrap` 二进制文件路径 |
-| `allowNetwork` | bool | `false` | 沙箱内是否允许网络访问 |
+| `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
+| `allowNetwork` | bool | `false` | 已弃用。沙箱保留宿主机的网络访问能力。 |
 | `allowedRead` | []string | *(平台默认)* | 沙箱内可读路径 |
 | `allowedWrite` | []string | `[]` | 沙箱内额外可写路径 |
 | `deniedPaths` | []string | *(平台默认)* | 沙箱内明确禁止访问的路径 |
-| `passEnv` | []string | *(平台默认)* | 传入沙箱的环境变量 |
-| `tmpSize` | string | `"100m"` | 沙箱 `/tmp` tmpfs 挂载的大小限制 |
+| `passEnv` | []string | *(平台默认)* | Linux 额外传入的环境变量。Windows 和 macOS 继承环境变量。 |
+| `tmpSize` | string | `"100m"` | 兼容旧配置。仍校验格式，runner 不执行容量限制。 |
 
 ```json
 {
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "bwrapPath": "/usr/bin/bwrap",
     "allowNetwork": false,
     "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
@@ -7627,8 +7690,10 @@ MothX 会自动搜索并加载以下文件:
 | 级别 | 文件系统 | 网络 | 用途 |
 |------|---------|------|------|
 | `none` | 完全访问 | ✓ | 无沙箱 (YOLO 模式默认) |
-| `standard` | 项目可读写 | ✗ | 日常开发 (Agent 模式) |
-| `strict` | 项目只读 | ✗ | 代码审查/分析 (Plan 模式) |
+| `standard` | 项目可读写 | ✓ | 日常开发 (Agent 模式) |
+| `strict` | 项目只读 | ✓ | 代码审查/分析 (Plan 模式) |
+
+后端不可用时，`standard` 会记录原因并回退到直接执行，`strict` 会拒绝执行。每条命令有独立的临时存储。两种模式都允许写入 `allowedWrite` 指定的额外路径。默认允许读取主目录等路径，`allowedRead` 不会将读取范围限制在所列路径内。runner 会屏蔽已存在的 `deniedPaths` 和 MothX 配置数据，同时保留对当前托管 worktree 和 Windows BusyBox 的访问。沙箱不隔离网络。
 
 #### allowedRead 平台默认值
 
@@ -7797,54 +7862,36 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要用户确认。
 
+在 TUI、Web 或 Native 的应用设置中，选择默认模式 **Agent** 即可看到 **Agent AI 自动审批**。切换到 Yolo 或 OS 会隐藏开关并保留原有偏好。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
+
+「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒默认跟随模式（Native 显示 `auto`），Agent 自动使用 Standard，Yolo 和 OS 默认不开启。选择 Standard 或 Strict 会为所有模式启用对应的沙盒要求。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
+
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
-| `bashWhitelist` | []string | *(见下文)* | agent 模式下自动批准的命令前缀列表 |
+| `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
-| `confirmBeforeWrite` | bool | `true` | agent 模式下 `Write`/`Edit` 工具执行前需要用户确认 |
-
-#### 默认白名单
-
-```json
-["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "]
-```
+| `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
+| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审 Agent 模式下的所有审批请求 |
 
 #### 审批流程
 
-```
-Agent 请求执行工具
-│
-▼
-检查模式
-├─ Plan 模式 → 拒绝 (只读)
-├─ Agent 模式 → 继续检查
-└─ YOLO 模式 → 自动批准（除非命中黑名单）
-│
-▼
-黑名单检查（最高优先级）：
-├─ 命令匹配黑名单 → 需要用户审批
-└─ 否则继续
-│
-▼
-Agent 模式下：
-├─ 匹配项目 allow.json → 自动批准（见下文）
-├─ 命令匹配设置白名单 → 自动批准
-├─ Write/Edit 工具 + confirmBeforeWrite=true → 需要用户审批
-├─ 非 Bash 工具 → 自动批准
-└─ 其他 → 需要用户审批
-│
-▼
-在 --print 模式下：
-  本应触发审批的命令 → 直接报错退出
-```
+Agent 会逐段检查沙盒命令。`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 可直接执行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。只有后端需要额外权限时，Git 查询才进入单次授权流程。
+
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 `aiAutoReview` 时由独立审查 Agent 先决定，否则等待人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+
+开启 AI 代审后，Agent 模式下所有本来会弹给用户确认的审批请求都会先交给独立审查 Agent，包括普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
+
+审查期间可在 TUI、Web 或 ACP 客户端直接回答同一请求。人工先回答时会取消 AI 审查。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
 
 #### 示例配置
 
-**仅允许 git 和 npm:**
+**额外允许部分 Git 命令**
+
+命令前缀规则不能跳过 `git push`、`npm publish`、`make test publish`、`go test -exec=helper` 等操作的人工审批。引号本身不会触发审批，命令替换和文件重定向仍需确认。
 ```json
 {
   "approval": {
-    "bashWhitelist": ["git ", "npm "]
+    "bashWhitelist": ["git log ", "git show "]
   }
 }
 ```
@@ -10085,10 +10132,15 @@ workflow_cancel   # 取消 workflow 运行
   "approval": {
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": true,
+    "aiAutoReview": false
   }
 }
 ```
+
+### AI 自动审批
+
+在 Agent 模式下开启全局 `approval.aiAutoReview` 后，所有审批请求都会交给独立的短生命周期 `approval-review` Agent：普通 Bash 审批、单次 `git_access`，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。沙盒内常规操作不会产生审批请求；硬性能力拦截和无人值守拒绝不会进入审查。审查 Agent 只会收到脱敏后的操作信息和简短用户意图，通过 `submit_approval_review` 返回一次性的 `allow`/`deny`/`ask_user`，不确定或超时时回退人工审批，并记录模型、结论、原因码、授权范围和 token 用量。
 
 ### 项目级 Bash 自动审批
 
@@ -10120,6 +10172,7 @@ workflow_cancel   # 取消 workflow 运行
 - **YOLO 模式安全**：即使在 YOLO 模式下，黑名单仍然有效
 - **`--print` 快速失败**：遇到需审批命令时直接失败
 - **项目允许规则**：通过 `.mothx/allow.json` 配置项目级 bash 自动审批
+- **AI 自动审批**：可选开启，由独立 Agent 代审 Agent 模式下所有审批请求
 
 ---
 
@@ -12859,7 +12912,13 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 1. **黑名单检查（最高优先级）**：命令前缀匹配 `bashBlacklist` → 始终需要审批，即使项目允许规则匹配。
 2. **项目允许规则**：命令匹配 `.mothx/allow.json` 中的 `bashCommands`（精确）或 `bashPrefixes`（前缀）→ 自动批准。
 3. **设置白名单**：命令前缀匹配 `settings.json` 中的 `bashWhitelist` → 自动批准。
-4. **默认行为**：非白名单命令 → 通过交互式对话框请求用户审批。
+4. **默认行为**：非白名单命令 → 通过交互式对话框请求用户审批。开启 `approval.aiAutoReview` 后，Agent 模式下的所有审批请求会先交给独立审查 Agent；上下文不足、超时、无效响应或缺少用户意图时回退到人工审批。
+
+### AI 自动审批（`aiAutoReview`）
+
+`approval.aiAutoReview` 是全局开关（默认 `false`）。开启后，Agent 模式下所有审批请求都交给短生命周期的 `approval-review` Agent 代审：普通 Bash 审批、单次 Git 元数据访问（`git_access`），以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。硬性的能力限制和无人值守拒绝发生在审批请求产生之前，不交给 AI。
+
+审查 Agent 收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和脱敏后的简短用户请求；它没有文件或 Shell 工具，唯一可调用的是 `submit_approval_review`。审查最多 15 秒且不延长原审批期限；允许或拒绝只对本次生效，人工接管会取消 AI 审查，审计记录保存审查模型、结论、原因码、授权范围、耗时和 token 用量。关闭开关后，所有请求恢复人工审批。
 
 ### 交互式审批对话框
 
@@ -12936,7 +12995,7 @@ MothX 使用多层审批系统保障 Agent 模式安全。
 │  Agent 模式下:                                               │
 │  ├─ 匹配项目 allow.json → 自动批准                            │
 │  ├─ 匹配设置白名单 → 自动批准                                  │
-│  └─ 否则 → 交互式审批对话框                                   │
+│  └─ 否则 → 开启时 AI 代审 → 交互式审批对话框                   │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘
 ```

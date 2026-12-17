@@ -58,9 +58,9 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
    - Standard：授权后关闭 `.git` 只读保护，工作区本来可写，完成 `git commit`。
    - Strict：仅对获批调用临时将当前项目根视为可写（同时保留其他受保护路径和环境限制），下一次调用恢复只读。
    - 检查 worktree 的 `.git` 文件及其指向的真实 gitdir，确保 index/objects/refs 所在目录可写，同时避免放开无关路径。
-4. **审批呈现与 AI 代审（待补）**
+4. **审批呈现与 AI 代审（已调整）**
    - 将提示从“允许 Git 元数据访问”明确为包含实际权限范围（例如“本次允许写入 `.git`；Strict 下同时临时允许当前项目写入”）。
-   - 现有 AI 代审仍只处理符合条件的一次性 Git 检查；本次修复不扩大 AI 可自动批准的范围，`git commit` 等写操作继续由人工确认。
+   - AI 代审已从“仅一次性 Git 查询”扩展为 Agent 模式下的全部审批请求（普通 Bash、单次 `git_access`、启用 `confirmBeforeWrite` 的 `write`/`edit`/`insert`）；`git commit` 等写操作仍会产生审批请求，但开启 `aiAutoReview` 时可进入 AI 代审，不再固定仅人工确认。审查只决定本次审批结论，不改变沙盒授权语义和单次授权范围。
 5. **跨入口一致性（待验证）**
    - TUI/Web/Native/ACP 继续消费同一 `git_access` 决策事件，不新增 adapter-local 规则。
    - 无交互渠道继续拒绝 `git_access`。
@@ -75,6 +75,7 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 - `internal/sandbox/runner.go`：`git_access` 授权会关闭 `.git` 写保护；Strict 模式下仅对该次调用临时允许当前项目根及解析到的 gitdir 写入，不改变后续命令的只读模式。
 - `internal/agent/agent.go`、`internal/agent/agent_approval.go`：沿用一次 `git_access` 审批，不改变普通 Bash 审批语义；授权通过调用 context 传递，不持久化。
 - `internal/agentruntime/approval_review_test.go`：新增真实 Linux bwrap 临时仓库测试，覆盖普通提交、复合命令、多行提交说明、Strict 提交，以及命令分类与沙盒审批事件。
-- 已运行并通过：`go test ./internal/agentruntime ./internal/sandbox ./internal/architecture`（含完整 `internal/agentruntime` 测试与真实 Linux 沙盒提交用例）。
+- `internal/agent/agent_approval.go`、`internal/agentruntime/approval_review.go`：AI 代审覆盖 Agent 模式全部审批请求；审查材料包含工具名、操作、工作目录、沙盒等级和脱敏后的简短用户意图，不包含文件内容或主会话历史；审查提示与审计范围按工具名记录。
+- 已运行并通过：`go test ./internal/agentruntime ./internal/sandbox ./internal/agent ./internal/architecture`（含完整 `internal/agentruntime` 测试与真实 Linux 沙盒提交用例），以及 TUI/ACP/Serve approval 定向测试。
 - 仍需继续：补充 worktree `.git` 指向真实 gitdir 的回归用例、取消/拒绝后不执行与下一次调用重新保护；核对 TUI/Web/Native 的 `git_access` 文案是否明确说明 Strict 下的临时项目写权限；运行跨入口定向测试；清理 `sandbox.GitAccessRequired` 旧启发式及对应测试/文档中的遗留描述。
 - 当前未启动 QEMU；测试临时目录使用 `/var/tmp` 的 `TemporaryDirectory`，结束后自动清理。

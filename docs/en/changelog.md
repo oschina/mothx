@@ -6,7 +6,7 @@
 
 - Agent checks each step of shell pipelines and command chains. Routine searches, focused Go tests and Git inspections run inside the built-in sandbox without approval.
 
-- The mode picker now offers Agent, Yolo, and OS. Agent runs routine Bash commands in a sandbox by default and supports optional AI review of one-time Git access in global settings. `/plan` supports read-only discussion, session replay and version-specific confirmation.
+- The mode picker now offers Agent, Yolo, and OS. Agent runs routine Bash commands in a sandbox by default and supports optional AI review of every approval request in global settings. `/plan` supports read-only discussion, session replay and version-specific confirmation.
 
 ### 💥 Behavior Changes
 

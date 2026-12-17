@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/oschina/mothx/internal/config"
@@ -76,6 +77,27 @@ func TestNeedsApproval_NonBashNeverNeedsApproval(t *testing.T) {
 	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
 	if a.NeedsApproval("read", map[string]any{"path": "README.md"}) {
 		t.Fatal("non-bash tool should not require approval")
+	}
+}
+
+func TestApprovalReviewOperationMaterial(t *testing.T) {
+	path := "internal/agentruntime/approval_review_helpers.go"
+	if got := approvalReviewOperation("write", map[string]any{"path": path, "content": "sensitive body"}); got != path {
+		t.Fatalf("write operation=%q want path without content", got)
+	}
+	if got := approvalReviewOperation("write", map[string]any{"content": "sensitive body"}); got != "" {
+		t.Fatalf("write without path should not expose content: %q", got)
+	}
+	command := "git diff --stat -- " + path
+	if got := approvalReviewOperation("bash", map[string]any{"command": command}); got != command {
+		t.Fatalf("bash operation=%q want %q", got, command)
+	}
+	if got := approvalReviewOperation("bash", map[string]any{"command": "curl -H 'token=abc123' https://example.com"}); strings.Contains(got, "abc123") {
+		t.Fatalf("secret leaked into review operation: %q", got)
+	}
+	intent := reviewUserIntent([]provider.Message{{Role: "user", Content: "fix " + path + " with token=abc123"}})
+	if intent == "" || strings.Contains(intent, "abc123") {
+		t.Fatalf("unexpected review intent: %q", intent)
 	}
 }
 

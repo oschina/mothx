@@ -80,15 +80,76 @@ func TestApprovalReviewFromLiveAgent(t *testing.T) {
 	}
 }
 
-func TestApprovalInspectionScope(t *testing.T) {
-	for _, command := range []string{"git ls-files", "git rev-parse HEAD", "git diff --cached --stat", "git branch --show-current"} {
-		if !reviewableInspection(command) {
-			t.Errorf("inspection not recognized: %q", command)
-		}
+func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		tool     string
+		args     map[string]any
+		settings func(*config.Settings)
+	}{
+		{"bash", "bash", map[string]any{"command": "npm publish"}, func(*config.Settings) {}},
+		{"write", "write", map[string]any{"path": "internal/app.go", "content": "package app"}, func(s *config.Settings) {
+			confirm := true
+			s.Approval.ConfirmBeforeWrite = &confirm
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runtime, _ := nativeTitleRuntime(t)
+			runtime.Registry.SetSandbox(reviewTestSandbox{})
+			runtime.Registry.RegisterDefaults()
+			service := &DecisionService{}
+			runtime.SetDecisions(service)
+			settings := config.DefaultSettings()
+			settings.Approval.AIAutoReview = true
+			test.settings(settings)
+			args, _ := json.Marshal(test.args)
+			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "call", Name: test.tool, Arguments: args,
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`),
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+			}}
+			lead, err := runtime.BuildAgent(AgentBuildOptions{ID: "lead", Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reviewed bool
+			for event := range lead.Run(t.Context(), "Update the application") {
+				if event.Type != agent.EventToolApprovalRequest {
+					continue
+				}
+				id := event.ApprovalID
+				if err := service.Register(DecisionRequest{ID: id, Kind: DecisionApproval, RunID: "run"}.WithApprovalTarget(event.ToolCallID, event.ApprovalTool, event.ApprovalArgs, time.Time{})); err != nil {
+					t.Fatal(err)
+				}
+				review := runtime.PrepareApprovalReview(lead, id, event.ApprovalTool, event.ApprovalArgs)
+				if review == nil {
+					t.Fatalf("%s approval skipped review", test.tool)
+				}
+				result := review()
+				if result.Audit == nil || result.Audit.Scope != approvalReviewScope(event.ApprovalTool) {
+					t.Fatalf("missing %s review metadata: %+v", test.tool, result.Audit)
+				}
+				if _, err := service.Resolve(DecisionResolution{ID: id, Kind: DecisionApproval, Value: "deny_once", Review: result.Audit}); err != nil {
+					t.Fatal(err)
+				}
+				lead.HandleApprovalResponse(id, false)
+				reviewed = true
+			}
+			if !reviewed {
+				t.Fatalf("%s approval not surfaced", test.tool)
+			}
+		})
 	}
-	for _, command := range []string{"git ls-files && git push", "git diff --ext-diff", "git -C /outside status", "git config --list", "git clean -fd", "git status\n"} {
-		if reviewableInspection(command) {
-			t.Errorf("unscoped operation: %q", command)
+}
+
+func TestApprovalReviewRecordedScope(t *testing.T) {
+	for tool, want := range map[string]string{"bash": "bash_once", "write": "write_once", "git_access": "git_access_once"} {
+		if got := approvalReviewScope(tool); got != want {
+			t.Errorf("scope(%q)=%q want %q", tool, got, want)
 		}
 	}
 }
@@ -452,12 +513,13 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 			events := append([]provider.StreamEvent{{Type: provider.StreamStart}}, test.events...)
 			events = append(events, provider.StreamEvent{Type: provider.StreamDone, StopReason: "toolUse"})
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{events}}
-			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, "git status", "inspect changes")
+			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "git status", Intent: "inspect changes"}
+			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, request, approvalReviewScope("bash"))
 			if result.Verdict != test.want || mock.callCount() != 1 || len(manager.GetMessages()) != before {
 				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
 			}
 			if test.want == "allow" {
-				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "git_access_once" {
+				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "bash_once" {
 					t.Fatalf("missing review metadata: %+v", result.Audit)
 				}
 				payload, err := json.Marshal(DecisionResolution{Review: result.Audit}.Payload())

@@ -1136,15 +1136,15 @@ Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要�
 | `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
 | `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
-| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审特定 Git 请求 |
+| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审 Agent 模式下的所有审批请求 |
 
 #### 审批流程
 
 Agent 会逐段检查沙盒命令。`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 可直接执行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。只有后端需要额外权限时，Git 查询才进入单次授权流程。
 
-任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，需要人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 `aiAutoReview` 时由独立审查 Agent 先决定，否则等待人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
 
-开启 AI 代审后，仅精确匹配的单次 Git 检查可进入代审。支持 `git status`（可带 `--short`、`--porcelain` 或 `-sb`）、`git diff --stat` 和 `git diff --name-only`（可在 `diff` 后加 `--cached`）、`git branch --show-current`、`git rev-parse HEAD`、`git rev-parse --show-toplevel` 和 `git ls-files`。审查 Agent 会收到命令和经过筛选的简短用户请求，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
+开启 AI 代审后，Agent 模式下所有本来会弹给用户确认的审批请求都会先交给独立审查 Agent，包括普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
 
 审查期间可在 TUI、Web 或 ACP 客户端直接回答同一请求。人工先回答时会取消 AI 审查。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
 

@@ -5,7 +5,7 @@ package i18n
 var nativeEnglishExtra = map[string]string{
 	"Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。": "Agent uses a sandbox automatically. Yolo and OS run without one by default.",
 	"Agent AI 自动审批":         "Agent AI approval review",
-	"仅代审需要额外权限的受支持 Git 查询":  "Only supported Git queries that need extra access",
+	"代审 Agent 模式下的所有审批请求":   "Reviews all approval requests in Agent mode",
 	"高级安全设置":                "Advanced security",
 	"沙盒与审批规则":               "Sandbox and approval rules",
 	"auto 跟随模式，其他级别应用于所有模式": "Auto follows the mode. Other levels apply to every mode.",

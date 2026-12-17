@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -11,28 +12,119 @@ import (
 	"github.com/oschina/mothx/internal/session"
 )
 
-var sensitiveReviewText = regexp.MustCompile(`(?i)password|passwd|secret|bearer|token|api[_ -]?key|credential|密码|密钥|口令|[A-Za-z0-9_-]{24,}`)
+var (
+	sensitiveReviewText = regexp.MustCompile(`(?i)password|passwd|secret|bearer|token|api[_ -]?key|credential|密码|密钥|口令|[A-Za-z0-9_-]{24,}`)
+	reviewSecretText    = regexp.MustCompile(`(?i)\b(password|passwd|secret|bearer|token|api[_ -]?key|credential)\s*[:=]\s*\S+`)
+)
 
-func (a *Agent) ApprovalReviewInput(command string) (context.Context, provider.Provider, *provider.Model, string, bool) {
-	ctx := a.runCtx.Load()
-	if ctx == nil || a.config.Mode != "agent" || a.config.Settings == nil || !a.config.Settings.Approval.AIAutoReview ||
-		!a.sandboxed() || a.isBashBlacklisted(map[string]any{"command": command}) {
-		return nil, nil, nil, "", false
+// ApprovalReviewRequest is the bounded, sanitized material given to the
+// independent approval review agent. It intentionally contains no file
+// contents, conversation history, or raw tool arguments beyond the operation
+// needed to judge scope.
+type ApprovalReviewRequest struct {
+	Tool      string `json:"tool"`
+	Operation string `json:"operation"`
+	WorkDir   string `json:"workDir,omitempty"`
+	Sandbox   string `json:"sandbox,omitempty"`
+	Intent    string `json:"intent"`
+}
+
+func truncateReviewText(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	runes := []rune(text)
+	if limit > 0 && len(runes) > limit {
+		text = strings.TrimSpace(string(runes[:limit]))
 	}
-	intent := ""
-	messages := a.GetMessages()
+	return text
+}
+
+func sanitizeReviewText(text string, limit int) string {
+	text = reviewSecretText.ReplaceAllString(strings.TrimSpace(text), "[redacted]")
+	text = sensitiveReviewText.ReplaceAllString(text, "[redacted]")
+	return truncateReviewText(text, limit)
+}
+
+func sanitizeReviewOperation(text string, limit int) string {
+	text = reviewSecretText.ReplaceAllString(strings.TrimSpace(text), "[redacted]")
+	return truncateReviewText(text, limit)
+}
+
+func approvalReviewOperation(tool string, args map[string]any) string {
+	switch tool {
+	case "bash", "git_access":
+		command, _ := bashCommandArg(args)
+		return sanitizeReviewOperation(command, 2048)
+	case "write", "edit", "insert", "delete":
+		for _, key := range []string{"path", "file_path", "filePath"} {
+			if path, ok := args[key].(string); ok && strings.TrimSpace(path) != "" {
+				return sanitizeReviewOperation(path, 1024)
+			}
+		}
+		return ""
+	}
+	sanitized := make(map[string]any)
+	for key, value := range args {
+		switch key {
+		case "content", "contents", "oldText", "newText", "old_string", "new_string", "patch", "diff":
+			continue
+		}
+		switch v := value.(type) {
+		case string:
+			if len(v) > 2048 {
+				sanitized[key] = "[large value omitted]"
+			} else {
+				sanitized[key] = sanitizeReviewOperation(v, 512)
+			}
+		case bool, float64, int, int64:
+			sanitized[key] = v
+		}
+	}
+	data, err := json.Marshal(sanitized)
+	if err != nil || len(data) > 4096 {
+		return ""
+	}
+	return string(data)
+}
+
+func reviewUserIntent(messages []provider.Message) string {
 	for index := len(messages) - 1; index >= 0; index-- {
 		message := messages[index]
 		if message.Role != "user" || message.SystemInjected {
 			continue
 		}
-		intent = strings.TrimSpace(message.Content)
-		if len(message.Contents) != 0 || len(intent) > 512 || strings.ContainsAny(intent, "=@:/\\\n") || sensitiveReviewText.MatchString(intent) {
-			return nil, nil, nil, "", false
+		if strings.TrimSpace(message.Content) == "" {
+			return ""
 		}
-		break
+		return sanitizeReviewText(message.Content, 512)
 	}
-	return *ctx, a.config.Provider, a.config.Model, intent, intent != ""
+	return ""
+}
+
+// ApprovalReviewInput reports whether an Agent-mode approval request may be
+// delegated to the independent review agent. When AI review is enabled, every
+// approval-worthy tool call is eligible; hard capability blocks and explicit
+// non-interactive denials happen before an approval request is ever created.
+func (a *Agent) ApprovalReviewInput(tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
+	ctx := a.runCtx.Load()
+	if ctx == nil || a.config.Mode != "agent" || a.config.Settings == nil || !a.config.Settings.Approval.AIAutoReview || tool == "" || args == nil {
+		return nil, nil, nil, ApprovalReviewRequest{}, false
+	}
+	operation := approvalReviewOperation(tool, args)
+	if operation == "" {
+		return nil, nil, nil, ApprovalReviewRequest{}, false
+	}
+	intent := reviewUserIntent(a.GetMessages())
+	if intent == "" {
+		return nil, nil, nil, ApprovalReviewRequest{}, false
+	}
+	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent}
+	if a.registry != nil {
+		request.WorkDir = sanitizeReviewOperation(a.registry.GetWorkDir(), 1024)
+	}
+	if backend := a.approvalSandbox(); backend != nil {
+		request.Sandbox = backend.Level().String()
+	}
+	return *ctx, a.config.Provider, a.config.Model, request, true
 }
 
 type BashDecision struct {

@@ -449,10 +449,15 @@ See the [Workflow Mode](workflow.md) documentation for full syntax and best prac
   "approval": {
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": true,
+    "aiAutoReview": false
   }
 }
 ```
+
+### AI Approval Review
+
+In Agent mode, enabling global `approval.aiAutoReview` delegates every approval request to an independent short-lived `approval-review` agent: ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine sandboxed operations do not create approval requests; hard capability blocks and unattended denials never reach the reviewer. The reviewer only sees sanitized operation details and a short user intent, returns one-time `allow`/`deny`/`ask_user` via `submit_approval_review`, falls back to manual approval on uncertainty or timeout, and records model, verdict, reason code, scope, and token usage.
 
 ### Project-Level Bash Auto-Approval
 
@@ -484,6 +489,7 @@ When approval is required, the TUI shows a dialog with:
 - **YOLO mode safety**: Even in YOLO mode, blacklist still applies
 - **`--print` fast fail**: Exits immediately when approval is needed
 - **Project allow rules**: Per-project bash auto-approval via `.mothx/allow.json`
+- **AI approval review**: Opt-in independent review of all Agent-mode approval requests
 
 ---
 

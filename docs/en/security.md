@@ -415,7 +415,13 @@ In Agent mode, executing bash commands goes through the following checks:
 1. **Blacklist check (highest priority)**: Command prefix matches `bashBlacklist` → Always require approval, even if project allow rules match.
 2. **Project allow rules**: Command matches `bashCommands` (exact) or `bashPrefixes` (prefix) in `.mothx/allow.json` → Auto-approve.
 3. **Settings whitelist**: Command prefix matches `bashWhitelist` in `settings.json` → Auto-approve.
-4. **Default behavior**: Non-whitelisted commands → Require user approval via the interactive dialog.
+4. **Default behavior**: Non-whitelisted commands → Require approval via the interactive dialog. When `approval.aiAutoReview` is enabled, every Agent-mode approval request is first reviewed by the independent reviewer agent; uncertainty, timeouts, invalid responses, and missing user intent fall back to manual approval.
+
+### AI Approval Review (`aiAutoReview`)
+
+`approval.aiAutoReview` is a global opt-in (default `false`) that delegates all Agent-mode approval requests to a short-lived `approval-review` agent: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
+
+The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. Review takes at most 15 seconds and never extends the original deadline. Allow/deny applies once, manual takeover cancels the AI review, and audit records include the reviewer model, verdict, reason code, scope, duration, and token usage. Turning the switch off restores manual approval for every request.
 
 ### Interactive Approval Dialog
 
@@ -492,7 +498,7 @@ Project allow rules are stored in `.mothx/allow.json` and support:
 │  In Agent mode:                                              │
 │  ├─ Project allow.json matches → Auto-approve                │
 │  ├─ Matches settings whitelist → Auto-approve                │
-│  └─ Otherwise → Interactive approval dialog                  │
+│  └─ Otherwise → AI review if enabled → interactive dialog    │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘
 ```

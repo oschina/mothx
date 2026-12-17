@@ -87,7 +87,7 @@ func (a *nativeApp) settingsDefaultsCard(p palette) {
 					kit.StringSelect(&a.settingsForm.DefaultMode, []string{"agent", "yolo", "os"}).Key("defaultMode").Style(s.Width(150))
 				})
 				if a.settingsForm.DefaultMode == "agent" && a.settingsForm.HasAIReview {
-					settingRow(p, iconCheck, "Agent AI 自动审批", "仅代审需要额外权限的受支持 Git 查询", func() {
+					settingRow(p, iconCheck, "Agent AI 自动审批", "代审 Agent 模式下的所有审批请求", func() {
 						kit.BoolSwitch(&a.settingsForm.AIAutoReview, "").Key("ai-auto-review")
 					})
 				}
