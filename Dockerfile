@@ -39,8 +39,13 @@ LABEL org.opencontainers.image.source="https://github.com/oschina/mothx" \
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends bash ca-certificates curl git openssh-client \
 	&& rm -rf /var/lib/apt/lists/* \
-	&& groupadd --gid 1000 mothx \
-	&& useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash mothx \
+	&& if id ubuntu >/dev/null 2>&1; then \
+		groupmod --new-name mothx ubuntu \
+		&& usermod --login mothx --home /home/mothx --move-home --shell /bin/bash ubuntu; \
+	else \
+		groupadd --gid 1000 mothx \
+		&& useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash mothx; \
+	fi \
 	&& mkdir -p /workspace \
 	&& chown mothx:mothx /workspace
 WORKDIR /workspace
