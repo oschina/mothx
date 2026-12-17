@@ -167,12 +167,12 @@ npm uninstall -g mothx-installer
 ## 🎮 Three Modes for Every Situation
 
 ```
-🗒️  Plan    → Read-only analysis & planning. Safe, sandboxed, no surprises.
-🔧  Agent   → Standard read/write. Bash approval required.
-🚀  YOLO    → Full system access. No restrictions. (Default)
+🔧  Agent   → Standard sandbox and background AI review by default.
+🚀  YOLO    → Runs without the sandbox or routine approvals by default.
+🖥️  OS      → Bash only, with the same approval policy as YOLO.
 ```
 
-Switch modes anytime with `/mode plan|agent|yolo` or press `Tab`.
+Switch modes with `/mode agent|yolo|os` or press `Tab`. Use `/plan` for read-only planning.
 
 
 ![Three Safety Modes](assets/image/modes-en.webp)

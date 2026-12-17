@@ -367,7 +367,7 @@ func (a *App) cycleMode() {
 	case "os":
 		next = "agent"
 	default:
-		next = "yolo"
+		next = "agent"
 	}
 	// The short-cycle shortcut must persist exactly like /mode. Writing a.mode
 	// directly would leave the session replaying its previous mode.

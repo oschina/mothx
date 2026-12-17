@@ -11,6 +11,7 @@ import (
 	"time"
 
 	agentpkg "github.com/oschina/mothx/agent"
+	"github.com/oschina/mothx/internal/config"
 	ctxpkg "github.com/oschina/mothx/internal/context"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tools"
@@ -108,7 +109,7 @@ func (t *SubAgentSpawnTool) Parameters() json.RawMessage {
 		"properties": {
 			"task": {"type": "string", "description": "Focused task for the sub-agent, including scope, relevant paths/context, expected artifact, and stop conditions"},
 			"member": {"type": "string", "description": "Member definition id from the bound expert team roster (see system prompt roster). Resolves the member persona and capability overrides."},
-			"mode": {"type": "string", "enum": ["plan", "agent", "yolo", "os"], "description": "Sub-agent execution mode. Defaults to the parent mode (fallback: yolo). An agent request under yolo inherits yolo, subject to member capability limits."},
+			"mode": {"type": "string", "enum": ["plan", "agent", "yolo", "os"], "description": "Sub-agent execution mode. Defaults to the parent mode (fallback: agent). An agent request under yolo inherits yolo, subject to member capability limits."},
 			"work_dir": {"type": "string", "description": "Working directory for the sub-agent (defaults to the parent workspace)"},
 			"worktree": {"type": "string", "description": "Run this sub-agent in its own isolated git worktree. Pass \"true\" to create one, or a worktree name. Defaults to inheriting the parent workspace."},
 			"tools": {"type": "array", "items": {"type": "string"}, "description": "Allowed tools (empty = all)"},
@@ -277,7 +278,7 @@ func (t *SubAgentSpawnTool) Execute(ctx context.Context, params map[string]any) 
 func resolveMemberMode(parentMode, requestedMode string, member *MemberDef) (string, error) {
 	parentMode = strings.TrimSpace(parentMode)
 	if parentMode == "" {
-		parentMode = "yolo"
+		parentMode = config.DefaultExecutionMode
 	}
 	mode := parentMode
 	if member != nil && strings.TrimSpace(member.Mode) != "" {

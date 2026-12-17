@@ -25,8 +25,7 @@ func main() {
 	a, err := agent.NewBuilder().
 		WithProviderByName("openai", "https://api.openai.com/v1", "openai-chat", apiKey).
 		WithModel("gpt-4o-mini").
-		WithMode("agent"). // Can be "plan", "agent", "yolo", or "os"
-		WithWorkDir(".").  // The directory where agent tools (like read, write, edit, bash) can run
+		WithWorkDir("."). // The directory where agent tools (like read, write, edit, bash) can run
 		Build()
 	if err != nil {
 		fmt.Printf("Error building agent: %v\n", err)
@@ -41,6 +40,8 @@ func main() {
 	events := a.Run(ctx, userMessage)
 	for ev := range events {
 		switch ev.Type {
+		case agent.EventToolApprovalRequest:
+			a.HandleApprovalResponse(ev.ApprovalID, false)
 		case agent.EventTextDelta:
 			// Print assistant response stream
 			fmt.Print(ev.TextDelta)

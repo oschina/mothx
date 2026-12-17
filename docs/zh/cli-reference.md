@@ -14,7 +14,7 @@ mothx [flags] [message...]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 (deepseek-openai, deepseek-anthropic 或自定义名称) |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `agent` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | `off` | 思考级别 (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | 启用多 Agent 工具和命令 |
 | `--workflows` | - | `false` | 启用 JavaScript workflow 工具和 `/workflows` 命令 |
@@ -78,7 +78,7 @@ mothx acp [flags]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `agent` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | 配置文件中的默认值 | 思考级别 |
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
@@ -420,10 +420,10 @@ mothx --provider my-custom-provider
 # 只读规划
 mothx "/plan 检查改动"
 
-# Agent 模式 - 标准读写
+# Agent 模式 - 标准读写（默认）
 mothx -M agent
 
-# YOLO 模式 - 完全访问 (默认)
+# YOLO 模式 - 默认关闭沙盒
 mothx -M yolo
 ```
 

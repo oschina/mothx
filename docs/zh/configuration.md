@@ -86,7 +86,7 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
   },
   "defaultProvider": "deepseek-openai",
   "defaultModel": "deepseek-flash",
-  "defaultMode": "yolo",
+  "defaultMode": "agent",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
     "mode": "parallel",
@@ -156,7 +156,7 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
 | `defaultModel` | string | `"deepseek-flash"` | 默认使用的模型 ID |
-| `defaultMode` | string | `"yolo"` | 可选 `agent`、`yolo` 或 `os`。使用 `/plan` 开始只读规划 |
+| `defaultMode` | string | `"agent"` | 可选 `agent`、`yolo` 或 `os`。使用 `/plan` 开始只读规划 |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
 | `statusLine` | object | *(见下文)* | 仅 TUI 生效的外部状态行命令设置 |
@@ -705,7 +705,7 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 
 ### defaultMode
 
-默认运行模式:
+未指定模式时，新会话使用 `agent`。已有配置中的 `yolo` 和历史会话的模式保持不变。Serve/API 使用 `serve.json` 顶层的 `mode`，缺省也为 `agent`。微信和飞书绑定的会话仍使用 `yolo`。
 
 | 值 | 描述 |
 |----|------|
@@ -722,7 +722,7 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 只读投影，因此这一回退绝不会把工具权限放大到完全访问。
 
 ```json
-{ "defaultMode": "yolo" }
+{ "defaultMode": "agent" }
 ```
 
 ### defaultThinkingLevel
@@ -1136,13 +1136,13 @@ Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要�
 | `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
 | `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
-| `aiAutoReview` | bool | `true`（新安装） | 允许独立 Agent 代审 Agent 模式下的所有审批请求。新安装默认开启；已有的设置文件若省略该字段，保留原来的纯人工行为；显式设为 `false` 则所有审批请求由用户自己决定 |
+| `aiAutoReview` | bool | `true` | Agent 模式默认由独立 Agent 代审。旧配置缺少该字段或整个 `approval` 节时也默认开启。显式设为 `false` 则由用户审批 |
 
 #### 审批流程
 
 已有权限范围内的常规操作直接执行，绝不调用审查模型：`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 无需对话框或 AI 审查即可运行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。正常本地 `git add`/`git commit` 受支持；Git 元数据受保护时，Runtime 仅为该次调用申请单次授权（`git_access`），覆盖所需 worktree 范围，完成后恢复保护。只有后端需要额外权限时，Git 查询才进入单次授权流程。
 
-任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。开启 AI 代审（新安装默认开启）时由独立审查 Agent 决定；显式关闭时请求等待用户，没有人工通道则拒绝该调用。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，会产生审批请求。默认由独立审查 Agent 决定。显式关闭代审后，请求等待用户审批，没有人工通道则拒绝该调用。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
 
 AI 代审覆盖 Agent 模式下所有审批请求：普通 Bash 审批、单次 Git 元数据访问，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。能力限制与无人值守拒绝发生在审批请求产生之前，不交给 AI。审查 Agent 会收到工具名、操作（命令或目标路径）、工作目录、当前沙盒等级和经过脱敏的简短用户请求；它不能读取文件或执行工具，只能调用 `submit_approval_review` 提交结论。结论只能是允许或拒绝，且只对本次生效。审查最多 15 秒，且不延长原审批期限。审查失败、超时或证据不足时拒绝本次调用，绝不自动转人工。
 

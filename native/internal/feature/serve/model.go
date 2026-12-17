@@ -176,7 +176,7 @@ func NewForm() Form {
 		BackgroundRunMax:      "1",
 		MaxConcurrent:         "0",
 		LogLevel:              "info",
-		DefaultMode:           "yolo",
+		DefaultMode:           "agent",
 		DefaultThinking:       "medium",
 		SystemPromptMode:      "append",
 		ToolMode:              "content",

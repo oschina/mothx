@@ -49,7 +49,7 @@
   export let teamSelectionChanged = false;
   export let teamMustFork = false;
   export let teamCanApply = false;
-  export let runtimeMode = 'yolo';
+  export let runtimeMode = 'agent';
   export let runtimeDisplayMode = 'work';
   export let runtimeUpdating = false;
   export let pendingApprovalCount = 0;

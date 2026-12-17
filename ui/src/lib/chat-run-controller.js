@@ -94,7 +94,7 @@ export function createChatRunController(deps = {}) {
     return {
       id,
       workDir: cwd,
-      mode: overrides.mode || state.newSessionMode || state.runtimeMode || 'yolo',
+      mode: overrides.mode || state.newSessionMode || state.runtimeMode || 'agent',
       active: true,
       running: false,
       lastUsed: now,
@@ -297,7 +297,7 @@ export function createChatRunController(deps = {}) {
         message: outgoing,
         model: config.selectedModelID || 'default',
         provider: config.providerID || undefined,
-        mode: creatingSession ? config.newSessionMode : undefined,
+        mode: creatingSession && config.newSessionMode ? config.newSessionMode : undefined,
         expertId: creatingSession && !config.selectedTeamInvalid ? config.selectedTeamID || undefined : undefined,
         tools: config.visibleSessionTools ? Object.keys(config.visibleSessionTools).filter((key) => config.visibleSessionTools[key]) : [],
         skills: config.activeSkills,

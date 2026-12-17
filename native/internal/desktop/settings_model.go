@@ -85,7 +85,7 @@ type applicationSettingsForm struct {
 
 func newApplicationSettingsForm() applicationSettingsForm {
 	return applicationSettingsForm{
-		DefaultMode:       "yolo",
+		DefaultMode:       "agent",
 		UpdateCheck:       true,
 		ContextEnabled:    true,
 		CompactionEnabled: true,
@@ -103,7 +103,9 @@ func applicationSettingsFormFromView(view *applicationSettingsView) applicationS
 		return f
 	}
 
-	f.DefaultMode = view.Defaults.DefaultMode
+	if view.Defaults.DefaultMode != "" {
+		f.DefaultMode = view.Defaults.DefaultMode
+	}
 	f.EnablePlanTool = view.Defaults.EnablePlanTool
 	f.EnableArtifact = view.Defaults.EnableArtifact
 	f.EnableACPArtifact = view.Defaults.EnableACPArtifact

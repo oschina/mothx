@@ -245,7 +245,7 @@ func (a *nativeApp) currentModeValue() string {
 	if option := a.configOptionByID("mode"); option != nil && option.CurrentValue != "" {
 		return option.CurrentValue
 	}
-	return "yolo"
+	return "agent"
 }
 
 func (a *nativeApp) modeLabel() string {

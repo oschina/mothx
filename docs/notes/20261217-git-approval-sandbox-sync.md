@@ -11,8 +11,9 @@ Linux bwrap 下普通仓库的单条、复合、多行提交和真实关联工�
 | 议题 | 当前实现 | 重构目标 |
 |---|---|---|
 | 产品边界 | SDK 执行 Bash，文件工具检查路径，设置界面移除 Strict 新选项 | 保留旧只读配置，继续核对多平台隔离 |
-| 审批者 | 新安装默认开启，已有全局文件缺字段时保留人工审批 | 所有入口使用同一全局偏好，用户可主动接管 |
-| 审查结果 | `allow`、`deny`，无效回复、缺少证据和超时拒绝本次调用 | 拒绝后允许继续独立工作，补齐失败原因展示 |
+| 默认模式 | 普通会话未指定模式时使用 Agent，保留已写入的 `yolo` 和历史会话模式 | CLI、TUI、Serve/API、Web、ACP、Native、SDK 与 Runtime 一致 |
+| 审批者 | 新安装与旧配置缺字段时均开启 AI 代审，显式 `false` 保留人工审批 | 所有入口使用同一全局偏好，用户可主动接管 |
+| 审查结果 | `allow`、`deny`，无效回复、缺少证据和超时拒绝本次调用。TUI 和 Web 审批历史用中英文解释原因，审计保留原因码 | 拒绝后允许继续独立工作 |
 | 常见操作 | 已识别简单 HTTP(S) 读取、单次 Git 元数据授权 | 核对复杂命令、其他仓库与额外可写根 |
 | 用户意图 | 记录主循环的真实用户请求及后续补充，排除系统注入消息 | 验证后台恢复和派生任务的授权来源 |
 
@@ -73,6 +74,8 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 
 ## 本轮实现与验收
 
+- [x] `TestDefaultAgentUsesSandboxAndAIReview` 验证默认构建同时使用 Agent、Standard 和 AI 代审。`TestDefaultAgentCannotDelegateWithoutApprovalPolicy` 验证普通子代理不能用 `yolo` 或 `os` 绕过父任务审批。显式选择 Yolo 的父会话仍可派生 Yolo 子代理。
+- [x] Web 从 `/api/models/catalog` 显示 Serve 的默认模式。新会话未主动选择模式时，提交请求省略 `mode`，避免客户端缓存或加载失败覆盖服务端配置。已有会话使用 Runtime 返回的模式。
 - [x] `TestApprovedGitCommitInSandbox` 在 Linux bwrap 实跑 `single`、`compound`、`multiline`、`worktree`，每次仅一次 `git_access`，检查提交计数。旧 Strict 用例改由 `TestRunnerPolicy` 验证不能授权写入。
 - [x] `TestGitGrantMustMatchScopeAndDenyRules` 检查权限清单变化和显式 `.git` 拒绝。`TestRunSandboxFileAccess` 检查读写、递归搜索、配置保护与旧只读策略。
 - [x] `TestRoutineSandboxCommands` 区分普通公开读取、上传、内网地址和混合命令。URL 形式检查不验证 DNS 或重定向目标，沙盒保留宿主网络。
@@ -84,13 +87,21 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 
 ## TUI 仍弹出人工审批框
 
-有两条不同路径会出现同一界面。已有全局配置缺少 `approval.aiAutoReview` 时，Agent 会等待人工决策。旧设置页按默认模式隐藏开关，所以默认 Yolo、当前会话 Agent 时很难发现这个偏好。另一条路径发生在已开启代审时，TUI 启动审核后仍把请求交给人工弹框，导致焦点被抢走，输入中的 `y`、`n` 或回车还可能提前决定审批。
+修复前有两个原因。旧版加载已有全局配置时先关闭代审，导致缺少 `approval.aiAutoReview` 的用户进入人工审批。旧设置页还会按默认模式隐藏开关。另一条路径发生在已开启代审时，TUI 启动审核后仍把请求交给人工弹框，导致焦点被抢走，输入中的 `y`、`n` 或回车还可能提前决定审批。
+
+现在三条全局配置加载路径都从相同默认值开始合并。缺少 `approval` 或 `aiAutoReview` 时启用 AI，显式 `false` 仍由用户审批。旧版若省略了关闭值，升级后需重新关闭。`defaultMode` 独立解析，只有缺失或空值采用 Agent。微信和飞书保留强制 Yolo，定时任务和知识库索引沿用各自策略。
 
 现在 `/settings` →「默认值」始终提供「Agent AI 自动审批」，仅 Agent 模式生效。后台审核只显示工具名和 `F2` 提示。用户接管时，`DecisionService.TakeOverApprovalReview` 先取消审核并撤销已返回结果的提交资格，保留原请求等待人工决策。并发请求分别处理，审批和问题全部解决后才恢复运行。拒绝写入后保留输入草稿，写入失败显示实际错误。
 
-在 80 列终端启动编译后的 `bin/mothx -M agent`，使用独立临时目录、默认 Yolo 的旧配置、写入确认和本地模拟模型。验证了手动拒绝、打开开关后自动允许、AI 拒绝、返回无效结论、超时及 `F2` 接管后拒绝六种情况。只在自动允许时生成目标文件。保存开关没有改变默认模式。审核中的 `y`、`n` 留在输入框，人工拒绝后草稿仍在。
+在 80 列终端直接启动 `bin/mothx`，不传 `-M`，使用独立临时目录、本地模拟模型和只设置了写入确认的旧审批配置。省略 `defaultMode` 与 `approval.aiAutoReview`，验证了自动允许、关闭开关后手动拒绝、AI 拒绝、返回无效结论、超时及 `F2` 接管后拒绝六种情况。只有自动允许时生成目标文件，只有关闭开关或主动接管时出现人工框。保存开关没有改变默认模式。审核中的 `y`、`n` 留在输入框，人工拒绝后草稿仍在。
 
-## 测试记录
+## 默认模式切换后的测试记录
+
+Linux 上 14 个相关 Go 包、默认模式和审批的定向 `-race` 测试、Web 的 308 项单测、生产构建、端到端冒烟测试和 Native 静态检查均通过。Web 工作台标签断言和轨迹页面加载曾间歇失败，完整重跑通过。
+
+`make -k test-all` 首次运行时，ACP 链接因临时盘空间不足失败，Serve、Terminal 有间歇性失败。切换构建临时目录后，这三个包单独运行 `-race` 均通过。Native 两项英文能力菜单测试在本次修改前后的代码上均失败，模式设置相关测试通过。
+
+## 早期测试记录
 
 Linux 上 11 个相关 Go 包的审批与沙盒定向 `-race` 测试、架构检查、Web 的 306 项单测、构建和端到端冒烟测试均通过。Native 设置相关测试和静态检查、npm 与 PyPI 安装包测试通过。
 

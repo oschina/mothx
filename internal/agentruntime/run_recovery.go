@@ -21,6 +21,8 @@ const (
 
 type RunRecoveryPolicy func(session.SessionRun) RecoveryAction
 
+var ErrPartialRunRecovery = errors.New("one or more runs could not be recovered")
+
 type RunRecoveryResult struct {
 	Failed  []session.SessionRun
 	Kept    []session.SessionRun
@@ -127,7 +129,7 @@ func recoverOrphanedRunsWithTrigger(ctx context.Context, sessionDir, trigger str
 		}
 	}
 	if firstErr != nil {
-		return result, firstErr
+		return result, fmt.Errorf("%w: %w", ErrPartialRunRecovery, firstErr)
 	}
 	return result, nil
 }

@@ -84,7 +84,7 @@ Native/ACP、微信/飞书、Cron、ESM 与 A2A 适配器只解码各自协议�
 - **构造**：生产代码只能通过 `SessionRuntime.BuildAgent`、`BuildTransientAgent`
   与 `agentruntime.NewAgentManager` 创建 Agent。
 - **策略**：source、有效模式、能力、工具、沙箱、审批、MCP、技能、推理与运行策略
-  由 `ResolveSource`/`ResolvePolicy` 统一解析一次。产品默认模式为 `yolo`。
+  由 `ResolveSource`/`ResolvePolicy` 统一解析一次。产品默认模式为 `agent`。
 - **执行**：`ExecutionRuntime` + `RunStore` 拥有持久化 Run 的 begin、reattach、
   update、cancel、finish、recovery 以及唯一的规范终态事件。
 - **决策**：`DecisionService`/`DecisionRecord` 拥有审批与提问的身份、截止时间、

@@ -79,6 +79,13 @@ func fullApplicationSettingsView() *applicationSettingsView {
 	}
 }
 
+func TestApplicationSettingsFormDefaultsToAgentMode(t *testing.T) {
+	form := newApplicationSettingsForm()
+	if form.DefaultMode != "agent" {
+		t.Fatalf("DefaultMode = %q, want agent", form.DefaultMode)
+	}
+}
+
 func TestFormFromViewDecodesAllSections(t *testing.T) {
 	view := fullApplicationSettingsView()
 	f := applicationSettingsFormFromView(view)

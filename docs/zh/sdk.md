@@ -269,7 +269,7 @@ func truncate(s string, n int) string {
 | `WithProvider(p)` | *必填* | LLM Provider |
 | `WithProviderByName(vendor, baseURL, api, apiKey)` | — | 解析内置 Provider |
 | `WithModel(id)` | 第一个模型 | 模型 ID |
-| `WithMode(mode)` | `"yolo"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
+| `WithMode(mode)` | `"agent"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
 | `WithWorkDir(dir)` | `os.Getwd()` | 工作目录 |
 | `WithThinkingLevel(level)` | `ThinkingMedium` | `Off` / `Minimal` / `Low` / `Medium` / `High` / `XHigh` |
 | `WithMaxTokens(n)` | `16384` | 最大输出 token 数 |
@@ -285,6 +285,8 @@ func truncate(s string, n int) string {
 | `WithExternalTools(tools...)` | 无 | 注册宿主提供的自定义工具 |
 | `WithoutBuiltinTools()` | false | 禁用全部内置编码工具（通常与 `WithExternalTools` 配合） |
 | `WithApprovalHandler(fn)` | nil | 自定义工具审批回调 |
+
+SDK 默认使用 Agent 的标准沙盒。嵌入方应提供 `WithApprovalHandler`，或在收到 `EventToolApprovalRequest` 时调用 `HandleApprovalResponse`。忽略审批事件会让任务一直等待，直到收到答复或取消。`example/simple_agent` 演示了如何拒绝未授权的调用。
 
 ---
 
@@ -461,7 +463,7 @@ EventAgentEnd
 | 约束 | 默认值 | 说明 |
 |------|--------|------|
 | 最大子 Agent 数 | 5 | 每个父 Agent 最多并发子 Agent 数 |
-| 允许的模式 | `["plan", "agent", "yolo"]` | 子 Agent 默认继承父模式，否则回退到 `yolo` |
+| 允许的模式 | `["plan", "agent", "yolo", "os"]` | 子 Agent 默认继承父模式，否则回退到 `agent` |
 | 单个 Agent 超时 | 10 分钟 | 每个子 Agent 有独立的超时时间 |
 | 总超时 | 30 分钟 | 所有子 Agent 的全局超时 |
 | 嵌套 | 禁止 | 子 Agent **不能**创建自己的子 Agent |

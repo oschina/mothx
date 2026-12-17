@@ -85,9 +85,20 @@ func TestPolicyResolveMode(t *testing.T) {
 			want:   ModeAgent,
 		},
 		{
-			name:   "empty policy default falls back to yolo",
+			name:   "empty policy default falls back to agent",
 			policy: Policy{Source: SourceWebUI},
+			want:   ModeAgent,
+		},
+		{
+			name:   "explicit default yolo is retained",
+			policy: Policy{Source: SourceWebUI, DefaultMode: ModeYolo},
 			want:   ModeYolo,
+		},
+		{
+			name:    "persisted yolo is retained",
+			policy:  Policy{Source: SourceTUI},
+			session: ModeYolo,
+			want:    ModeYolo,
 		},
 		{
 			name:      "regular request uses os",

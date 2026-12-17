@@ -175,6 +175,8 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 
 `initialize.agentInfo` identifies the product as `mothx` / `MothX` and carries the build version. The top-level `initialize._meta["mothx.dev"]` (also mirrored in `agentCapabilities._meta` for compatibility) advertises the stable feature list and `doctor: true`. `mothx/doctor` accepts `{}` or `{ "cwd": "/absolute/path" }` and returns `{ ok, version, summary, checks }`; checks use stable IDs and never include API key values. `mothx doctor --json` emits that same response as its only stdout output. If ACP exits before initialization, stderr includes one `MOTHX_ACP_ERROR { ... }` line with a stable error code and a short fix.
 
+If recovery fails for individual runs, ACP warns on stderr and retries in the background. Other sessions can still connect. If ACP cannot scan the session database, it returns `session_store_unavailable`. Check session directory permissions and run `mothx doctor`. If `config_invalid` names `HARBOR_ACP_REQUESTED_MODEL`, set it to a `provider/model` that matches the command-line options or unset it.
+
 | Method | Purpose |
 |------|------|
 | `mothx/requestQuestion` | Multiple-choice question request; clients return `{ "answer": "option text" }`. Pre-initialize replay uses the legacy `_mothx/request_question` name. |

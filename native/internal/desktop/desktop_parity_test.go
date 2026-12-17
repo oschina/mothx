@@ -946,6 +946,137 @@ func TestStartupErrorMarkerProjectsMessageFixAndSettingsAction(t *testing.T) {
 	}
 }
 
+func TestACPStartupTextLocalizesKnownMessagesAndFixes(t *testing.T) {
+	defer SetLocale("zh")
+	cases := []struct {
+		canonical string
+		zh        string
+	}{
+		{"ACP configuration is invalid", "ACP 配置无效"},
+		{"settings could not be loaded", "设置无法加载"},
+		{"working directory is unavailable", "工作目录不可用"},
+		{"sandbox is unavailable", "沙盒不可用"},
+		{"selected provider is not configured", "所选供应商未配置"},
+		{"selected model is not available for the provider", "所选模型不可用于该供应商"},
+		{"selected provider is unusable", "所选供应商不可用"},
+		{"no usable provider is configured", "没有可用的供应商配置"},
+		{"configuration is unusable", "配置不可用"},
+		{"settings unavailable", "设置不可用"},
+		{"no default provider configured", "未配置默认供应商"},
+		{"mcp configuration could not be loaded", "MCP 配置无法加载"},
+		{"ACP could not scan the session database", "ACP 无法扫描会话数据库"},
+		{"HARBOR_ACP_REQUESTED_MODEL is invalid or conflicts with ACP options", "HARBOR_ACP_REQUESTED_MODEL 无效，或与 ACP 选项冲突"},
+		{"Check session directory permissions and run mothx doctor", "检查会话目录权限并运行 mothx doctor"},
+		{"Use provider/model matching --provider and --model or unset HARBOR_ACP_REQUESTED_MODEL", "使用与 --provider 和 --model 匹配的 provider/model，或取消设置 HARBOR_ACP_REQUESTED_MODEL"},
+		{"Check settings.json and ACP options", "检查 settings.json 和 ACP 选项"},
+		{"Choose a configured provider", "选择一个已配置的供应商"},
+		{"Choose a model listed for this provider", "选择此供应商支持的模型"},
+		{"Configure the provider API key and base URL", "配置供应商的 API Key 和 Base URL"},
+		{"Start mothx from an existing directory", "从存在的目录启动 mothx"},
+		{"Fix settings.json syntax", "修复 settings.json 语法"},
+		{"Run mothx doctor to check the platform sandbox backend", "运行 mothx doctor 检查平台沙盒后端"},
+		{"Configure a provider and its API key through settings", "在设置中配置供应商及其 API Key"},
+		{"Replace settings.json with a file", "将 settings.json 替换为文件"},
+		{"Create or fix settings.json", "创建或修复 settings.json"},
+		{"Set defaultProvider in settings.json", "在 settings.json 中设置 defaultProvider"},
+		{"Add the provider to settings.json", "将供应商添加到 settings.json"},
+		{"Check the provider base URL and configuration", "检查供应商 Base URL 和配置"},
+		{"Fix mcp.json syntax", "修复 mcp.json 语法"},
+		{"Back up sessions.db and restore a known-good backup; do not delete the database", "备份 sessions.db 并恢复一份已知正常的副本；不要删除数据库"},
+		{"Back up sessions.db, then restart MothX so startup can repair stale indexes; do not delete the database", "备份 sessions.db，然后重启 MothX，让启动修复过期的索引；不要删除数据库"},
+		{"Back up sessions.db, unset MOTHX_SQLITE_QUICK_CHECK, then restart MothX so startup can repair stale indexes; do not delete the database", "备份 sessions.db，取消 MOTHX_SQLITE_QUICK_CHECK，然后重启 MothX，让启动修复过期的索引；不要删除数据库"},
+	}
+	for _, tc := range cases {
+		SetLocale("zh")
+		if got := ACPText(tc.canonical); got != tc.zh {
+			t.Errorf("zh %q = %q, want %q", tc.canonical, got, tc.zh)
+		}
+		SetLocale("en")
+		if got := ACPText(tc.canonical); got != tc.canonical {
+			t.Errorf("en %q = %q, want the canonical English text", tc.canonical, got)
+		}
+	}
+	SetLocale("zh")
+	for input, want := range map[string]string{
+		"default provider openai has no API key": "默认供应商 openai 未配置 API Key",
+		"openai: missing api key":                "供应商 openai 未配置 API Key",
+		"openai: missing base url":               "供应商 openai 未配置 Base URL",
+		"other: unknown provider":                "未知供应商：other",
+		"openai: configuration is unusable":      "供应商 openai 配置不可用",
+		"openai: no usable model":                "供应商 openai 没有可用模型",
+		"openai/gpt: model is not available":     "模型 openai/gpt 不可用",
+		"Set openai.baseUrl":                     "设置 openai.baseUrl",
+		"Set openai.apiKey or OPENAI_API_KEY":    "设置 openai.apiKey 或 OPENAI_API_KEY",
+	} {
+		if got := ACPText(input); got != want {
+			t.Errorf("zh %q = %q, want %q", input, got, want)
+		}
+	}
+	SetLocale("en")
+	if got := ACPText("default provider openai has no API key"); got != "default provider openai has no API key" {
+		t.Errorf("en provider hint = %q", got)
+	}
+	SetLocale("zh")
+	if got := Tf("ACP 协议版本不兼容：运行时返回 %d，客户端支持 1", 3); got != "ACP 协议版本不兼容：运行时返回 3，客户端支持 1" {
+		t.Fatalf("zh protocol version text = %q", got)
+	}
+	SetLocale("en")
+	if got := Tf("ACP 协议版本不兼容：运行时返回 %d，客户端支持 1", 3); got != "Incompatible ACP protocol version: runtime returned 3, client supports 1" {
+		t.Fatalf("en protocol version text = %q", got)
+	}
+	SetLocale("zh")
+	if got := ACPText("runtime supplied detail"); got != "runtime supplied detail" {
+		t.Fatalf("unknown ACP text = %q, want the original text", got)
+	}
+}
+
+func TestConnectionErrorSkipsParsedStartupErrorDiagnostics(t *testing.T) {
+	defer SetLocale("zh")
+	a := testApp()
+	a.setStartupError(nativeStartupError{Code: "session_store_unavailable", Message: "ACP could not scan the session database", Fix: "Check session directory permissions and run mothx doctor"})
+	a.failConnection("ACP 进程已退出")
+	a.stderr = []string{
+		"MOTHX_ACP_ERROR {\"code\":\"session_store_unavailable\",\"message\":\"ACP could not scan the session database\",\"fix\":\"Check session directory permissions and run mothx doctor\"}",
+		"warning: kept diagnostic",
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	tt.SetSystemMenus(true)
+	if textPresent(tt, "MOTHX_ACP_ERROR") {
+		t.Fatalf("connection error repeated the parsed startup error line: %q", tt.Texts())
+	}
+	if !textPresent(tt, "warning: kept diagnostic") {
+		t.Fatalf("connection error dropped the remaining diagnostics: %q", tt.Texts())
+	}
+}
+
+func TestFailConnectionLocalizesKnownStartupText(t *testing.T) {
+	defer SetLocale("zh")
+	a := testApp()
+	SetLocale("zh")
+	a.setStartupError(nativeStartupError{Code: "config_invalid", Message: "ACP configuration is invalid", Fix: "Check settings.json and ACP options"})
+	a.failConnection("ACP 进程已退出")
+	if a.conn != connFailed || a.connErr != "ACP 配置无效" || a.connFix != "检查 settings.json 和 ACP 选项" {
+		t.Fatalf("zh failed connection = %v err=%q fix=%q", a.conn, a.connErr, a.connFix)
+	}
+	SetLocale("en")
+	a.setStartupError(nativeStartupError{Code: "config_invalid", Message: "ACP configuration is invalid", Fix: "Check settings.json and ACP options"})
+	a.failConnection("ACP 进程已退出")
+	if a.connErr != "ACP configuration is invalid" || a.connFix != "Check settings.json and ACP options" {
+		t.Fatalf("en failed connection err=%q fix=%q", a.connErr, a.connFix)
+	}
+	SetLocale("zh")
+	a.setStartupError(nativeStartupError{Code: "provider_unusable", Message: "default provider openai has no API key", Fix: "Set openai.apiKey or OPENAI_API_KEY"})
+	a.failConnection("ACP 进程已退出")
+	if a.connErr != "默认供应商 openai 未配置 API Key" || a.connFix != "设置 openai.apiKey 或 OPENAI_API_KEY" {
+		t.Fatalf("specific startup text was replaced by code: err=%q fix=%q", a.connErr, a.connFix)
+	}
+	a.setStartupError(nativeStartupError{Code: "config_invalid", Message: "runtime supplied detail", Fix: "runtime supplied fix"})
+	a.failConnection("ACP 进程已退出")
+	if a.connErr != "runtime supplied detail" || a.connFix != "runtime supplied fix" {
+		t.Fatalf("unknown startup text = err=%q fix=%q", a.connErr, a.connFix)
+	}
+}
+
 func TestNativeACPChildUsesDesktopDecisionTimeouts(t *testing.T) {
 	t.Setenv("MOTHX_ACP_PERMISSION_TIMEOUT", "1m")
 	t.Setenv("MOTHX_ACP_QUESTION_TIMEOUT", "2m")

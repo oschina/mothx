@@ -175,12 +175,12 @@ npm uninstall -g mothx-installer
 ## 🎮 Three Modes for Every Situation
 
 ```
-🗒️  Plan    → Read-only analysis & planning. Safe, sandboxed, no surprises.
-🔧  Agent   → Standard read/write. Bash approval required.
-🚀  YOLO    → Full system access. No restrictions. (Default)
+🔧  Agent   → Standard sandbox and background AI review by default.
+🚀  YOLO    → Runs without the sandbox or routine approvals by default.
+🖥️  OS      → Bash only, with the same approval policy as YOLO.
 ```
 
-Switch modes anytime with `/mode plan|agent|yolo` or press `Tab`.
+Switch modes with `/mode agent|yolo|os` or press `Tab`. Use `/plan` for read-only planning.
 
 
 ![Three Safety Modes](assets/image/modes-en.webp)
@@ -781,6 +781,8 @@ MothX keeps non-standard interactions separate from ACP. Clients use these metho
 
 `initialize.agentInfo` identifies the product as `mothx` / `MothX` and carries the build version. The top-level `initialize._meta["mothx.dev"]` (also mirrored in `agentCapabilities._meta` for compatibility) advertises the stable feature list and `doctor: true`. `mothx/doctor` accepts `{}` or `{ "cwd": "/absolute/path" }` and returns `{ ok, version, summary, checks }`; checks use stable IDs and never include API key values. `mothx doctor --json` emits that same response as its only stdout output. If ACP exits before initialization, stderr includes one `MOTHX_ACP_ERROR { ... }` line with a stable error code and a short fix.
 
+If recovery fails for individual runs, ACP warns on stderr and retries in the background. Other sessions can still connect. If ACP cannot scan the session database, it returns `session_store_unavailable`. Check session directory permissions and run `mothx doctor`. If `config_invalid` names `HARBOR_ACP_REQUESTED_MODEL`, set it to a `provider/model` that matches the command-line options or unset it.
+
 | Method | Purpose |
 |------|------|
 | `mothx/requestQuestion` | Multiple-choice question request; clients return `{ "answer": "option text" }`. Pre-initialize replay uses the legacy `_mothx/request_question` name. |
@@ -1045,7 +1047,7 @@ their own protocol and project events; they do not own execution semantics.
   `agentruntime.NewAgentManager` are the only production Agent construction paths.
 - **Policy:** source, effective mode, capabilities, tools, sandbox, approval,
   MCP, skills, reasoning, and run policy are resolved once through
-  `ResolveSource`/`ResolvePolicy`. Product default mode is `yolo`.
+  `ResolveSource`/`ResolvePolicy`. The product default mode is `agent`.
 - **Execution:** `ExecutionRuntime` + `RunStore` own durable run begin, reattach,
   update, cancel, finish, recovery, and the single canonical terminal event.
 - **Decisions:** `DecisionService`/`DecisionRecord` own approval and question
@@ -1560,6 +1562,14 @@ Source: https://mothx.net/en/changelog.md
 # Changelog
 
 ## Unreleased
+
+- The TUI and Web approval history explain AI review decisions in the selected language. Native translates known ACP startup errors and fixes.
+
+- ACP stays available when individual runs fail to recover. It retries recovery in the background and no longer reports these failures as invalid configuration.
+
+- New sessions default to `agent` with the standard sandbox. Explicit `yolo` settings, saved session modes and the forced WeChat and Feishu modes are preserved. Serve/API reads the top-level `mode` from `serve.json`.
+
+- Agent mode now uses AI review when older settings omit `approval.aiAutoReview`. An explicit `false` remains in effect. If a previous version omitted the disabled value when saving, turn off AI review again after upgrading.
 
 - The TUI always shows **Agent AI approval review** under `/settings` → **Defaults**. When enabled, reviews run in the background in Agent mode. Press `F2` to take over one request. Web and Native show the switch when Agent is the default mode. Advanced security groups a single sandbox selector with write confirmation and Bash prefixes.
 
@@ -6006,7 +6016,7 @@ mothx [flags] [message...]
 |-----------|-------|---------|-------------|
 | `--provider` | `-p` | Default from config file | LLM provider (deepseek-openai, deepseek-anthropic or custom name) |
 | `--model` | `-m` | Default from config file | Model ID |
-| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
+| `--mode` | `-M` | `agent` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
@@ -6070,7 +6080,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 |------|-------|---------|-------------|
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
-| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
+| `--mode` | `-M` | `agent` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | From config | Thinking level |
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
@@ -6429,10 +6439,10 @@ mothx --provider my-custom-provider
 # Read-only planning
 mothx "/plan inspect the changes"
 
-# Agent mode - standard read/write
+# Agent mode - standard read/write (default)
 mothx -M agent
 
-# YOLO mode - full access (default)
+# YOLO mode - sandbox off by default
 mothx -M yolo
 ```
 
@@ -6736,7 +6746,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
   },
   "defaultProvider": "deepseek-openai",
   "defaultModel": "deepseek-flash",
-  "defaultMode": "yolo",
+  "defaultMode": "agent",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
     "mode": "parallel",
@@ -6806,7 +6816,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
+| `defaultMode` | string | `"agent"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
@@ -7355,7 +7365,7 @@ Default model ID. Must match an `id` in the chosen provider's `models` list.
 
 ### defaultMode
 
-Default run mode:
+New sessions default to `agent`. Existing `yolo` settings and saved session modes are preserved. Serve/API uses the top-level `mode` in `serve.json`, which also defaults to `agent`. Sessions bound to WeChat or Feishu still use `yolo`.
 
 | Value | Description |
 |-------|-------------|
@@ -7373,7 +7383,7 @@ the mode has been removed. A legacy `defaultMode` of `router` is normalized to
 so the fallback never widens the tool surface to full access.
 
 ```json
-{ "defaultMode": "yolo" }
+{ "defaultMode": "agent" }
 ```
 
 ### defaultThinkingLevel
@@ -7787,13 +7797,13 @@ When the TUI is idle, open `/settings` → **Defaults** → **Agent AI approval 
 | `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
 | `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
-| `aiAutoReview` | bool | `true` (new installs) | Independent Agent reviews approval requests in Agent mode. New installs enable it by default; existing settings files that omit the field keep the previous manual behavior; an explicit `false` means the user approves every request |
+| `aiAutoReview` | bool | `true` | An independent agent reviews requests in Agent mode by default, including when an older file omits this field or the entire `approval` section. Set it to `false` to review requests yourself |
 
 #### Approval Flow
 
 Routine operations within existing permissions run directly and never call the review model: commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run without a dialog or AI review. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Normal local `git add`/`git commit` is supported; when Git metadata is protected, the runtime requests one-time authorization (`git_access`) for that call only, covering the needed worktree scope, and restores the protection afterwards. Git inspections enter one-time approval only on backends that require extra access.
 
-Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When AI review is enabled (the default for new installs) the independent reviewer decides it; when it is explicitly disabled the request waits for the user, and with no human channel the call is refused. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. The independent reviewer decides by default. If you disable AI review, the request waits for you and the call is refused if no human channel is available. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
 
 AI review covers every approval request in Agent mode: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval.
 
@@ -9774,7 +9784,7 @@ MothX uses [bubblewrap](https://github.com/containers/bubblewrap) for process-le
 | Mode | File System | Network | Use Case |
 |------|------------|---------|----------|
 | **Plan** | Read-only | ❌ | Analysis, planning |
-| **Agent** | Read/Write | ❌ | Daily development |
+| **Agent** (default) | Project read/write | ✅ | Daily development |
 | **YOLO** | Full | ✅ | System-level operations |
 
 ### Security Features
@@ -10120,14 +10130,14 @@ See the [Workflow Mode](workflow.md) documentation for full syntax and best prac
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": true,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
 
 ### AI Approval Review
 
-In Agent mode, enabling global `approval.aiAutoReview` delegates every approval request to an independent short-lived `approval-review` agent: ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine sandboxed operations do not create approval requests; hard capability blocks and unattended denials never reach the reviewer. The reviewer only sees sanitized operation details and a short user intent, returns one-time `allow`/`deny`/`ask_user` via `submit_approval_review`, falls back to manual approval on uncertainty or timeout, and records model, verdict, reason code, scope, and token usage.
+In Agent mode, `approval.aiAutoReview` defaults to `true` even when older settings omit it. Set it to `false` for manual approval. An independent `approval-review` agent handles ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine operations and hard blocks skip review. The reviewer receives sanitized operation details and a short description of the user's intent. It returns a one-time `allow` or `deny` via `submit_approval_review`. Insufficient evidence or a timeout denies the operation without prompting the user.
 
 ### Project-Level Bash Auto-Approval
 
@@ -10465,17 +10475,17 @@ MothX provides three modes:
 # Plan mode - read-only analysis
 mothx --mode plan
 
-# Agent mode - standard read/write
+# Agent mode - standard read/write (default)
 mothx --mode agent
 
-# YOLO mode - full access (default)
+# YOLO mode - sandbox off by default
 mothx --mode yolo
 ```
 
 | Mode | File System | Network | Use Case |
 |------|------------|---------|----------|
 | **Plan** | Read-only | ✗ | Analysis, planning |
-| **Agent** | Read/Write | ✗ | Daily development |
+| **Agent** | Project read/write | ✓ | Daily development |
 | **YOLO** | Full | ✓ | System-level operations |
 
 ## Basic Interaction
@@ -11143,8 +11153,8 @@ That's it — you're coding with AI!
 | Mode | Command | Use Case |
 |------|---------|----------|
 | 🗒️ **Plan** | `mothx --mode plan` | Read-only analysis, safe exploration |
-| 🔧 **Agent** | `mothx --mode agent` | Standard development |
-| 🚀 **YOLO** | `mothx --mode yolo` | Full freedom, no restrictions (default) |
+| 🔧 **Agent** | `mothx --mode agent` | Development in the standard sandbox (default) |
+| 🚀 **YOLO** | `mothx --mode yolo` | Skips routine approvals and runs without a sandbox by default |
 
 In interactive mode, press `Tab` or type `/mode plan|agent|yolo` to switch.
 
@@ -11410,8 +11420,8 @@ $ mothx
 | Task | Recommended Mode | Command |
 |------|-----------------|---------|
 | Read code, learn project | `plan` | `mothx --mode plan` |
-| Write code, fix bugs | `agent` | `mothx --mode agent` |
-| Install deps, system ops | `yolo` (default) | `mothx` |
+| Write code, fix bugs, install project dependencies | `agent` (default) | `mothx` |
+| Operations requiring host access | `yolo` | `mothx --mode yolo` |
 
 ---
 
@@ -12133,7 +12143,7 @@ func truncate(s string, n int) string {
 | `WithProvider(p)` | *required* | LLM provider |
 | `WithProviderByName(vendor, baseURL, api, apiKey)` | — | Resolve built-in provider |
 | `WithModel(id)` | first model | Model ID |
-| `WithMode(mode)` | `"yolo"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
+| `WithMode(mode)` | `"agent"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
 | `WithWorkDir(dir)` | `os.Getwd()` | Working directory |
 | `WithThinkingLevel(level)` | `ThinkingMedium` | `Off` / `Minimal` / `Low` / `Medium` / `High` / `XHigh` |
 | `WithMaxTokens(n)` | `16384` | Max output tokens |
@@ -12149,6 +12159,8 @@ func truncate(s string, n int) string {
 | `WithExternalTools(tools...)` | none | Register host-provided custom tools |
 | `WithoutBuiltinTools()` | false | Disable all built-in coding tools (pair with `WithExternalTools`) |
 | `WithApprovalHandler(fn)` | nil | Custom tool approval callback |
+
+The SDK uses the standard Agent sandbox by default. Supply `WithApprovalHandler` or respond to `EventToolApprovalRequest` with `HandleApprovalResponse`. Ignoring an approval event leaves the run waiting for a response or cancellation. See `example/simple_agent` for a host that declines unauthorized calls.
 
 ---
 
@@ -12326,7 +12338,7 @@ Destroy a finished sub-agent and release resources:
 | Constraint | Default | Description |
 |------------|---------|-------------|
 | Max children | 5 | Maximum concurrent sub-agents per parent |
-| Allowed modes | `["plan", "agent", "yolo"]` | Sub-agents default to the parent mode, then `yolo` |
+| Allowed modes | `["plan", "agent", "yolo", "os"]` | Sub-agents default to the parent mode, then `agent` |
 | Timeout per agent | 10 minutes | Each sub-agent has an independent timeout |
 | Total timeout | 30 minutes | Global timeout for all sub-agents |
 | Nesting | Disabled | Sub-agents **cannot** spawn their own sub-agents |
@@ -12541,8 +12553,8 @@ A sandbox is a security mechanism that restricts a program's file system and net
 
 | Level | Mode | File System | Network | Use Case |
 |-------|------|------------|---------|----------|
-| **none** | YOLO / OS (default) | Full access | Host network | System administration, network operations |
-| **standard** | Agent | Project R/W, System R/O | Host network | Daily development |
+| **none** | YOLO / OS | Full access | Host network | System administration, network operations |
+| **standard** | Agent (default mode) | Project R/W, System R/O | Host network | Daily development |
 | **strict** (legacy) | Read-only planning | Project R/O, System R/O | Host network | Code review, analysis |
 
 The `mothx-runner` sandbox isolates the file system and process, not the network: commands keep the host's network access. **Strict** is a legacy level kept read-only for compatibility; new settings offer only **Follow mode** and **Standard**.
@@ -12822,9 +12834,9 @@ alias mothx='mothx --sandbox'
 | Task | Recommended Mode | Reason |
 |------|------------------|--------|
 | Reading code | Plan | Read-only, safest |
-| Modifying code | Agent | Project R/W, no network |
+| Modifying code | Agent | Project read/write access |
 | Running tests | Agent | Needs execution permission |
-| Installing dependencies | YOLO | Needs network |
+| Installing project dependencies | Agent | Network access with sandboxed writes |
 | System administration | YOLO | Needs full permissions |
 
 ### 3. Review High-Risk Operations
@@ -12922,7 +12934,9 @@ In Agent mode, executing bash commands goes through the following checks:
 
 ### AI Approval Review (`aiAutoReview`)
 
-`approval.aiAutoReview` is enabled by default for new installs. Existing settings files that omit the field keep the previous manual behavior, and an explicit `false` means the user approves every request. When enabled, a short-lived `approval-review` agent decides all Agent-mode approval requests: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
+`approval.aiAutoReview` defaults to `true`, including when an older configuration omits the field. If a previous version omitted `false` when saving, turn off AI review again after upgrading. An explicit `false` remains in effect.
+
+When enabled, a short-lived `approval-review` agent decides all Agent-mode approval requests, including ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
 
 The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval. The user can answer the pending request at any time and take over; the first valid decision wins and cancels the AI review. Audit records include the reviewer model, verdict, reason code, scope, duration, and token usage.
 
@@ -13145,7 +13159,7 @@ The project config overlays the global config.
       "enabled": true,
       "tokens": ["your-secret-token"]
     },
-    "defaultWorkDir": "/path/to/project",
+    "defaultWorkDir": "/path/to/project"
   },
   "features": {
     "multiAgent": true,
@@ -13170,9 +13184,7 @@ The project config overlays the global config.
     "path": ".mothx/memory.md"
   },
   "allowedWorkDirs": ["/path/to/project"],
-  "agent": {
-    "mode": "yolo"
-  }
+  "mode": "agent"
 }
 ```
 
@@ -14160,15 +14172,15 @@ Before exploring individual tools, it is crucial to understand the three run mod
 | Run Mode | Tool Modification Privileges | Network Access | Typical Use |
 |----------|------------------------------|----------------|-------------|
 | **plan** | Read-only; writes and modifications are denied | Usually disabled | Analysis and planning |
-| **agent** | Workspace reads/writes; risky operations require approval | Controlled by sandbox and tool configuration | Daily development |
-| **yolo** | Relaxed approvals and full tool operations; blacklist still applies | Controlled by sandbox configuration | Explicitly authorized automation (default) |
-| **os** | Bash only with YOLO-level approval behavior; high-risk protections still apply | Disabled | Shell-only automation |
+| **agent** (default) | Workspace reads and writes with approval for risky operations | Host network | Daily development |
+| **yolo** | Skips routine approval and retains hard restrictions | Host network | Explicitly authorized automation |
+| **os** | Bash only with YOLO approval rules | Host network | Shell-only automation |
 
 ### Sandbox Mechanics (`bwrap`)
-When `sandbox.enabled` is `true` in `settings.json`, MothX isolates commands run via `bash` (or other external processes):
+Agent mode uses the standard sandbox for Bash even when `sandbox.enabled` is unset.
 * **Allowed Paths**: The sandbox mounts system folders (`/usr`, `/lib`, `/bin`, etc.) as read-only, and mounts the active workspace directory as read-write (`standard`) or read-only (`strict`).
 * **Denied Paths**: Sensitive directories (like `~/.ssh`, `/etc/shadow`, etc.) are completely hidden or blocked.
-* **Network Isolation**: Direct networking is blocked by creating a separate network namespace (`--unshare-net`).
+* **Network access** remains available. Downloading public files and sending workspace data to a third party have different approval requirements.
 
 
 ## 1a. Parallel Tool Execution
@@ -14703,7 +14715,7 @@ Launches a sub-agent to handle a focused prompt task asynchronously.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `task` | string | ✓ | Prompt describing the precise task to fulfill. |
-| `mode` | string | - | Run mode (`plan`, `agent`, or `yolo`; defaults to the parent mode, then `yolo`). |
+| `mode` | string | - | Run mode (`plan`, `agent`, `yolo` or `os`). Defaults to the parent mode, then `agent`. |
 | `work_dir` | string | - | Specific subdirectory to run the sub-agent in. |
 | `tools` | array of strings | - | Whitelist of allowed tool names (empty for all). |
 | `max_iterations` | integer | - | Maximum agent loop cycles. |

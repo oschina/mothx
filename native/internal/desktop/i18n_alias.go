@@ -8,6 +8,7 @@ import "github.com/oschina/mothx/native/internal/i18n"
 var (
 	T               = i18n.T
 	Tf              = i18n.Tf
+	ACPText         = i18n.ACPText
 	CurrentLocale   = i18n.CurrentLocale
 	SetLocale       = i18n.SetLocale
 	SetNativeLocale = i18n.SetNativeLocale

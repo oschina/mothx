@@ -11,15 +11,15 @@ Before exploring individual tools, it is crucial to understand the three run mod
 | Run Mode | Tool Modification Privileges | Network Access | Typical Use |
 |----------|------------------------------|----------------|-------------|
 | **plan** | Read-only; writes and modifications are denied | Usually disabled | Analysis and planning |
-| **agent** | Workspace reads/writes; risky operations require approval | Controlled by sandbox and tool configuration | Daily development |
-| **yolo** | Relaxed approvals and full tool operations; blacklist still applies | Controlled by sandbox configuration | Explicitly authorized automation (default) |
-| **os** | Bash only with YOLO-level approval behavior; high-risk protections still apply | Disabled | Shell-only automation |
+| **agent** (default) | Workspace reads and writes with approval for risky operations | Host network | Daily development |
+| **yolo** | Skips routine approval and retains hard restrictions | Host network | Explicitly authorized automation |
+| **os** | Bash only with YOLO approval rules | Host network | Shell-only automation |
 
 ### Sandbox Mechanics (`bwrap`)
-When `sandbox.enabled` is `true` in `settings.json`, MothX isolates commands run via `bash` (or other external processes):
+Agent mode uses the standard sandbox for Bash even when `sandbox.enabled` is unset.
 * **Allowed Paths**: The sandbox mounts system folders (`/usr`, `/lib`, `/bin`, etc.) as read-only, and mounts the active workspace directory as read-write (`standard`) or read-only (`strict`).
 * **Denied Paths**: Sensitive directories (like `~/.ssh`, `/etc/shadow`, etc.) are completely hidden or blocked.
-* **Network Isolation**: Direct networking is blocked by creating a separate network namespace (`--unshare-net`).
+* **Network access** remains available. Downloading public files and sending workspace data to a third party have different approval requirements.
 
 
 ## 1a. Parallel Tool Execution
@@ -554,7 +554,7 @@ Launches a sub-agent to handle a focused prompt task asynchronously.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `task` | string | ✓ | Prompt describing the precise task to fulfill. |
-| `mode` | string | - | Run mode (`plan`, `agent`, or `yolo`; defaults to the parent mode, then `yolo`). |
+| `mode` | string | - | Run mode (`plan`, `agent`, `yolo` or `os`). Defaults to the parent mode, then `agent`. |
 | `work_dir` | string | - | Specific subdirectory to run the sub-agent in. |
 | `tools` | array of strings | - | Whitelist of allowed tool names (empty for all). |
 | `max_iterations` | integer | - | Maximum agent loop cycles. |

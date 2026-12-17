@@ -103,7 +103,7 @@ MothX 使用 [bubblewrap](https://github.com/containers/bubblewrap) 实现进程
 | 模式 | 文件系统 | 网络 | 用途 |
 |------|---------|------|------|
 | **Plan** | 只读 | ❌ | 分析、规划 |
-| **Agent** | 读写 | ❌ | 日常开发 |
+| **Agent**（默认） | 项目读写 | ✅ | 日常开发 |
 | **YOLO** | 完全 | ✅ | 系统级操作 |
 
 ### 安全特性
@@ -449,14 +449,14 @@ workflow_cancel   # 取消 workflow 运行
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": true,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
 
 ### AI 自动审批
 
-在 Agent 模式下开启全局 `approval.aiAutoReview` 后，所有审批请求都会交给独立的短生命周期 `approval-review` Agent：普通 Bash 审批、单次 `git_access`，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。沙盒内常规操作不会产生审批请求；硬性能力拦截和无人值守拒绝不会进入审查。审查 Agent 只会收到脱敏后的操作信息和简短用户意图，通过 `submit_approval_review` 返回一次性的 `allow`/`deny`/`ask_user`，不确定或超时时回退人工审批，并记录模型、结论、原因码、授权范围和 token 用量。
+Agent 模式默认开启全局 `approval.aiAutoReview`，旧配置缺少该字段时也生效。设为 `false` 可改为人工审批。独立的 `approval-review` Agent 处理普通 Bash 审批、单次 `git_access`，以及启用 `confirmBeforeWrite` 时的 `write`/`edit`/`insert` 确认。常规操作和硬性拦截不进入审查。审查 Agent 根据脱敏后的操作信息和简短用户意图，通过 `submit_approval_review` 返回一次性的 `allow` 或 `deny`。证据不足或超时时拒绝本次操作，不自动转人工。
 
 ### 项目级 Bash 自动审批
 

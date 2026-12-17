@@ -292,11 +292,7 @@ func (s *Server) resolveESMRuntimePolicy(sess *APISession) (string, string, erro
 	if sess == nil || sess.Runtime == nil {
 		return "", "", fmt.Errorf("webui ESM session runtime is unavailable")
 	}
-	defaultMode := agentruntime.ModeYolo
-	if s != nil && s.cfg != nil && s.cfg.DefaultMode != "" {
-		defaultMode = s.cfg.DefaultMode
-	}
-	resolution, mode, err := sess.Runtime.ResolvePolicy(sess.Mode, "", defaultMode)
+	resolution, mode, err := s.resolveSessionPolicy(sess, "")
 	if err != nil {
 		return "", "", err
 	}

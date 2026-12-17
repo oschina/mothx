@@ -239,11 +239,11 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	}
 
 	mode := opts.Mode
-	if mode == "" {
-		mode = "yolo"
-	}
 	if resolvedMode, err := f.resolveAgentMode(sess, mode); err == nil {
 		mode = resolvedMode
+	}
+	if mode == "" {
+		mode = config.DefaultExecutionMode
 	}
 
 	model := opts.Model
@@ -477,6 +477,9 @@ func (f *AgentFactory) resolveAgentMode(manager *session.Manager, requestedMode 
 	}
 	if f.resolveMode != nil {
 		return f.resolveMode(manager, requestedMode)
+	}
+	if requestedMode == "" {
+		return config.DefaultExecutionMode, nil
 	}
 	return requestedMode, nil
 }

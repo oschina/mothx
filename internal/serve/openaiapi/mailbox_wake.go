@@ -20,9 +20,6 @@ func (s *Server) configureSessionRuntime(sess *APISession) {
 	if mode == "" && s.cfg != nil {
 		mode = s.cfg.DefaultMode
 	}
-	if mode == "" {
-		mode = agentruntime.ModeYolo
-	}
 	thinking := provider.ThinkingLevel("")
 	if s.cfg != nil {
 		thinking = provider.ThinkingLevel(s.cfg.DefaultThinkingLevel)

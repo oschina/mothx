@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -148,7 +149,7 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 	}
 	defaultMode := strings.TrimSpace(p.DefaultMode)
 	if defaultMode == "" {
-		defaultMode = ModeYolo
+		defaultMode = config.DefaultExecutionMode
 	}
 	// Legacy "router" values from older settings map to the read-only plan
 	// surface. Router mode has been removed.

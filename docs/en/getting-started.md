@@ -200,17 +200,17 @@ MothX provides three modes:
 # Plan mode - read-only analysis
 mothx --mode plan
 
-# Agent mode - standard read/write
+# Agent mode - standard read/write (default)
 mothx --mode agent
 
-# YOLO mode - full access (default)
+# YOLO mode - sandbox off by default
 mothx --mode yolo
 ```
 
 | Mode | File System | Network | Use Case |
 |------|------------|---------|----------|
 | **Plan** | Read-only | ✗ | Analysis, planning |
-| **Agent** | Read/Write | ✗ | Daily development |
+| **Agent** | Project read/write | ✓ | Daily development |
 | **YOLO** | Full | ✓ | System-level operations |
 
 ## Basic Interaction

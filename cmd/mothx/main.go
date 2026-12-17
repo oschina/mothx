@@ -545,8 +545,8 @@ func resolveProviderSelection(settings *config.Settings, opts runOptions) provid
 	if selection.mode == "" {
 		selection.mode = settings.DefaultMode
 	}
-	if selection.mode == "" {
-		selection.mode = "yolo"
+	if strings.TrimSpace(selection.mode) == "" {
+		selection.mode = config.DefaultExecutionMode
 	}
 	if selection.thinkingLevel == "" {
 		selection.thinkingLevel = settings.DefaultThinkingLevel

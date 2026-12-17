@@ -301,8 +301,8 @@ func TestManageSettingsGetMasksProviderKeys(t *testing.T) {
 	if result["defaultProvider"] != "manage-alpha" || result["defaultModel"] != "alpha-model" {
 		t.Fatalf("defaults = %#v", result)
 	}
-	if result["defaultMode"] != "yolo" {
-		t.Fatalf("defaultMode = %#v, want the product default yolo", result["defaultMode"])
+	if result["defaultMode"] != "agent" {
+		t.Fatalf("defaultMode = %#v, want the product default agent", result["defaultMode"])
 	}
 	alpha := manageFindProvider(t, result, "manage-alpha")
 	if alpha["maskedKey"] != "sk-***654" {
@@ -547,6 +547,31 @@ func TestApplyApplicationSettingsSkipsRunningSessions(t *testing.T) {
 	srv.applyApplicationSettings(settings)
 	if _, ok := registry.Get("web_search"); !ok {
 		t.Fatal("an idle session must receive the refreshed tool set")
+	}
+}
+
+func TestSandboxOverrideSurvivesApplicationSettingsRefresh(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Sandbox.Enabled = false
+
+	srv := newPhase1FixtureServer(&syncedBuffer{})
+	srv.sandboxOverride = true
+	srv.publishSettings(settings)
+
+	sandboxMgr := sandbox.NewManager(t.TempDir())
+	if err := sandboxMgr.SetLevel(sandbox.LevelNone); err != nil {
+		t.Fatalf("set sandbox level: %v", err)
+	}
+	registry := tools.NewRegistry(t.TempDir(), sandboxMgr.GetActive())
+	live := &agentruntime.SessionRuntime{Registry: registry, SandboxMgr: sandboxMgr}
+	srv.sessions["live"] = &sessionRuntime{id: "live", runtime: live}
+
+	srv.applyApplicationSettings(settings)
+	if current := srv.currentSettings(); current == nil || !current.Sandbox.Enabled {
+		t.Fatalf("published sandbox setting = %#v, want override enabled", current)
+	}
+	if enabled, _, _ := live.CapabilitySnapshot(); !enabled {
+		t.Fatal("live session lost the --sandbox override after settings refresh")
 	}
 }
 

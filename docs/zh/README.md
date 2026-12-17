@@ -119,15 +119,15 @@ npm uninstall -g mothx-installer
 ## 🎮 三种模式，应对各种场景
 
 ```
-🗒️  Plan    → 只读分析和规划。安全、沙箱化、没有意外。
-🔧  Agent   → 标准读写。Bash 需要审批。
-🚀  YOLO    → 完全系统访问。没有限制。（默认）
+🔧  Agent   → 默认使用标准沙盒和 AI 后台审批。
+🚀  YOLO    → 默认关闭沙盒，跳过常规审批。
+🖥️  OS      → 仅提供 Bash，沿用 YOLO 审批策略。
 ```
 
 
 
 ![三种安全模式](assets/image/modes-zh.webp)
-随时切换模式：`/mode plan|agent|yolo` 或按 `Tab`。
+用 `/mode agent|yolo|os` 或按 `Tab` 切换模式。输入 `/plan` 开始只读规划。
 
 ---
 

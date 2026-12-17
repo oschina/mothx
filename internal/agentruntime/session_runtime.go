@@ -536,7 +536,7 @@ func replayPersistedMode(manager *session.Manager, source SourceResolution, entr
 	if !ok || strings.TrimSpace(entry.Mode) == "" {
 		return "", nil
 	}
-	_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{Current: source.Source, Requested: entrySource}, entry.Mode, "", ModeYolo)
+	_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{Current: source.Source, Requested: entrySource}, entry.Mode, "", "")
 	if err != nil {
 		return "", err
 	}
@@ -558,10 +558,7 @@ func (r *SessionRuntime) ConfigureSession(p provider.Provider, providerName stri
 	if p.GetModel(model.ID) == nil {
 		return fmt.Errorf("model %q is not available for provider %q", model.ID, providerName)
 	}
-	if strings.TrimSpace(mode) == "" {
-		mode = ModeYolo
-	}
-	_, effectiveMode, err := r.ResolvePolicy("", mode, ModeYolo)
+	_, effectiveMode, err := r.ResolvePolicy("", mode, "")
 	if err != nil {
 		return err
 	}
@@ -955,7 +952,7 @@ func (r *SessionRuntime) reloadPersistedConfig(manager *session.Manager) error {
 		model = resolved
 	}
 	if entry, ok := manager.GetLatestModeChange(); ok && strings.TrimSpace(entry.Mode) != "" {
-		_, resolved, err := r.ResolvePolicy(entry.Mode, "", ModeYolo)
+		_, resolved, err := r.ResolvePolicy(entry.Mode, "", "")
 		if err != nil {
 			return err
 		}
@@ -1024,7 +1021,7 @@ func (r *SessionRuntime) SetThinkingLevel(value string) error {
 // mode-write path shares it so each persists exactly the
 // same replay entry after the same source/mode resolution.
 func (r *SessionRuntime) applyModeOption(currentMode, value string) error {
-	resolution, mode, err := r.ResolvePolicy(currentMode, value, ModeYolo)
+	resolution, mode, err := r.ResolvePolicy(currentMode, value, "")
 	if err != nil {
 		return err
 	}

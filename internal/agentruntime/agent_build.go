@@ -202,7 +202,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	settings := opts.Settings
 	if settings == nil {
-		settings = &config.Settings{}
+		settings = config.DefaultSettings()
 	}
 	// The persisted session manager is Runtime-owned. Keep the agent's settings
 	// aligned with that manager so descendants created through AgentManager
@@ -213,10 +213,6 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		settingsValue.SessionDir = manager.GetSessionDir()
 	}
 	settings = &settingsValue
-	mode := opts.Mode
-	if mode == "" {
-		mode = ModeYolo
-	}
 	if opts.ExtraContext != "" {
 		extraContext = opts.ExtraContext
 	}
@@ -231,7 +227,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	if maxToolConcurrency <= 0 {
 		maxToolConcurrency = settings.ToolExecution.EffectiveMaxConcurrency()
 	}
-	policy, err := r.resolvedExecutionPolicy(ModeYolo)
+	policy, err := r.resolvedExecutionPolicy(settings.DefaultMode)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +235,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	// may pass a requested mode, but a persisted source policy (for example a
 	// channel-bound forced-yolo session) must determine the actual Agent config
 	// before its prompt and tool set are frozen.
-	mode, err = policy.ResolveMode("", mode)
+	mode, err := policy.ResolveMode("", opts.Mode)
 	if err != nil {
 		return nil, err
 	}

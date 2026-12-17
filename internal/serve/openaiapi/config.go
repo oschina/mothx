@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/util"
 )
 
@@ -82,7 +83,7 @@ func DefaultConfig() *Config {
 	return &Config{
 		Listen:               "127.0.0.1:7872",
 		Auth:                 AuthConfig{Enabled: false},
-		DefaultMode:          "yolo",
+		DefaultMode:          config.DefaultExecutionMode,
 		DefaultThinkingLevel: "medium",
 		EnableSubAgents:      false,
 		EnableWorkflows:      false,
@@ -115,8 +116,8 @@ func normalizeConfig(cfg *Config) {
 	if cfg.Listen == "" {
 		cfg.Listen = "127.0.0.1:7872"
 	}
-	if cfg.DefaultMode == "" {
-		cfg.DefaultMode = "yolo"
+	if strings.TrimSpace(cfg.DefaultMode) == "" {
+		cfg.DefaultMode = config.DefaultExecutionMode
 	}
 	if cfg.ToolVisibility.Mode == "" {
 		cfg.ToolVisibility.Mode = "content"

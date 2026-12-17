@@ -269,7 +269,7 @@ func truncate(s string, n int) string {
 | `WithProvider(p)` | *required* | LLM provider |
 | `WithProviderByName(vendor, baseURL, api, apiKey)` | — | Resolve built-in provider |
 | `WithModel(id)` | first model | Model ID |
-| `WithMode(mode)` | `"yolo"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
+| `WithMode(mode)` | `"agent"` | `"plan"` / `"agent"` / `"yolo"` / `"os"` |
 | `WithWorkDir(dir)` | `os.Getwd()` | Working directory |
 | `WithThinkingLevel(level)` | `ThinkingMedium` | `Off` / `Minimal` / `Low` / `Medium` / `High` / `XHigh` |
 | `WithMaxTokens(n)` | `16384` | Max output tokens |
@@ -285,6 +285,8 @@ func truncate(s string, n int) string {
 | `WithExternalTools(tools...)` | none | Register host-provided custom tools |
 | `WithoutBuiltinTools()` | false | Disable all built-in coding tools (pair with `WithExternalTools`) |
 | `WithApprovalHandler(fn)` | nil | Custom tool approval callback |
+
+The SDK uses the standard Agent sandbox by default. Supply `WithApprovalHandler` or respond to `EventToolApprovalRequest` with `HandleApprovalResponse`. Ignoring an approval event leaves the run waiting for a response or cancellation. See `example/simple_agent` for a host that declines unauthorized calls.
 
 ---
 
@@ -462,7 +464,7 @@ Destroy a finished sub-agent and release resources:
 | Constraint | Default | Description |
 |------------|---------|-------------|
 | Max children | 5 | Maximum concurrent sub-agents per parent |
-| Allowed modes | `["plan", "agent", "yolo"]` | Sub-agents default to the parent mode, then `yolo` |
+| Allowed modes | `["plan", "agent", "yolo", "os"]` | Sub-agents default to the parent mode, then `agent` |
 | Timeout per agent | 10 minutes | Each sub-agent has an independent timeout |
 | Total timeout | 30 minutes | Global timeout for all sub-agents |
 | Nesting | Disabled | Sub-agents **cannot** spawn their own sub-agents |

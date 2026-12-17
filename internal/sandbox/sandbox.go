@@ -68,6 +68,23 @@ type Options struct {
 	ProtectGit   bool
 }
 
+func cloneOptions(opts Options) Options {
+	opts.AllowedRead = cloneStrings(opts.AllowedRead)
+	opts.AllowedWrite = cloneStrings(opts.AllowedWrite)
+	opts.DeniedPaths = cloneStrings(opts.DeniedPaths)
+	opts.PassEnv = cloneStrings(opts.PassEnv)
+	return opts
+}
+
+func cloneStrings(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	cloned := make([]string, len(values))
+	copy(cloned, values)
+	return cloned
+}
+
 type CommandWrapper interface {
 	WrapCommand(ctx context.Context, shell, cmd string, opts ExecOpts) *exec.Cmd
 }
@@ -124,6 +141,7 @@ func NewManager(projectDir string) *Manager {
 
 // NewManagerWithOptions creates a manager using the supplied sandbox policy.
 func NewManagerWithOptions(projectDir string, opts Options) *Manager {
+	opts = cloneOptions(opts)
 	normalized, normalizeErr := NormalizeOptions(projectDir, opts)
 	if normalizeErr == nil {
 		opts = normalized
@@ -141,6 +159,22 @@ func NewManagerWithOptions(projectDir string, opts Options) *Manager {
 	m.sandboxes[LevelStrict] = newPlatformSandboxWithOptions(projectDir, LevelStrict, opts)
 
 	return m
+}
+
+// ProjectDir returns the project directory this manager is bound to.
+func (m *Manager) ProjectDir() string {
+	if m == nil {
+		return ""
+	}
+	return m.projectDir
+}
+
+// Options returns a copy of the manager's sandbox policy.
+func (m *Manager) Options() Options {
+	if m == nil {
+		return Options{}
+	}
+	return cloneOptions(m.options)
 }
 
 func (m *Manager) FilePolicy(level Level) Sandbox {

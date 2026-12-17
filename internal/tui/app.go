@@ -625,7 +625,7 @@ func NewAppWithWorkflowsAndAllow(p provider.Provider, model *provider.Model, set
 		mode = settings.DefaultMode
 	}
 	if mode == "" {
-		mode = "yolo"
+		mode = config.DefaultExecutionMode
 	}
 	thinkingLevel := provider.ThinkingLevel(settings.DefaultThinkingLevel)
 	if thinkingLevel == "" {

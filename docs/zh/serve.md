@@ -50,7 +50,7 @@ mothx serve init-config project  # 生成 .mothx/serve.json
       "enabled": true,
       "tokens": ["your-secret-token"]
     },
-    "defaultWorkDir": "/path/to/project",
+    "defaultWorkDir": "/path/to/project"
   },
   "features": {
     "multiAgent": true,
@@ -75,9 +75,7 @@ mothx serve init-config project  # 生成 .mothx/serve.json
     "path": ".mothx/memory.md"
   },
   "allowedWorkDirs": ["/path/to/project"],
-  "agent": {
-    "mode": "yolo"
-  }
+  "mode": "agent"
 }
 ```
 

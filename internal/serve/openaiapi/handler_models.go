@@ -91,8 +91,14 @@ func (s *Server) handleModelCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defaults := config.PresetModelConfig("", "", nil)
+	defaultMode, err := s.resolveSessionModeFromHeader(nil, "", "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
+		return
+	}
 	resp := ModelCatalogResponse{
 		Object:          "list",
+		DefaultMode:     defaultMode,
 		DefaultProvider: currentProvider,
 		DefaultModel:    currentModel,
 		Providers:       providerIDs,

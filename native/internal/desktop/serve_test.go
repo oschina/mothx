@@ -140,7 +140,7 @@ func TestServeFormFromViewCoversAllSafeFields(t *testing.T) {
 func TestServeFormMissingFieldsKeepDesktopDefaults(t *testing.T) {
 	form := serveFormFromView(&serveConfigView{})
 	if form.RequestTimeout != "1" || form.BackgroundRunMax != "1" || form.MaxConcurrent != "0" ||
-		form.LogLevel != "info" || form.DefaultMode != "yolo" || form.DefaultThinking != "medium" ||
+		form.LogLevel != "info" || form.DefaultMode != "agent" || form.DefaultThinking != "medium" ||
 		form.SystemPromptMode != "append" || form.ToolMode != "content" || form.ToolDetail != "collapsed" ||
 		form.CronInterval != "1" || form.IdleTimeout != "1800" || form.MaxSessions != "0" ||
 		form.MaxTurns != "1" || form.BudgetThreshold != "0.2" || form.ContextThreshold != "0.55" ||

@@ -20,8 +20,8 @@ func TestDefaultSettings(t *testing.T) {
 		t.Errorf("expected default model 'deepseek-flash', got '%s'", s.DefaultModel)
 	}
 
-	if s.DefaultMode != "yolo" {
-		t.Errorf("expected default mode 'yolo', got '%s'", s.DefaultMode)
+	if s.DefaultMode != "agent" {
+		t.Errorf("expected default mode 'agent', got '%s'", s.DefaultMode)
 	}
 
 	if s.Authored {
@@ -1697,13 +1697,35 @@ func TestAIReviewGlobalMigration(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"aiAutoReview": false`) {
 		t.Fatalf("explicit false not persisted: %v", err)
 	}
-	if err := os.WriteFile(GlobalSettingsPath(), []byte(`{"approval":{}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, load := range []func() (*Settings, error){LoadSettings, LoadGlobalSettingsOrDefault, func() (*Settings, error) { return LoadSettingsFor(".") }} {
-		if loaded, err := load(); err != nil || loaded.Approval.AIAutoReview {
-			t.Fatalf("legacy settings silently enabled AI: %v", err)
-		}
+	for _, test := range []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"explicit off after save", string(data), false},
+		{"missing approval section", `{}`, true},
+		{"empty approval section", `{"approval":{}}`, true},
+		{"legacy approval rules", `{"approval":{"confirmBeforeWrite":true}}`, true},
+		{"explicit on", `{"approval":{"aiAutoReview":true}}`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(GlobalSettingsPath(), []byte(test.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for name, load := range map[string]func() (*Settings, error){
+				"session": LoadSettings,
+				"global":  LoadGlobalSettingsOrDefault,
+				"project": func() (*Settings, error) { return LoadSettingsFor(".") },
+			} {
+				loaded, err := load()
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if loaded.Approval.AIAutoReview != test.want {
+					t.Errorf("%s: aiAutoReview = %t, want %t", name, loaded.Approval.AIAutoReview, test.want)
+				}
+			}
+		})
 	}
 }
 

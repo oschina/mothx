@@ -3,6 +3,8 @@ package sandbox
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -120,6 +122,50 @@ func TestNewManager(t *testing.T) {
 	// Should have 3 sandboxes
 	if len(m.sandboxes) != 3 {
 		t.Errorf("expected 3 sandboxes, got %d", len(m.sandboxes))
+	}
+}
+
+func TestManagerProjectDirAndOptionsAreIsolated(t *testing.T) {
+	projectDir := t.TempDir()
+	otherDir := t.TempDir()
+	opts := Options{
+		BwrapPath:    "custom-bwrap",
+		AllowedRead:  []string{filepath.Join(otherDir, "read")},
+		AllowedWrite: []string{filepath.Join(otherDir, "write")},
+		DeniedPaths:  []string{filepath.Join(otherDir, "deny")},
+		PassEnv:      []string{"KEEP_ME"},
+		TmpSize:      "128M",
+		ProtectGit:   true,
+	}
+	m := NewManagerWithOptions(projectDir, opts)
+	if got := m.ProjectDir(); got != projectDir {
+		t.Fatalf("ProjectDir() = %q, want %q", got, projectDir)
+	}
+
+	before := m.Options()
+	opts.AllowedRead[0] = "caller-mutated"
+	opts.AllowedWrite[0] = "caller-mutated"
+	opts.DeniedPaths[0] = "caller-mutated"
+	opts.PassEnv[0] = "caller-mutated"
+	if got := m.Options(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("constructor retained caller option slices: got %#v, want %#v", got, before)
+	}
+
+	got := m.Options()
+	got.AllowedRead[0] = "caller-mutated"
+	got.AllowedWrite[0] = "caller-mutated"
+	got.DeniedPaths[0] = "caller-mutated"
+	got.PassEnv[0] = "caller-mutated"
+	if after := m.Options(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("Options() exposed internal slices: got %#v, want %#v", after, before)
+	}
+
+	var nilManager *Manager
+	if got := nilManager.ProjectDir(); got != "" {
+		t.Fatalf("nil Manager.ProjectDir() = %q", got)
+	}
+	if got := nilManager.Options(); !reflect.DeepEqual(got, Options{}) {
+		t.Fatalf("nil Manager.Options() = %#v, want zero options", got)
 	}
 }
 

@@ -49,6 +49,21 @@ type fakeActiveSessionManager struct {
 	err            error
 }
 
+func TestServeExecutionModeDefaults(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{}`:                                  "agent",
+		`{"mode":" "}`:                        "agent",
+		`{"mode":"yolo"}`:                     "yolo",
+		`{"api":{"defaultMode":"os"}}`:        "os",
+		`{"mode":"agent","lobsterMode":true}`: "yolo",
+	} {
+		cfg, err := DecodeConfigBytes([]byte(raw))
+		if err != nil || cfg.API.DefaultMode != want {
+			t.Fatalf("decode %s: got %+v, %v, want mode %q", raw, cfg, err, want)
+		}
+	}
+}
+
 func TestArtifactSwitchesDefaultOffAndRoundTripIndependently(t *testing.T) {
 	cfg := DefaultConfig()
 	if cfg.API.EnableArtifact || cfg.Channels.Artifact {

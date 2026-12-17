@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The TUI and Web approval history explain AI review decisions in the selected language. Native translates known ACP startup errors and fixes.
+
+- ACP stays available when individual runs fail to recover. It retries recovery in the background and no longer reports these failures as invalid configuration.
+
+- New sessions default to `agent` with the standard sandbox. Explicit `yolo` settings, saved session modes and the forced WeChat and Feishu modes are preserved. Serve/API reads the top-level `mode` from `serve.json`.
+
+- Agent mode now uses AI review when older settings omit `approval.aiAutoReview`. An explicit `false` remains in effect. If a previous version omitted the disabled value when saving, turn off AI review again after upgrading.
+
 - The TUI always shows **Agent AI approval review** under `/settings` → **Defaults**. When enabled, reviews run in the background in Agent mode. Press `F2` to take over one request. Web and Native show the switch when Agent is the default mode. Advanced security groups a single sandbox selector with write confirmation and Bash prefixes.
 
 - Agent checks each step of shell pipelines and command chains. Routine searches, focused Go tests and Git inspections run inside the built-in sandbox without approval.

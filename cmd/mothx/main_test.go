@@ -358,10 +358,14 @@ func TestRootCronFlagDoesNotEnableMultiAgent(t *testing.T) {
 	}
 }
 
-func TestResolveProviderSelectionDefaultsToYolo(t *testing.T) {
+func TestResolveProviderSelectionDefaultsToAgent(t *testing.T) {
 	got := resolveProviderSelection(&config.Settings{}, runOptions{})
+	if got.mode != "agent" {
+		t.Fatalf("empty settings mode = %q, want agent", got.mode)
+	}
+	got = resolveProviderSelection(config.DefaultSettings(), runOptions{mode: "yolo"})
 	if got.mode != "yolo" {
-		t.Fatalf("empty settings mode = %q, want yolo", got.mode)
+		t.Fatalf("explicit mode = %q, want yolo", got.mode)
 	}
 	got = resolveProviderSelection(&config.Settings{DefaultMode: "plan"}, runOptions{})
 	if got.mode != "plan" {

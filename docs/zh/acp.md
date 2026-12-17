@@ -175,6 +175,8 @@ MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` �
 
 `initialize.agentInfo` 会以 `mothx` / `MothX` 标识产品，并携带构建版本。顶层 `initialize._meta["mothx.dev"]`（也镜像到 `agentCapabilities._meta` 以兼容现有客户端）声明稳定功能列表和 `doctor: true`。`mothx/doctor` 接受 `{}` 或 `{ "cwd": "/absolute/path" }`，并返回 `{ ok, version, summary, checks }`；检查使用稳定 ID，绝不返回 API key 原文。`mothx doctor --json` 的 stdout 只输出这一份响应。ACP 若在 initialize 前退出，stderr 会包含一行 `MOTHX_ACP_ERROR { ... }`，其中带稳定错误码和简短修复建议。
 
+若个别会话的任务恢复失败，ACP 会在 stderr 输出警告并在后台重试，其他会话仍能连接。无法扫描整个会话数据库时，ACP 返回 `session_store_unavailable`。请检查会话目录权限并运行 `mothx doctor`。若 `config_invalid` 提到 `HARBOR_ACP_REQUESTED_MODEL`，请使用与命令行选项一致的 `provider/model`，或取消设置该变量。
+
 | 方法 | 用途 |
 |------|------|
 | `mothx/requestQuestion` | 多选问题请求；客户端响应 `{ "answer": "选项文本" }`。initialize 之前的重放使用旧名 `_mothx/request_question`。 |

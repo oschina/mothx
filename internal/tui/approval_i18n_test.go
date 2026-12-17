@@ -7,6 +7,41 @@ import (
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
+func TestApprovalReviewStatusTextLocalizesDecisionAndReason(t *testing.T) {
+	cases := []struct {
+		code     string
+		approved bool
+		en       string
+		zh       string
+	}{
+		{"within_intent", true, "AI approved: the action matches your request", "AI 已通过：操作符合你的请求"},
+		{"outside_intent", false, "AI denied: the action goes beyond your request", "AI 已拒绝：操作超出你的请求"},
+		{"unsafe_effect", false, "AI denied: the action may cause harm", "AI 已拒绝：操作可能造成损害"},
+		{"unclear_scope", false, "AI denied: the scope is unclear", "AI 已拒绝：操作范围不明确"},
+		{"insufficient_context", false, "AI denied: not enough information to confirm approval", "AI 已拒绝：信息不足，无法确认授权"},
+		{"review_failed", false, "AI denied: review could not be completed", "AI 已拒绝：代审未能完成"},
+		{"review_timeout", false, "AI denied: review timed out", "AI 已拒绝：代审超时"},
+		{"review_unavailable", false, "AI denied: review unavailable", "AI 已拒绝：代审不可用"},
+		{"manual_takeover", false, "handed over to manual review", "已转为人工接管"},
+		{"raw_command rm -rf /", false, "AI denied: reason unavailable", "AI 已拒绝：原因不可用"},
+	}
+	en := i18n.New(i18n.LanguageEN)
+	zh := i18n.New(i18n.LanguageZH)
+	for _, tc := range cases {
+		if got := approvalReviewStatusText(en, tc.approved, tc.code); got != tc.en {
+			t.Errorf("English %s = %q, want %q", tc.code, got, tc.en)
+		}
+		if got := approvalReviewStatusText(zh, tc.approved, tc.code); got != tc.zh {
+			t.Errorf("Chinese %s = %q, want %q", tc.code, got, tc.zh)
+		}
+		for _, got := range []string{approvalReviewStatusText(en, tc.approved, tc.code), approvalReviewStatusText(zh, tc.approved, tc.code)} {
+			if strings.Contains(got, tc.code) {
+				t.Fatalf("review status echoed the raw reason code: %q", got)
+			}
+		}
+	}
+}
+
 func TestApprovalArgumentLabelsFollowTranslator(t *testing.T) {
 	args := map[string]any{
 		"command": "go test ./internal/tui/...",

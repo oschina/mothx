@@ -116,6 +116,84 @@ func TestACPStdioProcessInitializeLoadResumeClose(t *testing.T) {
 	}
 }
 
+func TestACPStartupIsolatesBlockedRunRecovery(t *testing.T) {
+	configDir := t.TempDir()
+	writeACPPhase1Settings(t, configDir, "local", "model", "http://127.0.0.1:1/v1", false)
+	dir := filepath.Join(configDir, "sessions")
+	workDir := t.TempDir()
+	for _, id := range []string{"blocked", "healthy"} {
+		newTestSession(t, workDir, dir, id, 0)
+		seedOrphanedRun(t, dir, id, id+"-run")
+	}
+	store, err := session.NewEventStore(dir, "blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Append("orphan", "blocked", "blocked-run", "", []session.EventRecord{{EventID: "event", Kind: "message", Payload: json.RawMessage(`{}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestACPProviderGateProcessHelper$")
+	cmd.Dir = workDir
+	cmd.Env = append(os.Environ(), "MOTHX_ACP_PROVIDER_GATE_HELPER=1")
+	cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}` + "\n")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "retry in the background") || strings.Contains(stderr.String(), "MOTHX_ACP_ERROR") || strings.Contains(stderr.String(), "blocked-run") {
+		t.Fatalf("unexpected startup diagnostic: %q", stderr.String())
+	}
+	if assertACPResponseID(t, bufio.NewReader(bytes.NewReader(stdout)), 1)["result"] == nil {
+		t.Fatal("initialize failed")
+	}
+	failed, err := session.GetSessionRunRecovery(dir, "blocked-run")
+	if err != nil || failed == nil || failed.State != session.SessionRunRecoveryFailed || failed.NextRetryAt == nil {
+		t.Fatalf("expected pending recovery retry, got %#v, %v", failed, err)
+	}
+	healthy, err := session.GetSessionRunRecovery(dir, "healthy-run")
+	if err != nil || healthy == nil || healthy.State != session.SessionRunRecoveryComplete {
+		t.Fatalf("expected completed recovery, got %#v, %v", healthy, err)
+	}
+}
+
+func TestACPStartupFailureDiagnostics(t *testing.T) {
+	for _, test := range []struct{ code, message string }{
+		{"session_store_unavailable", "session database"},
+		{"config_invalid", "HARBOR_ACP_REQUESTED_MODEL"},
+	} {
+		t.Run(test.code, func(t *testing.T) {
+			configDir := t.TempDir()
+			writeACPPhase1Settings(t, configDir, "local", "model", "http://127.0.0.1:1/v1", false)
+			if test.code == "config_invalid" {
+				t.Setenv("HARBOR_ACP_REQUESTED_MODEL", "private-invalid-value")
+			} else if err := os.WriteFile(filepath.Join(configDir, "sessions"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(os.Args[0], "-test.run=^TestACPProviderGateProcessHelper$")
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "MOTHX_ACP_PROVIDER_GATE_HELPER=1")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			if err != nil || len(stdout) != 0 {
+				t.Fatalf("unexpected startup output: %q, %v", stdout, err)
+			}
+			line := strings.TrimSpace(stderr.String())
+			payload, ok := strings.CutPrefix(line, "MOTHX_ACP_ERROR ")
+			var diagnostic map[string]string
+			if !ok || strings.ContainsAny(line, "\r\n") || strings.Contains(line, "private-invalid-value") || strings.Contains(line, configDir) || json.Unmarshal([]byte(payload), &diagnostic) != nil {
+				t.Fatalf("expected one sanitized error, got %q", line)
+			}
+			if diagnostic["code"] != test.code || !strings.Contains(diagnostic["message"], test.message) || diagnostic["fix"] == "" {
+				t.Fatalf("unexpected diagnostic: %#v", diagnostic)
+			}
+		})
+	}
+}
+
 func TestACPStdioProcessInitializeDoctorWithoutSession(t *testing.T) {
 	configDir := t.TempDir()
 	workDir := t.TempDir()

@@ -1625,7 +1625,7 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 		PendingQuestions: []SessionQuestionRequest{},
 	}
 	if snapshot.Mode == "" {
-		snapshot.Mode = "yolo"
+		snapshot.Mode, _ = s.resolveSessionModeFromHeader(nil, "", "")
 	}
 	state := func(available, enabled bool, unavailableReason string) SessionCapabilityState {
 		reason := ""
@@ -2136,9 +2136,8 @@ func applyStoredCapabilitiesToResponse(caps *SessionCapabilities, stored *sessio
 	if caps == nil || stored == nil {
 		return
 	}
-	caps.Mode = stored.Mode
-	if caps.Mode == "" {
-		caps.Mode = "yolo"
+	if strings.TrimSpace(stored.Mode) != "" {
+		caps.Mode = stored.Mode
 	}
 	caps.MultiAgent = stored.MultiAgent
 	caps.Workflows = stored.Workflows
@@ -2233,22 +2232,18 @@ func validateCapabilityMode(mode string) error {
 }
 
 func (s *Server) defaultSessionCapabilities(workDir string, active bool, persisted bool) SessionCapabilities {
-	mode := ""
+	mode, _ := s.resolveSessionModeFromHeader(nil, "", "")
 	workflows := false
 	webSearch := false
 	browser := false
 	a2aMaster := false
 	multiAgent := false
 	if s != nil && s.cfg != nil {
-		mode = s.cfg.DefaultMode
 		workflows = s.cfg.EnableWorkflows
 		webSearch = s.IsWebSearchAvailable()
 		browser = s.cfg.EnableBrowser
 		a2aMaster = s.cfg.EnableA2AMaster
 		multiAgent = s.cfg.EnableSubAgents
-	}
-	if mode == "" {
-		mode = "yolo"
 	}
 	return SessionCapabilities{
 		WorkDir:         workDir,

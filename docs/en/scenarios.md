@@ -85,8 +85,8 @@ $ mothx
 | Task | Recommended Mode | Command |
 |------|-----------------|---------|
 | Read code, learn project | `plan` | `mothx --mode plan` |
-| Write code, fix bugs | `agent` | `mothx --mode agent` |
-| Install deps, system ops | `yolo` (default) | `mothx` |
+| Write code, fix bugs, install project dependencies | `agent` (default) | `mothx` |
+| Operations requiring host access | `yolo` | `mothx --mode yolo` |
 
 ---
 

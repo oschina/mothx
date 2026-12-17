@@ -19,6 +19,8 @@ import (
 // Verbose controls whether config loading prints diagnostic messages to stderr.
 var Verbose bool
 
+const DefaultExecutionMode = "agent"
+
 // Settings holds all configuration for vibecoding.
 type Settings struct {
 	Providers            map[string]*ProviderConfig `json:"providers,omitempty"`
@@ -1158,7 +1160,7 @@ func DefaultSettings() *Settings {
 		DefaultProvider:      "deepseek-openai",
 		DefaultModel:         "deepseek-flash",
 		DefaultThinkingLevel: "medium",
-		DefaultMode:          "yolo",
+		DefaultMode:          DefaultExecutionMode,
 		Authored:             false,
 		TUILang:              "auto",
 		ToolExecution:        ToolExecutionSettings{Mode: "parallel", MaxConcurrency: DefaultToolExecutionMaxConcurrency},
@@ -1421,11 +1423,6 @@ func GlobalSettingsPath() string {
 	return filepath.Join(ConfigDir(), "settings.json")
 }
 
-func decodeExistingGlobalSettings(data []byte, settings *Settings) error {
-	settings.Approval.AIAutoReview = false
-	return json.Unmarshal(data, settings)
-}
-
 func ProjectSettingsPath() string {
 	return ProjectPath("settings.json")
 }
@@ -1446,7 +1443,7 @@ func LoadSettingsFor(cwd string) (*Settings, error) {
 	s := DefaultSettings()
 	globalPath := GlobalSettingsPath()
 	if data, err := os.ReadFile(globalPath); err == nil {
-		if err := decodeExistingGlobalSettings(data, s); err != nil {
+		if err := json.Unmarshal(data, s); err != nil {
 			return nil, fmt.Errorf("parse global settings %s: %w", globalPath, err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -1497,6 +1494,9 @@ func normalizeUnbindableDefaultMode(s *Settings) {
 	if s == nil {
 		return
 	}
+	if strings.TrimSpace(s.DefaultMode) == "" {
+		s.DefaultMode = DefaultExecutionMode
+	}
 	// Literal value on purpose: agentruntime imports config, so the mode
 	// vocabulary cannot be imported back here. default_mode_normalize_test.go
 	// pins this against agentruntime's mode vocabulary.
@@ -1533,7 +1533,7 @@ func LoadSettingsWithMeta() (*Settings, LoadMeta, error) {
 	}
 	if data, err := os.ReadFile(globalPath); err == nil {
 		candidate := *s
-		if err := decodeExistingGlobalSettings(data, &candidate); err != nil {
+		if err := json.Unmarshal(data, &candidate); err != nil {
 			if backupErr := backupCorruptSettings(globalPath); backupErr != nil {
 				return nil, meta, fmt.Errorf("parse global settings: %w (backup failed: %v)", err, backupErr)
 			}
@@ -1673,13 +1673,14 @@ func LoadGlobalSettingsOrDefault() (*Settings, error) {
 	s := DefaultSettings()
 	globalPath := GlobalSettingsPath()
 	if data, err := os.ReadFile(globalPath); err == nil {
-		if err := decodeExistingGlobalSettings(data, s); err != nil {
+		if err := json.Unmarshal(data, s); err != nil {
 			return nil, fmt.Errorf("parse global settings: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read global settings %s: %w", globalPath, err)
 	}
 	normalizeLegacyWebSearchProvider(s)
+	normalizeUnbindableDefaultMode(s)
 	return s, nil
 }
 
@@ -1797,8 +1798,6 @@ func saveGlobalSettingsPatchLocked(updates map[string]any) error {
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read global settings %s: %w", settingsPath, err)
-	} else {
-		existing["approval"] = json.RawMessage(`{"aiAutoReview":true}`)
 	}
 	// Output limits are configured per model. Drop the retired global setting
 	// whenever this sparse file is rewritten.

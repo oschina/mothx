@@ -440,6 +440,7 @@ type ModelItem struct {
 // picker never re-derives the catalog from raw settings JSON.
 type ModelCatalogResponse struct {
 	Object          string        `json:"object"`
+	DefaultMode     string        `json:"defaultMode"`
 	DefaultProvider string        `json:"defaultProvider,omitempty"`
 	DefaultModel    string        `json:"defaultModel,omitempty"`
 	Providers       []string      `json:"providers"`

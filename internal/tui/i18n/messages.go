@@ -65,6 +65,18 @@ const (
 	MsgNoConversationDetails              MessageID = "conversation.no_details"
 	MsgApprovalTitle                      MessageID = "approval.title"
 	MsgApprovalReviewing                  MessageID = "approval.reviewing"
+	MsgApprovalReviewApproved             MessageID = "approval.review.approved"
+	MsgApprovalReviewDenied               MessageID = "approval.review.denied"
+	MsgApprovalReviewReasonWithinIntent   MessageID = "approval.review.reason.within_intent"
+	MsgApprovalReviewReasonOutsideIntent  MessageID = "approval.review.reason.outside_intent"
+	MsgApprovalReviewReasonUnsafeEffect   MessageID = "approval.review.reason.unsafe_effect"
+	MsgApprovalReviewReasonUnclearScope   MessageID = "approval.review.reason.unclear_scope"
+	MsgApprovalReviewReasonContext        MessageID = "approval.review.reason.insufficient_context"
+	MsgApprovalReviewReasonFailed         MessageID = "approval.review.reason.review_failed"
+	MsgApprovalReviewReasonTimeout        MessageID = "approval.review.reason.review_timeout"
+	MsgApprovalReviewReasonUnavailable    MessageID = "approval.review.reason.review_unavailable"
+	MsgApprovalReviewReasonManualTakeover MessageID = "approval.review.reason.manual_takeover"
+	MsgApprovalReviewReasonUnknown        MessageID = "approval.review.reason.unknown"
 	MsgApprovalRequestTitle               MessageID = "approval.request_title"
 	MsgApprovalApproveOnce                MessageID = "approval.approve_once"
 	MsgApprovalApproveOnceDescription     MessageID = "approval.approve_once.description"
@@ -738,6 +750,18 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgNoConversationDetails:              "No conversation details yet.",
 		MsgApprovalTitle:                      "Approval Required: %s",
 		MsgApprovalReviewing:                  "AI is reviewing %s. You can decide now.",
+		MsgApprovalReviewApproved:             "AI approved: %s",
+		MsgApprovalReviewDenied:               "AI denied: %s",
+		MsgApprovalReviewReasonWithinIntent:   "the action matches your request",
+		MsgApprovalReviewReasonOutsideIntent:  "the action goes beyond your request",
+		MsgApprovalReviewReasonUnsafeEffect:   "the action may cause harm",
+		MsgApprovalReviewReasonUnclearScope:   "the scope is unclear",
+		MsgApprovalReviewReasonContext:        "not enough information to confirm approval",
+		MsgApprovalReviewReasonFailed:         "review could not be completed",
+		MsgApprovalReviewReasonTimeout:        "review timed out",
+		MsgApprovalReviewReasonUnavailable:    "review unavailable",
+		MsgApprovalReviewReasonManualTakeover: "handed over to manual review",
+		MsgApprovalReviewReasonUnknown:        "reason unavailable",
 		MsgApprovalRequestTitle:               "Approval required: %s",
 		MsgApprovalApproveOnce:                "Approve Once",
 		MsgApprovalApproveOnceDescription:     "Run only this pending tool call",
@@ -1213,6 +1237,18 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgNoConversationDetails:              "暂无会话详情。",
 		MsgApprovalTitle:                      "需要审批：%s",
 		MsgApprovalReviewing:                  "AI 正在审查 %s，可直接人工决定",
+		MsgApprovalReviewApproved:             "AI 已通过：%s",
+		MsgApprovalReviewDenied:               "AI 已拒绝：%s",
+		MsgApprovalReviewReasonWithinIntent:   "操作符合你的请求",
+		MsgApprovalReviewReasonOutsideIntent:  "操作超出你的请求",
+		MsgApprovalReviewReasonUnsafeEffect:   "操作可能造成损害",
+		MsgApprovalReviewReasonUnclearScope:   "操作范围不明确",
+		MsgApprovalReviewReasonContext:        "信息不足，无法确认授权",
+		MsgApprovalReviewReasonFailed:         "代审未能完成",
+		MsgApprovalReviewReasonTimeout:        "代审超时",
+		MsgApprovalReviewReasonUnavailable:    "代审不可用",
+		MsgApprovalReviewReasonManualTakeover: "已转为人工接管",
+		MsgApprovalReviewReasonUnknown:        "原因不可用",
 		MsgApprovalRequestTitle:               "需要审批：%s",
 		MsgApprovalApproveOnce:                "仅批准本次",
 		MsgApprovalApproveOnceDescription:     "仅运行当前待处理工具调用",

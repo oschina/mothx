@@ -615,8 +615,7 @@ func (s *server) manageSettingsView() (map[string]any, error) {
 	}
 	defaultMode := settings.DefaultMode
 	if strings.TrimSpace(defaultMode) == "" {
-		// Product default mode rule: empty resolves to yolo.
-		defaultMode = agentruntime.ModeYolo
+		defaultMode = config.DefaultExecutionMode
 	}
 	disabled := settings.SkillsDisabled()
 	if disabled == nil {

@@ -14,7 +14,7 @@ mothx [flags] [message...]
 |-----------|-------|---------|-------------|
 | `--provider` | `-p` | Default from config file | LLM provider (deepseek-openai, deepseek-anthropic or custom name) |
 | `--model` | `-m` | Default from config file | Model ID |
-| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
+| `--mode` | `-M` | `agent` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
@@ -78,7 +78,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 |------|-------|---------|-------------|
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
-| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
+| `--mode` | `-M` | `agent` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | From config | Thinking level |
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
@@ -437,10 +437,10 @@ mothx --provider my-custom-provider
 # Read-only planning
 mothx "/plan inspect the changes"
 
-# Agent mode - standard read/write
+# Agent mode - standard read/write (default)
 mothx -M agent
 
-# YOLO mode - full access (default)
+# YOLO mode - sandbox off by default
 mothx -M yolo
 ```
 

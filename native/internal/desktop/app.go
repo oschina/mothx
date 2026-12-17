@@ -430,8 +430,8 @@ func (a *nativeApp) failConnection(fallback string) {
 	text := fallback
 	startup := a.loadStartupError()
 	if strings.TrimSpace(startup.Message) != "" {
-		text = startup.Message
-		a.connFix = startup.Fix
+		text = ACPText(startup.Message)
+		a.connFix = ACPText(startup.Fix)
 	} else {
 		a.connFix = ""
 	}

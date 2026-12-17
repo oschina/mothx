@@ -74,6 +74,78 @@ func Tf(format string, args ...any) string {
 	return fmt.Sprintf(T(format), args...)
 }
 
+var nativeACPMessageKeys = map[string]string{
+	"ACP configuration is invalid":                                                           "ACP 配置无效",
+	"settings could not be loaded":                                                           "设置无法加载",
+	"working directory is unavailable":                                                       "工作目录不可用",
+	"sandbox is unavailable":                                                                 "沙盒不可用",
+	"selected provider is not configured":                                                    "所选供应商未配置",
+	"selected model is not available for the provider":                                       "所选模型不可用于该供应商",
+	"selected provider is unusable":                                                          "所选供应商不可用",
+	"no usable provider is configured":                                                       "没有可用的供应商配置",
+	"configuration is unusable":                                                              "配置不可用",
+	"settings unavailable":                                                                   "设置不可用",
+	"no default provider configured":                                                         "未配置默认供应商",
+	"mcp configuration could not be loaded":                                                  "MCP 配置无法加载",
+	"ACP could not scan the session database":                                                "ACP 无法扫描会话数据库",
+	"HARBOR_ACP_REQUESTED_MODEL is invalid or conflicts with ACP options":                    "HARBOR_ACP_REQUESTED_MODEL 无效，或与 ACP 选项冲突",
+	"Check settings.json and ACP options":                                                    "检查 settings.json 和 ACP 选项",
+	"Choose a configured provider":                                                           "选择一个已配置的供应商",
+	"Choose a model listed for this provider":                                                "选择此供应商支持的模型",
+	"Configure the provider API key and base URL":                                            "配置供应商的 API Key 和 Base URL",
+	"Start mothx from an existing directory":                                                 "从存在的目录启动 mothx",
+	"Fix settings.json syntax":                                                               "修复 settings.json 语法",
+	"Run mothx doctor to check the platform sandbox backend":                                 "运行 mothx doctor 检查平台沙盒后端",
+	"Configure a provider and its API key through settings":                                  "在设置中配置供应商及其 API Key",
+	"Replace settings.json with a file":                                                      "将 settings.json 替换为文件",
+	"Create or fix settings.json":                                                            "创建或修复 settings.json",
+	"Set defaultProvider in settings.json":                                                   "在 settings.json 中设置 defaultProvider",
+	"Add the provider to settings.json":                                                      "将供应商添加到 settings.json",
+	"Check the provider base URL and configuration":                                          "检查供应商 Base URL 和配置",
+	"Check session directory permissions and run mothx doctor":                               "检查会话目录权限并运行 mothx doctor",
+	"Use provider/model matching --provider and --model or unset HARBOR_ACP_REQUESTED_MODEL": "使用与 --provider 和 --model 匹配的 provider/model，或取消设置 HARBOR_ACP_REQUESTED_MODEL",
+	"Fix mcp.json syntax":                                                                    "修复 mcp.json 语法",
+	"Back up sessions.db and restore a known-good backup; do not delete the database":        "备份 sessions.db 并恢复一份已知正常的副本；不要删除数据库",
+	"Back up sessions.db, then restart MothX so startup can repair stale indexes; do not delete the database":                                 "备份 sessions.db，然后重启 MothX，让启动修复过期的索引；不要删除数据库",
+	"Back up sessions.db, unset MOTHX_SQLITE_QUICK_CHECK, then restart MothX so startup can repair stale indexes; do not delete the database": "备份 sessions.db，取消 MOTHX_SQLITE_QUICK_CHECK，然后重启 MothX，让启动修复过期的索引；不要删除数据库",
+}
+
+func ACPText(text string) string {
+	if key, ok := nativeACPMessageKeys[text]; ok {
+		return T(key)
+	}
+	trimmed := strings.TrimSpace(text)
+	if key, ok := nativeACPMessageKeys[trimmed]; ok {
+		return T(key)
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "default provider "); ok {
+		if name, ok := strings.CutSuffix(rest, " has no API key"); ok {
+			return Tf("默认供应商 %s 未配置 API Key", name)
+		}
+	}
+	for _, pattern := range []struct{ suffix, key string }{
+		{": missing api key", "供应商 %s 未配置 API Key"},
+		{": missing base url", "供应商 %s 未配置 Base URL"},
+		{": unknown provider", "未知供应商：%s"},
+		{": configuration is unusable", "供应商 %s 配置不可用"},
+		{": no usable model", "供应商 %s 没有可用模型"},
+		{": model is not available", "模型 %s 不可用"},
+	} {
+		if name, ok := strings.CutSuffix(trimmed, pattern.suffix); ok {
+			return Tf(pattern.key, name)
+		}
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "Set "); ok {
+		if name, ok := strings.CutSuffix(rest, ".baseUrl"); ok {
+			return Tf("设置 %s.baseUrl", name)
+		}
+		if name, env, ok := strings.Cut(rest, ".apiKey or "); ok {
+			return Tf("设置 %s.apiKey 或 %s", name, env)
+		}
+	}
+	return text
+}
+
 // LocalizedError and LocalizedErrorf create validation errors whose fixed
 // message is translated at creation time. Dynamic values stay verbatim; only
 // the authored format string is localized.

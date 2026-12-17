@@ -40,8 +40,8 @@ A sandbox is a security mechanism that restricts a program's file system and net
 
 | Level | Mode | File System | Network | Use Case |
 |-------|------|------------|---------|----------|
-| **none** | YOLO / OS (default) | Full access | Host network | System administration, network operations |
-| **standard** | Agent | Project R/W, System R/O | Host network | Daily development |
+| **none** | YOLO / OS | Full access | Host network | System administration, network operations |
+| **standard** | Agent (default mode) | Project R/W, System R/O | Host network | Daily development |
 | **strict** (legacy) | Read-only planning | Project R/O, System R/O | Host network | Code review, analysis |
 
 The `mothx-runner` sandbox isolates the file system and process, not the network: commands keep the host's network access. **Strict** is a legacy level kept read-only for compatibility; new settings offer only **Follow mode** and **Standard**.
@@ -321,9 +321,9 @@ alias mothx='mothx --sandbox'
 | Task | Recommended Mode | Reason |
 |------|------------------|--------|
 | Reading code | Plan | Read-only, safest |
-| Modifying code | Agent | Project R/W, no network |
+| Modifying code | Agent | Project read/write access |
 | Running tests | Agent | Needs execution permission |
-| Installing dependencies | YOLO | Needs network |
+| Installing project dependencies | Agent | Network access with sandboxed writes |
 | System administration | YOLO | Needs full permissions |
 
 ### 3. Review High-Risk Operations
@@ -421,7 +421,9 @@ In Agent mode, executing bash commands goes through the following checks:
 
 ### AI Approval Review (`aiAutoReview`)
 
-`approval.aiAutoReview` is enabled by default for new installs. Existing settings files that omit the field keep the previous manual behavior, and an explicit `false` means the user approves every request. When enabled, a short-lived `approval-review` agent decides all Agent-mode approval requests: ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
+`approval.aiAutoReview` defaults to `true`, including when an older configuration omits the field. If a previous version omitted `false` when saving, turn off AI review again after upgrading. An explicit `false` remains in effect.
+
+When enabled, a short-lived `approval-review` agent decides all Agent-mode approval requests, including ordinary Bash approvals, one-time Git metadata access (`git_access`), and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is enabled. Hard capability blocks and unattended denials happen before an approval request exists and are not delegated.
 
 The reviewer receives the tool name, operation (command or target path), working directory, effective sandbox level, and a short redacted user request. It has no file or shell tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval. The user can answer the pending request at any time and take over; the first valid decision wins and cancels the AI review. Audit records include the reviewer model, verdict, reason code, scope, duration, and token usage.
 

@@ -26,7 +26,7 @@ export const sessionBindings = writable([]);
 // it with the same provider-factory logic the TUI uses, so the WebUI picker
 // must not re-derive model lists from raw settings JSON.
 export function emptyModelCatalog() {
-  return { providers: [], models: [], modelDefaults: {}, defaultProvider: '', defaultModel: '' };
+  return { providers: [], models: [], modelDefaults: {}, defaultProvider: '', defaultModel: '', defaultMode: '' };
 }
 export const modelCatalog = writable(emptyModelCatalog());
 export const cronInfo = writable(null);
@@ -665,7 +665,8 @@ export async function refreshModelCatalog() {
       models: Array.isArray(data?.data) ? data.data : [],
       modelDefaults: data?.modelDefaults || {},
       defaultProvider: stringValue(data?.defaultProvider),
-      defaultModel: stringValue(data?.defaultModel)
+      defaultModel: stringValue(data?.defaultModel),
+      defaultMode: stringValue(data?.defaultMode)
     };
     modelCatalog.set(catalog);
     const current = get(selectedModel);

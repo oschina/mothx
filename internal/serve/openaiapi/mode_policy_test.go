@@ -48,7 +48,6 @@ func TestBoundChannelSessionAlwaysResolvesYolo(t *testing.T) {
 func TestUnboundSessionStillUsesAPIDefaultMode(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
-	srv.cfg.DefaultMode = "agent"
 
 	sess, err := srv.getOrCreateSession("local-mode-policy", srv.cfg.GetWorkDir())
 	if err != nil {
@@ -63,5 +62,16 @@ func TestUnboundSessionStillUsesAPIDefaultMode(t *testing.T) {
 	}
 	if got != "agent" {
 		t.Fatalf("unbound effective mode = %q, want agent", got)
+	}
+}
+
+func TestEmptyStoredModeRetainsServerDefault(t *testing.T) {
+	for _, mode := range []string{"agent", "yolo", "os"} {
+		server := &Server{cfg: &Config{DefaultMode: mode}}
+		caps := server.defaultSessionCapabilities("", false, true)
+		applyStoredCapabilitiesToResponse(&caps, &session.SessionCapabilities{})
+		if caps.Mode != mode || server.runtimeSnapshotFromCapabilities(&caps).Mode != mode {
+			t.Fatalf("empty stored mode replaced server default %q with %q", mode, caps.Mode)
+		}
 	}
 }

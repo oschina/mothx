@@ -50,15 +50,15 @@ function makeController(t, overrides = {}) {
     isNewSession: false,
     selectedModelID: 'm1',
     providerID: 'p1',
-    newSessionMode: 'yolo',
+    newSessionMode: 'agent',
     selectedTeamID: '',
     selectedTeamInvalid: false,
     activeSkills: [],
     visibleSessionTools: { browser: true },
     workDir: '/repo',
-    activeSession: { mode: 'yolo' },
+    activeSession: { mode: 'agent' },
     activeSessionWorkDir: '/repo',
-    runtimeMode: 'yolo',
+    runtimeMode: 'agent',
     messagesLength: 1,
     busy: false,
     canStop: false,
@@ -140,9 +140,56 @@ test('sendPrompt guards double submit while session allocation is in flight', as
 
   assert.equal(callsByUrl.filter(([url]) => url === '/api/session-id').length, 1);
   assert.equal(callsByUrl.filter(([url]) => String(url).endsWith('/runs')).length, 1);
+  const runCall = callsByUrl.find(([url]) => String(url).endsWith('/runs'));
+  assert.equal(JSON.parse(runCall[1].body).mode, 'agent');
   assert.equal(state.prompt, '');
   assert.equal(getSessionState(sessionId).completion, null);
   assert.equal(calls.sessionCreated, 1);
+});
+
+async function captureNewSessionRunBody(t, newSessionMode) {
+  const { controller, state, sessionId } = makeController(t);
+  state.sessionID = '';
+  state.isNewSession = true;
+  state.newSessionMode = newSessionMode;
+  const bodies = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (url === '/api/session-id') {
+      return new Response(JSON.stringify({ sessionId }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (String(url).endsWith('/runs')) {
+      bodies.push(JSON.parse(options.body));
+      return new Response(JSON.stringify({ runId: 'run-1', intentId: 'intent-1', status: 'queued' }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  try {
+    await controller.sendPrompt();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(bodies.length, 1);
+  return bodies[0];
+}
+
+test('new session without an explicit mode omits the run mode', async (t) => {
+  const body = await captureNewSessionRunBody(t, '');
+  assert.equal('mode' in body, false);
+});
+
+test('new session preserves an explicitly selected yolo mode', async (t) => {
+  const body = await captureNewSessionRunBody(t, 'yolo');
+  assert.equal(body.mode, 'yolo');
 });
 
 test('a failed stop request does not abort the local active completion', async (t) => {

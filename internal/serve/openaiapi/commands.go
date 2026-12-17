@@ -544,12 +544,9 @@ func (s *Server) agentForCommandCompaction(sess *APISession) (*agent.Agent, erro
 		sess.Runtime = runtime
 	}
 	runtimeSettings := s.settingsForSession(sess)
-	mode := sess.Mode
-	if mode == "" {
-		mode = runtimeSettings.DefaultMode
-	}
-	if mode == "" {
-		mode = agentruntime.ModeYolo
+	mode, err := s.resolveSessionMode(sess, "")
+	if err != nil {
+		return nil, err
 	}
 	return sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		Provider: s.provider, ProviderName: s.providerName, Model: s.model,

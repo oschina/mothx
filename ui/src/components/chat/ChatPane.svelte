@@ -210,7 +210,7 @@
   let subAgentModalMessages = [];
   let subAgentModalLoading = false;
   let subAgentModalError = '';
-  let newSessionMode = 'yolo';
+  let newSessionMode = '';
   let runtimeDisplayMode = 'work';
   let workToolsExpanded = false;
   let runtimeUpdating = false;
@@ -599,7 +599,9 @@
   // after that, Runtime's execution snapshot is the single source of truth.
   $: busy = isCompletionActive(selectedRunState) || isSessionRuntimeBusy(effectiveSessionRuntime);
   $: canStop = isCompletionActive(selectedRunState) || canStopSessionRuntime(effectiveSessionRuntime);
-  $: runtimeMode = sessionRuntimeValue?.mode || activeSession?.mode || (!sessionID ? newSessionMode : 'yolo');
+  $: serverDefaultMode = String($modelCatalog.defaultMode || '').trim() || 'agent';
+  $: effectiveNewSessionMode = newSessionMode || serverDefaultMode;
+  $: runtimeMode = sessionRuntimeValue?.mode || activeSession?.mode || (!sessionID ? effectiveNewSessionMode : serverDefaultMode);
   $: toolMessageCount = messages.filter((message) => message.role === 'toolCall' || message.role === 'toolResult').length;
   $: workToolNames = [...new Set(messages
     .filter((message) => message.role === 'toolCall' || message.role === 'toolResult')

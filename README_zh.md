@@ -33,9 +33,9 @@
 - **多 Agent 工作流**：可选 `--subagent` 模式，支持委托子 Agent 和 cron 命令入口
 - **A2A Master 模式**：可选 `--enable-a2a-master` 模式，通过 `a2a-list.json` 管理多个远程 A2A Agent，注册 `a2a_dispatch` tool 自动分发任务
 - **三种模式**：
-  - 🗒️ **计划** — 只读分析和规划。沙箱化，无文件写入
-  - 🔧 **代理** — 对项目的受控读写访问。Bash 需要批准（可配置白名单）。沙箱化，无网络
-  - 🚀 **YOLO**（默认）— 完全系统访问，无限制
+  - 🔧 **Agent**（默认）— 在标准沙盒内开发，风险操作默认由 AI 后台审批
+  - 🚀 **YOLO** — 默认关闭沙盒，跳过常规审批
+  - 🖥️ **OS** — 仅提供 Bash，沿用 YOLO 审批策略
 - **bwrap 沙箱**：通过 [bubblewrap](https://github.com/containers/bubblewrap) 实现 Linux 沙箱化安全执行
 - **会话管理**：基于 SQLite 的会话存储，支持树形结构、分支和压缩
 - **上下文管理**：自动上下文窗口管理和令牌估算
@@ -163,9 +163,9 @@ mothx --subagent
 
 
 # 更改模式
-mothx --mode plan    # 只读规划
-mothx --mode agent   # 标准模式
-mothx --mode yolo    # 完全访问（默认）
+mothx --mode agent   # 标准沙盒（默认）
+mothx --mode yolo    # 默认关闭沙盒
+mothx --mode os      # 仅 Bash
 
 # 继续最近会话
 mothx -c
@@ -195,7 +195,7 @@ MothX 只从上述 `.mothx` 位置读取配置，不会读取或迁移旧的 `.v
   "defaultProvider": "deepseek-openai",
   "defaultModel": "deepseek-flash",
   "defaultThinkingLevel": "medium",
-  "defaultMode": "yolo",
+  "defaultMode": "agent",
   "enablePlanTool": true,
   "maxContextTokens": 1000000,
   "compaction": {
@@ -243,7 +243,7 @@ MothX 使用 [bubblewrap](https://github.com/containers/bubblewrap) 实现 Linux
 | 模式 | 文件系统 | 网络 | bwrap |
 |------|----------|------|-------|
 | **计划**（严格） | 项目只读 | ✗ | ✓ |
-| **代理**（标准） | 项目读写 | ✗ | ✓ |
+| **Agent**（标准） | 项目读写 | ✓ | ✓ |
 | **YOLO**（无） | 完全访问 | ✓ | ✗ |
 
 ### 安装 bwrap

@@ -47,7 +47,7 @@ const DefaultMaxToolConcurrency = 10
 // NewBuilder creates a new Builder with sensible defaults.
 func NewBuilder() *Builder {
 	return &Builder{
-		mode:               "yolo",
+		mode:               "agent",
 		thinkingLevel:      ThinkingMedium,
 		maxTokens:          16384,
 		maxIterations:      400,

@@ -40,7 +40,7 @@ func TestModeChoicesFallBackToCanonicalModes(t *testing.T) {
 	if len(choices) != 3 || choices[0].Value != "agent" || choices[1].Value != "yolo" || choices[2].Value != "os" {
 		t.Fatalf("fallback mode choices = %+v", choices)
 	}
-	if a.currentModeValue() != "yolo" || a.modeLabel() != "Yolo" {
+	if a.currentModeValue() != "agent" || a.modeLabel() != "Agent" {
 		t.Fatalf("default mode = %q label %q", a.currentModeValue(), a.modeLabel())
 	}
 	a.mode = "plan"

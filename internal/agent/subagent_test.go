@@ -324,6 +324,30 @@ func (p *blockingSubAgentProvider) API() string                     { return "mo
 func (p *blockingSubAgentProvider) Models() []*provider.Model       { return []*provider.Model{p.model} }
 func (p *blockingSubAgentProvider) GetModel(string) *provider.Model { return p.model }
 
+func TestDefaultAgentCannotDelegateWithoutApprovalPolicy(t *testing.T) {
+	_, manager := newTestFactoryAndManager(t)
+	workDir := t.TempDir()
+	parent, err := manager.Create(AgentOptions{ID: "main", WorkDir: workDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := modeOfManagedAgent(parent); mode != "agent" {
+		t.Fatalf("parent mode = %q, want agent", mode)
+	}
+	for _, mode := range []string{"yolo", "os"} {
+		if _, err := manager.Create(AgentOptions{ParentID: parent.ID(), Mode: mode}); err == nil {
+			t.Fatalf("agent delegated to %q", mode)
+		}
+	}
+	child, err := manager.Create(AgentOptions{ParentID: parent.ID(), WorkDir: workDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := modeOfManagedAgent(child); mode != "agent" {
+		t.Fatalf("child mode = %q, want agent", mode)
+	}
+}
+
 func TestSubAgentSpawnInheritsYoloMode(t *testing.T) {
 	_, mgr := newTestFactoryAndManager(t)
 	parent, err := mgr.Create(AgentOptions{ID: "main", Mode: "yolo"})
@@ -838,9 +862,8 @@ func TestAgentManagerEnforcesSubAgentPolicy(t *testing.T) {
 		t.Fatal("expected max-children error")
 	}
 
-	// yolo mode is now allowed by default (inherited from parent)
 	_, mgr = newTestFactoryAndManager(t)
-	parent, _ = mgr.Create(AgentOptions{ID: "main"})
+	parent, _ = mgr.Create(AgentOptions{ID: "main", Mode: "yolo"})
 	a, err := mgr.Create(AgentOptions{ID: "sub-yolo", ParentID: parent.ID(), Mode: "yolo"})
 	if err != nil {
 		t.Fatalf("expected yolo mode to be allowed, got error: %v", err)

@@ -28,9 +28,29 @@ func TestTUIRuntimeUsesAuthoritativeSourceAndMode(t *testing.T) {
 	}
 }
 
-func TestTUIDefaultModeIsYoloWhenInitialModeIsEmpty(t *testing.T) {
-	app := NewApp(nil, &provider.Model{ID: "test"}, config.DefaultSettings(), nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, "", false, nil, nil, nil)
+func TestTUIDefaultModeIsAgentWhenInitialModeAndSettingsAreEmpty(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.DefaultMode = ""
+	app := NewApp(nil, &provider.Model{ID: "test"}, settings, nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, "", false, nil, nil, nil)
+	if app.mode != agentruntime.ModeAgent {
+		t.Fatalf("default TUI mode = %q, want %q", app.mode, agentruntime.ModeAgent)
+	}
+}
+
+func TestTUIDefaultModeKeepsExplicitYoloSetting(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.DefaultMode = agentruntime.ModeYolo
+	app := NewApp(nil, &provider.Model{ID: "test"}, settings, nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, "", false, nil, nil, nil)
 	if app.mode != agentruntime.ModeYolo {
 		t.Fatalf("default TUI mode = %q, want %q", app.mode, agentruntime.ModeYolo)
+	}
+}
+
+func TestTUIDefaultModePrefersInitialMode(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.DefaultMode = agentruntime.ModeYolo
+	app := NewApp(nil, &provider.Model{ID: "test"}, settings, nil, tools.NewRegistry(t.TempDir(), nil), "", "", "", nil, agentruntime.ModeAgent, false, nil, nil, nil)
+	if app.mode != agentruntime.ModeAgent {
+		t.Fatalf("initial TUI mode = %q, want %q", app.mode, agentruntime.ModeAgent)
 	}
 }

@@ -290,7 +290,7 @@ func TestRecoveryFailureIsDurableAndRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantErr := errors.New("decision cleanup unavailable")
-	if _, err := RecoverOrphanedRuns(sessionDir, nil, func(session.SessionRun) error { return wantErr }); !errors.Is(err, wantErr) {
+	if _, err := RecoverOrphanedRuns(sessionDir, nil, func(session.SessionRun) error { return wantErr }); !errors.Is(err, wantErr) || !errors.Is(err, ErrPartialRunRecovery) {
 		t.Fatalf("recovery error = %v, want %v", err, wantErr)
 	}
 	recovery, err := session.GetSessionRunRecovery(sessionDir, "retry")

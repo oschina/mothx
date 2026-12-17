@@ -27,9 +27,6 @@ func (h *AgentHost) RunAgent(ctx context.Context, task AgentTask) (AgentResult, 
 	if mode == "" {
 		mode = h.ParentMode
 	}
-	if mode == "" {
-		mode = "yolo"
-	}
 	maxIter := task.MaxIterations
 	if maxIter <= 0 {
 		maxIter = 100

@@ -152,6 +152,7 @@ type server struct {
 	browser           bool
 	artifact          bool
 	artifactOverride  bool
+	sandboxOverride   bool
 	webSearchOverride bool
 	runtime           *agentruntime.SessionRuntime
 	agentMgr          *agent.AgentManager
@@ -323,6 +324,13 @@ func (s *server) artifactEnabled() bool {
 	return s.artifact
 }
 
+func (s *server) effectiveSandboxEnabled(settings *config.Settings) bool {
+	if s != nil && s.sandboxOverride {
+		return true
+	}
+	return settings != nil && settings.Sandbox.Enabled
+}
+
 // applyApplicationSettings publishes freshly saved application settings and
 // re-projects them into every live session runtime. Without this step a
 // Desktop/WebUI settings save would only affect a later process start while
@@ -336,6 +344,9 @@ func (s *server) applyApplicationSettings(settings *config.Settings) {
 	// artifact override below; an application-settings save must not disable it.
 	if s.webSearchOverride {
 		updated.WebSearch.Enabled = config.BoolPtr(true)
+	}
+	if s.sandboxOverride {
+		updated.Sandbox.Enabled = true
 	}
 	s.publishSettings(&updated)
 	updatedPointer := &updated
@@ -370,7 +381,7 @@ func (s *server) applyApplicationSettings(settings *config.Settings) {
 		// reaches sessions opened before the change. ConfigureCapabilities
 		// still honors persisted per-session overrides, so explicit session
 		// toggles are never downgraded to the global default.
-		if err := item.runtime.ConfigureCapabilities(updated.Sandbox.Enabled, s.browser, updated.IsWebSearchEnabled()); err != nil {
+		if err := item.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(&updated), s.browser, updated.IsWebSearchEnabled()); err != nil {
 			log.Printf("[acp] refresh session capabilities: %v", err)
 		}
 	}
@@ -1151,7 +1162,7 @@ func Run(opts RunOptions) (runErr error) {
 	requestedModel, requestedSet := os.LookupEnv("HARBOR_ACP_REQUESTED_MODEL")
 	providerName, modelID, err := resolveACPProviderSelection(preflightSettings, opts, requestedModel, requestedSet)
 	if err != nil {
-		return classifyACPStartupError(err)
+		return &startupError{Code: "config_invalid", Message: "HARBOR_ACP_REQUESTED_MODEL is invalid or conflicts with ACP options", Fix: "Use provider/model matching --provider and --model or unset HARBOR_ACP_REQUESTED_MODEL", Cause: err}
 	}
 
 	settings, err := config.LoadSettings()
@@ -1177,21 +1188,23 @@ func Run(opts RunOptions) (runErr error) {
 		srv.notifyDatabaseIntegrity(finding)
 	})
 	defer stopIntegrityWatch()
-	if err := recoveryCoordinator.Start(recoveryCtx); err != nil {
-		stopRecovery()
-		stopCtx, cancelStop := context.WithTimeout(context.Background(), time.Second)
-		_ = recoveryCoordinator.Stop(stopCtx)
-		cancelStop()
-		return fmt.Errorf("recover orphaned runs: %w", err)
-	}
+	recoveryErr := recoveryCoordinator.Start(recoveryCtx)
 	defer func() {
 		stopRecovery()
 		stopCtx, cancelStop := context.WithTimeout(context.Background(), time.Second)
 		defer cancelStop()
 		_ = recoveryCoordinator.Stop(stopCtx)
 	}()
+	if errors.Is(recoveryErr, agentruntime.ErrPartialRunRecovery) {
+		fmt.Fprintln(os.Stderr, "Warning: some session runs could not be recovered. Recovery will retry in the background. Run mothx doctor to check session storage.")
+	} else if recoveryErr != nil {
+		return &startupError{Code: "session_store_unavailable", Message: "ACP could not scan the session database", Fix: "Check session directory permissions and run mothx doctor", Cause: recoveryErr}
+	}
 	if opts.WebSearch {
 		settings.WebSearch.Enabled = config.BoolPtr(true)
+	}
+	if opts.Sandbox {
+		settings.Sandbox.Enabled = true
 	}
 
 	srv = &server{
@@ -1204,6 +1217,7 @@ func Run(opts RunOptions) (runErr error) {
 		browser:           opts.Browser,
 		artifact:          opts.Artifact || settings.IsACPArtifactEnabled(),
 		artifactOverride:  opts.Artifact,
+		sandboxOverride:   opts.Sandbox,
 		webSearchOverride: opts.WebSearch,
 		sessions:          make(map[string]*sessionRuntime),
 		pending:           make(map[string]chan json.RawMessage),
@@ -1294,8 +1308,8 @@ func Run(opts RunOptions) (runErr error) {
 	if mode == "" {
 		mode = settings.DefaultMode
 	}
-	if mode == "" {
-		mode = "yolo"
+	if strings.TrimSpace(mode) == "" {
+		mode = config.DefaultExecutionMode
 	}
 	srv.mode = mode
 
@@ -1306,7 +1320,7 @@ func Run(opts RunOptions) (runErr error) {
 	srv.thinkingLevel = provider.ThinkingLevel(thinkingLevel)
 
 	sbMgr := sandbox.NewManagerWithOptions(cwd, settings.Sandbox.Options())
-	sbEnabled := opts.Sandbox || settings.Sandbox.Enabled
+	sbEnabled := srv.effectiveSandboxEnabled(settings)
 	worktreeSandboxLevel := sandbox.LevelNone
 	if !sbEnabled {
 		_ = sbMgr.SetLevel(sandbox.LevelNone)
@@ -1994,7 +2008,7 @@ func (s *server) configureSessionBindings(runtime *agentruntime.SessionRuntime, 
 	if hasThinking && strings.TrimSpace(thinkingEntry.ThinkingLevel) != "" {
 		thinking = provider.ThinkingLevel(thinkingEntry.ThinkingLevel)
 	}
-	_, effectiveMode, err := runtime.ResolvePolicy(mode, mode, agentruntime.ModeYolo)
+	_, effectiveMode, err := runtime.ResolvePolicy(mode, "", "")
 	if err != nil {
 		return err
 	}
@@ -2084,9 +2098,10 @@ func (s *server) configureSessionCapabilities(runtime *agentruntime.SessionRunti
 	webSearchEnabled := false
 	if s != nil {
 		browserEnabled = s.browser
-		if s.currentSettings() != nil {
-			sandboxEnabled = s.currentSettings().Sandbox.Enabled
-			webSearchEnabled = s.currentSettings().IsWebSearchEnabled()
+		settings := s.currentSettings()
+		sandboxEnabled = s.effectiveSandboxEnabled(settings)
+		if settings != nil {
+			webSearchEnabled = settings.IsWebSearchEnabled()
 		}
 	}
 	return runtime.ConfigureCapabilities(sandboxEnabled, browserEnabled, webSearchEnabled)
@@ -3489,7 +3504,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		respondPrompt(nil, &mcp.RPCError{Code: -32000, Message: "session model is unavailable"})
 		return
 	}
-	resolution, effectiveMode, err := rt.runtime.ResolvePolicy(sessionMode, "", agentruntime.ModeYolo)
+	resolution, effectiveMode, err := rt.runtime.ResolvePolicy(sessionMode, "", s.mode)
 	if err != nil {
 		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
@@ -3546,7 +3561,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// capabilities, so provider/token/backend edits apply to the next turn.
 	if settingsSnapshot := s.currentSettings(); settingsSnapshot != nil {
 		rt.runtime.RefreshResourceSettings(settingsSnapshot)
-		if err := rt.runtime.ConfigureCapabilities(settingsSnapshot.Sandbox.Enabled, s.browser, settingsSnapshot.IsWebSearchEnabled()); err != nil {
+		if err := rt.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(settingsSnapshot), s.browser, settingsSnapshot.IsWebSearchEnabled()); err != nil {
 			log.Printf("[acp] refresh session capabilities before prompt: %v", err)
 		}
 	}

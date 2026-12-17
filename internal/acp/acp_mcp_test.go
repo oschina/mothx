@@ -920,6 +920,51 @@ func TestLoadSessionReplaysAllMessages(t *testing.T) {
 	}
 }
 
+func TestLoadSessionBindsSandboxToSessionWorkDir(t *testing.T) {
+	dir := t.TempDir()
+	serverCwd := t.TempDir()
+	sessionCwd := t.TempDir()
+	newTestSession(t, sessionCwd, dir, "sandbox-cwd", 0)
+
+	var out bytes.Buffer
+	s := &server{
+		settings:   &config.Settings{SessionDir: dir},
+		cwd:        serverCwd,
+		sbMgr:      sandbox.NewManager(serverCwd),
+		sessions:   make(map[string]*sessionRuntime),
+		toolTitles: make(map[string]string),
+		mcpNotify:  make(map[string]bool),
+		w:          &out,
+	}
+	s.handleLoadSession(rpcRequest{
+		ID:     json.RawMessage("1"),
+		Params: json.RawMessage(fmt.Sprintf(`{"sessionId":"sandbox-cwd","cwd":%q}`, sessionCwd)),
+	})
+	messages := jsonLines(t, &out)
+	if len(messages) == 0 || messages[len(messages)-1]["error"] != nil {
+		t.Fatalf("load session failed: %#v", messages)
+	}
+	rt := s.sessions["sandbox-cwd"]
+	if rt == nil || rt.runtime == nil || rt.runtime.SandboxMgr == nil {
+		t.Fatalf("session runtime sandbox is missing: %#v", rt)
+	}
+	if got := rt.runtime.SandboxMgr.ProjectDir(); got != sessionCwd {
+		t.Fatalf("session sandbox projectDir = %q, want %q", got, sessionCwd)
+	}
+	if rt.runtime.SandboxMgr == s.sbMgr {
+		t.Fatal("session reused the server-cwd sandbox manager")
+	}
+	if rt.registry.GetSandbox() != rt.runtime.SandboxMgr.GetActive() {
+		t.Fatal("session registry still holds the server work directory's sandbox")
+	}
+	if rt.registry.GetSandbox() == s.sbMgr.GetActive() {
+		t.Fatal("session registry reused the shared server sandbox")
+	}
+	if got := s.sbMgr.ProjectDir(); got != serverCwd {
+		t.Fatalf("shared sandbox manager was mutated to %q, want %q", got, serverCwd)
+	}
+}
+
 func TestLoadSessionHistoryPagingProjectsNewestMessagesFirst(t *testing.T) {
 	dir := t.TempDir()
 	cwd := t.TempDir()

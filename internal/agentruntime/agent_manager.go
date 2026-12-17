@@ -45,7 +45,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 	if opts.Model == nil {
 		return nil, fmt.Errorf("agent model is required")
 	}
-	policy, err := opts.Runtime.resolvedExecutionPolicy(ModeYolo)
+	policy, err := opts.Runtime.resolvedExecutionPolicy(opts.Settings.DefaultMode)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 				}
 				_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{
 					Current: currentSourceFor(manager), Requested: entrySource,
-				}, "", requestedMode, ModeYolo)
+				}, "", requestedMode, policy.DefaultMode)
 				return mode, err
 			},
 			BeforeToolCallForSession: func(manager *session.Manager) func(agent.BeforeToolCallContext) *agent.ToolCallBlockResult {
@@ -154,7 +154,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 						return &agent.ToolCallBlockResult{Block: true, Reason: err.Error()}
 					}
 				}
-				return beforeToolCallForPolicy(PolicyForSource(resolved.Source, ModeYolo), nil)
+				return beforeToolCallForPolicy(PolicyForSource(resolved.Source, policy.DefaultMode), nil)
 			},
 		},
 	)

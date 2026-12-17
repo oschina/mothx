@@ -84,8 +84,8 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Listen != "127.0.0.1:7872" {
 		t.Errorf("default listen = %q, want 127.0.0.1:7872", cfg.Listen)
 	}
-	if cfg.DefaultMode != "yolo" {
-		t.Errorf("default mode = %q, want yolo", cfg.DefaultMode)
+	if cfg.DefaultMode != "agent" {
+		t.Errorf("default mode = %q, want agent", cfg.DefaultMode)
 	}
 	if cfg.ToolVisibility.Mode != "content" {
 		t.Errorf("default tool visibility = %q, want content", cfg.ToolVisibility.Mode)
@@ -1544,6 +1544,9 @@ func TestModelCatalogHandler(t *testing.T) {
 	}
 	var resp ModelCatalogResponse
 	json.NewDecoder(w.Body).Decode(&resp)
+	if resp.DefaultMode != "agent" {
+		t.Fatalf("catalog default mode = %q, want agent", resp.DefaultMode)
+	}
 	if resp.Object != "list" {
 		t.Errorf("object = %q, want list", resp.Object)
 	}
@@ -1581,6 +1584,7 @@ func TestModelCatalogHandler(t *testing.T) {
 
 	// The active provider is listed even when it only exists as a preset.
 	presetSrv := &Server{
+		cfg:          &Config{DefaultMode: "yolo"},
 		settings:     &config.Settings{},
 		providerName: "anthropic",
 		model:        &provider.Model{ID: "claude-sonnet-4-5", Provider: "anthropic"},
@@ -1593,6 +1597,9 @@ func TestModelCatalogHandler(t *testing.T) {
 	}
 	resp = ModelCatalogResponse{}
 	json.NewDecoder(w.Body).Decode(&resp)
+	if resp.DefaultMode != "yolo" {
+		t.Fatalf("explicit catalog mode = %q, want yolo", resp.DefaultMode)
+	}
 	if len(resp.Providers) != 1 || resp.Providers[0] != "anthropic" {
 		t.Fatalf("preset providers = %v, want [anthropic]", resp.Providers)
 	}
@@ -2730,8 +2737,8 @@ func TestCommands_ModeShowCurrent(t *testing.T) {
 	if result.Error {
 		t.Error("unexpected error")
 	}
-	if !strings.Contains(result.Message, "YOLO") {
-		t.Errorf("expected current mode YOLO, got %q", result.Message)
+	if !strings.Contains(result.Message, "AGENT") {
+		t.Errorf("expected current mode AGENT, got %q", result.Message)
 	}
 }
 

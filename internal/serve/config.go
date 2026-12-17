@@ -116,8 +116,8 @@ func normalize(cfg *Config) {
 	if cfg.API.Listen == "" {
 		cfg.API.Listen = "127.0.0.1:7872"
 	}
-	if cfg.API.DefaultMode == "" {
-		cfg.API.DefaultMode = "yolo"
+	if strings.TrimSpace(cfg.API.DefaultMode) == "" {
+		cfg.API.DefaultMode = config.DefaultExecutionMode
 	}
 	if cfg.API.ToolVisibility.Mode == "" {
 		cfg.API.ToolVisibility.Mode = "content"

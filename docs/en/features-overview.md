@@ -104,7 +104,7 @@ MothX uses [bubblewrap](https://github.com/containers/bubblewrap) for process-le
 | Mode | File System | Network | Use Case |
 |------|------------|---------|----------|
 | **Plan** | Read-only | ❌ | Analysis, planning |
-| **Agent** | Read/Write | ❌ | Daily development |
+| **Agent** (default) | Project read/write | ✅ | Daily development |
 | **YOLO** | Full | ✅ | System-level operations |
 
 ### Security Features
@@ -450,14 +450,14 @@ See the [Workflow Mode](workflow.md) documentation for full syntax and best prac
     "bashWhitelist": ["go ", "make ", "git ", "npm "],
     "bashBlacklist": ["rm -rf", "sudo"],
     "confirmBeforeWrite": true,
-    "aiAutoReview": false
+    "aiAutoReview": true
   }
 }
 ```
 
 ### AI Approval Review
 
-In Agent mode, enabling global `approval.aiAutoReview` delegates every approval request to an independent short-lived `approval-review` agent: ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine sandboxed operations do not create approval requests; hard capability blocks and unattended denials never reach the reviewer. The reviewer only sees sanitized operation details and a short user intent, returns one-time `allow`/`deny`/`ask_user` via `submit_approval_review`, falls back to manual approval on uncertainty or timeout, and records model, verdict, reason code, scope, and token usage.
+In Agent mode, `approval.aiAutoReview` defaults to `true` even when older settings omit it. Set it to `false` for manual approval. An independent `approval-review` agent handles ordinary Bash approvals, one-time `git_access`, and `write`/`edit`/`insert` confirmation with `confirmBeforeWrite`. Routine operations and hard blocks skip review. The reviewer receives sanitized operation details and a short description of the user's intent. It returns a one-time `allow` or `deny` via `submit_approval_review`. Insufficient evidence or a timeout denies the operation without prompting the user.
 
 ### Project-Level Bash Auto-Approval
 

@@ -3,6 +3,9 @@ package agentruntime
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/oschina/mothx/internal/agent"
@@ -39,6 +42,39 @@ type AttachedResources struct {
 	Workflows       bool
 	Browser         bool
 	ArtifactEnabled bool
+}
+
+func sameSandboxProjectDir(left, right string) bool {
+	left = strings.TrimSpace(left)
+	right = strings.TrimSpace(right)
+	if left == "" || right == "" {
+		return left == right
+	}
+	if leftInfo, err := os.Stat(left); err == nil {
+		if rightInfo, err := os.Stat(right); err == nil && os.SameFile(leftInfo, rightInfo) {
+			return true
+		}
+	}
+	return filepath.Clean(left) == filepath.Clean(right)
+}
+
+func bindSandboxManagerForWorkDir(manager *sandbox.Manager, workDir string, settings *config.Settings) (*sandbox.Manager, error) {
+	if manager == nil || sameSandboxProjectDir(manager.ProjectDir(), workDir) {
+		return manager, nil
+	}
+	options := manager.Options()
+	if settings != nil {
+		options = settings.Sandbox.Options()
+	}
+	bound := sandbox.NewManagerWithOptions(workDir, options)
+	level := sandbox.LevelNone
+	if active := manager.GetActive(); active != nil {
+		level = active.Level()
+	}
+	if err := bound.SetLevel(level); err != nil {
+		return nil, fmt.Errorf("bind sandbox to work directory %q: %w", workDir, err)
+	}
+	return bound, nil
 }
 
 // AttachSessionResources creates a SessionRuntime around already-selected
@@ -89,10 +125,17 @@ func AttachSessionResources(resources AttachedResources) (*SessionRuntime, error
 	if err != nil {
 		return nil, err
 	}
+	sandboxMgr, err := bindSandboxManagerForWorkDir(resources.SandboxMgr, resources.WorkDir, resources.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if sandboxMgr != resources.SandboxMgr && sandboxMgr != nil {
+		resources.Registry.SetSandbox(sandboxMgr.GetActive())
+	}
 	runtime := &SessionRuntime{
 		ID: resources.ID, Source: resolved.Source, EntrySource: entrySource,
 		Policy: PolicyForSource(resolved.Source, ""), WorkDir: resources.WorkDir, Mode: replayedMode,
-		Manager: resources.Manager, Inputs: inputs, Attachments: attachments, Registry: resources.Registry, SandboxMgr: resources.SandboxMgr,
+		Manager: resources.Manager, Inputs: inputs, Attachments: attachments, Registry: resources.Registry, SandboxMgr: sandboxMgr,
 		SkillsMgr: resources.SkillsMgr, MCPClients: resources.MCPClients,
 		Providers:    resources.Providers,
 		ExtraContext: resources.ExtraContext, baseExtraContext: resources.ExtraContext,

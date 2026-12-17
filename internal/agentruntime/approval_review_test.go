@@ -641,6 +641,25 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 	}
 }
 
+func TestDefaultAgentUsesSandboxAndAIReview(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	runtime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	for _, settings := range []*config.Settings{nil, config.DefaultSettings()} {
+		lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Settings: settings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lead.ExecutionMode() != ModeAgent || !lead.AIReviewEnabled() {
+			t.Fatalf("mode = %q, AI review = %t", lead.ExecutionMode(), lead.AIReviewEnabled())
+		}
+		backend, sandboxErr := lead.RunSandbox()
+		if backend == nil || backend.Level() != sandbox.LevelStandard {
+			t.Fatalf("default sandbox = %v, error = %v", backend, sandboxErr)
+		}
+	}
+}
+
 func TestRunSandboxModeDefaults(t *testing.T) {
 	dir := t.TempDir()
 	settings := config.DefaultSettings()

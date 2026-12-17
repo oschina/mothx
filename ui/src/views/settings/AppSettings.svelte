@@ -72,7 +72,7 @@
       defaults: {
         defaultProvider: '',
         defaultModel: '',
-        defaultMode: 'yolo',
+        defaultMode: 'agent',
         defaultThinkingLevel: 'medium',
         theme: 'dark',
         enablePlanTool: '',
@@ -274,7 +274,7 @@
       return cfg;
     }
 
-    cfg.defaultMode = form.defaults.defaultMode || 'yolo';
+    cfg.defaultMode = form.defaults.defaultMode || 'agent';
     cfg.theme = form.defaults.theme || 'dark';
     writeTriBool(cfg, 'enablePlanTool', form.defaults.enablePlanTool);
     cfg.enableArtifact = Boolean(form.defaults.enableArtifact);

@@ -198,6 +198,17 @@ func (a *nativeApp) homeConnectionSlogan() string {
 	}
 }
 
+func connectionErrorDiagnostics(lines []string) []string {
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if _, ok := parseNativeStartupErrorLine(line); ok {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return kept
+}
+
 func (a *nativeApp) connectionError(p palette) {
 	ui.Column().Style(s.Width(460), s.Padding(18), s.Radius(14), s.Background(p.ErrorBg), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 107, 107, 0.28)), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -210,8 +221,8 @@ func (a *nativeApp) connectionError(p palette) {
 		if a.connFix != "" {
 			ui.Text(T("修复：")+a.connFix).Style(s.FontSize(11), s.TextColor(p.T.Accent), s.LineHeight(1.4)).Selectable()
 		}
-		if len(a.stderr) > 0 {
-			ui.Text(strings.Join(a.stderr, "\n")).Style(s.Font("monospace"), s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.MaxLines(5)).Selectable()
+		if diagnostics := connectionErrorDiagnostics(a.stderr); len(diagnostics) > 0 {
+			ui.Text(strings.Join(diagnostics, "\n")).Style(s.Font("monospace"), s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.MaxLines(5)).Selectable()
 		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			retry := ui.PrimaryButton(T("重试连接")).Key("retry-connection")

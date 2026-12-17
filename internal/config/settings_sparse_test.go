@@ -132,7 +132,7 @@ func TestLoadSettingsWithMetaCreatesSparseDefaultFile(t *testing.T) {
 	for _, want := range []string{
 		`"defaultProvider": "deepseek-openai"`,
 		`"defaultModel": "deepseek-flash"`,
-		`"defaultMode": "yolo"`,
+		`"defaultMode": "agent"`,
 		`"statusLine"`,
 		`"webSearch"`,
 		`"contextFiles"`,

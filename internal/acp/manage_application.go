@@ -79,7 +79,7 @@ func manageOptionalBool(value *bool) bool {
 func manageApplicationView(settings *config.Settings) map[string]any {
 	defaultMode := strings.TrimSpace(settings.DefaultMode)
 	if defaultMode == "" {
-		defaultMode = agentruntime.ModeYolo
+		defaultMode = agentruntime.ModeAgent
 	}
 	return map[string]any{
 		"defaults": map[string]any{

@@ -43,6 +43,35 @@ export function approvalBelongsToSession(currentSessionID, approval) {
   return Boolean(currentID && approvalSessionID(approval, currentID) === currentID);
 }
 
+const aiReviewMessagePrefix = 'AI · ';
+
+const aiReviewReasonKeys = {
+  within_intent: 'chat.approval.reviewReason.withinIntent',
+  outside_intent: 'chat.approval.reviewReason.outsideIntent',
+  unsafe_effect: 'chat.approval.reviewReason.unsafeEffect',
+  unclear_scope: 'chat.approval.reviewReason.unclearScope',
+  insufficient_context: 'chat.approval.reviewReason.insufficientContext',
+  review_failed: 'chat.approval.reviewReason.reviewFailed',
+  review_timeout: 'chat.approval.reviewReason.reviewTimeout',
+  review_unavailable: 'chat.approval.reviewReason.reviewUnavailable',
+  manual_takeover: 'chat.approval.reviewReason.manualTakeover'
+};
+
+const aiReviewUnknownKey = 'chat.approval.reviewReason.unknown';
+
+export function approvalHistoryMessage(item, translate) {
+  const message = typeof item?.message === 'string' ? item.message : '';
+  const reviewed = typeof item?.review?.reasonCode === 'string' ? item.review.reasonCode.trim() : '';
+  const legacy = message.startsWith(aiReviewMessagePrefix)
+    ? message.slice(aiReviewMessagePrefix.length).trim().split(/\s+/)[0]
+    : '';
+  const reasonCode = reviewed || legacy;
+  if (!reasonCode) {
+    return message.startsWith(aiReviewMessagePrefix) ? translate(aiReviewUnknownKey) : message || item?.action || '';
+  }
+  return translate(aiReviewReasonKeys[reasonCode] || aiReviewUnknownKey);
+}
+
 // Approval resolutions are persisted as approval_resolved run events. Derive
 // the audit list from those records on every session load rather than retaining
 // only decisions observed in this browser page.

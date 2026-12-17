@@ -50,7 +50,7 @@ The project config overlays the global config.
       "enabled": true,
       "tokens": ["your-secret-token"]
     },
-    "defaultWorkDir": "/path/to/project",
+    "defaultWorkDir": "/path/to/project"
   },
   "features": {
     "multiAgent": true,
@@ -75,9 +75,7 @@ The project config overlays the global config.
     "path": ".mothx/memory.md"
   },
   "allowedWorkDirs": ["/path/to/project"],
-  "agent": {
-    "mode": "yolo"
-  }
+  "mode": "agent"
 }
 ```
 

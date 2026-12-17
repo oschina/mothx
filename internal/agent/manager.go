@@ -390,16 +390,10 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 		if opts.Mode == "" {
 			opts.Mode = modeOfManagedAgent(parent)
 		}
-		if opts.Mode == "" {
-			opts.Mode = "yolo"
-		}
 		// Decision 5: sub-agents cannot nest (only top-level agents can spawn)
 		if parent.ParentID() != "" {
 			return nil, fmt.Errorf("parent agent %s is itself a sub-agent; nesting is not allowed", opts.ParentID)
 		}
-	}
-	if opts.Mode == "" {
-		opts.Mode = "yolo"
 	}
 	resolvedMode, err := factory.resolveAgentMode(opts.Session, opts.Mode)
 	if err != nil {
@@ -407,6 +401,9 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 	}
 	opts.Mode = resolvedMode
 	if opts.ParentID != "" {
+		if factory.parentMode != "" && !modeWithinCapability(opts.Mode, factory.parentMode) {
+			return nil, fmt.Errorf("sub-agent mode %q exceeds parent mode %q", opts.Mode, factory.parentMode)
+		}
 		policy := DefaultSubAgentPolicy()
 		if err := policy.Validate(string(opts.ParentID), opts.Mode, len(m.children[opts.ParentID])+m.creating[opts.ParentID]); err != nil {
 			return nil, err

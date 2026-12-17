@@ -389,7 +389,7 @@ func (a *App) finishApprovalReview(msg approvalReviewMsg) {
 			a.addCommandError(err.Error())
 			decided = false
 		} else {
-			a.addCommandStatus("AI · " + msg.result.ReasonCode)
+			a.addCommandStatus(approvalReviewStatusText(a.translator, approved, msg.result.ReasonCode))
 		}
 	}
 	cancelled := false
@@ -399,7 +399,7 @@ func (a *App) finishApprovalReview(msg approvalReviewMsg) {
 			a.cancelApprovalReviewRun(msg.run)
 			cancelled = true
 		} else {
-			a.addCommandStatus("AI · review_unavailable")
+			a.addCommandStatus(approvalReviewStatusText(a.translator, false, "review_unavailable"))
 			decided = true
 		}
 	}
@@ -423,6 +423,42 @@ func (a *App) finishApprovalReview(msg approvalReviewMsg) {
 	}
 	a.invalidateToolModalCache()
 	a.scheduleRender()
+}
+
+func approvalReviewReasonID(reasonCode string) i18n.MessageID {
+	switch strings.TrimSpace(reasonCode) {
+	case "within_intent":
+		return i18n.MsgApprovalReviewReasonWithinIntent
+	case "outside_intent":
+		return i18n.MsgApprovalReviewReasonOutsideIntent
+	case "unsafe_effect":
+		return i18n.MsgApprovalReviewReasonUnsafeEffect
+	case "unclear_scope":
+		return i18n.MsgApprovalReviewReasonUnclearScope
+	case "insufficient_context":
+		return i18n.MsgApprovalReviewReasonContext
+	case "review_failed":
+		return i18n.MsgApprovalReviewReasonFailed
+	case "review_timeout":
+		return i18n.MsgApprovalReviewReasonTimeout
+	case "review_unavailable":
+		return i18n.MsgApprovalReviewReasonUnavailable
+	case "manual_takeover":
+		return i18n.MsgApprovalReviewReasonManualTakeover
+	default:
+		return i18n.MsgApprovalReviewReasonUnknown
+	}
+}
+
+func approvalReviewStatusText(tr i18n.Translator, approved bool, reasonCode string) string {
+	if strings.TrimSpace(reasonCode) == "manual_takeover" {
+		return tr.Text(i18n.MsgApprovalReviewReasonManualTakeover)
+	}
+	reason := tr.Text(approvalReviewReasonID(reasonCode))
+	if approved {
+		return tr.Text(i18n.MsgApprovalReviewApproved, reason)
+	}
+	return tr.Text(i18n.MsgApprovalReviewDenied, reason)
 }
 
 func (a *App) approvalOptions() []approvalOption {

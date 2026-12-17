@@ -87,7 +87,7 @@ their own protocol and project events; they do not own execution semantics.
   `agentruntime.NewAgentManager` are the only production Agent construction paths.
 - **Policy:** source, effective mode, capabilities, tools, sandbox, approval,
   MCP, skills, reasoning, and run policy are resolved once through
-  `ResolveSource`/`ResolvePolicy`. Product default mode is `yolo`.
+  `ResolveSource`/`ResolvePolicy`. The product default mode is `agent`.
 - **Execution:** `ExecutionRuntime` + `RunStore` own durable run begin, reattach,
   update, cancel, finish, recovery, and the single canonical terminal event.
 - **Decisions:** `DecisionService`/`DecisionRecord` own approval and question

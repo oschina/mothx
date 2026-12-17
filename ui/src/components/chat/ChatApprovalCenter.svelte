@@ -4,13 +4,14 @@
   import { t } from '../../lib/preferences.js';
   import { highlightedCodeToHTML } from '../../lib/markdown.js';
   import { approvalBashCommand, approvalBashWorkDir, approvalToolView } from '../../lib/approval-view.js';
+  import { approvalHistoryMessage } from '../../lib/approval.js';
 
   export let open = false;
   export let selectedApproval = null;
   export let pendingApprovals = [];
   export let selectedApprovalID = '';
   export let approvalHistory = [];
-  export let runtimeMode = 'yolo';
+  export let runtimeMode = 'agent';
   export let submitting = false;
   export let onClose = () => {};
   export let onDismiss = () => {};
@@ -123,7 +124,7 @@
             {#each approvalHistory as item}
               <article class="approval-history-item">
                 <strong>{item.action === 'deny_once' ? $t('chat.approval.denied') : $t('chat.approval.approved')}</strong>
-                <span>{item.message || item.action}</span>
+                <span>{approvalHistoryMessage(item, $t)}</span>
               </article>
             {/each}
           </div>

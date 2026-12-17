@@ -86,7 +86,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
   },
   "defaultProvider": "deepseek-openai",
   "defaultModel": "deepseek-flash",
-  "defaultMode": "yolo",
+  "defaultMode": "agent",
   "defaultThinkingLevel": "medium",
   "toolExecution": {
     "mode": "parallel",
@@ -156,7 +156,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
+| `defaultMode` | string | `"agent"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
@@ -705,7 +705,7 @@ Default model ID. Must match an `id` in the chosen provider's `models` list.
 
 ### defaultMode
 
-Default run mode:
+New sessions default to `agent`. Existing `yolo` settings and saved session modes are preserved. Serve/API uses the top-level `mode` in `serve.json`, which also defaults to `agent`. Sessions bound to WeChat or Feishu still use `yolo`.
 
 | Value | Description |
 |-------|-------------|
@@ -723,7 +723,7 @@ the mode has been removed. A legacy `defaultMode` of `router` is normalized to
 so the fallback never widens the tool surface to full access.
 
 ```json
-{ "defaultMode": "yolo" }
+{ "defaultMode": "agent" }
 ```
 
 ### defaultThinkingLevel
@@ -1137,13 +1137,13 @@ When the TUI is idle, open `/settings` → **Defaults** → **Agent AI approval 
 | `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
 | `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
-| `aiAutoReview` | bool | `true` (new installs) | Independent Agent reviews approval requests in Agent mode. New installs enable it by default; existing settings files that omit the field keep the previous manual behavior; an explicit `false` means the user approves every request |
+| `aiAutoReview` | bool | `true` | An independent agent reviews requests in Agent mode by default, including when an older file omits this field or the entire `approval` section. Set it to `false` to review requests yourself |
 
 #### Approval Flow
 
 Routine operations within existing permissions run directly and never call the review model: commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run without a dialog or AI review. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Normal local `git add`/`git commit` is supported; when Git metadata is protected, the runtime requests one-time authorization (`git_access`) for that call only, covering the needed worktree scope, and restores the protection afterwards. Git inspections enter one-time approval only on backends that require extra access.
 
-Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. When AI review is enabled (the default for new installs) the independent reviewer decides it; when it is explicitly disabled the request waits for the user, and with no human channel the call is refused. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. The independent reviewer decides by default. If you disable AI review, the request waits for you and the call is refused if no human channel is available. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
 
 AI review covers every approval request in Agent mode: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval.
 
