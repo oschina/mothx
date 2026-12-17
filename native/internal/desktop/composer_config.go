@@ -25,7 +25,6 @@ var draftConfigOrder = []string{
 	"mode",
 	"thinking_level",
 	"expert",
-	"sandbox",
 	"browser",
 	"web_search",
 }
@@ -234,7 +233,6 @@ func (a *nativeApp) modeChoices() []configChoice {
 	}
 	return []configChoice{
 		{Value: "agent", Name: "Agent"},
-		{Value: "plan", Name: "Plan"},
 		{Value: "yolo", Name: "Yolo"},
 		{Value: "os", Name: "OS"},
 	}
@@ -252,6 +250,9 @@ func (a *nativeApp) currentModeValue() string {
 
 func (a *nativeApp) modeLabel() string {
 	current := a.currentModeValue()
+	if current == "plan" {
+		return "Plan"
+	}
 	for _, choice := range a.modeChoices() {
 		if choice.Value == current {
 			if choice.Name != "" {
@@ -494,7 +495,6 @@ func (a *nativeApp) capabilitiesMenu(p palette) {
 	}
 	var available []capability
 	for _, candidate := range []capability{
-		{id: "sandbox", name: "沙箱"},
 		{id: "browser", name: "浏览器"},
 		{id: "web_search", name: "Web 搜索"},
 	} {
@@ -525,7 +525,7 @@ func (a *nativeApp) capabilitiesMenu(p palette) {
 		}
 	}, composerMenuOptions()...).Key("capabilities-menu").
 		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
-	btn.Tooltip(T("切换沙箱、浏览器与 Web 搜索能力"))
+	btn.Tooltip(T("切换浏览器与 Web 搜索能力"))
 }
 
 // attachmentMenu keeps file intake and slash-command insertion in one compact

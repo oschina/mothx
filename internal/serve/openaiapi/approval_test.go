@@ -446,6 +446,7 @@ func TestResolveSessionApprovalRollsBackRuleWhenSaveFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := SessionApprovalRequest{ApprovalID: "approval_1", SessionID: sess.ID, RunID: "run_rollback", Tool: map[string]any{"args": map[string]any{"command": "go test ./..."}}}
+	request.Actions = []string{"approve_once", "deny_once", "remember_command"}
 	beginApprovalTestRun(sess, request.RunID, nil)
 	sess.approvalMu.Lock()
 	sess.pendingApprovals = map[string]pendingSessionApproval{"approval_1": {Request: request}}
@@ -461,6 +462,30 @@ func TestResolveSessionApprovalRollsBackRuleWhenSaveFails(t *testing.T) {
 	defer sess.approvalMu.Unlock()
 	if _, ok := sess.pendingApprovals[request.ApprovalID]; !ok {
 		t.Fatal("approval must remain pending after rule persistence failure")
+	}
+}
+
+func TestGitApprovalOnlyAllowsOneTimeActions(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	sess, err := srv.getOrCreateSession("approval-git", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := agent.New(agent.Config{Mode: "agent"}, tools.NewRegistry(t.TempDir(), nil))
+	beginApprovalTestRun(sess, "git-run", lead)
+	event := agent.Event{ApprovalID: "git-approval", ApprovalTool: "git_access", ApprovalArgs: map[string]any{"command": "git status"}}
+	request := srv.registerSessionApproval(sess, lead, event)
+	if request == nil {
+		t.Fatal("missing Git request")
+	}
+	for _, action := range []string{"remember_command", "remember_prefix", "allow_edit_path"} {
+		if _, err := srv.ResolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: action}); !errors.Is(err, ErrInvalidCapability) {
+			t.Fatalf("%s should be rejected: %v", action, err)
+		}
+	}
+	if _, err := srv.ResolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "deny_once"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

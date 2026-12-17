@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -472,7 +473,7 @@ async function cdpSession(url) {
   const debugPort = await freePort();
   const browser = spawn(chromium, [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-    `--remote-debugging-port=${debugPort}`, '--user-data-dir=/tmp/mothx-ui-workbench-e2e', url,
+    `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, url,
   ], { stdio: 'ignore' });
   const target = await pageTarget(debugPort);
   if (!target) {
@@ -589,6 +590,7 @@ async function dropOnPane(cdp, paneSelector, index = 0) {
 
 await listen(server);
 const address = server.address();
+const profile = mkdtempSync(join(tmpdir(), 'mothx-ui-workbench-e2e-'));
 let cdp;
 try {
   cdp = await cdpSession(`http://127.0.0.1:${address.port}/#/chat?session=session-e2e-a`);
@@ -657,7 +659,7 @@ try {
   await waitFor(cdp, `document.querySelector('.composer-config-panel') !== null`);
   await waitFor(cdp, `document.querySelector('.composer-config-panel .model-search-select') !== null`);
   // The mode group carries the four ordinary modes.
-  await waitFor(cdp, `document.querySelectorAll('.composer-mode-group button').length >= 4 && document.querySelector('.composer-mode-group button.active')?.textContent === 'yolo'`);
+  await waitFor(cdp, `[...document.querySelector('.composer-mode-group').querySelectorAll('button')].map(button => button.textContent).join(',') === 'agent,yolo,os' && document.querySelector('.composer-mode-group button.active')?.textContent === 'yolo'`);
   assert.equal(await evaluate(cdp, `document.querySelectorAll('.composer-display-group button').length`), 2, 'display mode must live in the merged config panel');
   await evaluate(cdp, `document.querySelector('.composer-config-toggle').click()`);
   await waitFor(cdp, `document.querySelector('.composer-config-panel') === null`);
@@ -1247,7 +1249,11 @@ try {
 } finally {
   try { await cdp?.call('Browser.close'); } catch {}
   try { cdp?.socket.close(); } catch {}
-  try { cdp?.browser.kill('SIGTERM'); } catch {}
+  if (cdp && cdp.browser.exitCode === null && cdp.browser.signalCode === null) {
+    cdp.browser.kill('SIGTERM');
+    await new Promise((resolve) => cdp.browser.once('close', resolve));
+  }
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   for (const socket of wsSockets) socket.destroy();
   await new Promise((resolve) => server.close(resolve));
 }

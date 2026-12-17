@@ -17,6 +17,12 @@ import (
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
+type approvalReviewMsg struct {
+	run     *tuiRun
+	request pendingApproval
+	result  agentruntime.ApprovalReview
+}
+
 func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 	if a.isBackgroundAgentEvent(event) {
 		a.recordAgentActivity(event)
@@ -139,6 +145,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 
 	case agent.EventToolApprovalRequest:
 		a.commitActiveStream()
+		var reviewCmd tea.Cmd
 		nextApproval := pendingApproval{
 			agentID:    event.AgentID,
 			approvalID: event.ApprovalID,
@@ -150,7 +157,8 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			return a.listenAgentEvents()
 		}
 		if a.run != nil {
-			if err := a.run.registerDecision(event.ApprovalID, agentruntime.DecisionApproval); err != nil {
+			request := agentruntime.DecisionRequest{ID: event.ApprovalID, RunID: a.run.id, SessionID: a.run.sessionID, Kind: agentruntime.DecisionApproval}
+			if err := a.run.registerRequest(request.WithApprovalTarget(event.ToolCallID, event.ApprovalTool, event.ApprovalArgs, time.Time{})); err != nil {
 				// Registration+persistence failed: unblock the agent with a safe
 				// denial instead of leaving it waiting on an unregistered decision.
 				a.addCommandError(fmt.Sprintf("failed to register approval request: %v", err))
@@ -164,7 +172,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 				return a.listenAgentEvents()
 			} else {
 				_ = a.run.decisions.Bind(event.ApprovalID, func(value string) error {
-					approved := value != "false"
+					approved := value == "true"
 					if event.AgentID != "" && a.agentMgr != nil {
 						if target, ok := a.agentMgr.Get(event.AgentID); ok {
 							target.HandleApprovalResponse(event.ApprovalID, approved)
@@ -177,6 +185,13 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 					return nil
 				})
 				_ = a.run.waitForApproval()
+				if review := a.runtime.PrepareApprovalReview(a.activeRunAgent(), event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
+					run := a.run
+					nextApproval.reviewing = true
+					reviewCmd = func() tea.Msg {
+						return approvalReviewMsg{run, nextApproval, review()}
+					}
+				}
 			}
 		}
 		a.approvalQueue = append(a.approvalQueue, nextApproval)
@@ -185,6 +200,9 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.showNextApproval()
 		}
 		a.scheduleRender()
+		if reviewCmd != nil {
+			return tea.Batch(a.listenAgentEvents(), reviewCmd)
+		}
 		if a.isThinking {
 			return a.listenAgentEvents()
 		}

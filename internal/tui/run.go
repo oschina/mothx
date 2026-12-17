@@ -55,16 +55,21 @@ func (r *tuiRun) markTitleEligible(main *agent.Agent) {
 }
 
 func (r *tuiRun) registerDecision(id string, kind agentruntime.DecisionKind) error {
+	if r == nil {
+		return nil
+	}
+	return r.registerRequest(agentruntime.DecisionRequest{ID: id, RunID: r.id, SessionID: r.sessionID, Kind: kind})
+}
+
+func (r *tuiRun) registerRequest(request agentruntime.DecisionRequest) error {
 	if r == nil || r.decisions == nil {
 		return nil
 	}
 	// Register and persist atomically: a pending-event failure must roll back
 	// the in-memory reservation, otherwise the agent waits on a decision the UI
 	// never shows and the ledger never recorded.
-	return r.decisions.RegisterWithPersist(agentruntime.DecisionRequest{
-		ID: id, RunID: r.id, SessionID: r.sessionID, Kind: kind,
-	}, func(request agentruntime.DecisionRequest) error {
-		return r.persistDecision(id, kind, "pending", "", nil)
+	return r.decisions.RegisterWithPersist(request, func(request agentruntime.DecisionRequest) error {
+		return r.persistDecision(request.ID, request.Kind, "pending", "", nil)
 	})
 }
 
@@ -83,13 +88,16 @@ func (r *tuiRun) persistDecision(id string, kind agentruntime.DecisionKind, stat
 	return err
 }
 func (r *tuiRun) resolveDecision(id string, kind agentruntime.DecisionKind, value string) error {
+	return r.resolveWithReview(id, kind, value, nil)
+}
+
+func (r *tuiRun) resolveWithReview(id string, kind agentruntime.DecisionKind, value string, review *agentruntime.ApprovalReviewAudit) error {
 	if r == nil || r.decisions == nil {
 		return nil
 	}
-	_, err := r.decisions.ResolveWith(agentruntime.DecisionResolution{
-		ID: id, Kind: kind, Status: "resolved", Value: value,
-	}, func(_ agentruntime.DecisionRequest) error {
-		return r.persistDecision(id, kind, "resolved", value, map[string]any{"value": value})
+	resolution := agentruntime.DecisionResolution{ID: id, Kind: kind, Status: "resolved", Value: value, Review: review}
+	_, err := r.decisions.ResolveWith(resolution, func(request agentruntime.DecisionRequest) error {
+		return r.persistDecision(id, kind, "resolved", value, request.ResolutionPayload(resolution))
 	})
 	return err
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -48,10 +49,9 @@ func (a *App) authSettingsRootOptions() []authOption {
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryContextFiles), Description: a.translator.Text(i18n.MsgSettingsSummaryContextFiles, a.boolYesNo(s.ContextFiles.Enabled), len(s.ContextFiles.ExtraFiles)), Value: "contextFiles"},
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryStatusLine), Description: a.translator.Text(i18n.MsgSettingsSummaryStatusLine, a.boolYesNo(s.StatusLine.Enabled), valueOrDefault(s.StatusLine.Type, "command")), Value: "statusLine"},
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryCompaction), Description: a.translator.Text(i18n.MsgSettingsSummaryCompaction, a.boolYesNo(s.Compaction.Enabled), authItoa(s.Compaction.ReserveTokens), authItoa(s.Compaction.KeepRecentTokens)), Value: "compaction"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategorySandbox), Description: a.translator.Text(i18n.MsgSettingsSummarySandbox, a.boolYesNo(s.Sandbox.Enabled), valueOrDefault(s.Sandbox.Level, "none")), Value: "sandbox"},
+		{Title: a.translator.Text(i18n.MsgSettingsAdvancedSecurity), Description: a.translator.Text(i18n.MsgSettingsSummaryApproval, a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, false), len(s.Approval.BashWhitelist), len(s.Approval.BashBlacklist)), Value: "sandbox"},
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryPaths), Description: a.translator.Text(i18n.MsgSettingsSummaryPaths, a.shortSettingValue(s.SessionDir)), Value: "paths"},
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryRetry), Description: a.translator.Text(i18n.MsgSettingsSummaryRetry, a.boolYesNo(s.Retry.Enabled), s.Retry.MaxRetries, s.Retry.BaseDelayMs), Value: "retry"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryApproval), Description: a.translator.Text(i18n.MsgSettingsSummaryApproval, a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, true), len(s.Approval.BashWhitelist), len(s.Approval.BashBlacklist)), Value: "approval"},
 		{Title: a.translator.Text(i18n.MsgSettingsLanguage), Description: a.translator.Text(i18n.MsgSettingsLanguageDescription, valueOrDefault(s.TUILang, "auto"), a.translator.Language(), a.tuiLangOffset, a.languageSourceLabel()), Value: "tuilang"},
 		{Title: a.translator.Text(i18n.MsgSettingsLanguageScope), Description: a.translator.Text(i18n.MsgSettingsLanguageScopeDescription, a.languageScopeLabel()), Value: "tuilang.scope"},
 		{Title: a.translator.Text(i18n.MsgSettingsLanguageSave), Description: a.translator.Text(i18n.MsgSettingsLanguageSaveDescription), Value: "tuilang.save"},
@@ -80,8 +80,6 @@ func (a *App) selectSettingsRoot(value string) {
 		a.pushAuthView(authViewSettingsPaths)
 	case "retry":
 		a.pushAuthView(authViewSettingsRetry)
-	case "approval":
-		a.pushAuthView(authViewSettingsApproval)
 	case "tuilang", "tuilang.scope", "tuilang.save":
 		a.selectSettingsFieldValue(value)
 	}
@@ -97,6 +95,9 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgSettingsFieldDefaultModel), Description: fmt.Sprintf("%s / %s", valueOrDefault(s.DefaultProvider, tr(i18n.MsgAuthValueUnset)), valueOrDefault(s.DefaultModel, tr(i18n.MsgAuthValueUnset))), Value: "defaults.modelPicker"},
 			{Title: tr(i18n.MsgSettingsFieldDefaultThinking), Description: valueOrDefault(s.DefaultThinkingLevel, "medium"), Value: "defaultThinkingLevel"},
 			{Title: tr(i18n.MsgSettingsFieldDefaultMode), Description: valueOrDefault(s.DefaultMode, "yolo"), Value: "defaultMode"},
+		}
+		if s.DefaultMode == "agent" {
+			opts = append(opts, authOption{Title: tr(i18n.MsgSettingsFieldAIReview), Description: a.boolPtrSummary(&s.Approval.AIAutoReview, false), Value: "approval.aiAutoReview"})
 		}
 	case authViewSettingsBehavior:
 		toolExecution := effectiveToolExecutionSettings(s)
@@ -155,9 +156,15 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgSettingsFieldTemplate), Description: a.shortSettingValue(s.Compaction.Template), Value: "compaction.template"},
 		}
 	case authViewSettingsSandbox:
+		level := s.Sandbox.EffectiveLevel().String()
+		if !s.Sandbox.Enabled {
+			level = tr(i18n.MsgSettingsFollowMode)
+		}
 		opts = []authOption{
-			{Title: tr(i18n.MsgAuthLabelEnabled), Description: a.boolYesNo(s.Sandbox.Enabled), Value: "sandbox.enabled"},
-			{Title: tr(i18n.MsgSettingsFieldLevel), Description: valueOrDefault(s.Sandbox.Level, "none"), Value: "sandbox.level"},
+			{Title: tr(i18n.MsgSettingsFieldLevel), Description: level, Value: "sandbox.level"},
+			{Title: tr(i18n.MsgSettingsFieldConfirmBeforeWrite), Description: a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, false), Value: "approval.confirmBeforeWrite"},
+			{Title: tr(i18n.MsgSettingsFieldBashWhitelist), Description: a.listSummary(s.Approval.BashWhitelist), Value: "approval.bashWhitelist"},
+			{Title: tr(i18n.MsgSettingsFieldBashBlacklist), Description: a.listSummary(s.Approval.BashBlacklist), Value: "approval.bashBlacklist"},
 			{Title: tr(i18n.MsgSettingsFieldBwrapPath), Description: valueOrDefault(s.Sandbox.BwrapPath, tr(i18n.MsgAuthValueAuto)), Value: "sandbox.bwrapPath"},
 			{Title: tr(i18n.MsgSettingsFieldAllowedRead), Description: a.listSummary(s.Sandbox.AllowedRead), Value: "sandbox.allowedRead"},
 			{Title: tr(i18n.MsgSettingsFieldAllowedWrite), Description: a.listSummary(s.Sandbox.AllowedWrite), Value: "sandbox.allowedWrite"},
@@ -177,12 +184,6 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgAuthLabelEnabled), Description: a.boolYesNo(s.Retry.Enabled), Value: "retry.enabled"},
 			{Title: tr(i18n.MsgSettingsFieldMaxRetries), Description: authItoa(s.Retry.MaxRetries), Value: "retry.maxRetries"},
 			{Title: tr(i18n.MsgSettingsFieldBaseDelay), Description: fmt.Sprintf("%dms", s.Retry.BaseDelayMs), Value: "retry.baseDelayMs"},
-		}
-	case authViewSettingsApproval:
-		opts = []authOption{
-			{Title: tr(i18n.MsgSettingsFieldConfirmBeforeWrite), Description: a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, true), Value: "approval.confirmBeforeWrite"},
-			{Title: tr(i18n.MsgSettingsFieldBashWhitelist), Description: a.listSummary(s.Approval.BashWhitelist), Value: "approval.bashWhitelist"},
-			{Title: tr(i18n.MsgSettingsFieldBashBlacklist), Description: a.listSummary(s.Approval.BashBlacklist), Value: "approval.bashBlacklist"},
 		}
 	}
 	opts = append(opts, authOption{Title: tr(i18n.MsgSettingsDone), Description: tr(i18n.MsgSettingsReturn), Value: "done"})
@@ -264,18 +265,18 @@ func (a *App) selectSettingsFieldValue(value string) {
 	case "compaction.enabled":
 		next.Compaction.Enabled = !next.Compaction.Enabled
 		a.saveAuthSettingsPatch("compaction.enabled", map[string]any{"compaction": next.Compaction})
-	case "sandbox.enabled":
-		next.Sandbox.Enabled = !next.Sandbox.Enabled
-		a.saveAuthSettingsPatch("sandbox.enabled", map[string]any{"sandbox": next.Sandbox})
 	case "sandbox.level":
-		next.Sandbox.Level = cycleString(next.Sandbox.Level, []string{"none", "standard", "strict"}, "none")
-		a.saveAuthSettingsPatch("sandbox.level", map[string]any{"sandbox": next.Sandbox})
+		level := cycleString(next.Sandbox.EffectiveLevel().String(), []string{"none", "standard", "strict"}, "none")
+		a.saveAuthSettingsPatch(value, map[string]any{"sandbox": config.SettingsSectionPatch{"enabled": level != "none", "level": level}})
 	case "retry.enabled":
 		next.Retry.Enabled = !next.Retry.Enabled
 		a.saveAuthSettingsPatch("retry.enabled", map[string]any{"retry": next.Retry})
+	case "approval.aiAutoReview":
+		next.Approval.AIAutoReview = !next.Approval.AIAutoReview
+		a.saveAuthSettingsPatch(value, map[string]any{"approval": config.SettingsSectionPatch{"aiAutoReview": next.Approval.AIAutoReview}})
 	case "approval.confirmBeforeWrite":
-		next.Approval.ConfirmBeforeWrite = toggleSettingsBoolPtr(next.Approval.ConfirmBeforeWrite, true)
-		a.saveAuthSettingsPatch("approval.confirmBeforeWrite", map[string]any{"approval": next.Approval})
+		next.Approval.ConfirmBeforeWrite = toggleSettingsBoolPtr(next.Approval.ConfirmBeforeWrite, false)
+		a.saveAuthSettingsPatch(value, map[string]any{"approval": config.SettingsSectionPatch{"confirmBeforeWrite": next.Approval.ConfirmBeforeWrite}})
 	default:
 		a.auth.ParamField = value
 		a.prepareAuthSettingsInput()
@@ -616,24 +617,10 @@ func (a *App) authSettingsSubmitInput() error {
 	case "compaction.template":
 		next.Compaction.Template = value
 		updates["compaction"] = next.Compaction
-	case "sandbox.bwrapPath":
-		next.Sandbox.BwrapPath = value
-		updates["sandbox"] = next.Sandbox
-	case "sandbox.allowedRead":
-		next.Sandbox.AllowedRead = parseSettingsList(value)
-		updates["sandbox"] = next.Sandbox
-	case "sandbox.allowedWrite":
-		next.Sandbox.AllowedWrite = parseSettingsList(value)
-		updates["sandbox"] = next.Sandbox
-	case "sandbox.deniedPaths":
-		next.Sandbox.DeniedPaths = parseSettingsList(value)
-		updates["sandbox"] = next.Sandbox
-	case "sandbox.passEnv":
-		next.Sandbox.PassEnv = parseSettingsList(value)
-		updates["sandbox"] = next.Sandbox
-	case "sandbox.tmpSize":
-		next.Sandbox.TmpSize = value
-		updates["sandbox"] = next.Sandbox
+	case "sandbox.bwrapPath", "sandbox.tmpSize":
+		updates["sandbox"] = config.SettingsSectionPatch{strings.TrimPrefix(field, "sandbox."): value}
+	case "sandbox.allowedRead", "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv":
+		updates["sandbox"] = config.SettingsSectionPatch{strings.TrimPrefix(field, "sandbox."): parseSettingsList(value)}
 	case "sessionDir":
 		next.SessionDir = value
 		updates["sessionDir"] = next.SessionDir
@@ -660,12 +647,8 @@ func (a *App) authSettingsSubmitInput() error {
 		}
 		next.Retry.BaseDelayMs = v
 		updates["retry"] = next.Retry
-	case "approval.bashWhitelist":
-		next.Approval.BashWhitelist = parseApprovalPrefixes(rawValue)
-		updates["approval"] = next.Approval
-	case "approval.bashBlacklist":
-		next.Approval.BashBlacklist = parseApprovalPrefixes(rawValue)
-		updates["approval"] = next.Approval
+	case "approval.bashWhitelist", "approval.bashBlacklist":
+		updates["approval"] = config.SettingsSectionPatch{strings.TrimPrefix(field, "approval."): parseApprovalPrefixes(rawValue)}
 	default:
 		return errors.New(a.translator.Text(i18n.MsgAuthSettingsUnknownField))
 	}
@@ -830,7 +813,7 @@ func parseApprovalPrefixes(s string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, line := range lines {
-		value := strings.TrimSpace(line)
+		value := strings.TrimLeft(line, " \t")
 		if value == "" || seen[value] {
 			continue
 		}
@@ -843,7 +826,7 @@ func parseApprovalPrefixes(s string) []string {
 // defaultModeCycleValues is the settings editor's cycle for defaultMode.
 // Legacy settings may still carry `router`; config normalization maps it to
 // `plan`, so it is not a selectable value here.
-var defaultModeCycleValues = []string{"plan", "agent", "yolo", "os"}
+var defaultModeCycleValues = agentruntime.SelectableModes()
 
 func cycleString(current string, values []string, fallback string) string {
 	current = strings.TrimSpace(current)

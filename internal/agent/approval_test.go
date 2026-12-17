@@ -82,6 +82,9 @@ func TestNeedsApproval_NonBashNeverNeedsApproval(t *testing.T) {
 func TestNeedsApproval_AgentModeWriteConfirm(t *testing.T) {
 	confirm := true
 	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{ConfirmBeforeWrite: &confirm})
+	if !a.NeedsApproval("insert", map[string]any{"path": "README.md"}) {
+		t.Fatal("insert must respect write confirmation")
+	}
 	if !a.NeedsApproval("write", map[string]any{"path": "README.md"}) {
 		t.Fatal("write should require approval when confirmBeforeWrite is enabled")
 	}

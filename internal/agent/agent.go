@@ -223,7 +223,11 @@ type Config struct {
 
 // AgentLoopConfig extends Config with loop-specific settings.
 type AgentLoopConfig struct {
-	isolated *isolatedTurnPolicy
+	PlanningRequest PlanningResolver
+	BashApproval    BashApprovalPolicy
+	isolated        *isolatedTurnPolicy
+	RunSandbox      sandbox.Sandbox
+	SandboxError    error
 	Config
 
 	// ForcedMode is an already-resolved Runtime invariant inherited by managed
@@ -487,7 +491,8 @@ type Agent struct {
 	// full channel whose consumer already stopped reading. It is stored without
 	// a.mu because sendEvent is called while the loop already holds the message
 	// lock (steering injection), and a re-entrant RLock would deadlock.
-	runCtx atomic.Pointer[context.Context]
+	runCtx             atomic.Pointer[context.Context]
+	backgroundPlanning atomic.Pointer[bool]
 	// droppedEvents counts events skipped because the run context finished while
 	// the consumer was no longer reading. Reported once when the run ends.
 	droppedEvents        atomic.Int64
@@ -646,7 +651,7 @@ func (a *Agent) buildFrozenPrompt() {
 	hostedTools, hasHostedTools := nativeWebToolDefinitions(a.config.Settings, a.config.Provider)
 	aliasToCanonical := make(map[string]string)
 	canonicalToAlias := make(map[string]string)
-	if hasHostedTools {
+	if hasHostedTools && a.config.Mode != "os" {
 		// Provider-native search takes precedence: omit the local DeepSeek
 		// web_search function so the model receives one search capability. When
 		// the provider declares a hosted read-URL tool, the local web_fetch is
@@ -1130,6 +1135,12 @@ func (a *Agent) emit(ch chan<- Event, event Event) {
 // ID returns the agent's unique identifier.
 func (a *Agent) ID() agentpkg.AgentID { return a.id }
 
+func (a *Agent) ExecutionMode() string { return a.config.Mode }
+
+func (a *Agent) RunSandbox() (sandbox.Sandbox, error) {
+	return a.config.RunSandbox, a.config.SandboxError
+}
+
 // ParentID returns the parent agent's ID, or empty if top-level.
 func (a *Agent) ParentID() agentpkg.AgentID { return a.parentID }
 
@@ -1215,7 +1226,7 @@ func (a *Agent) RunWithUserMessage(ctx context.Context, msg provider.Message) <-
 		}
 
 		// Run agent loop
-		a.loop(contextWithEventSink(ctx, sink), ch)
+		a.loop(contextWithEventSink(ctx, sink), ch, !msg.SystemInjected && msg.Role == "user")
 		a.logDroppedEvents()
 	}()
 
@@ -1308,7 +1319,7 @@ func (a *Agent) RunWithMessages(ctx context.Context, messages []provider.Message
 		a.messageIDs = make([]string, len(normalizedMessages))
 		a.context.Messages = normalizedMessages
 		a.mu.Unlock()
-		a.loop(contextWithEventSink(ctx, sink), ch)
+		a.loop(contextWithEventSink(ctx, sink), ch, false)
 		a.logDroppedEvents()
 	}()
 
@@ -1334,7 +1345,7 @@ func (a *Agent) RunWithLoadedHistory(ctx context.Context) <-chan Event {
 			ch <- a.agentEndEvent()
 			return
 		}
-		a.loop(contextWithEventSink(ctx, sink), ch)
+		a.loop(contextWithEventSink(ctx, sink), ch, false)
 		a.logDroppedEvents()
 	}()
 
@@ -1404,6 +1415,46 @@ func (a *Agent) ResponsesStateFallbackError(err error) bool {
 	return ok && fallback.ResponseStateFallbackError(err)
 }
 
+type planningContextKey struct{}
+
+type PlanningTurn struct {
+	ReadOnly  bool
+	Confirmed bool
+	Prompt    string
+	Version   string
+	Policy    string
+	Footer    string
+}
+
+type PlanningResolver func([]provider.Message, Config, sandbox.Sandbox, bool) PlanningTurn
+
+func (a *Agent) planning(messages []provider.Message, background bool) PlanningTurn {
+	if a.config.PlanningRequest == nil {
+		return PlanningTurn{}
+	}
+	return a.config.PlanningRequest(messages, a.config.Config, a.config.RunSandbox, background)
+}
+
+func planningTool(name string) bool {
+	switch name {
+	case "read", "ls", "find", "grep", "plan", "question":
+		return true
+	}
+	return false
+}
+
+func planningSurface(definitions []provider.ToolDefinition) []provider.ToolDefinition {
+	var filtered []provider.ToolDefinition
+	for _, definition := range definitions {
+		if definition.Kind != "hosted" && planningTool(definition.Name) {
+			filtered = append(filtered, definition)
+		}
+	}
+	return filtered
+}
+
+const planningPrompt = "\n\nThis request is read-only planning. Inspect only with available read tools. Present a plan, risks and verification steps. Stop before implementation and wait for a new user request."
+
 func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provider.Message) (provider.ChatParams, error) {
 	if a == nil || a.config.Provider == nil || a.config.Model == nil {
 		return provider.ChatParams{}, fmt.Errorf("agent provider and model are required")
@@ -1423,6 +1474,15 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 			msg.Timestamp = time.Now()
 		}
 		messages = append(messages, msg)
+	}
+	if newMessage != nil {
+		plan := a.planning(messages, true)
+		a.backgroundPlanning.Store(&plan.ReadOnly)
+		systemPrompt += plan.Prompt
+	}
+	if a.backgroundPlan(messages) {
+		tools = planningSurface(tools)
+		systemPrompt += planningPrompt
 	}
 	messages = append(messages, a.buildSessionContextMessage())
 	messages = applyCacheMarkers(messages, selectCacheMarkers(messages))
@@ -1476,6 +1536,13 @@ func (a *Agent) ExecuteBackgroundToolCallOrdered(ctx context.Context, tc provide
 	return a.executeBackgroundToolCall(ctx, tc, localTurnID, allowReadOnlyRecovery, launch)
 }
 
+func (a *Agent) backgroundPlan(messages []provider.Message) bool {
+	if planning := a.backgroundPlanning.Load(); planning != nil {
+		return *planning
+	}
+	return a.planning(messages, true).ReadOnly
+}
+
 func (a *Agent) executeBackgroundToolCall(ctx context.Context, tc provider.ToolCallBlock, localTurnID string, allowReadOnlyRecovery bool, launch *ToolLaunchHandle) <-chan Event {
 	ch := make(chan Event, 100)
 	sink := newEventSink(ch)
@@ -1484,6 +1551,9 @@ func (a *Agent) executeBackgroundToolCall(ctx context.Context, tc provider.ToolC
 			sink.seal()
 			close(ch)
 		}()
+		if a.backgroundPlan(a.GetMessages()) {
+			ctx = context.WithValue(ctx, planningContextKey{}, true)
+		}
 		_ = a.executeSingleToolCallWithRecovery(contextWithEventSink(ctx, sink), tc, localTurnID, ch, allowReadOnlyRecovery, launch)
 	}()
 	return ch
@@ -1552,7 +1622,7 @@ func (a *Agent) escalatedMaxTokens(current int) int {
 	return limit
 }
 
-func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
+func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	a.sendEvent(ch, Event{Type: EventAgentStart})
 
 	// Propagate Abort() into a cancellable context so an interrupt (e.g. Esc in
@@ -1562,6 +1632,14 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 	// reject the next request with a 400 error.
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
+	plan := a.planning(a.GetMessages(), false)
+	if plan.Confirmed && !submitted {
+		plan = PlanningTurn{ReadOnly: true, Prompt: "\n\nA replay cannot confirm execution. Ask for fresh confirmation."}
+	}
+	planning := plan.ReadOnly
+	if planning {
+		runCtx = context.WithValue(runCtx, planningContextKey{}, true)
+	}
 	// Per-run iteration budget: the loop owns the limit, the extend_budget tool
 	// (reached through the run context) may only request a clamped increase.
 	var budget *iterationBudget
@@ -1726,6 +1804,15 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 
 		// Build session context message with dynamic info (R2.3)
 		turn := a.prepareTurn(i, limit)
+		systemPrompt := a.frozenSystemPrompt + plan.Prompt
+		if planning {
+			turn.tools = planningSurface(turn.tools)
+			if plan.Version != "" || plan.Prompt == "" {
+				systemPrompt += planningPrompt
+			} else {
+				turn.tools = nil
+			}
+		}
 
 		// Build and guard message list before sending. Session context is
 		// system_injected, so cache markers skip it.
@@ -1754,7 +1841,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 			Messages:        messagesWithMarkers,
 			Tools:           turn.tools,
 			ResponseOptions: turn.options,
-			SystemPrompt:    a.frozenSystemPrompt,
+			SystemPrompt:    systemPrompt,
 			ThinkingLevel:   provider.NormalizeThinkingLevel(a.config.ThinkingLevel),
 			MaxTokens:       a.maxTokensForRequest(messagesWithMarkers),
 			Temperature:     config.NormalizeSamplingPtr(a.config.Model.Temperature),
@@ -2063,6 +2150,11 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		streamFailureRetries = 0
 		streamTimeoutRetries = 0
 
+		issuePlan := plan.Version != "" && len(toolCalls) == 0 && !truncated && strings.TrimSpace(textContent) != ""
+		if issuePlan {
+			textContent += plan.Footer
+			a.sendEvent(ch, Event{Type: EventTextDelta, TextDelta: plan.Footer})
+		}
 		// Build assistant message
 		contents := replayBlocks
 		if len(replayBlocks) == 0 && thinkContent != "" {
@@ -2087,6 +2179,11 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event) {
 		}
 
 		assistantMsg := provider.NewAssistantMessage(contents)
+		if issuePlan {
+			assistantMsg.PlanVersion = plan.Version
+			assistantMsg.PlanPolicy = plan.Policy
+			assistantMsg.PlanMode = a.config.Mode
+		}
 		// The in-memory continuation scaffold deliberately contains a partial
 		// assistant message and an injected recovery instruction. Neither is a
 		// durable transcript boundary on its own; persist one complete assistant
@@ -2867,7 +2964,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	// may emit a call that was not advertised (or that was excluded by the
 	// effective mode), so never reach approval, durable claims, or Registry.Get
 	// unless it belongs to this Run's frozen registration snapshot.
-	if !a.isToolRegisteredForRun(tc.Name) {
+	if !a.isToolRegisteredForRun(tc.Name) || ctx.Value(planningContextKey{}) == true && !planningTool(tc.Name) {
 		errMsg := fmt.Sprintf("tool %q is not registered for this run", tc.Name)
 		a.sendEvent(ch, Event{
 			Type:       EventToolExecutionEnd,
@@ -2947,9 +3044,19 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	// Check if tool needs user approval based on mode. Git metadata has an
 	// independent one-shot approval because it is protected by the sandbox.
 	gitAccessApproved := false
-	if tc.Name == "bash" && a.config.Mode != "yolo" && a.config.Mode != "os" && a.config.SandboxMgr != nil && a.config.SandboxMgr.GetActive().Level() != sandbox.LevelNone {
-		if command, ok := bashCommandArg(params); ok && sandbox.GitAccessRequired(command, "") {
-			request := map[string]any{"command": command, "reason": "This command may access protected .git metadata. Allow once?"}
+	if tc.Name == "bash" && a.config.SandboxError != nil {
+		reason := a.config.SandboxError.Error()
+		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: a.config.SandboxError})
+		return toolResult(reason, nil, true)
+	}
+	approval := a.bashDecision(tc.Name, params)
+	if approval.GitAccess {
+		if command, ok := bashCommandArg(params); ok {
+			request := map[string]any{"command": command, "reason": "This command needs Git metadata access for this run. Allow once?"}
+			request["agentId"] = string(a.ID())
+			if async, _ := params["async"].(bool); async {
+				request["async"] = true
+			}
 			gitAccessApproved = a.resolveToolApproval(ctx, ch, tc.ID, "git_access", request)
 			if !gitAccessApproved {
 				reason := "Git metadata access denied; .git is protected by the sandbox"
@@ -2958,7 +3065,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 		}
 	}
-	if a.NeedsApproval(tc.Name, params) {
+	if !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, params)
 		if !approved {
 			reason := "Tool execution denied by user"
@@ -2986,6 +3093,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	toolCtx = ContextWithWorkDir(toolCtx, a.registry.GetWorkDir())
 	toolCtx = tools.ContextWithQuestionAsker(toolCtx, a)
 	toolCtx = sandbox.ContextWithGitAccess(toolCtx, gitAccessApproved)
+	if tc.Name == "bash" && a.config.RunSandbox != nil {
+		toolCtx = tools.ContextWithRunSandbox(toolCtx, a.config.RunSandbox)
+	}
 
 	claimed, reused, err := a.claimToolExecutionWithRecovery(localTurnID, tc, params, allowReadOnlyRecovery)
 	if err != nil {

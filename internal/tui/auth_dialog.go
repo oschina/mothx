@@ -57,7 +57,6 @@ const (
 	authViewSettingsSandbox
 	authViewSettingsPaths
 	authViewSettingsRetry
-	authViewSettingsApproval
 )
 
 type authOption struct {
@@ -165,8 +164,7 @@ func (a *App) prepareAuthInput() {
 		a.prepareModelInput()
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		a.prepareAuthSettingsInput()
 	default:
 		a.prepareAuthProviderInput()
@@ -313,8 +311,7 @@ func (a *App) authInputActive() bool {
 		return a.auth.ParamField != ""
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		return a.auth.ParamField != ""
 	default:
 		return false
@@ -424,8 +421,7 @@ func (a *App) selectAuthOption() tea.Cmd {
 		a.selectSettingsRoot(opt.Value)
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		a.selectSettingsFieldValue(opt.Value)
 	}
 	a.scheduleRender()
@@ -566,8 +562,7 @@ func (a *App) submitAuthInput() {
 		a.scheduleRender()
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		if err := a.authSettingsSubmitInput(); err != nil {
 			a.auth.Error = err.Error()
 			return
@@ -666,8 +661,7 @@ func (a *App) authOptions() []authOption {
 		return a.authSettingsRootOptions()
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		return a.authSettingsTopLevelOptions(a.auth.View)
 	default:
 		return nil

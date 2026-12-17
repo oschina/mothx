@@ -41,6 +41,9 @@
             <div class="approval-title-group">
               <div class="approval-kicker"><span class="approval-risk {selectedApproval.risk || 'medium'}">{selectedApproval.risk || 'medium'} risk</span><span>{selectedApproval.mode || runtimeMode} mode</span></div>
               <strong id="approval-title-{selectedApproval.approvalId}">{selectedApproval.summary || selectedApproval.tool?.name}</strong>
+              {#if selectedApproval.reviewing}
+                <p role="status">{$t('chat.approval.reviewing')}</p>
+              {/if}
               <p>{selectedApproval.reason || $t('chat.approval.reason')}</p>
             </div>
             {#if pendingApprovalCount > 1}

@@ -432,7 +432,7 @@ func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 		"启用 WebUI/API 制品发布", "启用 A2A Master",
 		"输出与工具可见性", "工具可见性模式", "工具详情",
 		"自动化与记忆", "启用 Cron", "Cron 检查间隔（秒）", "启用 Memory", "Memory 文件路径",
-		"安全", "智能审批",
+		"安全", "渠道按风险审批",
 		"会话限制", "空闲超时（秒）", "最大会话数",
 		"Agent 行为", "最大回合数", "预算压力", "上下文压力",
 		"预算压力阈值（0-1）", "上下文压力阈值（0-1）",

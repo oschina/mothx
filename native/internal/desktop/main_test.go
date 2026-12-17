@@ -629,13 +629,23 @@ func TestSettingsPageRendersNativeApplicationForm(t *testing.T) {
 		"工具与搜索", "启用 Web 搜索", "搜索后端", "搜索 API Token", "工具执行方式", "工具最大并发数",
 		"图像生成", "启用图像生成", "图像 API Token",
 		"运行时行为", "启用重试", "启用状态行",
-		"沙箱与审批", "启用沙箱", "沙箱级别", "写入前要求确认",
+		"高级安全设置",
 		"保存", "取消",
 	}
 	for _, text := range want {
 		if !tt.HasText(text) {
 			t.Fatalf("settings page missing %q: %q", text, tt.Texts())
 		}
+	}
+	if tt.HasText("沙箱级别") || tt.HasText("Agent AI 自动审批") {
+		t.Fatal("advanced controls or Agent review shown by default")
+	}
+	a.settingsForm.DefaultMode = "agent"
+	a.settingsForm.HasAIReview = true
+	a.settingsSecurityOpen = true
+	tt = ui.NewTester(a.view, 1180, 760)
+	if !tt.HasText("沙箱级别") || !tt.HasText("写入前要求确认") || !tt.HasText("Agent AI 自动审批") || tt.HasText("允许网络访问") {
+		t.Fatalf("unexpected security controls: %q", tt.Texts())
 	}
 }
 
@@ -824,11 +834,32 @@ func TestToolUpdateKeepsInputDiffAndLocations(t *testing.T) {
 	}
 }
 
+func TestPlanActionsOnlyAttachToLatestAssistant(t *testing.T) {
+	app := testApp()
+	app.currentSession = "s1"
+	message := app.appendMessage(&chatMessage{ID: "plan", Kind: messageAssistant, Done: true})
+	app.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "planning_actions", PlanVersion: "first"})
+	if message.PlanVersion != "first" {
+		t.Fatal("missing plan actions")
+	}
+	app.appendMessage(&chatMessage{ID: "next", Kind: messageUser, Done: true})
+	app.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "planning_actions", PlanVersion: "late"})
+	if message.PlanVersion != "first" {
+		t.Fatal("late projection replaced another turn")
+	}
+}
+
 func TestDecisionDeadlineUpdatesInlineCard(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
 	d := &decision{ID: json.RawMessage(`"req-1"`), Kind: "permission", Title: "bash", RawInput: map[string]any{"command": "go test"}}
 	a.appendMessage(&chatMessage{ID: "decision:req-1", Kind: messageDecision, Decision: d})
+	for _, status := range []string{"reviewing", "manual"} {
+		a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "approval_review", RequestID: "req-1", Status: status})
+		if d.ReviewStatus != status || d.Resolved {
+			t.Fatalf("review did not retain the pending card: %+v", d)
+		}
+	}
 	remaining := 1500
 	a.applyDecisionDeadline(sessionEvent{
 		Event:     "decision_deadline",

@@ -8,8 +8,31 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/context"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 )
+
+func TestFactoryParentSandboxSnapshot(t *testing.T) {
+	settings := config.DefaultSettings()
+	var inherited sandbox.Level
+	factory := &AgentFactory{resolveSandbox: func(_, _ string, _ *config.Settings, level sandbox.Level) (sandbox.Sandbox, error) {
+		inherited = level
+		return sandbox.NewNoneSandbox(), nil
+	}}
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	for _, parent := range []string{"agent", "yolo", "agent"} {
+		child := factory.withParentRuntimeConfig(AgentLoopConfig{Config: Config{Mode: parent, Settings: settings}})
+		child.Create(AgentOptions{Session: manager, WorkDir: workDir, ParentID: "parent", Mode: "yolo"})
+		want := sandbox.LevelNone
+		if parent == "agent" {
+			want = sandbox.LevelStandard
+		}
+		if inherited != want {
+			t.Fatalf("parent %s inherited %s, want %s", parent, inherited, want)
+		}
+	}
+}
 
 // TestFactoryExtraContextProviderReadsAtBuildTime covers the manager-backed
 // agent path used by ESM workers, /agent agents, and mailbox continuations: a

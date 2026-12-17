@@ -66,8 +66,8 @@ func TestCommandSuggestionContinuesToArgumentSuggestions(t *testing.T) {
 	if !ok {
 		t.Fatal("expected selected argument suggestion")
 	}
-	if item.Value != "/mode plan" {
-		t.Fatalf("selected value = %q, want /mode plan", item.Value)
+	if item.Value != "/mode agent" {
+		t.Fatalf("selected value = %q, want /mode agent", item.Value)
 	}
 }
 
@@ -151,8 +151,8 @@ func TestTabCompletesCommandArgumentInsteadOfCyclingMode(t *testing.T) {
 	if got := a.mode; got != "agent" {
 		t.Fatalf("mode = %q, want agent", got)
 	}
-	if got := a.input.Value(); got != "/mode plan" {
-		t.Fatalf("input = %q, want /mode plan", got)
+	if got := a.input.Value(); got != "/mode agent" {
+		t.Fatalf("input = %q, want /mode agent", got)
 	}
 }
 

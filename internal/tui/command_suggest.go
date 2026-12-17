@@ -134,7 +134,7 @@ func commandArgumentSuggestionItems(value string) []suggest.Item {
 		}
 	case "/mode":
 		if argIndex == 1 {
-			return commandArgumentItems(cmd, []string{"plan", "agent", "yolo", "os"})
+			return commandArgumentItems(cmd, defaultModeCycleValues)
 		}
 	case "/think":
 		if argIndex == 1 {

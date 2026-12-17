@@ -365,7 +365,7 @@ func (a *App) cycleMode() {
 	case "yolo":
 		next = "os"
 	case "os":
-		next = "plan"
+		next = "agent"
 	default:
 		next = "yolo"
 	}
@@ -376,14 +376,11 @@ func (a *App) cycleMode() {
 		return
 	}
 
-	if a.isThinking && a.agent != nil {
-		a.pendingAbortReason = "mode change"
-		a.abortAndResetAgent("mode changed")
-		a.clearQueuedInput()
-		a.isThinking = false
-		a.finishRequestTimer()
-		a.addMessage(statusStyle.Render("⏹ Aborted (mode change)"))
-	} else if a.agent != nil {
+	if a.isThinking || a.run != nil {
+		a.addCommandStatus(a.translator.Text(i18n.MsgModeNextSubmission, strings.ToUpper(a.mode)))
+		return
+	}
+	if a.agent != nil {
 		// Rebuild agent with new mode through the shared Runtime.
 		oldMessages, oldMessageIDs := a.agent.GetHistoryState()
 		a.finishManagedAgent(fmt.Errorf("mode changed"))
@@ -402,11 +399,11 @@ func (a *App) cycleMode() {
 	case "plan":
 		modeLabel = "🗒 PLAN - Read-only mode"
 	case "agent":
-		modeLabel = "🔧 AGENT - File edits, bash with approval"
+		modeLabel = "🔧 AGENT - Sandboxed bash, approvals as needed"
 	case "yolo":
 		modeLabel = "🚀 YOLO - Full access"
 	case "os":
-		modeLabel = "🖥 OS - Bash only, no sandbox"
+		modeLabel = "🖥 OS - Bash only, sandbox off by default"
 	}
 	a.addMessage(statusStyle.Render(fmt.Sprintf("Mode: %s", modeLabel)))
 }
@@ -581,7 +578,7 @@ func (a *App) processInput(input string) tea.Cmd {
 	// against, so additional submissions are staged locally and flushed into the
 	// shared SubmissionCoordinator once the session activates.
 	if a.preparingSession {
-		if isCommandInput(input) {
+		if isCommandInput(input) && !agentruntime.IsPlanningRequest(input) {
 			a.addCommandError(a.translator.Text(i18n.MsgCommandsNotQueued))
 			return nil
 		}
@@ -595,7 +592,10 @@ func (a *App) processInput(input string) tea.Cmd {
 	// submissions are queued by the shared coordinator; the TUI only records the
 	// projection and stages pre-session/headless prompts locally.
 	if a.run != nil || a.isThinking || a.hasPendingSubmissions() {
-		if isCommandInput(input) {
+		if isCommandInput(input) && !agentruntime.IsPlanningRequest(input) {
+			if strings.Fields(input)[0] == "/mode" {
+				return a.handleCommand(input)
+			}
 			a.addCommandError(a.translator.Text(i18n.MsgCommandsNotQueued))
 			return nil
 		}
@@ -617,7 +617,7 @@ func (a *App) processInput(input string) tea.Cmd {
 		return nil
 	}
 
-	if isCommandInput(input) {
+	if isCommandInput(input) && !agentruntime.IsPlanningRequest(input) {
 		return a.handleCommand(input)
 	}
 
@@ -850,6 +850,7 @@ func (a *App) submitForeground(input string, resources []agentruntime.PreparedIn
 	sessionID := header.ID
 	runID := "tui_" + session.GenerateID()
 	sub := &tuiSubmission{
+		mode:  a.mode,
 		runID: runID, sessionID: sessionID, text: input, resources: resources, runtime: a.runtime,
 	}
 	ready := make(chan tuiSubmissionStartResult, 1)
@@ -930,7 +931,7 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 	if a.model != nil {
 		run.model = a.model.ID
 	}
-	run.mode = a.mode
+	run.mode = msg.submission.mode
 	run.workDir = a.currentCwd()
 	a.run = run
 	a.runtime.SetExecution(run.execution)
@@ -1241,6 +1242,18 @@ func (a *App) activateSession(sess *session.Manager) error {
 
 // ensureAgent lazily constructs the main agent and loads session history.
 func (a *App) ensureAgent() {
+	if a.agent != nil && a.run != nil {
+		mode, err := a.effectiveRuntimeMode()
+		if err != nil {
+			a.discardAgent(err)
+			a.addCommandError(err.Error())
+			return
+		}
+		a.run.mode = mode
+		if a.agent.ExecutionMode() != mode {
+			a.discardAgent(errors.New("mode changed"))
+		}
+	}
 	if a.agent != nil {
 		if !a.agent.Aborted() {
 			return

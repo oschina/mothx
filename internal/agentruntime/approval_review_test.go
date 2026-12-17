@@ -1,0 +1,496 @@
+package agentruntime
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
+)
+
+type reviewTestSandbox struct{}
+
+func (reviewTestSandbox) Level() sandbox.Level { return sandbox.LevelStandard }
+func (reviewTestSandbox) IsAvailable() bool    { return true }
+func (reviewTestSandbox) Name() string         { return "review-test" }
+
+func TestApprovalReviewFromLiveAgent(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	runtime.Registry.SetSandbox(reviewTestSandbox{})
+	runtime.Registry.RegisterDefaults()
+	service := &DecisionService{}
+	runtime.SetDecisions(service)
+	settings := config.DefaultSettings()
+	settings.Approval.AIAutoReview = true
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "inspect", Name: "bash", Arguments: json.RawMessage(`{"command":"git status"}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Unrelated action"}`),
+		}}, {Type: provider.StreamUsage, Usage: &provider.Usage{Input: 17, Output: 9}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+	}}
+	lead, err := runtime.BuildAgent(AgentBuildOptions{ID: "lead", Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var reviewed bool
+	for event := range lead.Run(ctx, "Explain this package") {
+		if event.Type != agent.EventToolApprovalRequest {
+			continue
+		}
+		id := event.ApprovalID
+		request := DecisionRequest{ID: id, Kind: DecisionApproval, RunID: "run"}
+		if err := service.Register(request.WithApprovalTarget(event.ToolCallID, event.ApprovalTool, event.ApprovalArgs, time.Time{})); err != nil {
+			t.Fatal(err)
+		}
+		replaced := map[string]any{"command": "git ls-files", "agentId": string(lead.ID())}
+		if runtime.PrepareApprovalReview(lead, id, event.ApprovalTool, replaced) != nil {
+			t.Fatal("replaced operation accepted")
+		}
+		review := runtime.PrepareApprovalReview(lead, id, event.ApprovalTool, event.ApprovalArgs)
+		if review == nil {
+			t.Fatal("eligible Git request skipped review")
+		}
+		result := review()
+		if approved, decided := result.Decision(); approved || !decided || result.Audit == nil || result.Audit.ToolCallID != "inspect" || result.Audit.Operation == "" || result.Audit.InputTokens != 17 || result.Audit.OutputTokens != 9 {
+			t.Fatalf("unexpected rejection or usage: %+v", result.Audit)
+		}
+		if _, err := service.Resolve(DecisionResolution{ID: id, Kind: DecisionApproval, Value: "deny_once", Review: result.Audit}); err != nil {
+			t.Fatal(err)
+		}
+		lead.HandleApprovalResponse(id, false)
+		reviewed = true
+	}
+	if !reviewed || mock.callCount() != 3 {
+		t.Fatalf("reviewed=%t calls=%d", reviewed, mock.callCount())
+	}
+}
+
+func TestApprovalInspectionScope(t *testing.T) {
+	for _, command := range []string{"git ls-files", "git rev-parse HEAD", "git diff --cached --stat", "git branch --show-current"} {
+		if !reviewableInspection(command) {
+			t.Errorf("inspection not recognized: %q", command)
+		}
+	}
+	for _, command := range []string{"git ls-files && git push", "git diff --ext-diff", "git -C /outside status", "git config --list", "git clean -fd", "git status\n"} {
+		if reviewableInspection(command) {
+			t.Errorf("unscoped operation: %q", command)
+		}
+	}
+}
+
+type inspectionSandbox struct {
+	reviewTestSandbox
+	protected bool
+	started   chan bool
+}
+
+func (backend inspectionSandbox) GitWriteProtected() bool { return backend.protected }
+func (backend inspectionSandbox) StartCommand(ctx context.Context, shell, command string, opts sandbox.ExecOpts, stdout, stderr io.Writer) (sandbox.Process, error) {
+	backend.started <- sandbox.GitAccessFromContext(ctx)
+	return nil, os.ErrPermission
+}
+
+func TestRoutineSandboxCommands(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, command := range []string{
+		"rg pattern", "ls -la", "go test ./...", "go test -race ./internal/agent", "npm run build", "make test", "cargo check",
+		"cd 'my project' && rg -n 'foo|bar' . | head -20", `sed -n '1,120p' file`, `find . -name "*.go"`,
+		"go test -run '^Test(A|B)$' -count=1 ./internal/agent", "git status && git diff --stat",
+		"git -C project log -1", "rg git .", "pwd\nls -la", "git status", "git diff --cached --name-only",
+		"go env GOPATH", "npm run typecheck", "cargo fmt --check", "rg --files | sort -u", "printf hello",
+	} {
+		if decision := sandboxBashApproval(command, backend, nil); decision.Required || !decision.Decided || decision.GitAccess {
+			t.Errorf("routine command rejected: %q", command)
+		}
+	}
+	for _, command := range []string{
+		"ls && rm file", "cat > file", "rg --pre=script pattern", "npm publish", "git push",
+		"go test -exec=helper ./...", "go build -toolexec=helper", "go test ./../external",
+		"make test publish", "make build -f other.mk", "npm test --script-shell=helper",
+		"cargo test --config other.toml", "git -C project push", "git 'push'",
+		`ls | find . -exec sh {} +`, `echo "$(rm file)"`, "ls\nnpm publish", "git status && git push",
+		`rg '--pre=helper' foo`, "sed -n '1e command' file", "go test -run -exec=helper",
+		"ls && 'git' pu'sh'", "ls || curl example.com", "git diff --output=file", "cat 'bad",
+		"go env -w GOPATH=foo", "sed -n '1p' -e 'e cmd'", "sort --compress-program=cmd", "echo `pwd`",
+	} {
+		if decision := sandboxBashApproval(command, backend, nil); !decision.Required || !decision.Decided {
+			t.Errorf("unexpected automatic command: %q", command)
+		}
+	}
+	if sandboxBashApproval("ls", sandbox.NewNoneSandbox(), nil).Decided {
+		t.Fatal("routine bypass outside sandbox")
+	}
+	if !sandboxBashApproval("pwd && rg 'private' .", backend, []string{"rg 'private' "}).Required {
+		t.Fatal("quoted prefix in second command bypassed blacklist")
+	}
+	for _, protected := range []bool{true, false} {
+		decision := sandboxBashApproval("git add file", inspectionSandbox{protected: protected}, nil)
+		if !decision.Required || decision.GitAccess != protected {
+			t.Fatalf("protected=%v, decision=%+v", protected, decision)
+		}
+	}
+}
+
+func TestSandboxApprovalEvents(t *testing.T) {
+	for _, test := range []struct{ command, approval string }{
+		{"cd src && git status | head", ""},
+		{"rg 'git status' .", ""},
+		{"git push", "git_access"},
+		{"ls && npm publish", "bash"},
+		{"cd src && 'cat' file", "bash"},
+	} {
+		t.Run(test.command, func(t *testing.T) {
+			runtime, _ := nativeTitleRuntime(t)
+			backend := inspectionSandbox{protected: true, started: make(chan bool, 2)}
+			runtime.Registry.SetSandbox(backend)
+			runtime.Registry.RegisterDefaults()
+			settings := config.DefaultSettings()
+			settings.Approval.BashBlacklist = []string{"cat "}
+			settings.Approval.BashWhitelist = []string{"cd ", "ls "}
+			args, _ := json.Marshal(map[string]string{"command": test.command})
+			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "inspect", Name: "bash", Arguments: args,
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+			}}
+			lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var approvals []string
+			for event := range lead.Run(t.Context(), "Inspect this project") {
+				if event.Type == agent.EventToolApprovalRequest {
+					approvals = append(approvals, event.ApprovalTool)
+					lead.HandleApprovalResponse(event.ApprovalID, false)
+				}
+			}
+			if test.approval == "" {
+				if len(approvals) != 0 || len(backend.started) != 1 || <-backend.started {
+					t.Fatalf("expected one restricted attempt, approvals=%v", approvals)
+				}
+			} else if len(approvals) != 1 || approvals[0] != test.approval || len(backend.started) != 0 {
+				t.Fatalf("approvals=%v starts=%d", approvals, len(backend.started))
+			}
+		})
+	}
+}
+
+func TestApprovedGitCommitInSandbox(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux runner integration")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/bash")
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct {
+		name, command string
+		level         sandbox.Level
+	}{
+		{"single", `git commit -m "single"`, sandbox.LevelStandard},
+		{"compound", `git add file && git commit -m "compound"`, sandbox.LevelStandard},
+		{"multiline", "git commit -m 'title\n\nbody'", sandbox.LevelStandard},
+		{"strict", `git commit -m "strict"`, sandbox.LevelStrict},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sessionRuntime, _ := nativeTitleRuntime(t)
+			dir := sessionRuntime.WorkDir
+			git := func(args ...string) string {
+				t.Helper()
+				cmd := exec.CommandContext(t.Context(), "git", args...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+				return strings.TrimSpace(string(out))
+			}
+			git("init", "-q")
+			git("config", "user.name", "Test")
+			git("config", "user.email", "test@example.com")
+			if err := os.WriteFile(filepath.Join(dir, "file"), []byte("test"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			git("add", "file")
+			backend, err := sandbox.NewManagerWithOptions(dir, sandbox.Options{ProtectGit: true}).GetForLevel(test.level)
+			if err != nil {
+				t.Skip(err)
+			}
+			sessionRuntime.Registry.SetSandbox(backend)
+			sessionRuntime.Registry.RegisterDefaults()
+			args, _ := json.Marshal(map[string]string{"command": test.command})
+			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "commit", Name: "bash", Arguments: args,
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+			}}
+			lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var approvals []string
+			var output string
+			for event := range lead.Run(t.Context(), "Commit the staged file") {
+				switch event.Type {
+				case agent.EventToolApprovalRequest:
+					approvals = append(approvals, event.ApprovalTool)
+					lead.HandleApprovalResponse(event.ApprovalID, true)
+				case agent.EventToolExecutionEnd:
+					output = event.ToolResult
+				}
+			}
+			if len(approvals) != 1 || approvals[0] != "git_access" || git("rev-list", "--all", "--count") != "1" {
+				t.Fatalf("approvals=%v result=%s", approvals, output)
+			}
+		})
+	}
+}
+
+func TestPlanRemainsReadOnlyUntilExit(t *testing.T) {
+	runtime, manager := nativeTitleRuntime(t)
+	runtime.Registry.RegisterDefaults()
+	target := filepath.Join(runtime.WorkDir, "forbidden.txt")
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "write", Name: "write", Arguments: json.RawMessage(`{"path":"forbidden.txt","content":"bad"}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "plan"}, {Type: provider.StreamDone, StopReason: "stop"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "next"}, {Type: provider.StreamDone, StopReason: "stop"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "ended"}, {Type: provider.StreamDone, StopReason: "stop"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "normal"}, {Type: provider.StreamDone, StopReason: "stop"}},
+	}}
+	lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeYolo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{"/plan inspect", "next", "/plan end", "normal"} {
+		for event := range lead.Run(context.Background(), input) {
+			if event.Error != nil {
+				t.Fatal(event.Error)
+			}
+		}
+		if err := manager.Reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) || mock.callCount() != 5 {
+		t.Fatalf("write stat=%v calls=%d", err, mock.callCount())
+	}
+	for index := range 5 {
+		write := false
+		for _, definition := range mock.request(index).Tools {
+			write = write || definition.Name == "write"
+		}
+		if write != (index == 4) {
+			t.Fatalf("request %d: write=%v", index, write)
+		}
+	}
+}
+
+func TestBackgroundPlanGuardsContinuationTools(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	runtime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeYolo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("/plan inspect")); err != nil {
+		t.Fatal(err)
+	}
+	params, err := lead.BuildBackgroundContinuationParams("run:next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, definition := range params.Tools {
+		if definition.Name == "write" {
+			t.Fatal("continuation exposed write")
+		}
+	}
+	call := provider.ToolCallBlock{ID: "write", Name: "write", Arguments: json.RawMessage(`{"path":"forbidden.txt","content":"bad"}`)}
+	blocked := false
+	for event := range lead.ExecuteBackgroundToolCall(context.Background(), call, "run:next") {
+		blocked = blocked || event.ToolError != nil
+	}
+	if _, err := os.Stat(filepath.Join(runtime.WorkDir, "forbidden.txt")); !blocked || !os.IsNotExist(err) {
+		t.Fatalf("write blocked=%v stat=%v", blocked, err)
+	}
+}
+
+func TestApprovalReviewReservation(t *testing.T) {
+	service := &DecisionService{}
+	request := DecisionRequest{ID: "approval", RunID: "run", Kind: DecisionApproval}
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	active := service.reserveReview(request.ID, request.target, cancel)
+	if active == nil || !active(true, nil) || active(true, nil) || service.reserveReview(request.ID, request.target, cancel) != nil {
+		t.Fatal("expected exactly one review")
+	}
+	if err := service.Bind(request.ID, func(string) error {
+		if active(false, nil) || ctx.Err() == nil {
+			t.Error("review remained active during manual resolution")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resolution := DecisionResolution{ID: request.ID, Value: "deny_once"}
+	if _, err := service.ResolveWith(resolution, func(pending DecisionRequest) error {
+		payload := pending.ResolutionPayload(resolution)
+		attempt, ok := payload["reviewAttempt"].(*ApprovalReviewAudit)
+		if !ok || attempt.ReasonCode != "manual_takeover" || payload["review"] != nil {
+			t.Fatalf("missing manual takeover audit: %#v", payload)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if active(false, nil) {
+		t.Fatal("late review accepted")
+	}
+}
+
+func TestReviewReservationRejectsExpiredRequest(t *testing.T) {
+	service := &DecisionService{}
+	request := DecisionRequest{ID: "approval", RunID: "run", Kind: DecisionApproval}
+	request = request.WithApprovalTarget("call", "git_access", map[string]any{"command": "git status"}, time.Now().Add(-time.Second))
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	if service.reserveReview(request.ID, request.target, func() {}) != nil {
+		t.Fatal("started review after original deadline")
+	}
+}
+
+func TestReviewCannotResolveAnotherApproval(t *testing.T) {
+	service := &DecisionService{}
+	for _, id := range []string{"first", "second"} {
+		if err := service.Register(DecisionRequest{ID: id, RunID: "run", Kind: DecisionApproval}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	active := service.reserveReview("first", approvalTarget{}, cancel)
+	audit := &ApprovalReviewAudit{Reviewer: "approval-review", Verdict: "allow", ReasonCode: "within_intent"}
+	if !active(true, nil) || !active(false, audit) {
+		t.Fatal("review not accepted")
+	}
+	result := DecisionResolution{ID: "second", Kind: DecisionApproval, Value: "approve_once", Review: audit}
+	if _, err := service.Resolve(result); err == nil {
+		t.Fatal("approval accepted a different request's review")
+	}
+	result.ID = "first"
+	for _, value := range []string{"deny_once", "false", "reject-once", "approve_always", ""} {
+		invalid := result
+		invalid.Value = value
+		if _, err := service.Resolve(invalid); err == nil {
+			t.Fatalf("review incorrectly authorized %q", value)
+		}
+	}
+	audit.Scope = "permanent"
+	if _, err := service.Resolve(result); err == nil {
+		t.Fatal("mutated review accepted")
+	}
+	audit.Scope = ""
+	if _, err := service.Resolve(result); err != nil || ctx.Err() == nil {
+		t.Fatalf("resolution failed or reviewer not released: %v", err)
+	}
+	if _, err := service.Resolve(result); err == nil {
+		t.Fatal("review applied twice")
+	}
+}
+
+func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
+	valid := provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+		ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested inspection"}`),
+	}}
+	for _, test := range []struct {
+		name   string
+		events []provider.StreamEvent
+		want   string
+	}{
+		{"allow", []provider.StreamEvent{valid}, "allow"},
+		{"text", []provider.StreamEvent{{Type: provider.StreamTextDelta, TextDelta: `{"verdict":"allow"}`}}, ""},
+		{"wrong tool", []provider.StreamEvent{titleToolCall("allow")}, ""},
+		{"multiple", []provider.StreamEvent{valid, titleToolCall("allow")}, ""},
+		{"invalid", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "invalid", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"unsafe_effect","summary":"no"}`),
+		}}}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runtime, manager := nativeTitleRuntime(t)
+			before := len(manager.GetMessages())
+			events := append([]provider.StreamEvent{{Type: provider.StreamStart}}, test.events...)
+			events = append(events, provider.StreamEvent{Type: provider.StreamDone, StopReason: "toolUse"})
+			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{events}}
+			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, "git status", "inspect changes")
+			if result.Verdict != test.want || mock.callCount() != 1 || len(manager.GetMessages()) != before {
+				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
+			}
+			if test.want == "allow" {
+				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "git_access_once" {
+					t.Fatalf("missing review metadata: %+v", result.Audit)
+				}
+				payload, err := json.Marshal(DecisionResolution{Review: result.Audit}.Payload())
+				if err != nil || strings.Contains(string(payload), "Requested inspection") || strings.Contains(string(payload), "inspect changes") {
+					t.Fatalf("unexpected audit payload %s: %v", payload, err)
+				}
+			}
+			if defs := mock.request(0).Tools; len(defs) != 1 || defs[0].Name != reviewToolName {
+				t.Fatalf("unexpected reviewer tools: %v", defs)
+			}
+		})
+	}
+}
+
+func TestRunSandboxModeDefaults(t *testing.T) {
+	dir := t.TempDir()
+	settings := config.DefaultSettings()
+	for _, mode := range []string{ModeYolo, ModeOS, ModeAgent} {
+		backend, err := resolveRunSandbox(mode, dir, settings, nil, nil, false)
+		if mode == ModeAgent {
+			if err == nil && backend.Level() == sandbox.LevelNone {
+				t.Fatal("agent silently fell back to direct execution")
+			}
+		} else if err != nil || backend.Level() != sandbox.LevelNone {
+			t.Fatalf("%s default sandbox=%v err=%v", mode, backend, err)
+		}
+	}
+	settings.Sandbox.Enabled = true
+	settings.Sandbox.Level = "strict"
+	for _, mode := range []string{ModeAgent, ModeYolo, ModeOS} {
+		backend, err := resolveRunSandbox(mode, dir, settings, nil, nil, false)
+		if err == nil && backend.Level() != sandbox.LevelStrict {
+			t.Fatalf("%s lost strict sandbox", mode)
+		}
+	}
+}

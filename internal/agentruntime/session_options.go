@@ -22,6 +22,23 @@ type SessionConfigOption struct {
 	Options      []SessionConfigOptionChoice `json:"options,omitempty"`
 }
 
+func ModeChoices() []SessionConfigOptionChoice {
+	return []SessionConfigOptionChoice{
+		{Value: ModeAgent, Name: "Agent"},
+		{Value: ModeYolo, Name: "Yolo"},
+		{Value: ModeOS, Name: "OS"},
+	}
+}
+
+func SelectableModes() []string {
+	choices := ModeChoices()
+	values := make([]string, len(choices))
+	for index, choice := range choices {
+		values[index] = choice.Value
+	}
+	return values
+}
+
 // SessionConfigOptionChoice is one value in a mutable session option.
 // NameZh/NameEn and DescriptionZh/DescriptionEn are optional display
 // projections for catalogs whose entries carry bilingual labels (currently the
@@ -106,9 +123,7 @@ func SessionConfigOptionsWithProviders(providerName string, providers ProviderCa
 	options := []SessionConfigOption{
 		{Type: "select", ID: ConfigOptionProvider, Name: "Provider", Category: "provider", CurrentValue: providerName, Options: providerChoices},
 		{Type: "select", ID: ConfigOptionModel, Name: "Model", Category: "model", CurrentValue: providerfactory.QualifiedModel(providerName, model), Options: modelChoices},
-		{Type: "select", ID: ConfigOptionMode, Name: "Mode", Category: "mode", CurrentValue: mode, Options: []SessionConfigOptionChoice{
-			{Value: ModeAgent, Name: "Agent"}, {Value: ModePlan, Name: "Plan"}, {Value: ModeYolo, Name: "Yolo"}, {Value: ModeOS, Name: "OS"},
-		}},
+		{Type: "select", ID: ConfigOptionMode, Name: "Mode", Category: "mode", CurrentValue: mode, Options: ModeChoices()},
 	}
 	if model != nil && model.Reasoning {
 		options = append(options, SessionConfigOption{Type: "select", ID: ConfigOptionThinkingLevel, Name: "Thinking level", Category: "thought_level", CurrentValue: string(thinking), Options: []SessionConfigOptionChoice{

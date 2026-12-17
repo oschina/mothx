@@ -297,6 +297,7 @@ type nativeApp struct {
 	settingsSeq            int64
 	settingsView           *applicationSettingsView
 	settingsForm           applicationSettingsForm
+	settingsSecurityOpen   bool
 
 	providers providers.Panel
 	mcp       mcp.Panel

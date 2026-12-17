@@ -384,7 +384,7 @@ func TestManageApplicationSettingsProjectionAndPatchStaySecretSafe(t *testing.T)
 			"toolExecution":   map[string]any{"mode": "sequential", "maxConcurrency": 1},
 			"imageGeneration": map[string]any{"enabled": true, "provider": "openai", "apiType": "openai-images", "baseUrl": "https://images.example/v1", "model": "image-model", "token": "img-REPLACED-SECRET"},
 			"sandbox":         map[string]any{"enabled": true, "level": "bwrap", "allowNetwork": false, "allowedRead": []string{"/workspace/read"}, "allowedWrite": []string{"/workspace/write"}, "deniedPaths": []string{"/workspace/deny"}, "tmpSize": "200m", "protectGit": true},
-			"approval":        map[string]any{"confirmBeforeWrite": true, "bashWhitelist": []string{"go "}, "bashBlacklist": []string{"rm "}},
+			"approval":        map[string]any{"aiAutoReview": true, "confirmBeforeWrite": true, "bashWhitelist": []string{"go "}, "bashBlacklist": []string{"rm "}},
 		},
 	}))
 	updatedEncoded, err := json.Marshal(updated)
@@ -395,6 +395,9 @@ func TestManageApplicationSettingsProjectionAndPatchStaySecretSafe(t *testing.T)
 		t.Fatalf("application patch response leaked image token: %s", updatedEncoded)
 	}
 	defaults, _ := updated["defaults"].(map[string]any)
+	if approval, _ := updated["approval"].(map[string]any); approval["aiAutoReview"] != true {
+		t.Fatalf("AI review setting missing from updated application settings: %v", approval)
+	}
 	if defaults["defaultMode"] != "plan" || defaults["enablePlanTool"] != false || defaults["enableArtifact"] != true || defaults["enableACPArtifact"] != true {
 		t.Fatalf("updated defaults = %#v", defaults)
 	}

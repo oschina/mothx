@@ -11,6 +11,7 @@
   import SettingsField from './SettingsField.svelte';
   import SettingsSelect from '../../components/UiSelect.svelte';
   import SettingsSwitch from './SettingsSwitch.svelte';
+  import SandboxSelect from './SandboxSelect.svelte';
   import ListEditor from './ListEditor.svelte';
 
   let form = defaultForm();
@@ -127,8 +128,8 @@
           tokens: arrayValue(cfg.auth?.tokens, api.auth?.tokens)
         },
         sandbox: {
-          enabled: readBool(api.sandbox?.enabled, false),
-          level: stringValue(api.sandbox?.level, '')
+          enabled: readBool(cfg.sandbox?.enabled, api.sandbox?.enabled, false),
+          level: stringValue(cfg.sandbox?.level, api.sandbox?.level || '')
         },
         session: {
           idleTimeoutSeconds: numberValue(api.session?.idleTimeoutSeconds, base.api.session.idleTimeoutSeconds),
@@ -152,7 +153,7 @@
         path: stringValue(memory.path, '')
       },
       security: {
-        smartApprovals: readBool(security.smart_approvals, base.security.smartApprovals)
+        smartApprovals: readBool(security.smartApprovals, security.smart_approvals, base.security.smartApprovals)
       },
       agent: {
         maxTurns: numberValue(agent.max_turns, base.agent.maxTurns),
@@ -233,7 +234,8 @@
     const api = ensureObject(cfg, 'api');
     const webUI = ensureObject(cfg, 'webUI');
     const auth = ensureObject(cfg, 'auth');
-    const sandbox = ensureObject(api, 'sandbox');
+    const sandbox = ensureObject(cfg, 'sandbox');
+    delete api.sandbox;
     const session = ensureObject(api, 'session');
     const cors = ensureObject(api, 'cors');
     const toolVisibility = ensureObject(api, 'toolVisibility');
@@ -292,7 +294,8 @@
     if (form.memory.path.trim()) memory.path = form.memory.path.trim();
     else delete memory.path;
 
-    security.smart_approvals = Boolean(form.security.smartApprovals);
+    security.smartApprovals = Boolean(form.security.smartApprovals);
+    delete security.smart_approvals;
 
     agent.max_turns = numberValue(form.agent.maxTurns, 180);
     agent.budget_pressure = Boolean(form.agent.budgetPressure);
@@ -462,18 +465,7 @@
 <SettingsSection title={$t('settings.serve.sections.security')} description={$t('settings.serve.securityHint')}>
   <div class="settings-form-grid">
     <SettingsSwitch title={$t('settings.serve.auth')} bind:checked={form.api.auth.enabled} />
-    <SettingsSwitch title={$t('settings.serve.sandbox')} bind:checked={form.api.sandbox.enabled} />
-    <SettingsField label={$t('settings.serve.sandboxLevel')}>
-      <SettingsSelect
-        bind:value={form.api.sandbox.level}
-        options={[
-          { value: '', label: 'auto' },
-          { value: 'none', label: 'none' },
-          { value: 'standard', label: 'standard' },
-          { value: 'strict', label: 'strict' }
-        ]}
-      />
-    </SettingsField>
+    <SandboxSelect bind:sandbox={form.api.sandbox} />
     <SettingsSwitch title={$t('settings.serve.smartApprovals')} bind:checked={form.security.smartApprovals} />
     <SettingsSwitch title="CORS" bind:checked={form.api.cors.enabled} />
   </div>

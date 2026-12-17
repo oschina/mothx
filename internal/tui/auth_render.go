@@ -270,13 +270,11 @@ func (a *App) authTitle(v authView) string {
 	case authViewSettingsCompaction:
 		return a.translator.Text(i18n.MsgAuthTitleSettingsCompaction)
 	case authViewSettingsSandbox:
-		return a.translator.Text(i18n.MsgAuthTitleSettingsSandbox)
+		return a.translator.Text(i18n.MsgSettingsAdvancedSecurity)
 	case authViewSettingsPaths:
 		return a.translator.Text(i18n.MsgAuthTitleSettingsPaths)
 	case authViewSettingsRetry:
 		return a.translator.Text(i18n.MsgAuthTitleSettingsRetry)
-	case authViewSettingsApproval:
-		return a.translator.Text(i18n.MsgAuthTitleSettingsApproval)
 	case authViewCustomID:
 		return a.translator.Text(i18n.MsgAuthTitleCustomProviderID)
 	case authViewSettingsDetail:
@@ -347,8 +345,7 @@ func (a *App) authInputPrompt(v authView) string {
 		return a.authModelInputPrompt()
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
-		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry,
-		authViewSettingsApproval:
+		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		return a.authSettingsInputPrompt()
 	default:
 		return a.translator.Text(i18n.MsgAuthPromptInput)

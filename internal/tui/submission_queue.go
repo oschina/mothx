@@ -20,6 +20,7 @@ import (
 // the submission waits.
 type tuiSubmission struct {
 	runID     string
+	mode      string
 	sessionID string
 	text      string
 	resources []agentruntime.PreparedInput

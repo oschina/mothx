@@ -15,6 +15,16 @@ import (
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
+func TestSystemInitDoesNotUpgradePlan(t *testing.T) {
+	app := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "plan", false, nil, nil, nil)
+	if cmd := app.handleSystemInitCommand("/systeminit"); cmd != nil || app.mode != "plan" {
+		t.Fatalf("systeminit dispatched or changed mode to %q", app.mode)
+	}
+	if !strings.Contains(strings.Join(app.messages, "\n"), app.translator.Text(i18n.MsgSystemInitReadOnly)) {
+		t.Fatal("missing read-only explanation")
+	}
+}
+
 func TestIsCommandInput(t *testing.T) {
 	tests := []struct {
 		name  string

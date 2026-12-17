@@ -14,7 +14,7 @@ mothx [flags] [message...]
 |-----------|-------|---------|-------------|
 | `--provider` | `-p` | Default from config file | LLM provider (deepseek-openai, deepseek-anthropic or custom name) |
 | `--model` | `-m` | Default from config file | Model ID |
-| `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
+| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | `off` | Thinking level (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | Enable multi-agent tools and commands |
 | `--workflows` | - | `false` | Enable JavaScript workflow tools and `/workflows` commands |
@@ -78,7 +78,7 @@ Supports VS Code, JetBrains IDEs, and any ACP-compatible editor.
 |------|-------|---------|-------------|
 | `--provider` | `-p` | From config | LLM provider |
 | `--model` | `-m` | From config | Model ID |
-| `--mode` | `-M` | `yolo` | Run mode (plan, agent, yolo, os); falls back to `settings.json` `defaultMode` |
+| `--mode` | `-M` | `yolo` | Choose `agent`, `yolo`, or `os`. Defaults to `defaultMode` in `settings.json` |
 | `--thinking` | `-t` | From config | Thinking level |
 | `--sandbox` | - | false | Enable sandbox |
 | `--verbose` | - | false | Verbose output |
@@ -331,7 +331,7 @@ Generate or refresh a project `AGENTS.md` file that documents project convention
 mothx systeminit [guidance...]
 ```
 
-This CLI subcommand runs non-interactively. In TUI and ACP, `/systeminit` runs interactively and uses the `question` tool to ask clarifying questions before generating the file.
+`systeminit` keeps the current execution mode. In a legacy read-only session, select a writable mode first. The CLI runs non-interactively and stops if approval is required. In Agent mode, TUI and ACP can ask clarifying questions before writing the file.
 
 | Argument | Description |
 |----------|-------------|
@@ -434,8 +434,8 @@ mothx --provider my-custom-provider
 ### Choose Mode
 
 ```bash
-# Plan mode - read-only analysis
-mothx --mode plan
+# Read-only planning
+mothx "/plan inspect the changes"
 
 # Agent mode - standard read/write
 mothx -M agent
@@ -546,7 +546,10 @@ Commands available during interactive sessions:
 
 | Command | Description |
 |---------|-------------|
-| `/mode [plan\|agent\|yolo\|os]` | Switch or show the current mode |
+| `/mode [agent\|yolo\|os]` | Switch or show the current mode |
+| `/plan <task>` | Start read-only planning. Discuss revisions with ordinary messages or `/plan continue` |
+| `/plan execute <version>` | Submit the latest confirmed plan under the current permissions |
+| `/plan end` | Exit planning without starting implementation |
 | `/model [model_id]` | Switch or show the current model |
 | `/defaultModel [project\|global]` | Change the persisted default model |
 | `/auth` | Configure provider credentials and endpoints |
@@ -609,7 +612,7 @@ The `/sessions` picker supports Up/Down to select, Enter to switch, `n` to start
 |----------|----------|
 | `Enter` | Submit the current prompt |
 | `Alt+Enter` / `Ctrl+J` | Insert a newline in the prompt editor |
-| `Tab` | Cycle mode (`plan` → `agent` → `yolo`) |
+| `Tab` | Cycle mode (`agent` → `yolo` → `os`) |
 | `Esc` | Abort current operation, approval, or question prompt |
 | `Ctrl+O` | Open latest tool/details modal; press again, `Esc`, or `q` to close |
 | `Ctrl+E` | Open the ESM progress panel; press again, `Esc`, or `q` to close |

@@ -182,6 +182,8 @@ type SessionUpdateNotification struct {
 }
 
 type SessionEvent struct {
+	PlanVersion string `json:"planVersion,omitempty"`
+
 	SessionID  string         `json:"sessionId"`
 	Event      string         `json:"event"`
 	Status     string         `json:"status,omitempty"`
@@ -343,6 +345,7 @@ type ApplicationApprovalView struct {
 	BashWhitelist      []string `json:"bashWhitelist"`
 	BashBlacklist      []string `json:"bashBlacklist"`
 	ConfirmBeforeWrite bool     `json:"confirmBeforeWrite"`
+	AIAutoReview       *bool    `json:"aiAutoReview,omitempty"`
 }
 
 // ApplicationSettingsView mirrors the ACP application settings projection.

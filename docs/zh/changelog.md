@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- TUI、Web 和 Native 仅在默认模式为 Agent 时显示 AI 自动审批。沙盒开关和等级合并为一个选项，写入确认与 Bash 前缀移至高级安全设置。
+
+- Agent 逐段检查管道和连续命令。常用搜索、指定用例的 Go 测试和 Git 查询在内置沙盒中直接运行，无需审批。
+
+- 模式选择精简为 Agent、Yolo 和 OS。Agent 默认在沙盒内执行常规 Bash 命令，支持在全局设置中开启 Git 单次访问的 AI 代审。`/plan` 支持多轮只读讨论、恢复和按版本确认实施。
+
 ### 💥 行为变更
 
 - **内置 `deepseek-openai` 供应商默认改用 OpenAI Responses API。** 其预设的 `api` 从 Chat Completions 改为 `"openai-responses"`，仍指向 `https://api.deepseek.com`，因此新建与默认配置会直接使用 Responses 原生端点（`/responses`）。MothX 会按 DeepSeek 文档应用其无状态兼容配置：省略 `store`、`conversation`、`previous_response_id`、`include`、prompt cache 字段、`service_tier`、`safety_identifier` 与 `truncation`；显式配置的有状态模式（`previous_response_id`、`conversation`）和后台运行会在请求校验阶段直接拒绝，而不是静默丢失上下文；输入中的 assistant 图片与不支持的文件引用会被移除，只发送 function、`apply_patch` 与受支持的联网工具。两个官方预设（`deepseek-openai` 与 `deepseek-anthropic`）现在都只列出当前文档中的 `deepseek-flash`（文本与图片输入）和 `deepseek-v4-pro`（文本）；`deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp` 已移除，默认模型改为 `deepseek-flash`。仍在使用这些旧 Responses 模型 ID 的会话会在请求时映射到 `deepseek-flash`，因此旧配置继续可用，不会收到 DeepSeek 的 400。两个官方渠道都默认声明 DeepSeek 托管工具 `deepseek_web_search` 与 `deepseek_read_url`，映射 `safety_check: {"level":"high"}`，并解析 `usage.server_tool_use` 计数。当服务端工具与 DeepSeek 保留的函数名（例如 `find`）或 custom 工具冲突时，sanitizer 会保留托管搜索，并把冲突的客户端函数在请求、提示词、工具列表以及执行/历史映射中一致地改名为安全的 wire 名称（例如 `find` → `find_files`），仅在不存在安全别名时才移除，避免静默丢掉托管能力或暴露不可用工具；声明托管 `deepseek_read_url` 时不再暴露本地 `web_fetch`。Provider 预设同时支持可选的 `stopSequences`、`userId`、`safetyCheck` 请求默认值。如需继续使用 Chat Completions 端点，请在配置中显式设置 `api: "openai-chat"`。

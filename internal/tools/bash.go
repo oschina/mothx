@@ -124,6 +124,12 @@ func (t *BashTool) Parameters() json.RawMessage {
 	}`)
 }
 
+type runSandboxKey struct{}
+
+func ContextWithRunSandbox(ctx context.Context, backend sandbox.Sandbox) context.Context {
+	return context.WithValue(ctx, runSandboxKey{}, backend)
+}
+
 func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResult, error) {
 	command, _ := params["command"].(string)
 	if command == "" {
@@ -174,7 +180,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		env = appendEnvValue(env, key, value)
 	}
 
-	sb := t.registry.GetSandbox()
+	sb, ok := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
+	if !ok {
+		sb = t.registry.GetSandbox()
+	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
 	if platform.IsWindows() && !usesRunner {
 		shells := t.windowsShellCandidates()

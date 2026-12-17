@@ -2703,6 +2703,19 @@ func TestResolveToolEvent_TopLevelTakesPrecedence(t *testing.T) {
 
 // --- Commands: mode/model/sessions edge cases ---
 
+func TestPlanningCommandsPreserveSessionMode(t *testing.T) {
+	srv := newTestServer(t)
+	sess := &APISession{Mode: "yolo"}
+	for _, input := range []string{"/plan inspect", "/mode plan"} {
+		if result := srv.handleCommand(sess, input); result != nil || sess.Mode != "yolo" {
+			t.Fatalf("%q changed mode or intercepted submission: %v", input, result)
+		}
+	}
+	if modes := srv.CapabilityOverview().Modes; strings.Join(modes, ",") != "agent,yolo,os" {
+		t.Fatalf("available modes %v", modes)
+	}
+}
+
 func TestCommands_ModeInvalid(t *testing.T) {
 	srv := newTestServer(t)
 	result := srv.cmdMode(nil, []string{"/mode", "invalid"})

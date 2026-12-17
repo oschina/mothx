@@ -6,6 +6,7 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -86,6 +87,8 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 		compaction,
 		nil,
 		agent.AgentFactoryOptions{
+			PlanningRequest:   planningRequest,
+			BashApproval:      sandboxBashApproval,
 			MultiAgentEnabled: multiAgentEnabled,
 			WorkflowsEnabled:  opts.WorkflowsEnabled,
 			ExpertIdentity:    expertIdentity,
@@ -100,6 +103,36 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 			BeforeToolCallUnattended: beforeToolCallForPolicy(PolicyForSource(SourceCron, ModeYolo), nil),
 			BeforeToolExecute:        beforeToolExecuteForRuntime(opts.Runtime),
 			ForcedMode:               policy.ForcedMode(),
+			ResolveSandbox: func(mode, directory string, settings *config.Settings, inherited sandbox.Level) (sandbox.Sandbox, error) {
+				runtime := opts.Runtime
+				runtime.mu.RLock()
+				manager, enabled := runtime.SandboxMgr, runtime.SandboxEnabled
+				workDir, registry := runtime.WorkDir, runtime.Registry
+				runtime.mu.RUnlock()
+				var current sandbox.Sandbox
+				if registry != nil {
+					current = registry.GetSandbox()
+				}
+				if settings == nil {
+					settings = effectiveSettings
+				}
+				options := *settings
+				if current != nil && current.Level() < inherited {
+					inherited = current.Level()
+				}
+				if manager != nil && manager.GetActive().Level() < inherited {
+					inherited = manager.GetActive().Level()
+				}
+				if inherited < options.Sandbox.EffectiveLevel() {
+					options.Sandbox.Enabled = true
+					options.Sandbox.Level = inherited.String()
+				}
+				if directory != workDir {
+					enabled = enabled || manager != nil && manager.FallbackError() != nil
+					manager, current = nil, nil
+				}
+				return resolveRunSandbox(mode, directory, &options, manager, current, enabled)
+			},
 			ResolveMode: func(manager *session.Manager, requestedMode string) (string, error) {
 				if manager == nil {
 					return policy.ResolveMode("", requestedMode)

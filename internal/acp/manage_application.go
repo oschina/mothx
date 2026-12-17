@@ -50,7 +50,7 @@ var manageApplicationSections = map[string]map[string]bool{
 		"allowedRead": true, "allowedWrite": true, "deniedPaths": true, "tmpSize": true, "protectGit": true,
 	},
 	"approval": {
-		"bashWhitelist": true, "bashBlacklist": true, "confirmBeforeWrite": true,
+		"bashWhitelist": true, "bashBlacklist": true, "confirmBeforeWrite": true, "aiAutoReview": true,
 	},
 }
 
@@ -128,6 +128,7 @@ func manageApplicationView(settings *config.Settings) map[string]any {
 			"bashWhitelist":      append([]string(nil), settings.Approval.BashWhitelist...),
 			"bashBlacklist":      append([]string(nil), settings.Approval.BashBlacklist...),
 			"confirmBeforeWrite": manageOptionalBool(settings.Approval.ConfirmBeforeWrite),
+			"aiAutoReview":       settings.Approval.AIAutoReview,
 		},
 	}
 }
@@ -257,7 +258,7 @@ func manageApplicationValidateField(section, field string, raw json.RawMessage) 
 		}
 		return stringField()
 	case "approval":
-		if field == "confirmBeforeWrite" {
+		if field == "confirmBeforeWrite" || field == "aiAutoReview" {
 			return boolField()
 		}
 		return stringListField()

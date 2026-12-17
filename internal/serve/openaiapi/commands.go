@@ -41,9 +41,14 @@ func (s *Server) handleCommand(sess *APISession, input string, runIDs ...string)
 	}
 	cmd := parts[0]
 	switch cmd {
+	case "/plan":
+		return nil
 	case "/clear":
 		return s.cmdClear(sess)
 	case "/mode":
+		if agentruntime.IsPlanningRequest(trimmed) {
+			return nil
+		}
 		return s.cmdMode(sess, parts, runID)
 	case "/model":
 		return s.cmdModel(parts)
@@ -105,7 +110,7 @@ func (s *Server) cmdMode(sess *APISession, parts []string, runIDs ...string) *Co
 	}
 	if len(parts) > 1 {
 		switch parts[1] {
-		case "plan", "agent", "yolo", "os":
+		case "agent", "yolo", "os":
 			if sess != nil {
 				mode := parts[1]
 				if _, err := s.patchActiveSessionCapabilities(sess, SessionCapabilityPatch{Mode: &mode}, "slash_mode", "user", runID, map[string]any{
@@ -116,7 +121,7 @@ func (s *Server) cmdMode(sess *APISession, parts []string, runIDs ...string) *Co
 			}
 			return &CommandResult{Message: fmt.Sprintf("Mode: %s", strings.ToUpper(parts[1]))}
 		default:
-			return &CommandResult{Message: "Invalid mode. Use: plan, agent, yolo, os", Error: true}
+			return &CommandResult{Message: "Invalid mode. Use: agent, yolo, os", Error: true}
 		}
 	}
 	mode := s.cfg.DefaultMode
@@ -753,7 +758,11 @@ func (s *Server) cmdWorkflows(parts []string) *CommandResult {
 func (s *Server) cmdHelp() *CommandResult {
 	help := `Available commands:
   /clear                  - Clear conversation context
-  /mode [plan|agent|yolo|os] - Show or switch mode
+  /mode [agent|yolo|os] - Show or switch mode
+  /plan <task>            - Start read-only planning
+  /plan continue          - Continue discussing the plan
+  /plan execute <version> - Confirm the latest plan
+  /plan end               - Exit without implementing
   /model [model_id]       - Show or switch model
   /defaultModel <provider> <model> [project|global] - Set default provider/model (default: global)
   /models                 - List available models

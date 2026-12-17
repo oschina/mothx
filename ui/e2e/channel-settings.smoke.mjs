@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,11 @@ const state = {
   lastToolBody: null,
   serveConfigPutCount: 0,
   lastServeConfigBody: null,
+  settings: {
+    defaultMode: 'agent',
+    sandbox: { enabled: false, level: 'strict', allowNetwork: true },
+    approval: { aiAutoReview: true, bashWhitelist: ['go '], bashBlacklist: ['rm '] },
+  },
   loginCount: 0,
   unbindCount: 0,
   deleteCount: 0,
@@ -26,6 +32,8 @@ const state = {
 const config = {
   listen: '127.0.0.1:7872',
   mode: 'agent',
+  sandbox: { enabled: true, level: 'strict' },
+  security: { smartApprovals: false },
   auth: { enabled: false, tokens: [] },
   features: { webUI: true, openaiAPI: true, wechat: false, feishu: false, cron: false, memory: false },
   channels: {
@@ -98,7 +106,10 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 200, config);
   }
-  if (url.pathname === '/api/settings') return json(res, 200, {});
+  if (url.pathname === '/api/settings') {
+    if (req.method === 'PUT') state.settings = JSON.parse(await body(req));
+    return json(res, 200, state.settings);
+  }
   if (url.pathname === '/api/memory') return json(res, 200, { enabled: false, content: '' });
   if (url.pathname === '/api/stats/summary') return json(res, 200, {});
   if (url.pathname === '/v1/models') return json(res, 200, { data: [{ id: 'e2e-model', owned_by: 'test' }] });
@@ -170,7 +181,7 @@ async function cdpSession(url) {
   const debugPort = await freePort();
   const browser = spawn(chromium, [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-    `--remote-debugging-port=${debugPort}`, '--user-data-dir=/tmp/mothx-ui-e2e', url,
+    `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, url,
   ], { stdio: 'ignore' });
   let target;
   for (let i = 0; i < 100; i += 1) {
@@ -229,6 +240,7 @@ async function waitFor(cdp, expression) {
 
 await listen(server);
 const address = server.address();
+const profile = mkdtempSync(join(tmpdir(), 'mothx-ui-e2e-'));
 let cdp;
 try {
   cdp = await cdpSession(`http://127.0.0.1:${address.port}/#/settings/channels`);
@@ -276,6 +288,34 @@ try {
   for (let attempt = 0; attempt < 100 && state.serveConfigPutCount < 2; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
   await waitFor(cdp, `document.body.innerText.includes('Serve 配置已保存')`);
   assert.equal(state.serveConfigPutCount, 2);
+  assert.deepEqual(state.lastServeConfigBody.sandbox, { enabled: true, level: 'strict' });
+  assert.equal(state.lastServeConfigBody.api?.sandbox, undefined);
+  assert.equal(state.lastServeConfigBody.security.smartApprovals, false);
+
+  await evaluate(cdp, `window.location.hash = '#/settings/app'`);
+  const review = `document.querySelector('[role="switch"][aria-label*="AI 自动审批"]')`;
+  await waitFor(cdp, `${review}?.getAttribute('aria-checked') === 'true'`);
+  assert.equal(await evaluate(cdp, `document.querySelector('details.settings-card').open`), false);
+  assert.equal(await evaluate(cdp, `document.querySelector('[aria-label="允许网络"]')`), null);
+  await evaluate(cdp, `document.querySelector('[aria-label="默认模式"]').click()`);
+  await waitFor(cdp, `[...document.querySelectorAll('[role="option"]')].some(item => item.textContent.trim() === 'Yolo')`);
+  await evaluate(cdp, `[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === 'Yolo').click()`);
+  await waitFor(cdp, `${review} === null`);
+  await evaluate(cdp, `document.querySelector('details.settings-card summary').click()`);
+  await waitFor(cdp, `document.querySelector('[aria-label="沙盒等级"]')?.textContent.includes('跟随模式')`);
+  await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
+  for (let attempt = 0; attempt < 100 && state.settings.defaultMode !== 'yolo'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(state.settings.defaultMode, 'yolo');
+  assert.deepEqual(state.settings.sandbox, { enabled: false, level: 'strict', allowNetwork: true });
+  assert.deepEqual(state.settings.approval, { aiAutoReview: true, bashWhitelist: ['go '], bashBlacklist: ['rm '] });
+  await waitFor(cdp, `document.body.innerText.includes('应用设置已保存')`);
+  await evaluate(cdp, `document.querySelector('[aria-label="沙盒等级"]').click()`);
+  await waitFor(cdp, `[...document.querySelectorAll('[role="option"]')].some(item => item.textContent.trim() === 'Standard')`);
+  await evaluate(cdp, `[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === 'Standard').click()`);
+  await waitFor(cdp, `document.querySelector('[aria-label="沙盒等级"]').textContent.includes('Standard')`);
+  await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
+  for (let attempt = 0; attempt < 100 && !state.settings.sandbox.enabled; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(state.settings.sandbox, { enabled: true, level: 'standard', allowNetwork: true });
 
   await evaluate(cdp, `window.location.hash = '#/sessions'`);
   await waitFor(cdp, `document.querySelector('.session-action-delete') !== null`);
@@ -309,7 +349,7 @@ try {
   }
   for (let attempt = 0; attempt < 10; attempt += 1) {
     try {
-      rmSync('/tmp/mothx-ui-e2e', { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
       break;
     } catch (error) {
       if (attempt === 9) throw error;

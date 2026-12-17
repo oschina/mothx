@@ -570,6 +570,7 @@ func (a *App) SetBrowserEnabled(enabled bool, skillInBase bool) {
 
 // pendingApproval holds a queued approval request.
 type pendingApproval struct {
+	reviewing  bool
 	agentID    agentpkg.AgentID
 	approvalID string
 	toolName   string
@@ -1479,6 +1480,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiSubmissionCompletedMsg:
 		return a, a.handleSubmissionCompleted(msg)
 
+	case approvalReviewMsg:
+		if a.run != msg.run || a.run == nil || !a.hasPendingApproval(msg.request) {
+			return a, nil
+		}
+		a.finishApprovalReview(msg)
+		return a, nil
 	case agentEventMsg:
 		// Esc can cancel a run while its event channel still has terminal
 		// events buffered. Do not let those stale events mutate the next run

@@ -352,7 +352,7 @@ func Run(opts RunOptions, version string) error {
 			return fmt.Errorf("strict sandbox enabled but unavailable: %w", err)
 		}
 		if err := sbMgr.FallbackError(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable; using direct execution: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 		}
 	}
 

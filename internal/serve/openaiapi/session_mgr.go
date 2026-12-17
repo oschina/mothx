@@ -84,15 +84,18 @@ type pendingSessionQuestion struct {
 // SessionApprovalResponse is a WebUI decision for one pending approval.
 type SessionApprovalResponse struct {
 	Action string `json:"action"`
+	review *agentruntime.ApprovalReviewAudit
 }
 
 // SessionApprovalResolution is the server-confirmed terminal approval state.
 type SessionApprovalResolution struct {
-	ApprovalID string `json:"approvalId"`
-	SessionID  string `json:"sessionId"`
-	Action     string `json:"action"`
-	Status     string `json:"status"`
-	Message    string `json:"message,omitempty"`
+	Attempt    *agentruntime.ApprovalReviewAudit `json:"reviewAttempt,omitempty"`
+	Review     *agentruntime.ApprovalReviewAudit `json:"review,omitempty"`
+	ApprovalID string                            `json:"approvalId"`
+	SessionID  string                            `json:"sessionId"`
+	Action     string                            `json:"action"`
+	Status     string                            `json:"status"`
+	Message    string                            `json:"message,omitempty"`
 }
 
 // ActiveSessionInfo is the management API view of an active API session.
@@ -1512,7 +1515,7 @@ func (s *Server) activeSessionInfo(id string) (*ActiveSessionInfo, error) {
 func (s *Server) CapabilityOverview() CapabilityOverview {
 	defaults := s.defaultSessionCapabilities("", false, false)
 	overview := CapabilityOverview{
-		Modes: []string{"plan", "agent", "yolo", "os"},
+		Modes: agentruntime.SelectableModes(),
 		Features: map[string]CapabilityFeature{
 			"multiAgent": {Available: true, Default: defaults.MultiAgent},
 			"workflows":  {Available: true, Default: defaults.Workflows},
@@ -1682,6 +1685,7 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 	// Pending approvals are tracked in-memory and keyed by session+run.
 	if s != nil && s.pool != nil && caps.ID != "" {
 		if sess, err := s.pool.getExact(caps.ID); err == nil && sess != nil {
+			snapshot.PlanVersion = agentruntime.LatestPlanVersion(sess.Manager, sess.executionRuntime())
 			sess.approvalMu.Lock()
 			runID := sess.activeRunID
 			decisionIDs := s.pendingDecisionIDsForRun(sess, runID)

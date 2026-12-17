@@ -282,6 +282,9 @@ func (r *SessionRuntime) SetExpert(expertID string) error {
 	if err != nil {
 		return err
 	}
+	if _, _, _, mode, _ := r.ConfigSnapshot(); mode == ModeOS && prepared.binding != nil && prepared.binding.Team {
+		return fmt.Errorf("OS mode only supports bash and cannot run an expert team")
+	}
 	if err := r.Manager.SetExpertBinding(nextID); err != nil {
 		return err
 	}

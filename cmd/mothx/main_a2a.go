@@ -284,7 +284,7 @@ func (f *simpleAgentFactory) CreateForA2A(workDir string, mode string) (*agent.A
 			return nil, fmt.Errorf("sandbox enabled but unavailable: %w", err)
 		}
 		if err := sbMgr.FallbackError(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable; using direct execution: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 		}
 	}
 

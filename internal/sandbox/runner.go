@@ -32,7 +32,8 @@ func newPlatformSandboxWithOptions(projectDir string, level Level, opts Options)
 	return &runnerSandbox{projectDir: root, level: level, options: opts, err: err}
 }
 
-func (backend *runnerSandbox) Level() Level { return backend.level }
+func (backend *runnerSandbox) Level() Level            { return backend.level }
+func (backend *runnerSandbox) GitWriteProtected() bool { return backend.options.ProtectGit }
 func (backend *runnerSandbox) Name() string {
 	switch runtime.GOOS {
 	case "linux":
@@ -97,16 +98,21 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 	if err != nil {
 		return runner.Policy{}, err
 	}
+	gitAccess := GitAccessFromContext(ctx)
 	policy := runner.Policy{
 		Mode:           runner.Mode(backend.level.String()),
 		FailMode:       runner.FailRequire,
 		WorkspaceRoots: []string{backend.projectDir},
 		ExtraWritable:  append([]string{}, backend.options.AllowedWrite...),
 		CredentialMask: masks,
-		ProtectGit:     backend.options.ProtectGit && !GitAccessFromContext(ctx),
+		ProtectGit:     backend.options.ProtectGit && !gitAccess,
 		EnvMode:        "inherit",
 	}
 	policy.ExtraWritable = append(policy.ExtraWritable, opts.WritablePaths...)
+	if gitAccess && backend.level == LevelStrict {
+		policy.ExtraWritable = append(policy.ExtraWritable, backend.projectDir)
+		policy.ExtraWritable = append(policy.ExtraWritable, protectedGitPaths(backend.projectDir)...)
+	}
 	if runtime.GOOS == "linux" {
 		policy.EnvMode = "allowlist"
 		policy.EnvAllow = append(platform.DefaultEnvVars(), "NPM_CONFIG_PREFIX")

@@ -154,14 +154,21 @@ func TestDecisionServiceResolveWithRetainsPendingOnCommitFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempts := 0
+	delivered := 0
+	if err := service.Bind(request.ID, func(string) error {
+		delivered++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := service.ResolveWith(DecisionResolution{ID: request.ID, Kind: request.Kind, Value: "allow"}, func(DecisionRequest) error {
 		attempts++
 		return errors.New("persistence unavailable")
 	}); err == nil {
 		t.Fatal("ResolveWith unexpectedly succeeded")
 	}
-	if len(service.Pending()) != 1 {
-		t.Fatal("commit failure consumed the pending decision")
+	if len(service.Pending()) != 1 || delivered != 0 {
+		t.Fatal("commit failure consumed or delivered the pending decision")
 	}
 	resolved, err := service.ResolveWith(DecisionResolution{ID: request.ID, Kind: request.Kind, Value: "allow"}, func(got DecisionRequest) error {
 		if got.ID != request.ID || got.RunID != request.RunID {
@@ -172,8 +179,30 @@ func TestDecisionServiceResolveWithRetainsPendingOnCommitFailure(t *testing.T) {
 	if err != nil || resolved.RunID != request.RunID {
 		t.Fatalf("retry ResolveWith = %#v, %v", resolved, err)
 	}
-	if attempts != 1 || len(service.Pending()) != 0 {
+	if attempts != 1 || len(service.Pending()) != 0 || delivered != 1 {
 		t.Fatalf("attempts=%d pending=%#v", attempts, service.Pending())
+	}
+}
+
+func TestApprovalCancelledDuringCommitDeniesWaitingTool(t *testing.T) {
+	var service DecisionService
+	request := DecisionRequest{ID: "approval", RunID: "run", Kind: DecisionApproval}
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	var delivered []string
+	if err := service.Bind(request.ID, func(value string) error {
+		delivered = append(delivered, value)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := service.ResolveWith(DecisionResolution{ID: request.ID, Value: "approve_once"}, func(DecisionRequest) error {
+		service.ClearRunWithValue(request.RunID, "")
+		return nil
+	})
+	if err == nil || len(delivered) != 1 || delivered[0] != "" || len(service.Pending()) != 0 {
+		t.Fatalf("cancelled approval err=%v delivered=%q pending=%v", err, delivered, service.Pending())
 	}
 }
 

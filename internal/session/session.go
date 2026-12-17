@@ -1554,6 +1554,23 @@ func (m *Manager) GetMessages() []provider.Message {
 	return state.Messages
 }
 
+func (m *Manager) RecentMessagesUntil(stop func(provider.Message) bool) []provider.Message {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var recent []provider.Message
+	for index := len(m.entries) - 1; index >= 0; index-- {
+		entry, ok := m.entries[index].(MessageEntry)
+		if !ok || entry.Message.SystemInjected || entry.Message.Role == "toolResult" {
+			continue
+		}
+		recent = append(recent, entry.Message)
+		if stop(entry.Message) {
+			break
+		}
+	}
+	return recent
+}
+
 // GetReplayState returns the current branch after applying compaction entries.
 func (m *Manager) GetReplayState() ReplayState {
 	m.mu.RLock()

@@ -955,6 +955,15 @@
               onLoadToolResultDetail={loadToolResultDetail}
               onWorkToolsToggle={(open) => (workToolsExpanded = open)}
       />
+      {#if sessionRuntimeValue?.planVersion && !busy && !loadingHistory}
+        <div class="suggestions" role="group" aria-label={$t('chat.command.plan')}>
+          {#each [['execute', `/plan execute ${sessionRuntimeValue.planVersion}`], ['continue', '/plan continue'], ['end', '/plan end']] as action}
+            <Button type="button" data-variant="ghost" data-size="sm"
+              disabled={!apiEnabled || !!prompt || pendingAttachments.length > 0}
+              onclick={() => pick(action[1])}>{$t(`chat.plan.${action[0]}`)}</Button>
+          {/each}
+        </div>
+      {/if}
     {/if}
   </div>
   {/if}

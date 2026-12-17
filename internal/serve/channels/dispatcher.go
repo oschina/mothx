@@ -749,7 +749,7 @@ func (d *Dispatcher) ensureAgentManager() *agent.AgentManager {
 				return nil
 			}
 			if err := d.sandboxMgr.FallbackError(); err != nil {
-				log.Printf("[channels] sandbox unavailable; using direct execution: %v", err)
+				log.Printf("[channels] sandbox unavailable: %v", err)
 			}
 		} else {
 			_ = d.sandboxMgr.SetLevel(sandbox.LevelNone)
@@ -1895,7 +1895,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 			return nil, fmt.Errorf("enable sandbox: %w", err)
 		}
 		if err := sbMgr.FallbackError(); err != nil {
-			log.Printf("[channels] sandbox unavailable; using direct execution: %v", err)
+			log.Printf("[channels] sandbox unavailable: %v", err)
 		}
 	} else {
 		_ = sbMgr.SetLevel(sandbox.LevelNone)
@@ -3113,7 +3113,7 @@ const channelCommandHelp = `可用聊天命令：
 /stop                   - 停止当前正在执行的任务
 /status                 - 查看当前会话状态
 /sessions               - 查看当前活跃会话
-/mode [plan|agent|yolo|os] - 查看或切换会话模式
+/mode [agent|yolo|os] - 查看或切换会话模式
 /compact                - 压缩当前会话上下文
 /help                   - 显示此帮助
 /more                   - 继续接收微信未发送完的消息`
@@ -3289,7 +3289,7 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 			}
 			return fmt.Sprintf("✅ Mode set to %s.", resolved), nil
 		default:
-			return "Invalid mode. Use: plan, agent, yolo, os", nil
+			return "Invalid mode. Use: agent, yolo, os", nil
 		}
 	case "/compact":
 		sess, release, err := d.acquireCommandSession(msg.Platform, msg.UserID)

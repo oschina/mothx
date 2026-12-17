@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -449,9 +450,9 @@ func TestAuthTextInputsTrimOuterWhitespace(t *testing.T) {
 	}
 }
 
-func TestParseApprovalPrefixesTrimsLineBoundaries(t *testing.T) {
-	got := parseApprovalPrefixes("  go test  \n\t echo hello  world \t\n\n  go test  \n")
-	want := []string{"go test", "echo hello  world"}
+func TestParseApprovalPrefixesPreservesTrailingWhitespace(t *testing.T) {
+	got := parseApprovalPrefixes("  go test  \n\t echo hello  world \t\n\n  go test  \ngo \ngo\n")
+	want := []string{"go test  ", "echo hello  world \t", "go ", "go"}
 	if len(got) != len(want) {
 		t.Fatalf("len = %d, want %d: %#v", len(got), len(want), got)
 	}
@@ -1560,6 +1561,25 @@ func TestPreviewFoldMaskedKey(t *testing.T) {
 	}
 }
 
+func TestSettingsModeControls(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Approval.AIAutoReview = true
+	app := &App{settings: settings, translator: i18n.New(i18n.LanguageEN)}
+	has := func(options []authOption, key string) bool {
+		return slices.ContainsFunc(options, func(option authOption) bool { return option.Value == key })
+	}
+	for _, mode := range []string{"agent", "yolo", "os", "agent"} {
+		settings.DefaultMode = mode
+		if has(app.authSettingsTopLevelOptions(authViewSettingsDefaults), "approval.aiAutoReview") != (mode == "agent") || !settings.Approval.AIAutoReview {
+			t.Fatalf("unexpected review control for %s", mode)
+		}
+	}
+	advanced := app.authSettingsTopLevelOptions(authViewSettingsSandbox)
+	if has(app.authSettingsRootOptions(), "approval") || has(advanced, "sandbox.enabled") || !has(advanced, "approval.bashBlacklist") || !has(advanced, "sandbox.level") {
+		t.Fatal("expected one advanced security menu")
+	}
+}
+
 func TestAuthSettingsOptionsLocalized(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = ""
@@ -1595,7 +1615,11 @@ func TestAuthSettingsOptionsLocalized(t *testing.T) {
 				t.Fatalf("empty summary = %q, want %q", got, tt.wantEmpty)
 			}
 			sandbox := a.authSettingsTopLevelOptions(authViewSettingsSandbox)
-			if got := sandbox[3].Description; got != tt.wantEntries {
+			index := slices.IndexFunc(sandbox, func(option authOption) bool { return option.Value == "sandbox.allowedRead" })
+			if index < 0 {
+				t.Fatal("missing sandbox.allowedRead")
+			}
+			if got := sandbox[index].Description; got != tt.wantEntries {
 				t.Fatalf("list summary = %q, want %q", got, tt.wantEntries)
 			}
 			a.auth.ParamField = "maxContextTokens"

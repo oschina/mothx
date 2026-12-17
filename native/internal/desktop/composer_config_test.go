@@ -37,7 +37,7 @@ func TestModeChoicesFallBackToCanonicalModes(t *testing.T) {
 	a := testApp()
 	a.configOptions = nil
 	choices := a.modeChoices()
-	if len(choices) != 4 {
+	if len(choices) != 3 || choices[0].Value != "agent" || choices[1].Value != "yolo" || choices[2].Value != "os" {
 		t.Fatalf("fallback mode choices = %+v", choices)
 	}
 	if a.currentModeValue() != "yolo" || a.modeLabel() != "Yolo" {

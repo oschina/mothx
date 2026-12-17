@@ -72,6 +72,7 @@ type AgentBuildOptions struct {
 	// so its prompt contains only its role instructions, the bounded
 	// conversation, and its restricted tool set.
 	MinimalContext bool
+	submissionTool string
 	// OnTitle, when set, is invoked after the Runtime persists an
 	// automatically generated session title. The title is already durable when
 	// the hook runs; adapters may use it only to project (for example publish a
@@ -164,9 +165,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	if opts.SandboxMgr != nil {
 		sandboxMgr = opts.SandboxMgr
 	}
-	if opts.SandboxEnabled != nil && !*opts.SandboxEnabled {
-		sandboxMgr = nil
-	}
+	sandboxEnabled := r.SandboxEnabled || opts.SandboxEnabled != nil && *opts.SandboxEnabled
 	extraContext := r.ExtraContext
 	ruleContent := r.RuleContent
 	expertBinding := r.Expert
@@ -244,6 +243,14 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	if err != nil {
 		return nil, err
 	}
+	if mode == ModeOS && expertBinding != nil && expertBinding.Team {
+		return nil, fmt.Errorf("OS mode only supports bash and cannot run an expert team")
+	}
+	var backend sandbox.Sandbox
+	var sandboxErr error
+	if _, hasBash := registry.Get("bash"); hasBash {
+		backend, sandboxErr = resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
+	}
 	beforeToolCall := beforeToolCallForPolicy(policy, opts.BeforeToolCall)
 	beforeToolExecute := beforeToolExecuteForRuntime(r)
 	if opts.BeforeToolExecute != nil {
@@ -298,7 +305,9 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 			}
 		}
 	}
-	return agent.NewWithLoopConfig(agent.AgentLoopConfig{
+	loop := agent.AgentLoopConfig{
+		BashApproval: sandboxBashApproval,
+		RunSandbox:   backend, SandboxError: sandboxErr,
 		Config: agent.Config{
 			ID: opts.ID, ParentID: opts.ParentID, Provider: opts.Provider, Vendor: opts.ProviderName, Model: opts.Model, Mode: mode,
 			ThinkingLevel: opts.ThinkingLevel, MaxTokens: maxTokens, MaxTokensUserSet: opts.MaxTokensUserSet,
@@ -322,7 +331,17 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		GetSteeringMessages: steeringMessages,
 		GetFollowUpMessages: followUpMessages,
 		ForcedMode:          policy.ForcedMode(),
-	}, registry), nil
+	}
+	if !opts.AuxiliaryRole {
+		loop.PlanningRequest = planningRequest
+	}
+	if opts.submissionTool != "" {
+		if !opts.MinimalContext || !opts.AuxiliaryRole || manager != nil || len(registry.All()) != 1 || registry.All()[0].Name() != opts.submissionTool {
+			return nil, fmt.Errorf("isolated submission requires one private tool")
+		}
+		loop.RequireSingleSubmission(opts.submissionTool)
+	}
+	return agent.NewWithLoopConfig(loop, registry), nil
 }
 
 func composeBeforeToolExecute(first, second func(agent.BeforeToolExecuteContext) *agent.ToolCallBlockResult) func(agent.BeforeToolExecuteContext) *agent.ToolCallBlockResult {

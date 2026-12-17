@@ -224,7 +224,7 @@ func resolveACPTimeout(flagValue, envKey string) time.Duration {
 func registerSharedProviderFlags(fs *pflag.FlagSet, flags *cliFlags) {
 	fs.StringVarP(&flags.provider, "provider", "p", "", "Provider (openai, anthropic, or custom provider name)")
 	fs.StringVarP(&flags.model, "model", "m", "", "Model ID")
-	fs.StringVarP(&flags.mode, "mode", "M", "", "Mode (plan, agent, yolo, os)")
+	fs.StringVarP(&flags.mode, "mode", "M", "", "Mode (agent, yolo, os)")
 	fs.StringVarP(&flags.thinking, "thinking", "t", "", "Thinking level (off, minimal, low, medium, high, xhigh, max)")
 }
 
@@ -376,7 +376,6 @@ func run(args []string, opts runOptions) error {
 	ruleContent := contextfiles.LoadRuleFile(cwd)
 	contextFiles := loadContextFiles(cwd, settings, ruleContent)
 	selection := resolveProviderSelection(settings, opts)
-	args, opts, selection = applySystemInit(args, opts, selection)
 
 	p, model, err := createProvider(settings, selection.name, selection.modelID)
 	if err != nil {
@@ -405,15 +404,18 @@ func run(args []string, opts runOptions) error {
 	ruleContent = sharedRuntime.RuleContent
 	skillsMgr := sharedRuntime.SkillsMgr
 
-	// A resumed session keeps its persisted mode even when this adapter has no
-	// startup flag for it. An explicit -M always wins, and /systeminit keeps its
-	// deliberate yolo override.
-	if strings.TrimSpace(opts.mode) == "" && !opts.systemInit {
+	if strings.TrimSpace(opts.mode) == "" {
 		if _, _, _, replayedMode, _ := sharedRuntime.ConfigSnapshot(); replayedMode != "" {
 			selection.mode = replayedMode
 		}
 	}
 
+	if opts.systemInit {
+		if !agentruntime.CanInitializeProject(selection.mode) {
+			return fmt.Errorf("select a writable mode before running systeminit")
+		}
+		args = []string{systeminit.Prompt(false, opts.systemInitExtra)}
+	}
 	if opts.print {
 		startUpdateCheck(settings, func(notice string) {
 			fmt.Fprintln(os.Stderr, notice)
@@ -550,18 +552,6 @@ func resolveProviderSelection(settings *config.Settings, opts runOptions) provid
 		selection.thinkingLevel = settings.DefaultThinkingLevel
 	}
 	return selection
-}
-
-func applySystemInit(args []string, opts runOptions, selection providerSelection) ([]string, runOptions, providerSelection) {
-	// /systeminit on the CLI is non-interactive: force print mode and yolo so
-	// the agent can write AGENTS.md without prompting for approval.
-	if !opts.systemInit {
-		return args, opts, selection
-	}
-	selection.mode = "yolo"
-	opts.print = true
-	args = []string{systeminit.Prompt(false, opts.systemInitExtra)}
-	return args, opts, selection
 }
 
 func setupSession(cwd string, settings *config.Settings, opts runOptions) (sessionSetup, error) {
@@ -766,7 +756,7 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 		}
 	}
 	if err := sharedRuntime.SandboxMgr.FallbackError(); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable; using direct execution: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 	}
 
 	allow := config.LoadAllow()

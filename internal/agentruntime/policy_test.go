@@ -1,10 +1,49 @@
 package agentruntime
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/oschina/mothx/internal/session"
 )
+
+func TestSelectableModesAndPlanningCommands(t *testing.T) {
+	if got := SelectableModes(); !slices.Equal(got, []string{"agent", "yolo", "os"}) {
+		t.Fatalf("unexpected modes %v", got)
+	}
+	for input, want := range map[string]bool{
+		"/plan inspect": true, "/mode plan": true, "/mode plan inspect": true,
+		"/mode agent": false, "/planner": false, "explain /plan": false,
+	} {
+		if IsPlanningRequest(input) != want {
+			t.Errorf("unexpected planning classification for %q", input)
+		}
+	}
+}
+
+func TestSystemInitPreservesReadOnlySessions(t *testing.T) {
+	manager := session.New(t.TempDir(), t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.CloseDatabases() })
+	for _, legacy := range []string{"router", ModePlan} {
+		if _, err := manager.AppendModeChange(legacy); err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range []RuntimeSource{SourceCLI, SourceTUI, SourceACP, SourceWebUI} {
+			runtime := &SessionRuntime{Manager: manager, Source: source, EntrySource: source}
+			if mode := runtime.PersistedMode(); mode != ModePlan || CanInitializeProject(mode) {
+				t.Fatalf("%s restored %q as %q", source, legacy, mode)
+			}
+		}
+	}
+	for _, mode := range SelectableModes() {
+		if !CanInitializeProject(mode) {
+			t.Fatalf("systeminit unavailable in %s", mode)
+		}
+	}
+}
 
 func TestPolicyResolveMode(t *testing.T) {
 	tests := []struct {

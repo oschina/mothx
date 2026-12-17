@@ -134,6 +134,9 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 		return "", fmt.Errorf("invalid mode %q", requestedMode)
 	}
 	sessionMode = strings.TrimSpace(sessionMode)
+	if sessionMode == "router" {
+		sessionMode = ModePlan
+	}
 	if sessionMode != "" && !IsValidMode(sessionMode) {
 		return "", fmt.Errorf("invalid mode %q", sessionMode)
 	}
@@ -166,6 +169,20 @@ func IsValidMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+func CanInitializeProject(mode string) bool {
+	switch mode {
+	case ModeAgent, ModeYolo, ModeOS:
+		return true
+	}
+	return false
+}
+
+func IsPlanningRequest(text string) bool {
+	fields := strings.Fields(text)
+	return len(fields) > 0 && fields[0] == "/plan" ||
+		len(fields) >= 2 && fields[0] == "/mode" && fields[1] == ModePlan
 }
 
 // ResolveUnattendedMode derives the execution mode for unattended derived

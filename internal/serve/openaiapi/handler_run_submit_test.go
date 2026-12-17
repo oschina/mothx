@@ -39,7 +39,7 @@ func (p *approvalBlockingProvider) Chat(ctx context.Context, params provider.Cha
 	go func() {
 		defer close(ch)
 		ch <- provider.StreamEvent{Type: provider.StreamStart}
-		args, _ := json.Marshal(map[string]any{"command": "printf approval-required"})
+		args, _ := json.Marshal(map[string]any{"command": "printf approval-required > approval-test.txt"})
 		ch <- provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "approval-call", Name: "bash", Arguments: args}}
 		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "tool_calls"}
 	}()

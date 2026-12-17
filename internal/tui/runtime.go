@@ -93,7 +93,11 @@ func (a *App) effectiveRuntimeMode() (string, error) {
 	if a == nil || a.runtime == nil {
 		return "", fmt.Errorf("tui session runtime is unavailable")
 	}
-	_, mode, err := a.runtime.ResolvePolicy(a.mode, "", a.settings.DefaultMode)
+	requested := ""
+	if a.run != nil {
+		requested = a.run.mode
+	}
+	_, mode, err := a.runtime.ResolvePolicy(a.mode, requested, a.settings.DefaultMode)
 	return mode, err
 }
 

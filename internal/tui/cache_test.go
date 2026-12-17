@@ -2149,7 +2149,7 @@ func TestHelpCommandRendersAsSingleCommandOutput(t *testing.T) {
 		t.Fatalf("/help messages len = %d, want 1", len(a.messages))
 	}
 	plain := stripANSI(a.messages[0])
-	for _, want := range []string{"Commands:", "/mode [plan|agent|yolo|os]", "/help", "Keyboard shortcuts:"} {
+	for _, want := range []string{"Commands:", "/mode [agent|yolo|os]", "/plan <task>", "/help", "Keyboard shortcuts:"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("/help output = %q, want substring %q", plain, want)
 		}
@@ -3465,8 +3465,28 @@ func TestCycleModeShowsOSLabel(t *testing.T) {
 	if a.mode != "os" {
 		t.Fatalf("mode after cycling from yolo = %q, want os", a.mode)
 	}
-	if got := stripANSI(a.messages[len(a.messages)-1]); !strings.Contains(got, "OS - Bash only, no sandbox") {
+	if got := stripANSI(a.messages[len(a.messages)-1]); !strings.Contains(got, "OS - Bash only, sandbox off by default") {
 		t.Fatalf("OS mode label = %q", got)
+	}
+}
+
+func TestModeSwitchKeepsActiveRunAndQueue(t *testing.T) {
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	run := newTUIRun()
+	run.mode = "agent"
+	app.run = run
+	app.isThinking = true
+	app.pendingSubmissions = []*tuiSubmission{{mode: "agent", text: "queued"}}
+	app.cycleMode()
+	if app.mode != "yolo" {
+		t.Fatalf("selected mode = %s", app.mode)
+	}
+	app.processInput("/mode os")
+	if app.mode != "os" || app.run != run || !app.isThinking || run.mode != "agent" {
+		t.Fatal("mode change interrupted or changed active run")
+	}
+	if len(app.pendingSubmissions) != 1 || app.pendingSubmissions[0].mode != "agent" {
+		t.Fatal("queued submission was changed")
 	}
 }
 

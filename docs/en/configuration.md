@@ -139,9 +139,10 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     "baseDelayMs": 3000
   },
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "],
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": false,
+    "aiAutoReview": false
   }
 }
 ```
@@ -155,7 +156,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `providers` | object | *(see below)* | Provider configurations (keyed by name) |
 | `defaultProvider` | string | `"deepseek-openai"` | Which provider to use by default |
 | `defaultModel` | string | `"deepseek-flash"` | Which model ID to use by default |
-| `defaultMode` | string | `"yolo"` | Default run mode: `plan`, `agent`, `yolo`, or `os`. Legacy `router` values from older builds are treated as `plan` |
+| `defaultMode` | string | `"yolo"` | Choose `agent`, `yolo`, or `os`. Use `/plan` to start read-only planning |
 | `defaultThinkingLevel` | string | `"medium"` | Default thinking level |
 | `toolExecution` | object | *(see below)* | Local function/custom tool execution mode and per-batch concurrency |
 | `statusLine` | object | *(see below)* | External status line command settings for TUI only |
@@ -708,10 +709,13 @@ Default run mode:
 
 | Value | Description |
 |-------|-------------|
-| `plan` | Read-only analysis mode — no file writes, sandboxed |
-| `agent` | Standard read/write mode — Bash requires approval |
-| `yolo` | Full access mode — all tools auto-execute |
-| `os` | Shell-only mode — exposes Bash with YOLO-level approval behavior and no sandbox; high-risk protections still apply |
+| `agent` | Bash uses the standard sandbox by default. Routine commands run automatically. Bash is blocked if the sandbox is unavailable |
+| `yolo` | Runs ordinary operations automatically with the sandbox off by default |
+| `os` | Exposes only Bash with Yolo approval rules and the sandbox off by default |
+
+All three modes honor explicit sandbox restrictions, command blacklists, and source-specific hard guards. Legacy `plan` sessions remain read-only.
+
+`/plan inspect changes` starts read-only planning and keeps your execution mode. Follow-up messages and `/plan continue` remain read-only, including after reopening the session. OS plans using existing context only. Choose **Execute plan** in Web or Native, or send `/plan execute <version>` from the latest response as a separate message. Execution uses the current permissions. Stale and duplicate confirmations cannot start implementation. A change in mode or sandbox policy requires fresh confirmation. `/plan end` exits without executing the plan.
 
 `router` was a beta session mode that bound external ACP workers per session;
 the mode has been removed. A legacy `defaultMode` of `router` is normalized to
@@ -1124,54 +1128,36 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 Agent mode approval configuration. Controls which Bash commands auto-execute and which require user confirmation.
 
+In the TUI, Web or Native application settings, select **Agent** as the default mode to see **Agent AI approval review**. Switching to Yolo or OS hides the switch and preserves its value. Serve's risk-based channel approvals control messaging channels separately.
+
+**Advanced security** groups sandbox settings, write confirmation and Bash prefixes. **Follow mode** (`auto` in Native) uses Standard for Agent and leaves the sandbox off by default for Yolo and OS. Selecting Standard or Strict applies that sandbox requirement to all modes. Existing explicit settings remain in effect. To restore mode defaults, select **Follow mode** in the relevant application or Serve settings.
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `bashWhitelist` | []string | *(see below)* | Command prefixes that auto-approve in agent mode |
+| `bashWhitelist` | []string | `[]` | Additional command prefixes allowed in Agent mode. Trailing spaces matter |
 | `bashBlacklist` | []string | `[]` | Command prefixes that **always** require approval |
-| `confirmBeforeWrite` | bool | `true` | Require user approval before `Write`/`Edit` tools run in agent mode |
-
-#### Default Whitelist
-
-```json
-["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "]
-```
+| `confirmBeforeWrite` | bool | `false` | Ask before `write`, `edit`, and `insert` in Agent mode unless explicitly allowed |
+| `aiAutoReview` | bool | `false` | Global opt-in for an independent Agent to review selected Git requests |
 
 #### Approval Flow
 
-```
-Agent requests tool execution
-│
-▼
-Check mode
-├─ Plan mode → Deny (read-only)
-├─ Agent mode → Continue checking
-└─ YOLO mode → Auto-approve unless blacklisted
-│
-▼
-Blacklist check (highest priority):
-├─ Command matches blacklist → Require user approval
-└─ Otherwise continue
-│
-▼
-In Agent mode:
-├─ Project allow.json matches → Auto-approve (see below)
-├─ Command matches settings whitelist → Auto-approve
-├─ Write/Edit tool + confirmBeforeWrite=true → Require user approval
-├─ Non-Bash tool → Auto-approve
-└─ Otherwise → Require user approval
-│
-▼
-In --print mode:
-  Commands that would need approval → Fail immediately
-```
+Agent checks each part of a sandboxed command. Commands such as `cd src && rg -n 'foo|bar' . | head`, `sed -n '1,120p' main.go` and `go test -run '^TestAPI$' -count=1 ./...` run directly. The built-in sandbox allows reads of `.git`, so `git status` and `git diff` keep write protection in place and skip both human and AI review. Git inspections enter one-time approval only on backends that require extra access.
+
+Any blacklisted or high-risk step, or a compound command whose scope is unclear, requires manual approval. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
+
+AI review covers exact, one-time Git inspections. Supported commands are `git status` (optionally with `--short`, `--porcelain` or `-sb`), `git diff --stat` and `git diff --name-only` (optionally with `--cached` immediately after `diff`), `git branch --show-current`, `git rev-parse HEAD`, `git rev-parse --show-toplevel` and `git ls-files`. The reviewer receives the command and a short, screened user request. Its only tool is `submit_approval_review`. Approval or denial applies once. Review takes at most 15 seconds and never extends the original deadline. Insufficient context, timeouts and invalid responses fall back to manual approval.
+
+You can answer the same request in the TUI, Web UI, or an ACP client while the review runs. Answering first cancels the AI review. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 
 #### Example Configurations
 
-**Only allow git and npm:**
+**Allow additional Git commands**
+
+Prefix rules cannot bypass manual review for commands such as `git push`, `npm publish`, `make test publish`, or `go test -exec=helper`. Quotes alone do not trigger approval. Command substitution and file redirection still require confirmation.
 ```json
 {
   "approval": {
-    "bashWhitelist": ["git ", "npm "]
+    "bashWhitelist": ["git log ", "git show "]
   }
 }
 ```

@@ -14,7 +14,7 @@ mothx [flags] [message...]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 (deepseek-openai, deepseek-anthropic 或自定义名称) |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | `off` | 思考级别 (off, minimal, low, medium, high, xhigh, max) |
 | `--subagent` | - | `false` | 启用多 Agent 工具和命令 |
 | `--workflows` | - | `false` | 启用 JavaScript workflow 工具和 `/workflows` 命令 |
@@ -78,7 +78,7 @@ mothx acp [flags]
 |------|------|--------|------|
 | `--provider` | `-p` | 配置文件中的默认值 | LLM 提供商 |
 | `--model` | `-m` | 配置文件中的默认值 | 模型 ID |
-| `--mode` | `-M` | `yolo` | 运行模式 (plan, agent, yolo, os)；未指定时回退到 `settings.json` 的 `defaultMode` |
+| `--mode` | `-M` | `yolo` | 选择 `agent`、`yolo` 或 `os`，默认使用 `settings.json` 的 `defaultMode` |
 | `--thinking` | `-t` | 配置文件中的默认值 | 思考级别 |
 | `--sandbox` | - | false | 启用沙箱 |
 | `--verbose` | - | false | 详细输出 |
@@ -371,7 +371,7 @@ mothx doctor
 mothx systeminit [guidance...]
 ```
 
-此 CLI 子命令以非交互方式运行。在 TUI 和 ACP 中，`/systeminit` 以交互方式运行，会先使用 `question` 工具提问几个澄清问题，再生成文件。
+`systeminit` 沿用当前执行模式。旧版只读会话需要先选择可写模式。CLI 以非交互方式运行，遇到需要审批的操作会停止。TUI 和 ACP 在 Agent 模式下可先提问澄清需求，再生成文件。
 
 | 参数 | 描述 |
 |------|------|
@@ -417,8 +417,8 @@ mothx --provider my-custom-provider
 ### 选择模式
 
 ```bash
-# Plan 模式 - 只读分析
-mothx --mode plan
+# 只读规划
+mothx "/plan 检查改动"
 
 # Agent 模式 - 标准读写
 mothx -M agent
@@ -570,7 +570,10 @@ mothx acp --sandbox --mode agent
 
 | 命令 | 描述 |
 |------|------|
-| `/mode [plan\|agent\|yolo\|os]` | 切换或显示当前模式 |
+| `/mode [agent\|yolo\|os]` | 切换或显示当前模式 |
+| `/plan <任务>` | 开始只读规划，直接发消息或使用 `/plan continue` 继续讨论 |
+| `/plan execute <版本>` | 确认最新版本，按当前权限提交实施请求 |
+| `/plan end` | 结束规划，不启动实施 |
 | `/model [model_id]` | 切换或显示当前模型 |
 | `/defaultModel [project\|global]` | 修改持久化的默认模型 |
 | `/auth` | 配置 provider 凭证与端点 |
@@ -633,7 +636,7 @@ mothx acp --sandbox --mode agent
 |--------|------|
 | `Enter` | 提交当前 prompt |
 | `Alt+Enter` / `Ctrl+J` | 在 prompt 编辑器中插入换行 |
-| `Tab` | 循环切换模式（`plan` → `agent` → `yolo`） |
+| `Tab` | 循环切换模式（`agent` → `yolo` → `os`） |
 | `Esc` | 中止当前操作、审批或问题提示 |
 | `Ctrl+O` | 打开最新工具/详情 Modal；再次按下、`Esc` 或 `q` 可关闭 |
 | `Ctrl+E` | 打开 ESM 进度面板；再次按下、`Esc` 或 `q` 可关闭 |

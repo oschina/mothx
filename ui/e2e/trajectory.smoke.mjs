@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -82,7 +83,7 @@ function freePort() {
 
 async function openBrowser(url) {
   const debugPort = await freePort();
-  const browser = spawn(chromium, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--remote-debugging-port=${debugPort}`, `--user-data-dir=/tmp/mothx-trajectory-e2e-${debugPort}`, url], { stdio: 'ignore' });
+  const browser = spawn(chromium, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
   let target;
   for (let i = 0; i < 100; i += 1) {
     try {
@@ -108,7 +109,7 @@ async function openBrowser(url) {
     pending.set(requestID, { resolve, reject });
     socket.send(JSON.stringify({ id: requestID, method, params }));
   });
-  return { browser, socket, call, userDataDir: `/tmp/mothx-trajectory-e2e-${debugPort}` };
+  return { browser, socket, call };
 }
 
 async function evaluate(cdp, expression) {
@@ -127,6 +128,7 @@ async function waitFor(cdp, expression) {
 
 await listen(server);
 const address = server.address();
+const profile = mkdtempSync(join(tmpdir(), 'mothx-trajectory-e2e-'));
 let cdp;
 try {
   cdp = await openBrowser(`http://127.0.0.1:${address.port}/#/chat?session=session-e2e&view=trajectory`);
@@ -156,7 +158,7 @@ try {
   assert.equal(await evaluate(cdp, `getComputedStyle(document.querySelector('.side-nav')).borderRadius`), '0px');
   assert.equal(await evaluate(cdp, `document.querySelector('.session-tree-row.active .session-status-dot') !== null`), true);
   const desktop = await cdp.call('Page.captureScreenshot', { format: 'png' });
-  writeFileSync('/tmp/mothx-trajectory-desktop.png', Buffer.from(desktop.data, 'base64'));
+  writeFileSync(join(profile, 'desktop.png'), Buffer.from(desktop.data, 'base64'));
   await evaluate(cdp, `document.querySelector('.sidebar-collapse-toggle')?.click()`);
   await waitFor(cdp, `document.querySelector('.sidebar-rail-content') !== null`);
   await waitFor(cdp, `parseFloat(getComputedStyle(document.querySelector('.app-shell')).gridTemplateColumns.split(' ')[0]) <= 56.1`);
@@ -164,7 +166,7 @@ try {
   assert.equal(await evaluate(cdp, `Math.round(parseFloat(getComputedStyle(document.querySelector('.sidebar')).width))`), 56);
   assert.equal(await evaluate(cdp, `document.querySelector('.sidebar-rail-content .label') === null`), true);
   const rail = await cdp.call('Page.captureScreenshot', { format: 'png' });
-  writeFileSync('/tmp/mothx-trajectory-rail.png', Buffer.from(rail.data, 'base64'));
+  writeFileSync(join(profile, 'rail.png'), Buffer.from(rail.data, 'base64'));
   await evaluate(cdp, `document.querySelector('.rail-action[aria-label="搜索会话..."]')?.click()`);
   await waitFor(cdp, `document.querySelector('.side-search-inline') !== null`);
   await waitFor(cdp, `document.querySelector('.side-search-inline input') === document.activeElement`);
@@ -176,7 +178,7 @@ try {
   await evaluate(cdp, `document.querySelector('.sidebar-overlay')?.click()`);
   await waitFor(cdp, `document.querySelector('.mobile-drawer') === null`);
   const mobile = await cdp.call('Page.captureScreenshot', { format: 'png' });
-  writeFileSync('/tmp/mothx-trajectory-mobile.png', Buffer.from(mobile.data, 'base64'));
+  writeFileSync(join(profile, 'mobile.png'), Buffer.from(mobile.data, 'base64'));
 } finally {
   if (cdp) {
     cdp.socket.close();
@@ -184,7 +186,7 @@ try {
       cdp.browser.kill('SIGTERM');
       await new Promise((resolve) => cdp.browser.once('close', resolve));
     }
-    try { await import('node:fs/promises').then(({ rm }) => rm(cdp.userDataDir, { recursive: true, force: true })); } catch { /* best effort */ }
   }
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   await new Promise((resolve) => server.close(resolve));
 }

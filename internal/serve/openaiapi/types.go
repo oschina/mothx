@@ -115,6 +115,7 @@ type SessionRuntimePatch struct {
 
 // SessionRuntimeSnapshot is the structured WebUI view for runtime state.
 type SessionRuntimeSnapshot struct {
+	PlanVersion      string                                 `json:"planVersion,omitempty"`
 	SessionID        string                                 `json:"sessionId"`
 	Mode             string                                 `json:"mode"`
 	DisplayMode      string                                 `json:"displayMode"`
@@ -187,6 +188,8 @@ type SessionQuestionResolution struct {
 }
 
 type SessionApprovalRequest struct {
+	deadline   time.Time
+	Reviewing  bool           `json:"reviewing,omitempty"`
 	ApprovalID string         `json:"approvalId"`
 	ToolCallID string         `json:"toolCallId,omitempty"`
 	SessionID  string         `json:"sessionId"`

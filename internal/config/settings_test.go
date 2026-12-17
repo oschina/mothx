@@ -1653,10 +1653,26 @@ func TestLoadSettingsAppliesProjectOverridesAndEnv(t *testing.T) {
 	}
 }
 
+func TestProjectCannotEnableAIApproval(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	workDir := t.TempDir()
+	project := ProjectPathFor(workDir, "settings.json")
+	if err := os.MkdirAll(filepath.Dir(project), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(project, []byte(`{"approval":{"aiAutoReview":true}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := LoadSettingsFor(workDir)
+	if err != nil || settings.Approval.AIAutoReview {
+		t.Fatalf("project enabled AI approval or settings failed: %v", err)
+	}
+}
+
 func TestDefaultSettingsConfirmBeforeWrite(t *testing.T) {
 	s := DefaultSettings()
-	if s.Approval.ConfirmBeforeWrite == nil || !*s.Approval.ConfirmBeforeWrite {
-		t.Fatal("expected confirmBeforeWrite to be enabled by default")
+	if s.Approval.ConfirmBeforeWrite == nil || *s.Approval.ConfirmBeforeWrite || s.Approval.AIAutoReview {
+		t.Fatal("workspace edits should be automatic and AI review opt-in")
 	}
 }
 

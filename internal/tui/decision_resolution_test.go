@@ -14,6 +14,34 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
+func TestManualApprovalDiscardsLateReview(t *testing.T) {
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	app.run = newTUIRun()
+	request := pendingApproval{approvalID: "git", toolName: "git_access", reviewing: true}
+	if err := app.run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
+		t.Fatal(err)
+	}
+	app.approvalQueue = []pendingApproval{request, {approvalID: "next", toolName: "bash"}}
+	app.showNextApproval()
+	app.finishApproval(false, "denied", false)
+	app.Update(approvalReviewMsg{run: app.run, request: request, result: agentruntime.ApprovalReview{Verdict: "allow", ReasonCode: "within_intent"}})
+	if !app.waitingForApproval || app.currentApproval.approvalID != "next" || len(app.approvalQueue) != 0 {
+		t.Fatal("late review affected the next approval")
+	}
+}
+
+func TestInconclusiveReviewKeepsManualPrompt(t *testing.T) {
+	app := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	app.run = newTUIRun()
+	request := pendingApproval{approvalID: "git", toolName: "git_access", reviewing: true}
+	app.approvalQueue = []pendingApproval{request}
+	app.showNextApproval()
+	app.Update(approvalReviewMsg{run: app.run, request: request})
+	if !app.waitingForApproval || app.currentApproval.reviewing || app.currentApproval.approvalID != "git" || len(app.approvalQueue) != 0 {
+		t.Fatal("manual prompt was lost or duplicated")
+	}
+}
+
 // TestFinishApprovalPersistsResolvedDecision guards the decision ledger: an
 // approval answered in the TUI used to bypass the Runtime decision service, so
 // the durable record stayed "pending" for the rest of the run (and was later

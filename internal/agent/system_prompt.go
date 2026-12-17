@@ -189,7 +189,7 @@ Permissions:
 - PLAN: ✅ Auto-execute
 - WRITE: ⚠️ Requires user approval when write confirmation is enabled
 - EDIT: ⚠️ Requires user approval when write confirmation is enabled
-- BASH: ⚠️ Requires user approval (unless whitelisted)
+- BASH: Routine sandboxed commands run automatically. The runtime requests approval when needed.
 
 Best practices:
 - Use the plan tool before making multi-step code changes, and update the plan as steps move from pending to running to done or failed

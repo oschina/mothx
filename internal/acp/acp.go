@@ -760,15 +760,11 @@ func sessionModes(runtime *agentruntime.SessionRuntime) *sessionModeState {
 		return nil
 	}
 	_, _, _, mode, _ := runtime.ConfigSnapshot()
-	return &sessionModeState{
-		CurrentModeID: mode,
-		AvailableModes: []sessionMode{
-			{ID: agentruntime.ModeAgent, Name: "Agent"},
-			{ID: agentruntime.ModePlan, Name: "Plan"},
-			{ID: agentruntime.ModeYolo, Name: "Yolo"},
-			{ID: agentruntime.ModeOS, Name: "OS"},
-		},
+	state := &sessionModeState{CurrentModeID: mode}
+	for _, choice := range agentruntime.ModeChoices() {
+		state.AvailableModes = append(state.AvailableModes, sessionMode{ID: choice.Value, Name: choice.Name})
 	}
+	return state
 }
 
 type setConfigOptionRequest struct {
@@ -1324,7 +1320,7 @@ func Run(opts RunOptions) (runErr error) {
 		}
 		worktreeSandboxLevel = level
 		if err := sbMgr.FallbackError(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable; using direct execution: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 		}
 	}
 	srv.sbMgr = sbMgr
@@ -2196,6 +2192,8 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"projects",
 				"workspaceExtend",
 				"decisionDeadline",
+				"approvalReview",
+				"planningActions",
 				"subagentEvents",
 				// subagentPanel advertises the read-only child-agent list and
 				// transcript projections (mothx/subagent/list|messages).
@@ -3330,11 +3328,22 @@ func (s *server) notifyAvailableCommands(sessionID string) error {
 }
 
 func (s *server) notifyAvailableCommandsFor(sessionID string, manager *skills.Manager) error {
+	if rt := s.sessionRuntime(sessionID); rt != nil {
+		s.notifyPlanVersion(rt)
+	}
 	commands := s.availableCommandsFor(manager)
 	if len(commands) == 0 {
 		return nil
 	}
 	return s.notify(sessionID, sessionUpdate{SessionUpdate: "available_commands_update", AvailableCommands: commands})
+}
+
+func (s *server) notifyPlanVersion(rt *sessionRuntime) {
+	if version := agentruntime.LatestPlanVersion(rt.mgr, rt.execution); version != "" {
+		_ = s.notifyExtension("_mothx/session_event", map[string]any{
+			"sessionId": rt.id, "event": "planning_actions", "planVersion": version,
+		})
+	}
 }
 
 // activateSkillPrompt recognizes the same explicit skill directives exposed by
@@ -3489,16 +3498,13 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	if runSource == "" {
 		runSource = string(agentruntime.SourceACP)
 	}
-	// Expand the /systeminit slash command into the full instruction prompt.
-	// In ACP the question tool is available, so use the interactive variant.
-	// /systeminit must also be able to write AGENTS.md, so upgrade plan mode to
-	// agent for this prompt only.
 	if fields := strings.Fields(strings.TrimSpace(userText)); len(fields) > 0 && fields[0] == systeminit.Command {
-		extra := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(userText), systeminit.Command))
-		userText = systeminit.Prompt(true, extra)
-		if effectiveMode == "plan" {
-			effectiveMode = "agent"
+		if !agentruntime.CanInitializeProject(effectiveMode) {
+			respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "select a writable mode before running /systeminit"})
+			return
 		}
+		extra := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(userText), systeminit.Command))
+		userText = systeminit.Prompt(effectiveMode == agentruntime.ModeAgent, extra)
 	}
 	// ACP SDK request IDs restart at 0 for every connection (initialize,
 	// new_session, set_config_option, prompt), so a bare request ID would
@@ -3739,7 +3745,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		settingsCopy.WebSearch.Enabled = config.BoolPtr(webSearchEnabled)
 		runSettings = &settingsCopy
 	}
-	a, err := rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
+	var a *agent.Agent
+	a, err = rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		Provider: sessionProvider, ProviderName: sessionProviderName, Model: sessionModel,
 		Settings: runSettings, Allow: s.allow, Mode: effectiveMode, ThinkingLevel: sessionThinking,
 		ExtraContext:   extraContext,
@@ -3753,7 +3760,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 				return false
 			}
 			defer func() { _ = rt.execution.Resume(runID) }()
-			return s.requestPermissionContext(ctx, rt.id, toolCallID, toolName, args)
+			return s.requestAgentPermission(ctx, rt.id, toolCallID, toolName, args, a)
 		},
 	})
 	if err != nil {
@@ -3859,6 +3866,9 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 			}
 			_ = rt.execution.FinishDurableWithRetry(context.Background(), runID, state, message, agentruntime.RunEvent{SessionID: rt.id, RunID: runID, EventType: "finished", Source: runSource, Status: string(state), Model: sessionModel.ID, Mode: effectiveMode, Timestamp: time.Now(), Data: data})
 			s.notifyRunStatus(rt.id, runID, acpRunStatus(string(state)))
+			if state == agentruntime.RunStateCompleted {
+				s.notifyPlanVersion(rt)
+			}
 			if s.isV2() {
 				if runErr != nil {
 					info := acpFailureInfo(runErr, terminalInfo, agentruntime.PhaseModel)
@@ -5831,6 +5841,11 @@ func (s *server) registerDecision(sessionID, id string, kind agentruntime.Decisi
 }
 
 func (s *server) resolveDecision(sessionID, id string, kind agentruntime.DecisionKind, value, status string) error {
+	return s.resolveDecisionResult(sessionID, agentruntime.DecisionResolution{ID: id, Kind: kind, Status: status, Value: value})
+}
+
+func (s *server) resolveDecisionResult(sessionID string, result agentruntime.DecisionResolution) error {
+	id := result.ID
 	if s == nil || id == "" {
 		return nil
 	}
@@ -5838,13 +5853,13 @@ func (s *server) resolveDecision(sessionID, id string, kind agentruntime.Decisio
 	rt := s.sessions[sessionID]
 	s.mu.Unlock()
 	if rt != nil && rt.decisions != nil {
-		runID := s.sessionRunID(sessionID)
-		_, err := rt.decisions.ResolveWith(agentruntime.DecisionResolution{ID: id, Kind: kind, Status: status, Value: value}, func(_ agentruntime.DecisionRequest) error {
-			return s.persistDecisionRecord(sessionID, runID, id, kind, status, value, map[string]any{"value": value})
+		_, err := rt.decisions.ResolveWith(result, func(request agentruntime.DecisionRequest) error {
+			return s.persistDecisionRecord(sessionID, request.RunID, id, result.Kind, result.Status, result.Value, request.ResolutionPayload(result))
 		})
-		if err != nil {
-			return err
-		}
+		return err
+	}
+	if result.Review != nil {
+		return fmt.Errorf("approval session is no longer active")
 	}
 	return nil
 }
@@ -6038,18 +6053,17 @@ func (s *server) requestPermission(sessionID, toolCallID, toolName string, args 
 }
 
 func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCallID, toolName string, args map[string]any) bool {
+	return s.requestAgentPermission(ctx, sessionID, toolCallID, toolName, args, nil)
+}
+
+func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCallID, toolName string, args map[string]any, parent *agent.Agent) bool {
 	id := s.nextRequestID()
 	ch := make(chan json.RawMessage, 1)
 	s.mu.Lock()
 	s.pending[id] = ch
 	s.mu.Unlock()
-	s.registerDecision(sessionID, id, agentruntime.DecisionApproval)
 	timeout := s.effectivePermissionTimeout()
 	deadline := time.Now().Add(timeout)
-	if err := s.persistDecisionRecordWithDeadline(sessionID, s.sessionRunID(sessionID), id, agentruntime.DecisionApproval, "pending", "", requestPermissionRequest{SessionID: sessionID, ToolCall: permissionToolCall{ToolCallID: toolCallID, Title: toolName, Status: "pending", RawInput: toolRawInput(args)}}, deadline); err != nil {
-		s.deletePending(id)
-		return false
-	}
 	permissionRequest := requestPermissionRequest{
 		SessionID: sessionID,
 		ToolCall: permissionToolCall{
@@ -6064,6 +6078,21 @@ func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCa
 			{OptionID: "reject-once", Name: "Reject", Kind: "reject_once"},
 		},
 	}
+	rt := s.sessionRuntime(sessionID)
+	if rt == nil && parent != nil {
+		s.deletePending(id)
+		return false
+	}
+	if rt != nil {
+		request := agentruntime.DecisionRequest{ID: id, SessionID: sessionID, RunID: s.sessionRunID(sessionID), Kind: agentruntime.DecisionApproval}
+		request = request.WithApprovalTarget(toolCallID, toolName, args, deadline)
+		if err := rt.decisions.RegisterWithPersist(request, func(pending agentruntime.DecisionRequest) error {
+			return s.persistDecisionRecordWithDeadline(sessionID, pending.RunID, id, pending.Kind, "pending", "", permissionRequest, deadline)
+		}); err != nil {
+			s.deletePending(id)
+			return false
+		}
+	}
 	var permissionParams any = permissionRequest
 	if s.isV2() {
 		permissionParams = v2PermissionRequest(permissionRequest)
@@ -6077,26 +6106,78 @@ func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCa
 	defer s.notifyDecisionResolvedState(sessionID)
 	stopDeadlineReminders := s.scheduleDecisionDeadline(sessionID, id, agentruntime.DecisionApproval, timeout, deadline)
 	defer stopDeadlineReminders()
-	select {
-	case <-ctx.Done():
-		s.deletePending(id)
-		s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "cancelled")
-		return false
-	case <-time.After(timeout):
-		s.deletePending(id)
-		s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "timed_out")
-		return false
-	case resp := <-ch:
-		var out permissionResult
-		_ = json.Unmarshal(resp, &out)
-		value := "deny"
-		if out.Outcome != nil {
-			value = out.Outcome.OptionID
+	var reviews chan agentruntime.ApprovalReview
+	notifyReview := func(status string) {
+		_ = s.notifyExtension("_mothx/session_event", map[string]any{
+			"sessionId": sessionID, "requestId": id, "event": "approval_review", "status": status,
+		})
+	}
+	if rt != nil && parent != nil {
+		if review := rt.runtime.PrepareApprovalReview(parent, id, toolName, args); review != nil {
+			notifyReview("reviewing")
+			reviews = make(chan agentruntime.ApprovalReview, 1)
+			go func() { reviews <- review() }()
 		}
-		if err := s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, value, "resolved"); err != nil {
+	}
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.deletePending(id)
+			s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "cancelled")
 			return false
+		case <-timer.C:
+			s.deletePending(id)
+			s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "timed_out")
+			return false
+		case result := <-reviews:
+			reviews = nil
+			approved, decided := result.Decision()
+			if !decided || result.Audit == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
+				notifyReview("manual")
+				continue
+			}
+			s.mu.Lock()
+			pending := s.pending[id] == ch
+			if pending {
+				delete(s.pending, id)
+			}
+			s.mu.Unlock()
+			if !pending {
+				continue
+			}
+			value := "reject-once"
+			if approved {
+				value = "allow-once"
+			}
+			err := s.resolveDecisionResult(sessionID, agentruntime.DecisionResolution{
+				ID: id, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: value, Review: result.Audit,
+			})
+			if err == nil {
+				notifyReview(result.Verdict)
+			}
+			_ = s.notifyRequest(id, "$/cancel_request", map[string]any{"requestId": id})
+			return err == nil && approved && ctx.Err() == nil
+		case resp := <-ch:
+			if rt != nil && s.sessionRuntime(sessionID) != rt {
+				return false
+			}
+			if ctx.Err() != nil || !time.Now().Before(deadline) {
+				s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "", "cancelled")
+				return false
+			}
+			var out permissionResult
+			_ = json.Unmarshal(resp, &out)
+			value := "deny"
+			if out.Outcome != nil {
+				value = out.Outcome.OptionID
+			}
+			if err := s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, value, "resolved"); err != nil {
+				return false
+			}
+			return out.Outcome != nil && out.Outcome.Outcome == "selected" && out.Outcome.OptionID == "allow-once"
 		}
-		return out.Outcome != nil && out.Outcome.Outcome == "selected" && out.Outcome.OptionID == "allow-once"
 	}
 }
 

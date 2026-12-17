@@ -46,7 +46,12 @@ func TestRunnerCommands(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("private"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(project, ".git"), 0700); err != nil {
+	for _, name := range []string{"objects", "refs"} {
+		if err := os.MkdirAll(filepath.Join(project, ".git", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("MOTHX_RUNNER_TEST_PRIVATE", "private")
@@ -88,6 +93,9 @@ func TestRunnerCommands(t *testing.T) {
 				t.Fatalf("pipeline and git: %d %q", code, output)
 			}
 			if runtime.GOOS == "linux" {
+				if code, _ := run(`git status --short && git diff --stat`); code != 0 {
+					t.Fatalf("Git inspection with write protection failed: %d", code)
+				}
 				if code, _ := run(`test -r /proc/self/status && test -z "$MOTHX_RUNNER_TEST_PRIVATE" && test -d .git`); code != 0 {
 					t.Fatal("proc, environment filtering or Git visibility failed")
 				}

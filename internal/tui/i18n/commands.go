@@ -2,6 +2,7 @@ package i18n
 
 const (
 	MsgCommandModeDescription          MessageID = "commands.mode.description"
+	MsgCommandPlanDescription          MessageID = "commands.plan.description"
 	MsgCommandESMDescription           MessageID = "commands.esm.description"
 	MsgCommandModelDescription         MessageID = "commands.model.description"
 	MsgCommandThinkDescription         MessageID = "commands.think.description"

@@ -63,6 +63,35 @@ func (tool *checkpointTool) value() string {
 	return tool.summary
 }
 
+func prepareSubmission(turn *loopTurn, model *provider.Model) {
+	turn.options = &provider.ResponseOptions{SuppressConversation: true}
+	if compat := model.Compat; compat == nil || compat.SupportsToolChoice == nil || *compat.SupportsToolChoice {
+		turn.options.ToolChoice = &provider.ToolChoice{Type: "required"}
+	}
+}
+
+func (cfg *AgentLoopConfig) RequireSingleSubmission(name string) {
+	cfg.MaxIterations = 1
+	cfg.ToolExecutionMode = "sequential"
+	cfg.CompactionSettings = ctxpkg.CompactionSettings{Enabled: false}
+	cfg.isolated = &isolatedTurnPolicy{
+		prompt: cfg.ExtraContext,
+		prepare: func(turn *loopTurn) []provider.Message {
+			prepareSubmission(turn, cfg.Model)
+			return nil
+		},
+		validate: func(turn loopTurn, calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
+			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || calls[0].Name != name || len(turn.tools) != 1 || turn.tools[0].Name != name {
+				return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("expected exactly one %s call", name)}
+			}
+			return nil
+		},
+	}
+	cfg.ShouldStopAfterTurn = func(turn ShouldStopAfterTurnContext) bool {
+		return len(turn.ToolResults) == 1 && !turn.ToolResults[0].IsError
+	}
+}
+
 func (tool *checkpointTool) policy(model *provider.Model) *isolatedTurnPolicy {
 	prompt := checkpointPrompt
 	if tool.reading != nil {
@@ -71,10 +100,7 @@ func (tool *checkpointTool) policy(model *provider.Model) *isolatedTurnPolicy {
 	return &isolatedTurnPolicy{
 		prompt: prompt,
 		prepare: func(turn *loopTurn) []provider.Message {
-			turn.options = &provider.ResponseOptions{SuppressConversation: true}
-			if compat := model.Compat; compat == nil || compat.SupportsToolChoice == nil || *compat.SupportsToolChoice {
-				turn.options.ToolChoice = &provider.ToolChoice{Type: "required"}
-			}
+			prepareSubmission(turn, model)
 			if tool.reading == nil || turn.index == 0 {
 				return nil
 			}

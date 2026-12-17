@@ -254,7 +254,7 @@ func (a *App) resolveApprovalDecision(pending pendingApproval, approved bool) er
 	if err := a.run.resolveDecision(pending.approvalID, agentruntime.DecisionApproval, value); err != nil {
 		// The decision stayed pending: unblock the agent through the direct path
 		// so the run cannot stall on a ledger write.
-		a.handlePendingApprovalResponse(pending, approved)
+		a.handlePendingApprovalResponse(pending, false)
 		return err
 	}
 	return nil
@@ -273,6 +273,46 @@ func (a *App) hasPendingApproval(p pendingApproval) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) finishApprovalReview(msg approvalReviewMsg) {
+	approved, decided := msg.result.Decision()
+	if decided && msg.result.Audit != nil {
+		value := "false"
+		if approved {
+			value = "true"
+		}
+		if err := a.run.resolveWithReview(msg.request.approvalID, agentruntime.DecisionApproval, value, msg.result.Audit); err != nil {
+			a.addCommandError(err.Error())
+			decided = false
+		} else {
+			a.addCommandStatus("AI · " + msg.result.ReasonCode)
+		}
+	} else {
+		decided = false
+	}
+	if a.currentApproval.approvalID == msg.request.approvalID {
+		a.currentApproval.reviewing = false
+		if decided {
+			a.showNextApproval()
+			if !a.waitingForApproval {
+				a.resumeRunAfterDecision()
+			}
+		}
+	} else {
+		for index, pending := range a.approvalQueue {
+			if pending.approvalID == msg.request.approvalID {
+				if decided {
+					a.approvalQueue = append(a.approvalQueue[:index], a.approvalQueue[index+1:]...)
+				} else {
+					a.approvalQueue[index].reviewing = false
+				}
+				break
+			}
+		}
+	}
+	a.invalidateToolModalCache()
+	a.scheduleRender()
 }
 
 func (a *App) approvalOptions() []approvalOption {
@@ -350,6 +390,9 @@ func (a *App) renderApprovalDialog() string {
 	}
 
 	title := a.translator.Text(i18n.MsgApprovalTitle, a.currentApproval.toolName)
+	if a.currentApproval.reviewing {
+		title = a.translator.Text(i18n.MsgApprovalReviewing, a.currentApproval.toolName)
+	}
 	if len(a.approvalQueue) > 0 {
 		title += a.translator.Text(i18n.MsgApprovalPendingCount, len(a.approvalQueue))
 	}

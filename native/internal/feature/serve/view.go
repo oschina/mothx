@@ -102,7 +102,7 @@ func (p *Panel) View(h host.Base, pal kit.Palette) {
 
 	kit.SettingsCard(pal, "安全", "智能审批等安全策略。", func() {
 		ui.Column().Style(s.Gap(8)).Children(func() {
-			p.checkbox(pal, "serve-smart-approvals", "智能审批", &form.SmartApprovals, busy)
+			p.checkbox(pal, "serve-smart-approvals", "渠道按风险审批", &form.SmartApprovals, busy)
 		})
 	})
 

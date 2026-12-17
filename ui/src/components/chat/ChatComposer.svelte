@@ -218,7 +218,7 @@
         <div class="composer-config-modes">
           <span class="composer-config-label">{$t('chat.runtime.agentMode')}</span>
           <div class="composer-mode-group" role="group" aria-label={$t('chat.runtime.agentMode')}>
-            {#each ['plan', 'agent', 'yolo', 'os'] as mode}
+            {#each ['agent', 'yolo', 'os'] as mode}
               <button type="button" class:active={runtimeMode === mode} disabled={runtimeUpdating || busy} on:click={() => onModeChange(mode)}>{mode}</button>
             {/each}
           </div>

@@ -536,7 +536,7 @@ func replayPersistedMode(manager *session.Manager, source SourceResolution, entr
 	if !ok || strings.TrimSpace(entry.Mode) == "" {
 		return "", nil
 	}
-	_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{Current: source.Source, Requested: entrySource}, "", entry.Mode, ModeYolo)
+	_, mode, err := resolveManagerPolicy(manager, SourceResolutionInput{Current: source.Source, Requested: entrySource}, entry.Mode, "", ModeYolo)
 	if err != nil {
 		return "", err
 	}
@@ -955,7 +955,7 @@ func (r *SessionRuntime) reloadPersistedConfig(manager *session.Manager) error {
 		model = resolved
 	}
 	if entry, ok := manager.GetLatestModeChange(); ok && strings.TrimSpace(entry.Mode) != "" {
-		_, resolved, err := r.ResolvePolicy("", entry.Mode, ModeYolo)
+		_, resolved, err := r.ResolvePolicy(entry.Mode, "", ModeYolo)
 		if err != nil {
 			return err
 		}
@@ -1031,7 +1031,11 @@ func (r *SessionRuntime) applyModeOption(currentMode, value string) error {
 	_ = resolution
 	r.mu.RLock()
 	manager := r.Manager
+	team := r.Expert != nil && r.Expert.Team
 	r.mu.RUnlock()
+	if mode == ModeOS && team {
+		return fmt.Errorf("OS mode only supports bash and cannot run an expert team")
+	}
 	if manager != nil {
 		if _, err := manager.AppendModeChange(mode); err != nil {
 			return err

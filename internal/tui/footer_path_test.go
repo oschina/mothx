@@ -5,11 +5,35 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oschina/mothx/internal/agentruntime"
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/tools"
 	"github.com/oschina/mothx/internal/tui/i18n"
 	"github.com/rivo/uniseg"
 )
+
+func TestFooterDisplaysRunSandboxFailureAfterModeSwitch(t *testing.T) {
+	app := &App{mode: "yolo", width: 180, sandboxInfo: "No sandbox", run: &tuiRun{mode: "agent"}}
+	runtime := &agentruntime.SessionRuntime{Source: agentruntime.SourceTUI}
+	registry := tools.NewRegistry(t.TempDir(), nil)
+	registry.RegisterDefaults()
+	settings := config.DefaultSettings()
+	settings.Sandbox.TmpSize = "invalid"
+	model := &provider.Model{ID: "test"}
+	active, err := runtime.BuildTransientAgent(registry, agentruntime.AgentBuildOptions{
+		Mode: "agent", Settings: settings, Model: model, Provider: provider.NewMockProvider("test", []*provider.Model{model}, nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.run.agent = active
+	footer := stripANSI(app.renderBuiltinFooter())
+	if !strings.Contains(footer, "AGENT") || !strings.Contains(footer, app.translator.Text(i18n.MsgSandboxUnavailable)) || strings.Contains(footer, "No sandbox") {
+		t.Fatalf("footer lost active run policy: %q", footer)
+	}
+}
 
 func newFooterSession(t *testing.T) *session.Manager {
 	t.Helper()

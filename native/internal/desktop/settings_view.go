@@ -80,12 +80,17 @@ func settingsFieldBlock(body func()) {
 }
 
 func (a *nativeApp) settingsDefaultsCard(p palette) {
-	a.settingsCard(p, "默认行为", "影响新会话与 Agent 的默认执行策略。", func() {
+	a.settingsCard(p, "默认行为", "Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。", func() {
 		groupRows(p,
 			func() {
 				settingRow(p, iconSliders, "默认模式", "", func() {
-					kit.StringSelect(&a.settingsForm.DefaultMode, []string{"agent", "plan", "yolo", "os"}).Key("defaultMode").Style(s.Width(150))
+					kit.StringSelect(&a.settingsForm.DefaultMode, []string{"agent", "yolo", "os"}).Key("defaultMode").Style(s.Width(150))
 				})
+				if a.settingsForm.DefaultMode == "agent" && a.settingsForm.HasAIReview {
+					settingRow(p, iconCheck, "Agent AI 自动审批", "仅代审需要额外权限的受支持 Git 查询", func() {
+						kit.BoolSwitch(&a.settingsForm.AIAutoReview, "").Key("ai-auto-review")
+					})
+				}
 			},
 			func() {
 				settingRow(p, iconList, "启用 Plan 工具", "", func() {
@@ -232,21 +237,19 @@ func (a *nativeApp) settingsRuntimeCard(p palette) {
 }
 
 func (a *nativeApp) settingsSafetyCard(p palette) {
-	a.settingsCard(p, "沙箱与审批", "影响 Agent 的工具隔离与交互审批。", func() {
+	a.settingsCard(p, "高级安全设置", "沙盒与审批规则", func() {
+		label := "展开"
+		if a.settingsSecurityOpen {
+			label = "收起"
+		}
+		pillButton(p, "settings-security", label, func() { a.settingsSecurityOpen = !a.settingsSecurityOpen })
+		if !a.settingsSecurityOpen {
+			return
+		}
 		groupRows(p,
 			func() {
-				settingRow(p, iconServer, "启用沙箱", "", func() {
-					kit.BoolSwitch(&a.settingsForm.SandboxEnabled, "").Key("sb-enabled")
-				})
-			},
-			func() {
-				settingRow(p, iconSliders, "沙箱级别", "", func() {
-					kit.StringSelect(&a.settingsForm.SandboxLevel, []string{"none", "standard", "strict"}).Key("sandboxLevel").Style(s.Width(150))
-				})
-			},
-			func() {
-				settingRow(p, iconGlobe, "允许网络访问", "", func() {
-					kit.BoolSwitch(&a.settingsForm.AllowNetwork, "").Key("sb-network")
+				settingRow(p, iconSliders, "沙箱级别", "auto 跟随模式，其他级别应用于所有模式", func() {
+					kit.StringSelect(&a.settingsForm.SandboxLevel, []string{"auto", "standard", "strict"}).Key("sandboxLevel").Style(s.Width(150))
 				})
 			},
 			func() {

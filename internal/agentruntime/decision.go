@@ -21,6 +21,8 @@ type DecisionRequest struct {
 	SessionID string
 	Kind      DecisionKind
 	Resolve   func(string) error
+	review    *approvalReservation
+	target    approvalTarget
 }
 
 // DecisionResolution is the adapter-neutral result of resolving a decision.
@@ -29,6 +31,25 @@ type DecisionResolution struct {
 	Kind   DecisionKind
 	Status string
 	Value  string
+	Review *ApprovalReviewAudit
+}
+
+func (resolution DecisionResolution) Payload() map[string]any {
+	payload := map[string]any{"value": resolution.Value}
+	if resolution.Review != nil {
+		payload["review"] = resolution.Review
+	}
+	return payload
+}
+
+func (request DecisionRequest) ResolutionPayload(resolution DecisionResolution) map[string]any {
+	payload := resolution.Payload()
+	if resolution.Review == nil {
+		if attempt := request.ReviewAttempt(); attempt != nil {
+			payload["reviewAttempt"] = attempt
+		}
+	}
+	return payload
 }
 
 // DecisionService owns pending decision identity and first-response-wins
@@ -198,6 +219,7 @@ func (s *DecisionService) Discard(id string) {
 		return
 	}
 	s.mu.Lock()
+	s.pending[id].review.stop()
 	// A resolution already in flight owns this decision state; let it finish
 	// instead of allowing a second resolver to run.
 	if cleanup, inFlight := s.resolving[id]; !inFlight {
@@ -232,6 +254,10 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	}
 	s.mu.Lock()
 	request, ok := s.pending[resolution.ID]
+	if resolution.Review != nil && (!ok || request.target.expired() || !request.review.accepts(resolution)) {
+		s.mu.Unlock()
+		return DecisionRequest{}, fmt.Errorf("approval review is no longer active: %s", resolution.ID)
+	}
 	if !ok {
 		if prior, resolved := s.resolved[resolution.ID]; resolved {
 			if (resolution.Kind == "" || resolution.Kind == prior.Kind) && resolution.Status == prior.Status && resolution.Value == prior.Value {
@@ -261,7 +287,26 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 		s.resolving = make(map[string]*DecisionResolution)
 	}
 	s.resolving[resolution.ID] = nil
+	request.review.stop()
 	s.mu.Unlock()
+	if request.Kind == DecisionApproval && commit != nil {
+		err := commit(request)
+		s.mu.Lock()
+		cleanup := s.resolving[resolution.ID]
+		if err == nil && cleanup != nil {
+			err = fmt.Errorf("approval cancelled during persistence: %s", resolution.ID)
+		}
+		if err != nil {
+			s.resolutionFailedLocked(request)
+			s.mu.Unlock()
+			if cleanup != nil && cleanup.Status == DecisionStatusCancelled && resolver != nil {
+				_ = resolver("")
+			}
+			return request, err
+		}
+		s.mu.Unlock()
+		commit = nil
+	}
 	if resolver != nil {
 		if err := resolver(resolution.Value); err != nil {
 			s.mu.Lock()
@@ -316,6 +361,7 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 		if request.RunID != runID {
 			continue
 		}
+		request.review.stop()
 		if _, inFlight := s.resolving[id]; inFlight {
 			s.resolving[id] = &DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled", Value: value}
 			continue
@@ -370,6 +416,7 @@ func (s *DecisionService) ClearRun(runID string) []DecisionRequest {
 		if request.RunID != runID {
 			continue
 		}
+		request.review.stop()
 		if _, inFlight := s.resolving[id]; inFlight {
 			if s.resolving[id] == nil {
 				s.resolving[id] = &DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled"}

@@ -3,12 +3,80 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
+
+	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/session"
 )
+
+var sensitiveReviewText = regexp.MustCompile(`(?i)password|passwd|secret|bearer|token|api[_ -]?key|credential|密码|密钥|口令|[A-Za-z0-9_-]{24,}`)
+
+func (a *Agent) ApprovalReviewInput(command string) (context.Context, provider.Provider, *provider.Model, string, bool) {
+	ctx := a.runCtx.Load()
+	if ctx == nil || a.config.Mode != "agent" || a.config.Settings == nil || !a.config.Settings.Approval.AIAutoReview ||
+		!a.sandboxed() || a.isBashBlacklisted(map[string]any{"command": command}) {
+		return nil, nil, nil, "", false
+	}
+	intent := ""
+	messages := a.GetMessages()
+	for index := len(messages) - 1; index >= 0; index-- {
+		message := messages[index]
+		if message.Role != "user" || message.SystemInjected {
+			continue
+		}
+		intent = strings.TrimSpace(message.Content)
+		if len(message.Contents) != 0 || len(intent) > 512 || strings.ContainsAny(intent, "=@:/\\\n") || sensitiveReviewText.MatchString(intent) {
+			return nil, nil, nil, "", false
+		}
+		break
+	}
+	return *ctx, a.config.Provider, a.config.Model, intent, intent != ""
+}
+
+type BashDecision struct {
+	Required  bool
+	Decided   bool
+	GitAccess bool
+}
+
+type BashApprovalPolicy func(string, sandbox.Sandbox, []string) BashDecision
+
+func (a *Agent) approvalSandbox() sandbox.Sandbox {
+	if a.config.RunSandbox != nil {
+		return a.config.RunSandbox
+	}
+	if a.config.SandboxMgr != nil {
+		return a.config.SandboxMgr.GetActive()
+	}
+	return nil
+}
+
+func (a *Agent) sandboxed() bool {
+	backend := a.approvalSandbox()
+	return backend != nil && backend.Level() != sandbox.LevelNone
+}
+
+func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision {
+	if toolName != "bash" || a.config.Mode != "agent" || a.config.BashApproval == nil {
+		return BashDecision{}
+	}
+	command, _ := bashCommandArg(args)
+	var blacklist []string
+	if a.config.Settings != nil {
+		blacklist = a.config.Settings.Approval.BashBlacklist
+	}
+	return a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+}
 
 // NeedsApproval checks if a tool call needs user approval based on the current mode.
 func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
-	if (toolName == "write" || toolName == "edit") && a.config.Mode == "agent" {
+	return a.needsApproval(toolName, args, a.bashDecision(toolName, args))
+}
+
+func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
+	if (toolName == "write" || toolName == "edit" || toolName == "insert") && a.config.Mode == "agent" {
 		// Auto-approve edits globally when AllowAutoEdit is on.
 		if a.config.Allow != nil && a.config.Allow.GetAutoEdit() {
 			return false
@@ -34,6 +102,9 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 		// Plan mode: no tools should be executed (read-only tools don't need approval)
 		return false
 	case "agent":
+		if approval.Decided {
+			return approval.Required
+		}
 		// Agent mode: project allow rules and settings whitelists can skip approval.
 		if a.isBashProjectAllowed(args) {
 			return false
@@ -126,7 +197,7 @@ func (a *Agent) RequestToolApproval(ctx context.Context, ch chan<- Event, toolCa
 	}
 	a.approvalMu.Lock()
 	a.approvalCounter++
-	approvalID := fmt.Sprintf("approval-%s-%d", a.id, a.approvalCounter)
+	approvalID := fmt.Sprintf("approval-%s-%d-%s", a.id, a.approvalCounter, session.GenerateID())
 	responseCh := make(chan bool, 1)
 	a.pendingApprovals[approvalID] = responseCh
 	a.approvalMu.Unlock()

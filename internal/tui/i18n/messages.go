@@ -64,6 +64,7 @@ const (
 	MsgMemberQuestionToLead               MessageID = "agent.member_question_to_lead"
 	MsgNoConversationDetails              MessageID = "conversation.no_details"
 	MsgApprovalTitle                      MessageID = "approval.title"
+	MsgApprovalReviewing                  MessageID = "approval.reviewing"
 	MsgApprovalRequestTitle               MessageID = "approval.request_title"
 	MsgApprovalApproveOnce                MessageID = "approval.approve_once"
 	MsgApprovalApproveOnceDescription     MessageID = "approval.approve_once.description"
@@ -347,6 +348,8 @@ const (
 	MsgCommandPermissionsAgent            MessageID = "commands.permissions.agent"
 	MsgCommandPermissionsYolo             MessageID = "commands.permissions.yolo"
 	MsgCommandPermissionsOS               MessageID = "commands.permissions.os"
+	MsgSandboxRequired                    MessageID = "sandbox.required"
+	MsgSandboxUnavailable                 MessageID = "sandbox.unavailable"
 	MsgCommandInvalidMode                 MessageID = "commands.invalid_mode"
 	MsgCommandInvalidThinkingLevel        MessageID = "commands.invalid_thinking_level"
 	MsgCommandThinkingLevelSwitched       MessageID = "commands.thinking_level.switched"
@@ -427,7 +430,7 @@ const (
 	MsgWorkflowCancelRequested            MessageID = "workflow.cancel_requested"
 	MsgSystemInitRunning                  MessageID = "systeminit.running"
 	MsgSystemInitCompacting               MessageID = "systeminit.compacting"
-	MsgSystemInitSwitchedMode             MessageID = "systeminit.switched_mode"
+	MsgSystemInitReadOnly                 MessageID = "systeminit.read_only"
 	MsgSystemInitInteractive              MessageID = "systeminit.interactive"
 	MsgSystemInitAutomatic                MessageID = "systeminit.automatic"
 	MsgRuleRunning                        MessageID = "rule.running"
@@ -443,7 +446,7 @@ const (
 	MsgMCPConnectWarning                  MessageID = "mcp.connect_warning"
 	MsgMCPConnectFailed                   MessageID = "mcp.connect_failed"
 	MsgCompactRunning                     MessageID = "compact.running"
-	MsgModeChangeAborted                  MessageID = "mode.change_aborted"
+	MsgModeNextSubmission                 MessageID = "mode.next_submission"
 	MsgThinkingChangeAborted              MessageID = "thinking.change_aborted"
 	MsgCommandAgentEntry                  MessageID = "commands.agent.entry"
 	MsgCommandAgentParent                 MessageID = "commands.agent.parent"
@@ -522,7 +525,8 @@ var catalogs = map[Language]map[MessageID]string{
 	LanguageEN: {
 		MsgInputPlaceholder:                   "Type a message...",
 		MsgCommandsTitle:                      "Commands:",
-		MsgCommandModeDescription:             "Switch or show execution mode (plan/agent/yolo/os)",
+		MsgCommandModeDescription:             "Switch or show execution mode (agent/yolo/os)",
+		MsgCommandPlanDescription:             "Plan read-only until you confirm execution or exit",
 		MsgCommandESMDescription:              "Enable or inspect Supervisor Mode",
 		MsgCommandModelDescription:            "Switch or show model",
 		MsgCommandThinkDescription:            "Select thinking/reasoning level",
@@ -559,7 +563,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgKeyboardShortcutsTitle:             "Keyboard shortcuts:",
 		MsgShortcutSubmitInput:                "Submit input",
 		MsgShortcutInsertNewline:              "Insert newline in input",
-		MsgShortcutCycleMode:                  "Cycle mode (plan/agent/yolo/os)",
+		MsgShortcutCycleMode:                  "Cycle mode (agent/yolo/os)",
 		MsgShortcutAbort:                      "Abort current operation",
 		MsgShortcutToolDetails:                "Open latest tool details",
 		MsgShortcutESMProgress:                "Open Supervisor Mode progress",
@@ -586,9 +590,11 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandMode:                        "Mode: %s",
 		MsgCommandCurrentMode:                 "Current mode: %s",
 		MsgCommandPermissionsPlan:             "  Permissions: READ only (no modifications)",
-		MsgCommandPermissionsAgent:            "  Permissions: READ/WRITE/EDIT auto | BASH requires approval",
+		MsgCommandPermissionsAgent:            "  Sandboxed Bash, approval as needed",
 		MsgCommandPermissionsYolo:             "  Permissions: ALL tools auto-execute",
-		MsgCommandPermissionsOS:               "  Permissions: BASH only, auto-execute (no sandbox; blacklisted commands still require approval)",
+		MsgCommandPermissionsOS:               "  Permissions: BASH only, auto-execute (no sandbox by default; blacklisted commands still require approval)",
+		MsgSandboxRequired:                    "Bash requires sandbox",
+		MsgSandboxUnavailable:                 "Sandbox unavailable, Bash blocked",
 		MsgCommandInvalidMode:                 "Invalid mode",
 		MsgCommandModelNotFound:               "Model %q not found — available: %s",
 		MsgCommandModelSwitched:               "✅ Model switched to: %s (%s)",
@@ -667,7 +673,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgWorkflowCancelRequested:            "Workflow run %s cancellation requested.",
 		MsgSystemInitRunning:                  "Cannot run /systeminit while the agent is running.",
 		MsgSystemInitCompacting:               "Cannot run /systeminit while context compaction is running.",
-		MsgSystemInitSwitchedMode:             "Switched to AGENT mode for /systeminit (AGENTS.md needs write access).",
+		MsgSystemInitReadOnly:                 "This session is read-only. Select a writable mode before running /systeminit.",
 		MsgSystemInitInteractive:              "🛠 /systeminit: analyzing the project; I'll ask a few questions, then write AGENTS.md.",
 		MsgSystemInitAutomatic:                "🛠 /systeminit: analyzing the project and writing AGENTS.md...",
 		MsgRuleRunning:                        "Cannot change /rule while the agent is running.",
@@ -680,7 +686,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMCPConnectWarning:                  "⚠ MCP server unavailable: %s",
 		MsgMCPConnectFailed:                   "MCP connection failed: %v",
 		MsgCompactRunning:                     "Cannot compact while the agent is running.",
-		MsgModeChangeAborted:                  "⏹ Aborted (mode change)",
+		MsgModeNextSubmission:                 "New submissions will use %s",
 		MsgThinkingChangeAborted:              "⏹ Aborted (thinking level change)",
 		MsgCommandAgentEntry:                  "  %s [%s]",
 		MsgCommandAgentParent:                 " parent=%s",
@@ -729,6 +735,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMemberQuestionToLead:               "ℹ️ Member %s asked the lead (answered by the main agent): %s",
 		MsgNoConversationDetails:              "No conversation details yet.",
 		MsgApprovalTitle:                      "Approval Required: %s",
+		MsgApprovalReviewing:                  "AI is reviewing %s. You can decide now.",
 		MsgApprovalRequestTitle:               "Approval required: %s",
 		MsgApprovalApproveOnce:                "Approve Once",
 		MsgApprovalApproveOnceDescription:     "Run only this pending tool call",
@@ -991,7 +998,8 @@ var catalogs = map[Language]map[MessageID]string{
 	LanguageZH: {
 		MsgInputPlaceholder:                   "输入消息...",
 		MsgCommandsTitle:                      "命令：",
-		MsgCommandModeDescription:             "切换或显示执行模式（plan/agent/yolo/os）",
+		MsgCommandModeDescription:             "切换或显示执行模式（agent/yolo/os）",
+		MsgCommandPlanDescription:             "进入只读规划，确认执行或结束后退出",
 		MsgCommandESMDescription:              "启用或查看 Supervisor Mode",
 		MsgCommandModelDescription:            "切换或显示模型",
 		MsgCommandThinkDescription:            "选择思考等级",
@@ -1028,7 +1036,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgKeyboardShortcutsTitle:             "键盘快捷键：",
 		MsgShortcutSubmitInput:                "提交输入",
 		MsgShortcutInsertNewline:              "在输入中插入换行",
-		MsgShortcutCycleMode:                  "循环切换模式（plan/agent/yolo/os）",
+		MsgShortcutCycleMode:                  "循环切换模式（agent/yolo/os）",
 		MsgShortcutAbort:                      "中止当前操作",
 		MsgShortcutToolDetails:                "打开最新工具详情",
 		MsgShortcutESMProgress:                "打开 Supervisor Mode 进度",
@@ -1055,9 +1063,11 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgCommandMode:                        "模式：%s",
 		MsgCommandCurrentMode:                 "当前模式：%s",
 		MsgCommandPermissionsPlan:             "  权限：仅 READ（不修改）",
-		MsgCommandPermissionsAgent:            "  权限：READ/WRITE/EDIT 自动执行 | BASH 需要审批",
+		MsgCommandPermissionsAgent:            "  Bash 在沙盒内执行，按需审批",
 		MsgCommandPermissionsYolo:             "  权限：所有工具自动执行",
-		MsgCommandPermissionsOS:               "  权限：仅 BASH，自动执行（无沙箱；黑名单命令仍需审批）",
+		MsgCommandPermissionsOS:               "  权限：仅 BASH，自动执行（默认关闭沙盒，黑名单命令仍需审批）",
+		MsgSandboxRequired:                    "Bash 需要沙盒",
+		MsgSandboxUnavailable:                 "沙盒不可用，已阻止 Bash",
 		MsgCommandInvalidMode:                 "无效模式",
 		MsgCommandModelNotFound:               "未找到模型 %q——可用模型：%s",
 		MsgCommandModelSwitched:               "✅ 模型已切换到：%s（%s）",
@@ -1136,7 +1146,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgWorkflowCancelRequested:            "已请求取消 Workflow 运行 %s。",
 		MsgSystemInitRunning:                  "Agent 运行时不能执行 /systeminit。",
 		MsgSystemInitCompacting:               "上下文压缩运行时不能执行 /systeminit。",
-		MsgSystemInitSwitchedMode:             "已切换到 AGENT 模式执行 /systeminit（AGENTS.md 需要写权限）。",
+		MsgSystemInitReadOnly:                 "当前会话只读，请先选择可写模式再执行 /systeminit。",
 		MsgSystemInitInteractive:              "🛠 /systeminit：正在分析项目；我会先询问几个问题，然后写入 AGENTS.md。",
 		MsgSystemInitAutomatic:                "🛠 /systeminit：正在分析项目并写入 AGENTS.md……",
 		MsgRuleRunning:                        "Agent 运行时不能修改 /rule。",
@@ -1149,7 +1159,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMCPConnectWarning:                  "⚠ MCP 服务器不可用：%s",
 		MsgMCPConnectFailed:                   "MCP 连接失败：%v",
 		MsgCompactRunning:                     "Agent 运行时不能压缩上下文。",
-		MsgModeChangeAborted:                  "⏹ 已中止（模式切换）",
+		MsgModeNextSubmission:                 "新提交的任务将使用 %s",
 		MsgThinkingChangeAborted:              "⏹ 已中止（思考等级切换）",
 		MsgCommandAgentEntry:                  "  %s [%s]",
 		MsgCommandAgentParent:                 " 父级=%s",
@@ -1198,6 +1208,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMemberQuestionToLead:               "ℹ️ 成员 %s 向主 agent 提问（由主 agent 回答）：%s",
 		MsgNoConversationDetails:              "暂无会话详情。",
 		MsgApprovalTitle:                      "需要审批：%s",
+		MsgApprovalReviewing:                  "AI 正在审查 %s，可直接人工决定",
 		MsgApprovalRequestTitle:               "需要审批：%s",
 		MsgApprovalApproveOnce:                "仅批准本次",
 		MsgApprovalApproveOnceDescription:     "仅运行当前待处理工具调用",

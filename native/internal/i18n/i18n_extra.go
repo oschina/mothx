@@ -3,6 +3,17 @@ package i18n
 // nativeEnglishExtra backfills Native-only Chinese strings that do not come
 // from the shared Desktop dictionary.
 var nativeEnglishExtra = map[string]string{
+	"Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。": "Agent uses a sandbox automatically. Yolo and OS run without one by default.",
+	"Agent AI 自动审批":         "Agent AI approval review",
+	"仅代审需要额外权限的受支持 Git 查询":  "Only supported Git queries that need extra access",
+	"高级安全设置":                "Advanced security",
+	"沙盒与审批规则":               "Sandbox and approval rules",
+	"auto 跟随模式，其他级别应用于所有模式": "Auto follows the mode. Other levels apply to every mode.",
+	"展开": "Expand",
+	"收起": "Collapse",
+
+	"渠道按风险审批": "Risk-based channel approvals",
+
 	"MothX 想确认一下":  "MothX needs your input",
 	"%d 个后台会话待处理":  "%d background sessions need attention",
 	"正在保存 %s…":     "Saving %s…",
@@ -336,7 +347,7 @@ var nativeEnglishExtra = map[string]string{
 	"切换供应商、模型与思考级别":                  "Switch provider, model, and thinking level",
 	"切换 Agent / Plan / Yolo / OS 模式": "Switch Agent / Plan / Yolo / OS mode",
 	"选择当前会话的主角团":                     "Choose the current session's expert team",
-	"切换沙箱、浏览器与 Web 搜索能力":             "Switch sandbox, browser, and web-search capabilities",
+	"切换浏览器与 Web 搜索能力":                "Switch browser and web search capabilities",
 	"附加文件或插入技能命令":                    "Attach files or insert a skill command",
 	"全部会话、项目归属与最新运行状态":               "All sessions, project membership, and latest run status",
 	"刷新会话历史":                         "Refresh history",
@@ -763,6 +774,13 @@ var nativeEnglishExtra = map[string]string{
 	"已移除":            "Removed",
 	"工作树":            "Worktree",
 	"允许一次":           "Allow once",
+	"执行计划":           "Execute plan",
+	"继续讨论":           "Continue discussion",
+	"结束规划":           "End planning",
+	"AI 正在审查，可直接接管":  "AI is reviewing. You can decide now.",
+	"AI 已转人工确认":      "AI deferred to you",
+	"AI 已允许本次操作":     "AI allowed this action once",
+	"AI 已拒绝本次操作":     "AI denied this action",
 	"工具调用":           "Tool call",
 	"打开会话 %s":        "Open session %s",
 	"已选择：%s":         "Selected: %s",

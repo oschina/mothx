@@ -38,6 +38,8 @@ type toolDiff struct {
 }
 
 type chatMessage struct {
+	PlanVersion string
+
 	ID   string
 	Kind messageKind
 	Text string
@@ -174,6 +176,7 @@ type decision struct {
 	Choices       map[string]*bool
 	Resolved      bool
 	ResolvedValue string
+	ReviewStatus  string
 	// Error records a failed reverse-response write. The decision stays
 	// unresolved so the person can retry instead of seeing a false success.
 	Error  string
@@ -703,6 +706,24 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 	}
 	a.projectSessionRunEvent(ev)
 	switch ev.Event {
+	case "planning_actions":
+		for index := len(a.messages) - 1; index >= 0; index-- {
+			message := a.messages[index]
+			if message.Kind == messageUser {
+				break
+			}
+			if message.Kind == messageAssistant {
+				message.PlanVersion = ev.PlanVersion
+				break
+			}
+		}
+	case "approval_review":
+		for _, message := range a.messages {
+			if card := message.Decision; card != nil && card.Kind == "permission" && !card.Resolved && decisionIDString(card.ID) == ev.RequestID {
+				card.ReviewStatus = ev.Status
+				break
+			}
+		}
 	case "decision_deadline":
 		a.applyDecisionDeadline(ev)
 	case "run_status":

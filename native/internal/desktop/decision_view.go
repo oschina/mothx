@@ -40,6 +40,18 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 			ui.Text(d.Prompt).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted)).Selectable()
 		}
 		if d.Kind == "permission" {
+			switch d.ReviewStatus {
+			case "reviewing":
+				if !d.Resolved {
+					ui.Text(T("AI 正在审查，可直接接管")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+				}
+			case "manual":
+				ui.Text(T("AI 已转人工确认")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+			case "allow":
+				ui.Text(T("AI 已允许本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+			case "deny":
+				ui.Text(T("AI 已拒绝本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+			}
 			if input := prettyToolInput(d.RawInput); input != "" {
 				ui.Text(input).Style(s.Font("monospace"), s.FontSize(10), s.Padding(7, 9), s.Radius(7), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border), s.MaxLines(12)).Selectable()
 			}

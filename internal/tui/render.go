@@ -10,6 +10,7 @@ import (
 	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/tui/i18n"
 	"github.com/oschina/mothx/internal/tui/renderutil"
 )
@@ -426,7 +427,11 @@ func (a *App) renderBuiltinFooter() string {
 	}
 
 	var modeStr string
-	switch a.mode {
+	mode := a.mode
+	if a.run != nil && a.run.mode != "" {
+		mode = a.run.mode
+	}
+	switch mode {
 	case "plan":
 		modeStr = "🗒 PLAN"
 	case "agent":
@@ -436,7 +441,7 @@ func (a *App) renderBuiltinFooter() string {
 	case "os":
 		modeStr = "🖥 OS"
 	default:
-		modeStr = strings.ToUpper(a.mode)
+		modeStr = strings.ToUpper(mode)
 	}
 
 	cwd := a.currentCwd()
@@ -451,8 +456,19 @@ func (a *App) renderBuiltinFooter() string {
 
 	// Build right column: sandbox + context + cache (fixed width, never compressed)
 	var rightParts []string
-	if a.sandboxInfo != "" {
-		rightParts = append(rightParts, a.sandboxInfo)
+	sandboxInfo := a.sandboxInfo
+	if mode == "agent" && sandboxInfo != "" {
+		sandboxInfo = a.translator.Text(i18n.MsgSandboxRequired)
+	}
+	if active := a.activeRunAgent(); a.run != nil && active != nil && active.ExecutionMode() == mode {
+		if backend, err := active.RunSandbox(); err != nil {
+			sandboxInfo = a.translator.Text(i18n.MsgSandboxUnavailable)
+		} else if backend != nil {
+			sandboxInfo = sandbox.FormatSandboxInfo(backend)
+		}
+	}
+	if sandboxInfo != "" {
+		rightParts = append(rightParts, sandboxInfo)
 	}
 	if a.contextUsage != nil && a.contextUsage.ContextWindow > 0 {
 		if a.contextUsage.Percent != nil {

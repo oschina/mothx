@@ -188,6 +188,9 @@ func NormalizeMessage(msg Message) (normalized Message, notices []string) {
 
 // Message represents a conversation message.
 type Message struct {
+	PlanVersion    string         `json:"planVersion,omitempty"`
+	PlanPolicy     string         `json:"planPolicy,omitempty"`
+	PlanMode       string         `json:"planMode,omitempty"`
 	Role           string         `json:"role"`                  // "user", "assistant", "toolResult"
 	Content        string         `json:"content,omitempty"`     // simple text content
 	Contents       []ContentBlock `json:"contents,omitempty"`    // rich content blocks

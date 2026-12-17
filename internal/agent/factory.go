@@ -36,6 +36,12 @@ type AgentFactory struct {
 	beforeToolCallUnattended func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	beforeToolExecute        func(ctx BeforeToolExecuteContext) *ToolCallBlockResult
 	forcedMode               string
+	resolveSandbox           func(string, string, *config.Settings, sandbox.Level) (sandbox.Sandbox, error)
+	parentSandbox            sandbox.Sandbox
+	parentMode               string
+	parentSandboxError       error
+	planningRequest          PlanningResolver
+	bashApproval             BashApprovalPolicy
 	resolveMode              func(manager *session.Manager, requestedMode string) (string, error)
 	beforeToolCallForSession func(manager *session.Manager) func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	expertIdentity           string
@@ -80,6 +86,9 @@ type AgentFactoryOptions struct {
 	BeforeToolCallUnattended func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	BeforeToolExecute        func(ctx BeforeToolExecuteContext) *ToolCallBlockResult
 	ForcedMode               string
+	ResolveSandbox           func(string, string, *config.Settings, sandbox.Level) (sandbox.Sandbox, error)
+	PlanningRequest          PlanningResolver
+	BashApproval             BashApprovalPolicy
 	ResolveMode              func(manager *session.Manager, requestedMode string) (string, error)
 	BeforeToolCallForSession func(manager *session.Manager) func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	// ExpertIdentity/ExpertRoster are injected into main agents only
@@ -129,6 +138,9 @@ func NewAgentFactoryWithOptions(
 		beforeToolCallUnattended: opts.BeforeToolCallUnattended,
 		beforeToolExecute:        opts.BeforeToolExecute,
 		forcedMode:               opts.ForcedMode,
+		resolveSandbox:           opts.ResolveSandbox,
+		planningRequest:          opts.PlanningRequest,
+		bashApproval:             opts.BashApproval,
 		resolveMode:              opts.ResolveMode,
 		beforeToolCallForSession: opts.BeforeToolCallForSession,
 		expertIdentity:           opts.ExpertIdentity,
@@ -273,7 +285,21 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	}
 
 	// Create per-agent Registry with isolated workDir/sandbox/JobManager
-	sb := f.sandboxForMode(mode)
+	var sb sandbox.Sandbox
+	var sandboxErr error
+	if f.parentSandboxError != nil {
+		sandboxErr = f.parentSandboxError
+	} else if f.resolveSandbox != nil {
+		inherited := sandbox.LevelNone
+		if f.parentSandbox != nil {
+			inherited = f.parentSandbox.Level()
+		} else if f.parentMode == "agent" {
+			inherited = sandbox.LevelStandard
+		}
+		sb, sandboxErr = f.resolveSandbox(mode, workDir, f.settings, inherited)
+	} else if f.sandboxMgr != nil {
+		sb = f.sandboxMgr.GetActive()
+	}
 	registry := tools.NewRegistryWithConfig(tools.RegistryConfig{
 		WorkDir:        workDir,
 		Sandbox:        sb,
@@ -381,6 +407,9 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 		beforeToolCall = composeBeforeToolCall(f.beforeToolCallUnattended, beforeToolCall)
 	}
 	loopCfg := AgentLoopConfig{
+		PlanningRequest: f.planningRequest,
+		BashApproval:    f.bashApproval,
+		RunSandbox:      sb, SandboxError: sandboxErr,
 		Config:             cfg,
 		ForcedMode:         f.forcedMode,
 		ToolExecutionMode:  toolExecMode,
@@ -419,6 +448,9 @@ func (f *AgentFactory) withParentRuntimeConfig(cfg AgentLoopConfig) *AgentFactor
 	clone.providerName = cfg.Vendor
 	clone.model = cfg.Model
 	clone.settings = cfg.Settings
+	clone.parentSandbox = cfg.RunSandbox
+	clone.parentMode = cfg.Mode
+	clone.parentSandboxError = cfg.SandboxError
 	clone.allow = cfg.Allow
 	clone.extraContext = cfg.ExtraContext
 	// The parent's resolved config already carries the provider's current value;
@@ -485,23 +517,6 @@ func (f *AgentFactory) withRuntimeConfig(p provider.Provider, providerName strin
 		clone.allow = allow
 	}
 	return &clone
-}
-
-// sandboxForMode returns the appropriate sandbox for the given mode.
-func (f *AgentFactory) sandboxForMode(mode string) sandbox.Sandbox {
-	if f.sandboxMgr == nil {
-		return sandbox.NewNoneSandbox()
-	}
-	switch mode {
-	case "plan":
-		return f.sandboxMgr.GetActive()
-	case "agent":
-		return f.sandboxMgr.GetActive()
-	case "yolo", "os":
-		return sandbox.NewNoneSandbox()
-	default:
-		return f.sandboxMgr.GetActive()
-	}
 }
 
 // defaultSession creates a default session manager for the given work directory.

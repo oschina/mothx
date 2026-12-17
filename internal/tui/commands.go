@@ -608,10 +608,6 @@ func (a *App) handleWorkflowsCommand(parts []string) {
 	}
 }
 
-// handleSystemInitCommand generates (or refreshes) a project AGENTS.md. In
-// plan mode it first switches to agent mode (AGENTS.md needs write access). In
-// interactive modes (plan/agent) the agent is told to use the question tool to
-// clarify project conventions with the user before writing the file.
 func (a *App) handleSystemInitCommand(cmd string) tea.Cmd {
 	if a.isThinking {
 		a.addCommandError(a.translator.Text(i18n.MsgSystemInitRunning))
@@ -622,17 +618,11 @@ func (a *App) handleSystemInitCommand(cmd string) tea.Cmd {
 		return nil
 	}
 	extra := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), "/systeminit"))
-	if a.mode == "plan" {
-		if err := a.applyModeSelection("agent"); err != nil {
-			a.addCommandError(err.Error())
-			return nil
-		}
-		a.resetAgent(fmt.Errorf("systeminit requires write access"))
-		a.addCommandStatus(a.translator.Text(i18n.MsgSystemInitSwitchedMode))
+	if !agentruntime.CanInitializeProject(a.mode) {
+		a.addCommandError(a.translator.Text(i18n.MsgSystemInitReadOnly))
+		return nil
 	}
-	// The question tool is only available in plan/agent modes, so only request
-	// interactive clarification when not in yolo mode.
-	interactive := a.mode != "yolo" && a.mode != "os"
+	interactive := a.mode == agentruntime.ModeAgent
 	if interactive {
 		a.addCommandStatus(a.translator.Text(i18n.MsgSystemInitInteractive))
 	} else {
@@ -721,23 +711,17 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 	case "/mode":
 		if len(parts) > 1 {
 			switch parts[1] {
-			case "plan", "agent", "yolo", "os":
+			case "agent", "yolo", "os":
 				if err := a.applyModeSelection(parts[1]); err != nil {
 					a.addCommandError(err.Error())
 					return nil
 				}
-				a.syncToolGroups()
-				// If agent is currently running, abort it so the new mode takes effect immediately
-				if a.isThinking && a.agent != nil {
-					a.pendingAbortReason = "mode change"
-					a.abortAndResetAgent("mode changed")
-					a.clearQueuedInput()
-					a.isThinking = false
-					a.finishRequestTimer()
-					a.addCommandStatus(a.translator.Text(i18n.MsgModeChangeAborted))
-				} else {
-					a.resetAgent(fmt.Errorf("mode changed"))
+				if a.isThinking || a.run != nil {
+					a.addCommandStatus(a.translator.Text(i18n.MsgModeNextSubmission, strings.ToUpper(a.mode)))
+					return nil
 				}
+				a.syncToolGroups()
+				a.resetAgent(fmt.Errorf("mode changed"))
 				a.addCommandStatus(a.translator.Text(i18n.MsgCommandMode, strings.ToUpper(a.mode)))
 			default:
 				a.addCommandError(a.translator.Text(i18n.MsgCommandInvalidMode))

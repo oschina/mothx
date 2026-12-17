@@ -32,6 +32,20 @@ type AllowConfig struct {
 	projectAutoEditSet bool         `json:"-"`
 }
 
+func (c *AllowConfig) Snapshot() *AllowConfig {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return &AllowConfig{
+		AutoEdit:     c.AutoEdit,
+		EditPaths:    append([]string(nil), c.EditPaths...),
+		BashCommands: append([]string(nil), c.BashCommands...),
+		BashPrefixes: append([]string(nil), c.BashPrefixes...),
+	}
+}
+
 // GlobalAllowPath returns the global allow.json path.
 func GlobalAllowPath() string {
 	return filepath.Join(ConfigDir(), "allow.json")

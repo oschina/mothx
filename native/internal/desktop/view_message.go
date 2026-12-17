@@ -72,6 +72,21 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 			if m.Done && m.Text != "" {
 				ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
 					copyButton(p, m.Text)
+					if m.PlanVersion != "" && a.featureEnabled("planningActions") && len(a.messages) > 0 && a.messages[len(a.messages)-1] == m && !a.running {
+						for _, action := range []struct{ label, command string }{
+							{T("执行计划"), "/plan execute " + m.PlanVersion},
+							{T("继续讨论"), "/plan continue"},
+							{T("结束规划"), "/plan end"},
+						} {
+							ui.Button(action.label).Key(m.ID + action.command).Disabled(a.draft != "" || len(a.attachments) != 0).OnClick(func() {
+								if a.running || a.draft != "" || len(a.attachments) != 0 || a.conn != connReady {
+									return
+								}
+								a.draft = action.command
+								a.send()
+							})
+						}
+					}
 				})
 			}
 		})

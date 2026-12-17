@@ -12,6 +12,7 @@
   import SettingsSelect from '../../components/UiSelect.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsSwitch from './SettingsSwitch.svelte';
+  import SandboxSelect from './SandboxSelect.svelte';
   import SettingsField from './SettingsField.svelte';
   import ProviderEditorDetail from './ProviderEditorDetail.svelte';
   import { Save, Plus, Trash2, X, AlertCircle, Check, Database } from '@lucide/svelte';
@@ -101,7 +102,6 @@
         enabled: false,
         level: 'none',
         bwrapPath: '',
-        allowNetwork: false,
         allowedRead: [],
         allowedWrite: [],
         deniedPaths: [],
@@ -109,7 +109,7 @@
         tmpSize: ''
       },
       retry: { enabled: true, maxRetries: 5, baseDelayMs: 3000 },
-      approval: { bashWhitelist: [], bashBlacklist: [], confirmBeforeWrite: '' },
+      approval: { bashWhitelist: [], bashBlacklist: [], confirmBeforeWrite: '', aiAutoReview: false },
       providers: []
     };
   }
@@ -194,7 +194,6 @@
         enabled: readBool(cfg.sandbox?.enabled, base.sandbox.enabled),
         level: stringValue(cfg.sandbox?.level, base.sandbox.level),
         bwrapPath: stringValue(cfg.sandbox?.bwrapPath, ''),
-        allowNetwork: Boolean(cfg.sandbox?.allowNetwork),
         allowedRead: arrayValue(cfg.sandbox?.allowedRead),
         allowedWrite: arrayValue(cfg.sandbox?.allowedWrite),
         deniedPaths: arrayValue(cfg.sandbox?.deniedPaths),
@@ -209,7 +208,8 @@
       approval: {
         bashWhitelist: arrayValue(cfg.approval?.bashWhitelist),
         bashBlacklist: arrayValue(cfg.approval?.bashBlacklist),
-        confirmBeforeWrite: triBool(cfg.approval?.confirmBeforeWrite)
+        confirmBeforeWrite: triBool(cfg.approval?.confirmBeforeWrite),
+        aiAutoReview: cfg.approval?.aiAutoReview === true
       },
       providers: providersFromConfig(cfg.providers || {})
     };
@@ -333,7 +333,6 @@
     cfg.sandbox = ensureObject(cfg, 'sandbox');
     cfg.sandbox.enabled = Boolean(form.sandbox.enabled);
     cfg.sandbox.level = form.sandbox.level || 'none';
-    cfg.sandbox.allowNetwork = Boolean(form.sandbox.allowNetwork);
     writeString(cfg.sandbox, 'bwrapPath', form.sandbox.bwrapPath);
     writeString(cfg.sandbox, 'tmpSize', form.sandbox.tmpSize);
     writeList(cfg.sandbox, 'allowedRead', form.sandbox.allowedRead);
@@ -347,9 +346,13 @@
     cfg.retry.baseDelayMs = numberValue(form.retry.baseDelayMs, 0);
 
     cfg.approval = ensureObject(cfg, 'approval');
-    writeList(cfg.approval, 'bashWhitelist', form.approval.bashWhitelist);
-    writeList(cfg.approval, 'bashBlacklist', form.approval.bashBlacklist);
+    for (const key of ['bashWhitelist', 'bashBlacklist']) {
+      const prefixes = form.approval[key].filter((prefix) => prefix.trim());
+      if (prefixes.length) cfg.approval[key] = prefixes;
+      else delete cfg.approval[key];
+    }
     writeTriBool(cfg.approval, 'confirmBeforeWrite', form.approval.confirmBeforeWrite);
+    cfg.approval.aiAutoReview = form.approval.aiAutoReview;
 
     return cfg;
   }
@@ -889,17 +892,20 @@
 {#if !isProviderSettings}
   <SettingsSection title={$t('settings.app.sections.defaults')} description={$t('settings.app.defaultsHint')}>
     <div class="settings-form-grid">
-      <SettingsField label={$t('settings.app.defaultMode')}>
+      <SettingsField label={$t('settings.app.defaultMode')} hint={$t('chat.runtime.hint')}>
         <SettingsSelect
+          ariaLabel={$t('settings.app.defaultMode')}
           bind:value={form.defaults.defaultMode}
           options={[
-            { value: 'plan', label: 'plan' },
-            { value: 'agent', label: 'agent' },
-            { value: 'yolo', label: 'yolo' },
-            { value: 'os', label: 'os' }
+            { value: 'agent', label: 'Agent' },
+            { value: 'yolo', label: 'Yolo' },
+            { value: 'os', label: 'OS' }
           ]}
         />
       </SettingsField>
+      {#if form.defaults.defaultMode === 'agent'}
+        <SettingsSwitch title={$t('settings.app.aiAutoReview')} bind:checked={form.approval.aiAutoReview} />
+      {/if}
       <SettingsField label={$t('settings.app.enablePlanTool')}>
         <SettingsSelect
           bind:value={form.defaults.enablePlanTool}
@@ -1080,13 +1086,11 @@
     </div>
   </SettingsSection>
 
-  <SettingsSection title={$t('settings.app.sections.safety')} description={$t('settings.app.safetyHint')}>
+  <details class="settings-card rounded-xl border p-4">
+    <summary class="cursor-pointer font-medium">{$t('settings.app.sections.safety')}</summary>
+    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.safetyHint')}</p>
     <div class="settings-form-grid">
-      <SettingsSwitch title={$t('settings.app.sandbox')} bind:checked={form.sandbox.enabled} />
-      <SettingsSwitch title={$t('settings.app.allowNetwork')} bind:checked={form.sandbox.allowNetwork} />
-      <SettingsField label={$t('settings.app.sandboxLevel')}>
-        <Input bind:value={form.sandbox.level} />
-      </SettingsField>
+      <SandboxSelect bind:sandbox={form.sandbox} />
       <SettingsField label={$t('settings.app.bwrapPath')}>
         <Input bind:value={form.sandbox.bwrapPath} />
       </SettingsField>
@@ -1112,7 +1116,7 @@
       <ListEditor title={$t('settings.app.bashWhitelist')} list={form.approval.bashWhitelist} onAdd={() => addListItem(form.approval.bashWhitelist)} onRemove={(i) => removeListItem(form.approval.bashWhitelist, i)} />
       <ListEditor title={$t('settings.app.bashBlacklist')} list={form.approval.bashBlacklist} onAdd={() => addListItem(form.approval.bashBlacklist)} onRemove={(i) => removeListItem(form.approval.bashBlacklist, i)} />
     </div>
-  </SettingsSection>
+  </details>
 {:else}
   <SettingsSection class="provider-defaults-section" title={$t('settings.providers.sections.defaults')} description={$t('settings.providers.defaultsHint')}>
     <div class="settings-form-grid">

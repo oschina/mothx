@@ -7,6 +7,29 @@ import (
 	"testing"
 )
 
+func TestSettingsSectionPatchPreservesSecurityRules(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	data := []byte(`{"approval":{"bashBlacklist":["rm "],"aiAutoReview":true},"sandbox":{"protectGit":false,"passEnv":["EXAMPLE"]}}`)
+	if err := os.WriteFile(GlobalSettingsPath(), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGlobalSettingsPatch(map[string]any{
+		"approval": SettingsSectionPatch{"aiAutoReview": false},
+		"sandbox":  SettingsSectionPatch{"enabled": true, "level": "strict"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := LoadGlobalSettingsOrDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Approval.AIAutoReview || strings.Join(settings.Approval.BashBlacklist, "") != "rm " ||
+		settings.Sandbox.ProtectGit || strings.Join(settings.Sandbox.PassEnv, "") != "EXAMPLE" ||
+		!settings.Sandbox.Enabled || settings.Sandbox.Level != "strict" {
+		t.Fatal("section patch lost security settings")
+	}
+}
+
 func TestLoadGlobalSettingsSparseDoesNotExpandDefaults(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("MOTHX_DIR", tmpDir)
@@ -121,7 +144,7 @@ func TestLoadSettingsWithMetaCreatesSparseDefaultFile(t *testing.T) {
 		`"maxRetries": 5`,
 		`"baseDelayMs": 3000`,
 		`"approval"`,
-		`"confirmBeforeWrite": true`,
+		`"confirmBeforeWrite": false`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("created settings missing %s:\n%s", want, text)

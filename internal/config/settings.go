@@ -563,6 +563,7 @@ type WorktreeSettings struct {
 }
 
 type ApprovalSettings struct {
+	AIAutoReview bool `json:"aiAutoReview,omitempty"`
 	// BashWhitelist is a list of command prefixes that auto-approve in agent mode
 	BashWhitelist []string `json:"bashWhitelist,omitempty"`
 	// BashBlacklist is a list of command prefixes that always require approval (even in yolo mode if configured)
@@ -1193,8 +1194,7 @@ func DefaultSettings() *Settings {
 		Retry:      RetrySettings{Enabled: true, MaxRetries: 5, BaseDelayMs: 3000},
 		Worktree:   WorktreeSettings{Enabled: boolPtr(true), BranchPrefix: "mothx"},
 		Approval: ApprovalSettings{
-			BashWhitelist:      []string{"go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "},
-			ConfirmBeforeWrite: boolPtr(true),
+			ConfirmBeforeWrite: boolPtr(false),
 		},
 	}
 }
@@ -1446,6 +1446,7 @@ func LoadSettingsFor(cwd string) (*Settings, error) {
 		if err := json.Unmarshal(data, &candidate); err != nil {
 			return nil, fmt.Errorf("parse project settings %s: %w", projectPath, err)
 		}
+		candidate.Approval.AIAutoReview = s.Approval.AIAutoReview
 		s = &candidate
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read project settings %s: %w", projectPath, err)
@@ -1548,6 +1549,7 @@ func LoadSettingsWithMeta() (*Settings, LoadMeta, error) {
 			}
 			fmt.Fprintf(os.Stderr, "Warning: invalid project settings backed up and ignored: %v\n", err)
 		} else {
+			candidate.Approval.AIAutoReview = s.Approval.AIAutoReview
 			s = &candidate
 		}
 		if Verbose {
@@ -1761,6 +1763,8 @@ func SaveGlobalSettings(s *Settings) error {
 	return withConfigFileLock(GlobalSettingsPath(), func() error { return writeGlobalSettingsData(data) })
 }
 
+type SettingsSectionPatch map[string]any
+
 // SaveGlobalSettingsPatch updates only the given top-level keys in the global
 // settings file. It preserves keys that are already present without expanding
 // defaults into settings.json.
@@ -1791,6 +1795,22 @@ func saveGlobalSettingsPatchLocked(updates map[string]any) error {
 		if value == nil {
 			delete(existing, key)
 			continue
+		}
+		if fields, ok := value.(SettingsSectionPatch); ok {
+			var section map[string]json.RawMessage
+			if raw := existing[key]; len(raw) > 0 {
+				if err := json.Unmarshal(raw, &section); err != nil {
+					return fmt.Errorf("parse settings section %s: %w", key, err)
+				}
+			}
+			merged := make(map[string]any, len(section)+len(fields))
+			for name, raw := range section {
+				merged[name] = raw
+			}
+			for name, field := range fields {
+				merged[name] = field
+			}
+			value = merged
 		}
 		data, err := json.Marshal(value)
 		if err != nil {

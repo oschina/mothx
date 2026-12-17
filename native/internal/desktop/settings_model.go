@@ -67,18 +67,18 @@ type applicationSettingsForm struct {
 	StatusFallback    string
 
 	// sandbox
-	SandboxEnabled bool
-	AllowNetwork   bool
-	ProtectGit     bool
-	SandboxLevel   string
-	BwrapPath      string
-	TmpSize        string
-	AllowedRead    string
-	AllowedWrite   string
-	DeniedPaths    string
+	ProtectGit   bool
+	SandboxLevel string
+	BwrapPath    string
+	TmpSize      string
+	AllowedRead  string
+	AllowedWrite string
+	DeniedPaths  string
 
 	// approval
 	ConfirmWrite  bool
+	AIAutoReview  bool
+	HasAIReview   bool
 	BashWhitelist string
 	BashBlacklist string
 }
@@ -93,7 +93,7 @@ func newApplicationSettingsForm() applicationSettingsForm {
 		ToolMode:          "parallel",
 		ToolConcurrency:   "1",
 		RetryEnabled:      true,
-		SandboxLevel:      "none",
+		SandboxLevel:      "auto",
 	}
 }
 
@@ -154,12 +154,8 @@ func applicationSettingsFormFromView(view *applicationSettingsView) applicationS
 	f.StatusTimeout = strconv.Itoa(view.StatusLine.TimeoutMs)
 	f.StatusFallback = view.StatusLine.Fallback
 
-	f.SandboxEnabled = view.Sandbox.Enabled
-	if view.Sandbox.Level != "" {
-		f.SandboxLevel = view.Sandbox.Level
-	}
+	f.SandboxLevel = sandboxSelection(view.Sandbox)
 	f.BwrapPath = view.Sandbox.BwrapPath
-	f.AllowNetwork = view.Sandbox.AllowNetwork
 	f.AllowedRead = strings.Join(view.Sandbox.AllowedRead, "\n")
 	f.AllowedWrite = strings.Join(view.Sandbox.AllowedWrite, "\n")
 	f.DeniedPaths = strings.Join(view.Sandbox.DeniedPaths, "\n")
@@ -167,6 +163,10 @@ func applicationSettingsFormFromView(view *applicationSettingsView) applicationS
 	f.ProtectGit = view.Sandbox.ProtectGit
 
 	f.ConfirmWrite = view.Approval.ConfirmBeforeWrite
+	if view.Approval.AIAutoReview != nil {
+		f.HasAIReview = true
+		f.AIAutoReview = *view.Approval.AIAutoReview
+	}
 	f.BashWhitelist = strings.Join(view.Approval.BashWhitelist, "\n")
 	f.BashBlacklist = strings.Join(view.Approval.BashBlacklist, "\n")
 
@@ -282,15 +282,19 @@ func statusLineDirty(view applicationStatusLineView, form *applicationSettingsFo
 		view.Fallback != form.StatusFallback
 }
 
-func sandboxDirty(view applicationSandboxView, form *applicationSettingsForm) bool {
-	level := view.Level
-	if level == "" {
-		level = "none"
+func sandboxSelection(view applicationSandboxView) string {
+	if !view.Enabled {
+		return "auto"
 	}
-	return view.Enabled != form.SandboxEnabled ||
-		level != form.SandboxLevel ||
+	if view.Level == "strict" {
+		return "strict"
+	}
+	return "standard"
+}
+
+func sandboxDirty(view applicationSandboxView, form *applicationSettingsForm) bool {
+	return sandboxSelection(view) != form.SandboxLevel ||
 		view.BwrapPath != form.BwrapPath ||
-		view.AllowNetwork != form.AllowNetwork ||
 		!applicationStringListsEqual(view.AllowedRead, applicationLines(form.AllowedRead)) ||
 		!applicationStringListsEqual(view.AllowedWrite, applicationLines(form.AllowedWrite)) ||
 		!applicationStringListsEqual(view.DeniedPaths, applicationLines(form.DeniedPaths)) ||
@@ -299,7 +303,8 @@ func sandboxDirty(view applicationSandboxView, form *applicationSettingsForm) bo
 }
 
 func approvalDirty(view applicationApprovalView, form *applicationSettingsForm) bool {
-	return view.ConfirmBeforeWrite != form.ConfirmWrite ||
+	return view.AIAutoReview != nil && *view.AIAutoReview != form.AIAutoReview ||
+		view.ConfirmBeforeWrite != form.ConfirmWrite ||
 		!applicationStringListsEqual(view.BashWhitelist, applicationLines(form.BashWhitelist)) ||
 		!applicationStringListsEqual(view.BashBlacklist, applicationLines(form.BashBlacklist))
 }
@@ -402,25 +407,34 @@ func applicationSettingsPatch(view *applicationSettingsView, form *applicationSe
 	}
 
 	if sandboxDirty(view.Sandbox, form) {
-		patch["sandbox"] = map[string]any{
-			"enabled":      form.SandboxEnabled,
-			"level":        form.SandboxLevel,
+		security := map[string]any{
 			"bwrapPath":    form.BwrapPath,
-			"allowNetwork": form.AllowNetwork,
 			"allowedRead":  applicationLines(form.AllowedRead),
 			"allowedWrite": applicationLines(form.AllowedWrite),
 			"deniedPaths":  applicationLines(form.DeniedPaths),
 			"tmpSize":      form.TmpSize,
 			"protectGit":   form.ProtectGit,
 		}
+		if form.SandboxLevel != sandboxSelection(view.Sandbox) {
+			security["enabled"] = form.SandboxLevel != "auto"
+			security["level"] = form.SandboxLevel
+			if form.SandboxLevel == "auto" {
+				security["level"] = "none"
+			}
+		}
+		patch["sandbox"] = security
 	}
 
 	if approvalDirty(view.Approval, form) {
-		patch["approval"] = map[string]any{
+		approval := map[string]any{
 			"confirmBeforeWrite": form.ConfirmWrite,
 			"bashWhitelist":      applicationLines(form.BashWhitelist),
 			"bashBlacklist":      applicationLines(form.BashBlacklist),
 		}
+		if view.Approval.AIAutoReview != nil {
+			approval["aiAutoReview"] = form.AIAutoReview
+		}
+		patch["approval"] = approval
 	}
 
 	return patch

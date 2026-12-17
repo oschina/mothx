@@ -5,7 +5,8 @@
 export function slashCommandItems(t) {
   return [
     { value: '/clear', insert: '/clear', description: t('chat.command.clear') },
-    { value: '/mode [plan|agent|yolo|os]', insert: '/mode ', description: t('chat.command.mode') },
+    { value: '/mode [agent|yolo|os]', insert: '/mode ', description: t('chat.command.mode') },
+    { value: '/plan <task>', insert: '/plan ', description: t('chat.command.plan') },
     { value: '/model [model_id]', insert: '/model ', description: t('chat.command.model') },
     { value: '/defaultModel <provider> <model> [project|global]', insert: '/defaultModel ', description: t('chat.command.defaultModel') },
     { value: '/models', insert: '/models', description: t('chat.command.models') },

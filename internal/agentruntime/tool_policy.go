@@ -2,13 +2,282 @@ package agentruntime
 
 import (
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 // CommandRisk is the unattended-execution risk assigned to a bash command.
 type CommandRisk string
+
+var literalShellToken = regexp.MustCompile(`^([ \t]+|&&|\|\||[;|\n]|'[^']*'|"[^"$\x60\\]*"|[^ \t\r\n;&|<>\x60$(){}\\'"#]+)`)
+
+func literalCommands(command string, blacklist []string) [][]string {
+	var commands [][]string
+	segment := command
+	var fields []string
+	var word strings.Builder
+	inWord := false
+	for command != "" {
+		token := literalShellToken.FindString(command)
+		if token == "" {
+			return nil
+		}
+		command = command[len(token):]
+		switch token[0] {
+		case ' ', '\t', '\n', ';', '|', '&':
+			if inWord {
+				fields = append(fields, word.String())
+				word.Reset()
+				inWord = false
+			}
+			if token[0] == '\t' || token[0] == ' ' {
+				continue
+			}
+			if len(fields) == 0 {
+				if token == "\n" {
+					segment = command
+					continue
+				}
+				return nil
+			}
+			raw := strings.TrimSpace(segment[:len(segment)-len(token)-len(command)])
+			if blacklistedSegment(raw, fields, blacklist) {
+				return nil
+			}
+			commands = append(commands, fields)
+			segment = command
+			fields = nil
+		default:
+			if token[0] == '\'' || token[0] == '"' {
+				token = token[1 : len(token)-1]
+			} else if strings.ContainsAny(token, "*?[") {
+				return nil
+			}
+			word.WriteString(token)
+			inWord = true
+		}
+	}
+	if inWord {
+		fields = append(fields, word.String())
+	}
+	if len(fields) == 0 || blacklistedSegment(strings.TrimSpace(segment), fields, blacklist) {
+		return nil
+	}
+	return append(commands, fields)
+}
+
+func blacklistedSegment(raw string, fields, blacklist []string) bool {
+	if len(blacklist) == 0 {
+		return false
+	}
+	normalized := strings.Join(fields, " ")
+	for _, prefix := range blacklist {
+		if strings.HasPrefix(raw, prefix) || strings.HasPrefix(normalized, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
+	ask := agent.BashDecision{Required: true, Decided: true}
+	commands := literalCommands(command, blacklist)
+	if len(commands) == 0 {
+		return ask
+	}
+	isolated := backend != nil && backend.Level() != sandbox.LevelNone
+	protection, reportsGitProtection := backend.(interface{ GitWriteProtected() bool })
+	gitProtected := !reportsGitProtection || protection.GitWriteProtected()
+	gitAccess := false
+	required := false
+	unknown := false
+	for _, fields := range commands {
+		if fields[0] == "git" {
+			if gitInspection(fields) {
+				if isolated && !reportsGitProtection {
+					gitAccess = true
+					continue
+				}
+				continue
+			}
+			required = true
+			if isolated && (gitProtected && reportsGitProtection || !reportsGitProtection) {
+				gitAccess = true
+			}
+			continue
+		}
+		segmentRequired, known := commandApproval(fields)
+		if segmentRequired || containsHighRiskBash(strings.Join(fields, " ")) {
+			required = true
+		}
+		if !known {
+			if len(commands) > 1 || strings.ContainsAny(command, "\"'") {
+				required = true
+			} else {
+				unknown = true
+			}
+		}
+	}
+	if !isolated {
+		if required || containsHighRiskBash(command) {
+			return ask
+		}
+		return agent.BashDecision{}
+	}
+	if gitAccess {
+		return agent.BashDecision{Required: required, Decided: true, GitAccess: true}
+	}
+	if required {
+		return ask
+	}
+	if unknown {
+		return agent.BashDecision{}
+	}
+	return agent.BashDecision{Decided: true}
+}
+
+func commandApproval(fields []string) (required, known bool) {
+	switch fields[0] {
+	case "ls", "pwd", "cat", "head", "tail", "wc", "grep", "whoami", "cd", "echo", "printf",
+		"which", "type", "uname", "stat", "du", "df", "tree", "dirname", "basename",
+		"realpath", "readlink", "nl", "cut", "uniq", "tr", "true", "false", "gofmt", "pytest":
+		return false, true
+	case "command":
+		return len(fields) < 3 || fields[1] != "-v" && fields[1] != "-V", true
+	case "sort", "diff":
+		for _, argument := range fields[1:] {
+			if strings.HasPrefix(argument, "--") || strings.HasPrefix(argument, "-") && strings.ContainsAny(argument, "oP") {
+				return true, true
+			}
+		}
+		return false, true
+	case "sed":
+		if len(fields) < 3 || fields[1] != "-n" || !sedPrintRange.MatchString(fields[2]) {
+			return true, true
+		}
+		for _, argument := range fields[3:] {
+			if strings.HasPrefix(argument, "-") {
+				return true, true
+			}
+		}
+		return false, true
+	case "find":
+		for _, argument := range fields[1:] {
+			switch argument {
+			case "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls":
+				return true, true
+			}
+		}
+		return false, true
+	case "rg":
+		for _, argument := range fields[1:] {
+			if strings.HasPrefix(argument, "--pre") || strings.HasPrefix(argument, "--hostname-bin") {
+				return true, true
+			}
+		}
+		return false, true
+	case "go", "cargo", "npm", "yarn", "pnpm", "make":
+		return !routineBuildCommand(fields), true
+	case "git":
+		return !gitInspection(fields), true
+	}
+	return false, false
+}
+
+var sedPrintRange = regexp.MustCompile(`^[0-9]+(,([0-9]+|\$))?p$`)
+
+func gitInspection(fields []string) bool {
+	for len(fields) > 1 {
+		switch fields[1] {
+		case "-C":
+			if len(fields) < 4 {
+				return false
+			}
+			fields = fields[2:]
+		case "--no-pager", "--no-optional-locks":
+			fields = fields[1:]
+		case "branch":
+			return len(fields) == 2 || len(fields) == 3 && fields[2] == "--show-current"
+		case "status", "diff", "log", "show", "ls-files", "ls-tree", "rev-parse", "grep", "blame", "diff-tree":
+			for _, argument := range fields[2:] {
+				if strings.HasPrefix(argument, "--output") || strings.HasPrefix(argument, "--ext-diff") ||
+					strings.HasPrefix(argument, "--textconv") || strings.HasPrefix(argument, "--open-files-in-pager") || strings.HasPrefix(argument, "-O") {
+					return false
+				}
+			}
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func routineBuildCommand(fields []string) bool {
+	if len(fields) < 2 {
+		return false
+	}
+	switch fields[0] {
+	case "go":
+		if fields[1] == "env" {
+			for _, argument := range fields[2:] {
+				if strings.HasPrefix(argument, "-") && argument != "-json" {
+					return false
+				}
+			}
+			return true
+		}
+		if !slices.Contains([]string{"test", "build", "vet", "list", "fmt", "version"}, fields[1]) {
+			return false
+		}
+		for index := 2; index < len(fields); index++ {
+			argument := fields[index]
+			flag, _, assigned := strings.Cut(argument, "=")
+			switch flag {
+			case "-run", "-count", "-timeout", "-parallel", "-p", "-tags", "-bench", "-benchtime", "-skip", "-shuffle":
+				if !assigned {
+					index++
+					if index >= len(fields) || strings.HasPrefix(fields[index], "-") {
+						return false
+					}
+				}
+				continue
+			case ".", "-v", "-race", "-short", "-json", "-cover", "-failfast", "-trimpath":
+				continue
+			}
+			if !strings.HasPrefix(argument, "./") || strings.Contains(argument, "/../") || strings.HasSuffix(argument, "/..") {
+				return false
+			}
+		}
+		return true
+	case "npm", "yarn", "pnpm":
+		if fields[1] == "run" {
+			fields = fields[1:]
+		}
+		if len(fields) == 2 && fields[1] == "typecheck" {
+			return true
+		}
+	case "cargo":
+		if slices.Equal(fields[1:], []string{"fmt", "--check"}) || slices.Equal(fields[1:], []string{"clippy"}) {
+			return true
+		}
+	case "make":
+	default:
+		return false
+	}
+	if len(fields) != 2 {
+		return false
+	}
+	switch fields[1] {
+	case "build", "test", "check", "lint":
+		return true
+	}
+	return false
+}
 
 const (
 	CommandRiskLow    CommandRisk = "low"

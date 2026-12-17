@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { approvalSessionID, shouldAdoptApprovalSession, approvalRequestOwnership, applyApprovalRequestToRuntime, approvalHistoryFromRunEvents } from './approval.js';
 
+test('manual takeover replaces review status without adding a second approval', () => {
+  const request = { approvalId: 'one', sessionId: 'session', reviewing: true };
+  const runtime = applyApprovalRequestToRuntime({}, 'session', request);
+  const manual = applyApprovalRequestToRuntime(runtime, 'session', { ...request, reviewing: false });
+  assert.deepEqual(manual.pendingApprovals, [{ ...request, reviewing: false }]);
+});
+
 test('approval request establishes a newly streamed session before transcript chunks', () => {
   const approval = { approvalId: 'approval-1', sessionId: 'new-session' };
 

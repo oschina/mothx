@@ -139,9 +139,10 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
     "baseDelayMs": 3000
   },
   "approval": {
-    "bashWhitelist": ["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "],
+    "bashWhitelist": [],
     "bashBlacklist": ["rm -rf", "sudo"],
-    "confirmBeforeWrite": true
+    "confirmBeforeWrite": false,
+    "aiAutoReview": false
   }
 }
 ```
@@ -155,7 +156,7 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
 | `providers` | object | *(见下文)* | 提供商配置 (以名称为 key) |
 | `defaultProvider` | string | `"deepseek-openai"` | 默认使用的提供商 |
 | `defaultModel` | string | `"deepseek-flash"` | 默认使用的模型 ID |
-| `defaultMode` | string | `"yolo"` | 默认运行模式: `plan`、`agent`、`yolo` 或 `os`。旧版本遗留的 `router` 值会被当作 `plan` |
+| `defaultMode` | string | `"yolo"` | 可选 `agent`、`yolo` 或 `os`。使用 `/plan` 开始只读规划 |
 | `defaultThinkingLevel` | string | `"medium"` | 默认思考级别 |
 | `toolExecution` | object | *(见下文)* | 本地 function/custom tool 执行模式与每批并发上限 |
 | `statusLine` | object | *(见下文)* | 仅 TUI 生效的外部状态行命令设置 |
@@ -708,10 +709,13 @@ WebUI 在“设置 > Tools”中提供这两个字段，TUI 在 `/settings` > Be
 
 | 值 | 描述 |
 |----|------|
-| `plan` | 只读分析模式 — 无文件写入，有沙箱 |
-| `agent` | 标准读写模式 — Bash 需要审批 |
-| `yolo` | 完全访问模式 — 所有工具自动执行 |
-| `os` | 仅 Shell 模式 — 只提供 Bash，使用 YOLO 级审批行为且不启用沙箱；高风险保护仍然生效 |
+| `agent` | Bash 默认使用标准沙箱，常规命令直接执行。沙箱不可用时阻止 Bash |
+| `yolo` | 默认关闭沙箱，普通操作自动执行 |
+| `os` | 仅提供 Bash，默认关闭沙箱，沿用 Yolo 审批策略 |
+
+三种模式均保留显式沙箱限制、黑名单和适用于当前来源的硬性保护。旧版 `plan` 会话保持只读。
+
+`/plan 检查改动` 开始只读规划，保留原执行模式。直接提问或输入 `/plan continue` 继续讨论，恢复会话后仍保持只读。OS 只能使用已有上下文规划。在 Web 或 Native 点击「执行计划」，或将最新答复末尾的 `/plan execute <版本>` 作为单独消息发送，即可按当前权限提交实施请求。旧版本和重复请求无法启动实施。模式或沙盒等权限改变时需要重新确认。`/plan end` 只退出规划。
 
 `router` 曾是为每个会话绑定外部 ACP worker 的 Beta 会话模式，现已移除。旧配置中
 遗留的 `defaultMode: "router"` 会被当作 `plan` 处理而不会报错：`plan` 是该意图的
@@ -1123,54 +1127,36 @@ Retrying (2/3): rate limited (HTTP 429) — waiting 4.0s...
 
 Agent 模式审批配置。控制哪些 Bash 命令自动执行，哪些需要用户确认。
 
+在 TUI、Web 或 Native 的应用设置中，选择默认模式 **Agent** 即可看到 **Agent AI 自动审批**。切换到 Yolo 或 OS 会隐藏开关并保留原有偏好。Serve 的「渠道按风险审批」单独控制消息渠道的规则。
+
+「高级安全设置」集中管理沙盒、写入确认和 Bash 前缀。沙盒默认跟随模式（Native 显示 `auto`），Agent 自动使用 Standard，Yolo 和 OS 默认不开启。选择 Standard 或 Strict 会为所有模式启用对应的沙盒要求。已有的显式配置继续生效。若要恢复按模式选择，请在对应的应用或 Serve 设置中选择「跟随模式」。
+
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
-| `bashWhitelist` | []string | *(见下文)* | agent 模式下自动批准的命令前缀列表 |
+| `bashWhitelist` | []string | `[]` | Agent 模式下额外允许的命令前缀，保留末尾空格 |
 | `bashBlacklist` | []string | `[]` | **始终**需要审批的命令前缀列表 |
-| `confirmBeforeWrite` | bool | `true` | agent 模式下 `Write`/`Edit` 工具执行前需要用户确认 |
-
-#### 默认白名单
-
-```json
-["go ", "make ", "git ", "npm ", "yarn ", "node ", "python ", "pip "]
-```
+| `confirmBeforeWrite` | bool | `false` | Agent 模式下对未获明确授权的 `write`、`edit`、`insert` 请求确认 |
+| `aiAutoReview` | bool | `false` | 仅可在全局设置开启，允许独立 Agent 代审特定 Git 请求 |
 
 #### 审批流程
 
-```
-Agent 请求执行工具
-│
-▼
-检查模式
-├─ Plan 模式 → 拒绝 (只读)
-├─ Agent 模式 → 继续检查
-└─ YOLO 模式 → 自动批准（除非命中黑名单）
-│
-▼
-黑名单检查（最高优先级）：
-├─ 命令匹配黑名单 → 需要用户审批
-└─ 否则继续
-│
-▼
-Agent 模式下：
-├─ 匹配项目 allow.json → 自动批准（见下文）
-├─ 命令匹配设置白名单 → 自动批准
-├─ Write/Edit 工具 + confirmBeforeWrite=true → 需要用户审批
-├─ 非 Bash 工具 → 自动批准
-└─ 其他 → 需要用户审批
-│
-▼
-在 --print 模式下：
-  本应触发审批的命令 → 直接报错退出
-```
+Agent 会逐段检查沙盒命令。`cd src && rg -n 'foo|bar' . | head`、`sed -n '1,120p' main.go` 和 `go test -run '^TestAPI$' -count=1 ./...` 可直接执行。内置沙盒允许读取 `.git`，因此 `git status` 和 `git diff` 保留写保护执行，无需人工或 AI 审批。只有后端需要额外权限时，Git 查询才进入单次授权流程。
+
+任一段命中黑名单、包含高风险操作或无法确定复合命令的范围时，需要人工审批。请单独提交需要解除 Git 写保护的操作。普通 Bash 审批不会解除沙盒限制。`allow.json` 和 `bashWhitelist` 可授权其他简单命令。`--print` 无法交互审批时会报错。
+
+开启 AI 代审后，仅精确匹配的单次 Git 检查可进入代审。支持 `git status`（可带 `--short`、`--porcelain` 或 `-sb`）、`git diff --stat` 和 `git diff --name-only`（可在 `diff` 后加 `--cached`）、`git branch --show-current`、`git rev-parse HEAD`、`git rev-parse --show-toplevel` 和 `git ls-files`。审查 Agent 会收到命令和经过筛选的简短用户请求，只能调用 `submit_approval_review` 提交结论。允许或拒绝只对本次生效。审查最多 15 秒，且不延长原审批期限。上下文不足、超时或返回无效时交回人工审批。
+
+审查期间可在 TUI、Web 或 ACP 客户端直接回答同一请求。人工先回答时会取消 AI 审查。AI 作出最终决议时，审批记录会保存审查模型、结论、原因码、授权范围和输入输出 token 数，不写入审查提示词或模型生成的解释。
 
 #### 示例配置
 
-**仅允许 git 和 npm:**
+**额外允许部分 Git 命令**
+
+命令前缀规则不能跳过 `git push`、`npm publish`、`make test publish`、`go test -exec=helper` 等操作的人工审批。引号本身不会触发审批，命令替换和文件重定向仍需确认。
 ```json
 {
   "approval": {
-    "bashWhitelist": ["git ", "npm "]
+    "bashWhitelist": ["git log ", "git show "]
   }
 }
 ```

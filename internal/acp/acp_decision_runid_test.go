@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,24 @@ import (
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 )
+
+func TestACPApprovalRegistrationFailureLeavesNoPendingRequest(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := &syncedBuffer{}
+	server := newPhase1FixtureServer(output)
+	server.settings = &config.Settings{SessionDir: blocked}
+	rt := &sessionRuntime{id: "test-session", runID: "test-run", decisions: &agentruntime.DecisionService{}}
+	server.sessions[rt.id] = rt
+	if server.requestPermissionContext(context.Background(), rt.id, "call", "git_access", map[string]any{"command": "git status"}) {
+		t.Fatal("approval succeeded despite failed registration")
+	}
+	if len(rt.decisions.Pending()) != 0 || len(server.pending) != 0 || output.String() != "" {
+		t.Fatal("failed registration left a pending decision or prompted the client")
+	}
+}
 
 func TestACPDecisionUsesCanonicalDurableRunID(t *testing.T) {
 	s := &server{sessions: map[string]*sessionRuntime{}}

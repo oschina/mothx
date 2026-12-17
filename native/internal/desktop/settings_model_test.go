@@ -136,7 +136,7 @@ func TestPatchIncludesEachModifiedSection(t *testing.T) {
 	form.ImageEnabled = true
 	form.MaxRetries = "5"
 	form.StatusLineEnabled = true
-	form.SandboxEnabled = true
+	form.SandboxLevel = "standard"
 	form.ConfirmWrite = true
 
 	patch := applicationSettingsPatch(view, &form)
@@ -250,6 +250,25 @@ func TestApplicationIntRespectsMin(t *testing.T) {
 	}
 }
 
+func TestSettingsModePreservesSecurity(t *testing.T) {
+	view := fullApplicationSettingsView()
+	view.Sandbox.Enabled = true
+	view.Sandbox.Level = "strict"
+	review := true
+	view.Approval.AIAutoReview = &review
+	form := applicationSettingsFormFromView(view)
+	form.DefaultMode = "os"
+	patch := applicationSettingsPatch(view, &form)
+	if patch["sandbox"] != nil || patch["approval"] != nil || !form.AIAutoReview {
+		t.Fatalf("mode changed security preferences: %#v", patch)
+	}
+	form.SandboxLevel = "auto"
+	security := applicationSettingsPatch(view, &form)["sandbox"].(map[string]any)
+	if security["enabled"] != false || security["level"] != "none" || security["allowNetwork"] != nil {
+		t.Fatalf("follow mode patch: %#v", security)
+	}
+}
+
 func TestPatchValidationDomains(t *testing.T) {
 	view := fullApplicationSettingsView()
 	form := applicationSettingsFormFromView(view)
@@ -271,7 +290,7 @@ func TestPatchValidationDomains(t *testing.T) {
 		t.Errorf("toolExecution = %#v", te)
 	}
 	sb := patch["sandbox"].(map[string]any)
-	if sb["level"] != "strict" {
+	if sb["level"] != "strict" || sb["enabled"] != true {
 		t.Errorf("sandbox level = %v", sb["level"])
 	}
 }
@@ -374,6 +393,9 @@ func TestApprovalEntriesKeepTrailingSpaces(t *testing.T) {
 	if !ok {
 		t.Fatalf("edited approval list missing from patch: %#v", patch)
 	}
+	if _, present := approval["aiAutoReview"]; present {
+		t.Fatal("older ACP servers must not receive unknown approval fields")
+	}
 	whitelist, _ := approval["bashWhitelist"].([]string)
 	if !applicationStringListsEqual([]string{"go ", "npm ", "git status"}, whitelist) {
 		t.Fatalf("whitelist patch = %#v, want trailing spaces preserved", whitelist)
@@ -381,5 +403,20 @@ func TestApprovalEntriesKeepTrailingSpaces(t *testing.T) {
 	blacklist, _ := approval["bashBlacklist"].([]string)
 	if !applicationStringListsEqual([]string{"git push", "rm "}, blacklist) {
 		t.Fatalf("blacklist patch = %#v, want trailing spaces preserved", blacklist)
+	}
+}
+
+func TestApplicationSettingsAIReview(t *testing.T) {
+	view := fullApplicationSettingsView()
+	disabled := false
+	view.Approval.AIAutoReview = &disabled
+	form := applicationSettingsFormFromView(view)
+	if !form.HasAIReview || form.AIAutoReview || approvalDirty(view.Approval, &form) {
+		t.Fatal("invalid initial review preference")
+	}
+	form.AIAutoReview = true
+	patch := applicationSettingsPatch(view, &form)
+	if approval, _ := patch["approval"].(map[string]any); approval["aiAutoReview"] != true {
+		t.Fatal("AI review toggle missing from patch")
 	}
 }
