@@ -3086,7 +3086,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
 		return toolResult(pathErr.Error(), nil, true)
 	}
-	if approval.GitAccess {
+	if external == nil && approval.GitAccess {
 		if command, ok := bashCommandArg(params); ok {
 			if backend, ok := a.approvalSandbox().(interface{ GitWriteScope() (string, error) }); ok {
 				scope, err := backend.GitWriteScope()
@@ -3137,8 +3137,12 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	// Execute tool with timeout
-	toolCtx, cancel := toolExecutionContext(ctx, tool, params)
-	defer cancel()
+	toolCtx := ctx
+	if external == nil || !external.Async {
+		var cancel context.CancelFunc
+		toolCtx, cancel = toolExecutionContext(ctx, tool, params)
+		defer cancel()
+	}
 
 	// Inject agent ID, event channel, and mode into context for sub-agent tools
 	toolCtx = ContextWithAgentID(toolCtx, a.id)

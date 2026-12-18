@@ -566,6 +566,43 @@ type ExternalPath struct {
 	Write     bool
 	Directory bool
 	ArgsHash  string
+	Async     bool
+	GitScope  string
+	rootInfo  os.FileInfo
+	gitInfo   os.FileInfo
+}
+
+func externalDirectoryInfo(path string) (os.FileInfo, error) {
+	entry, err := os.Lstat(path)
+	if err != nil || !entry.IsDir() {
+		return nil, fmt.Errorf("expected an external directory: %s", path)
+	}
+	directory, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer directory.Close()
+	info, err := directory.Stat()
+	if err != nil || !os.SameFile(entry, info) {
+		return nil, fmt.Errorf("external directory is unavailable: %s", path)
+	}
+	return info, nil
+}
+
+func (grant *ExternalPath) BindDirectory() error {
+	root, err := externalDirectoryInfo(grant.Path)
+	if err != nil {
+		return err
+	}
+	grant.rootInfo = root
+	if grant.GitScope != "" {
+		metadata, err := externalDirectoryInfo(filepath.Join(grant.Path, ".git"))
+		if err != nil {
+			return err
+		}
+		grant.gitInfo = metadata
+	}
+	return nil
 }
 
 func ExternalArgsHash(args map[string]any) string {
@@ -590,6 +627,15 @@ func (grant ExternalPath) Validate(backend sandbox.Sandbox) error {
 	resolved, err := canonicalizePath(grant.Path)
 	if err != nil || resolved != grant.Path {
 		return fmt.Errorf("external path changed; request access to its canonical target")
+	}
+	if grant.Directory {
+		originalRoot, originalGit := grant.rootInfo, grant.gitInfo
+		if err := grant.BindDirectory(); err != nil {
+			return err
+		}
+		if !os.SameFile(originalRoot, grant.rootInfo) || grant.GitScope != "" && !os.SameFile(originalGit, grant.gitInfo) {
+			return fmt.Errorf("external working directory or Git metadata changed during approval")
+		}
 	}
 	return policy.CheckExternalAccess(grant.Path, grant.Write, grant.Directory)
 }

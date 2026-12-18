@@ -431,7 +431,12 @@ The reviewer receives the tool name, operation (command or target path), a bound
 
 ### Cross-directory approval
 
-In Agent mode with the standard sandbox, ask, for example: “Update the version in `/work/lib/version.go` and run `go test ./...` in `/work/lib`.” The lead can request single-file access for `read`, `write`, `edit` or `insert`, or specify an existing directory in `bash.workDir`. Each `path_access` decision covers one file operation or extra write access to that directory tree for one synchronous command. It does not change session roots, save an allow rule or transfer to a child agent. Request separate operations for separate directories. Background commands and combined Git metadata grants are not supported.
+In Agent mode with the standard sandbox, ask, for example: “Update the version in `/work/lib/version.go` and run `go test ./...` in `/work/lib`.” The lead can request single-file access for `read`, `write`, `edit` or `insert`, or specify an existing directory in `bash.workDir`. Each `path_access` decision covers one file operation or one command. It does not change session roots, save an allow rule or transfer to a child agent. Request separate operations for separate directories.
+
+An external command uses only the target directory tree as its writable workspace. It does not inherit write grants for the original project, other workspace roots or `sandbox.allowedWrite` entries.
+
+- **Background jobs**: Use `async=true` or a trailing `&`. The review shows the time limit. Use the returned `jobId` with `jobs` to check progress or `kill` to stop the job. Jobs stop when the current run ends, is cancelled or reaches the job deadline. The default and maximum are 600 seconds. A shorter positive integer `timeout` is respected; 0 does not remove the cap.
+- **Local Git**: When the user explicitly asks to stage or commit in the target repository, run `git add` or `git commit` synchronously at a repository root with its own `.git` directory. In shells that support it, combine them as `git add version.go && git commit -m 'Update version'`. One review covers both the command and the specified Git metadata. This grant does not cover pushing, mixing in other commands, background Git writes, `git -C` or linked worktrees.
 
 By default the independent AI reviewer checks the user's intent, target and effects. With `approval.aiAutoReview` off, use an interactive client to confirm manually. Unclear authorization or a failed review denies that operation. Denied paths, protected configuration, read-only restrictions, Serve `allowedWorkDirs` and negotiated ACP workspace limits still apply. For persistent extra command write access, configure `sandbox.allowedWrite`; this does not add file-tool workspace roots.
 

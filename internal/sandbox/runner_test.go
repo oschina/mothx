@@ -52,6 +52,46 @@ func TestRunnerPolicy(t *testing.T) {
 	}
 }
 
+func TestExternalGitPolicyIsScopedToOneRepository(t *testing.T) {
+	project, extra := t.TempDir(), t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "sub", ".git")
+	for _, path := range []string{nested, filepath.Join(root, ".git")} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := NewManagerWithOptions(project, Options{ProtectGit: true, AllowedWrite: []string{extra}}).sandboxes[LevelStandard].(*runnerSandbox)
+	scope, err := backend.ExternalGitWriteScope(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := ExecOpts{WorkDir: root, ExternalRoot: true, ExternalGitScope: scope}
+	policy, err := backend.policy(t.Context(), opts)
+	if err != nil || policy.ProtectGit || !slices.Equal(policy.WorkspaceRoots, []string{root}) || len(policy.ExtraWritable) != 0 || !slices.Contains(policy.CredentialMask, nested) {
+		t.Fatalf("external Git policy: %+v err=%v", policy, err)
+	}
+	if _, err := backend.policy(ContextWithGitScope(t.Context(), scope), opts); err == nil {
+		t.Fatal("combined original and external Git grants")
+	}
+	opts.ExternalGitScope = "other"
+	if _, err := backend.policy(t.Context(), opts); err == nil {
+		t.Fatal("accepted mismatched Git scope")
+	}
+	opts.ExternalGitScope = ""
+	policy, err = backend.policy(t.Context(), opts)
+	if err != nil || !policy.ProtectGit {
+		t.Fatalf("Git protection not restored: %+v %v", policy, err)
+	}
+	policy, err = backend.policy(t.Context(), ExecOpts{})
+	if err != nil || !policy.ProtectGit || slices.Contains(policy.WorkspaceRoots, root) || slices.Contains(policy.ExtraWritable, root) {
+		t.Fatal("external grant leaked into later command")
+	}
+}
+
 func TestGitGrantMustMatchScopeAndDenyRules(t *testing.T) {
 	project := t.TempDir()
 	backend := NewManagerWithOptions(project, Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)

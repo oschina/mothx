@@ -24,10 +24,11 @@ type shellRedirect struct {
 }
 
 type shellSegment struct {
-	raw       string
-	words     []shellWord
-	redirects []shellRedirect
-	piped     bool
+	raw        string
+	words      []shellWord
+	redirects  []shellRedirect
+	piped      bool
+	background bool
 }
 
 func isAllDigits(text string) bool {
@@ -89,6 +90,7 @@ func parseShellSegments(command string) ([]shellSegment, bool) {
 			if (c == '&' || c == '|') && i+1 < len(command) && command[i+1] == c {
 				opLen = 2
 			}
+			current.background = c == '&' && opLen == 1
 			flush(i)
 			pendingPiped = c == '|' && opLen == 1
 			i += opLen
@@ -695,10 +697,15 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 	gitProtected := !reportsGitProtection || protection.GitWriteProtected()
 	gitAccess := false
 	gitOnly := true
+	localGit := true
 	required := false
 	hardRisk := false
 	for _, segment := range segments {
 		fields := wordTexts(segment.words)
+		if len(fields) < 2 || fields[0] != "git" || (fields[1] != "add" && fields[1] != "commit") ||
+			segment.piped || segment.background || len(segment.redirects) != 0 || hasDynamicWord(segment.words) {
+			localGit = false
+		}
 		if blacklistedSegment(segment.raw, fields, blacklist) {
 			required = true
 			hardRisk = true
@@ -763,10 +770,10 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		if !gitOnly {
 			return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: true, BlockReason: "Run Git metadata changes separately from other commands"}
 		}
-		return agent.BashDecision{Required: required, Decided: true, GitAccess: true, Compound: compound, HardRisk: hardRisk}
+		return agent.BashDecision{Required: required, Decided: true, GitAccess: true, LocalGit: localGit, Compound: compound, HardRisk: hardRisk}
 	}
 	if required {
-		return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: hardRisk}
+		return agent.BashDecision{Required: true, Decided: true, LocalGit: localGit, Compound: compound, HardRisk: hardRisk}
 	}
 	return agent.BashDecision{Decided: true, Compound: compound}
 }

@@ -306,6 +306,7 @@ type BashDecision struct {
 	Required    bool
 	Decided     bool
 	GitAccess   bool
+	LocalGit    bool
 	// Compound marks a command with more than one shell segment. Prefix-based
 	// allow rules must not cover a multi-command line.
 	Compound bool
@@ -316,6 +317,41 @@ type BashDecision struct {
 }
 
 type BashApprovalPolicy func(string, sandbox.Sandbox, []string) BashDecision
+
+func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approval BashDecision, grant *tools.ExternalPath, args, request map[string]any) error {
+	command, async := tools.BashInvocation(args)
+	if _, supported := backend.(sandbox.CommandStarter); !supported || command == "" {
+		return fmt.Errorf("external commands require a sandbox runner and a non-empty command")
+	}
+	request["reason"] = "Allow this command once with write access to external directory " + grant.Path
+	if approval.GitAccess || approval.LocalGit {
+		scoper, supported := backend.(interface{ ExternalGitWriteScope(string) (string, error) })
+		if !supported || !approval.LocalGit || async {
+			return fmt.Errorf("use synchronous git add or git commit directly at the external repository root")
+		}
+		scope, err := scoper.ExternalGitWriteScope(grant.Path)
+		if err != nil {
+			return fmt.Errorf("cannot authorize external Git metadata: %w", err)
+		}
+		if scope == "" {
+			return fmt.Errorf("missing external Git metadata scope")
+		}
+		grant.GitScope = scope
+		request["gitScope"] = grant.GitScope
+		request["reason"] = "Allow this local Git command once in " + grant.Path + " including metadata writes to " + grant.GitScope
+	} else if async {
+		if ctx.Done() == nil {
+			return fmt.Errorf("external background commands require a cancellable run")
+		}
+		grant.Async = true
+		seconds := tools.ExternalJobTimeout(args).Seconds()
+		args["timeout"], args["async"] = seconds, true
+		request["timeout"], request["async"] = seconds, true
+		request["reason"] = fmt.Sprintf("Allow one background job with write access to %s until run end or %.0fs, whichever comes first", grant.Path, seconds)
+	}
+	request["workDir"], request["command"] = grant.Path, command
+	return grant.BindDirectory()
+}
 
 func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provider.ToolCallBlock, args map[string]any, approval BashDecision) (map[string]any, *tools.ExternalPath, error) {
 	key := "path"
@@ -339,46 +375,45 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 		ctx = tools.ContextWithRunSandbox(ctx, backend)
 	}
 	resolved, err := a.registry.ResolveToolPath(ctx, path, grant.Write && !grant.Directory)
-	if err == nil {
-		if grant.Directory && approval.GitAccess && resolved != a.registry.GetWorkDir() {
-			return nil, nil, fmt.Errorf("Git metadata access is limited to the session working directory")
-		}
+	if err == nil && (!grant.Directory || !approval.GitAccess || resolved == a.registry.GetWorkDir()) {
 		args = maps.Clone(args)
 		args[key] = resolved
 		return args, nil, nil
 	}
-	var outside *tools.OutsideWorkspaceError
-	if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true || !errors.As(err, &outside) {
-		return nil, nil, err
+	if err != nil {
+		var outside *tools.OutsideWorkspaceError
+		if !errors.As(err, &outside) || a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
+			return nil, nil, err
+		}
+		resolved = outside.Path
+	} else if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
+		return nil, nil, fmt.Errorf("Git metadata access is limited to the session working directory")
 	}
-	grant.Path = outside.Path
+	grant.Path = resolved
 	if err := a.config.ValidateExternalPath(grant.Path); err != nil {
-		return nil, nil, err
-	}
-	if err := grant.Validate(backend); err != nil {
 		return nil, nil, err
 	}
 	args = maps.Clone(args)
 	args[key] = grant.Path
+	request := map[string]any{
+		"operation": call.Name, "path": grant.Path,
+		"reason": fmt.Sprintf("Allow %s once on external file %s", call.Name, grant.Path),
+	}
+	if grant.Directory {
+		if err := prepareExternalCommand(ctx, backend, approval, &grant, args, request); err != nil {
+			return nil, nil, err
+		}
+	} else if grant.Write {
+		request["changeSummary"] = approvalReviewChangeSummary(call.Name, args)
+	}
+	if err := grant.Validate(backend); err != nil {
+		return nil, nil, err
+	}
 	grant.ArgsHash = tools.ExternalArgsHash(args)
 	if grant.ArgsHash == "" {
 		return nil, nil, fmt.Errorf("cannot bind external access to tool arguments")
 	}
-	request := map[string]any{
-		"operation": call.Name, "path": grant.Path, "argsHash": grant.ArgsHash,
-		"reason": fmt.Sprintf("Allow %s once on external file %s", call.Name, grant.Path),
-	}
-	if grant.Directory {
-		command, ok := bashCommandArg(args)
-		async, _ := args["async"].(bool)
-		if _, supported := backend.(sandbox.CommandStarter); !supported || !ok || async || strings.HasSuffix(command, "&") || approval.GitAccess {
-			return nil, nil, fmt.Errorf("external commands require a synchronous sandbox runner without a Git metadata grant")
-		}
-		request["reason"] = "Allow this command once with write access to external directory " + grant.Path
-		request["workDir"], request["command"] = grant.Path, command
-	} else if grant.Write {
-		request["changeSummary"] = approvalReviewChangeSummary(call.Name, args)
-	}
+	request["argsHash"] = grant.ArgsHash
 	digest := a.approvalPolicyDigest()
 	if digest == "" || !a.resolveToolApproval(ctx, ch, call.ID, "path_access", request) {
 		return nil, nil, fmt.Errorf("one-time external %s denied for %s", call.Name, grant.Path)

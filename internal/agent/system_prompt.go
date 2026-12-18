@@ -201,7 +201,7 @@ Best practices:
 - Runtime handles approvals. After a denial, continue with permitted work.
 `)
 		if options.ExternalPathReview {
-			sb.WriteString("For another project explicitly requested by the user, use an absolute file path or bash workDir for a synchronous command. Each external operation requires separate review.\n")
+			sb.WriteString("For another project explicitly requested by the user, use absolute file paths or bash workDir. Each operation needs separate review. External jobs end with the run (max 600s); check jobs before finishing. Use synchronous git add or git commit at the repository root.\n")
 		}
 
 	case "yolo":

@@ -117,7 +117,7 @@ func (t *BashTool) Parameters() json.RawMessage {
 			},
 			"timeout": {
 				"type": "integer",
-				"description": "Timeout in seconds (default 45, max 600). Set to 0 for no tool-level deadline."
+				"description": "Seconds (default 45, max 600). 0 disables the tool deadline except for external jobs, limited to the current run and 600s."
 			},
 			"async": {
 				"type": "boolean",
@@ -134,28 +134,42 @@ func ContextWithRunSandbox(ctx context.Context, backend sandbox.Sandbox) context
 	return context.WithValue(ctx, runSandboxKey{}, backend)
 }
 
-func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResult, error) {
+func BashInvocation(params map[string]any) (string, bool) {
 	command, _ := params["command"].(string)
-	if command == "" {
-		return ToolResult{}, fmt.Errorf("command is required")
-	}
-
-	// Check for async mode
 	async, _ := params["async"].(bool)
-
-	// Auto-detect async if command ends with &
 	command = strings.TrimSpace(command)
-	if strings.HasSuffix(command, "&") && !async {
+	if strings.HasSuffix(command, "&") && !strings.HasSuffix(command, "&&") {
 		async = true
 		command = strings.TrimSpace(strings.TrimSuffix(command, "&"))
 	}
+	return command, async
+}
+
+func ExternalJobTimeout(params map[string]any) time.Duration {
+	if seconds, ok := timeoutSecondsParam(params); ok && seconds >= 1 {
+		return clampTimeout(seconds)
+	}
+	return 600 * time.Second
+}
+
+func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResult, error) {
+	command, async := BashInvocation(params)
+	if command == "" {
+		return ToolResult{}, fmt.Errorf("command is required")
+	}
+	grant, external := ctx.Value(externalPathKey{}).(ExternalPath)
 
 	timeout := t.defaultTimeout(params)
 
-	// For async commands, use a background context (no timeout unless specified)
 	var cmdCtx context.Context
 	var cancel context.CancelFunc
-	if async {
+	if async && external {
+		if ctx.Done() == nil || ctx.Err() != nil {
+			return ToolResult{}, fmt.Errorf("external background job requires a live cancellable run")
+		}
+		timeout = ExternalJobTimeout(params)
+		cmdCtx, cancel = context.WithTimeout(ctx, timeout)
+	} else if async {
 		cmdCtx, cancel = context.WithCancel(context.Background())
 	} else {
 		if timeout > 0 {
@@ -183,7 +197,6 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
 	workDir := t.registry.GetWorkDir()
-	grant, external := ctx.Value(externalPathKey{}).(ExternalPath)
 	if external && params["workDir"] == nil {
 		cancel()
 		return ToolResult{}, fmt.Errorf("external command requires workDir")
@@ -195,7 +208,8 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			return ToolResult{}, fmt.Errorf("workDir must be a non-empty directory")
 		}
 		if external {
-			if !usesRunner || !grant.Directory || !grant.Write || directory != grant.Path || async || sandbox.GitAccessFromContext(ctx) {
+			if !usesRunner || !grant.Directory || !grant.Write || directory != grant.Path || async != grant.Async ||
+				async && grant.GitScope != "" || sandbox.GitAccessFromContext(ctx) || grant.ArgsHash != ExternalArgsHash(params) {
 				cancel()
 				return ToolResult{}, fmt.Errorf("invalid external command grant")
 			}
@@ -235,7 +249,9 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			opts.WritablePaths = additionalDirs
 		}
 		if external {
-			opts.WritablePaths = append(opts.WritablePaths, workDir)
+			opts.ExternalRoot = true
+			opts.ExternalGitScope = grant.GitScope
+			opts.WritablePaths = nil
 		}
 		if usesRunner {
 			for _, entry := range nonInteractiveEnv(nil) {
@@ -325,14 +341,14 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 			code, err := process.Wait()
 			job.markDone(stdout.Bytes(), stderr.Bytes(), code, err)
 		}()
-		return backgroundResult(runtimeForShell(shell), command), nil
+		return backgroundResult(runtimeForShell(shell), command, job.ID), nil
 	}
 	code, err := process.Wait()
 	return formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
 }
 
-func backgroundResult(runtimeLabel, command string) ToolResult {
-	return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command))
+func backgroundResult(runtimeLabel, command string, jobID int) ToolResult {
+	return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\n[jobId]\n%d\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command, jobID))
 }
 
 func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error) {
@@ -366,7 +382,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			}
 			job.MarkDone(stdout.Bytes(), stderr.Bytes(), err)
 		}()
-		return backgroundResult(runtimeLabel, command), nil
+		return backgroundResult(runtimeLabel, command, job.ID), nil
 	}
 
 	const maxSyncOutput = 1 << 20 // 1 MB per stream

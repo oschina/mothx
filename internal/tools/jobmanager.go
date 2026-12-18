@@ -128,6 +128,7 @@ func (job *BackgroundJob) markDone(stdout, stderr []byte, code int, err error) {
 	job.mu.Lock()
 	defer job.mu.Unlock()
 	job.done = true
+	job.cancel = nil
 	job.stdout = stdout
 	job.stderr = stderr
 	job.err = err

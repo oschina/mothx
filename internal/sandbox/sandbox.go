@@ -49,12 +49,14 @@ func ParseLevel(s string) (Level, error) {
 
 // ExecOpts contains options for executing a command in a sandbox.
 type ExecOpts struct {
-	WritablePaths []string          // Additional writable paths
-	ReadOnlyPaths []string          // Additional read-only paths (for standard mode)
-	NetworkAccess bool              // Deprecated: sandbox preserves host network access
-	EnvVars       map[string]string // Additional environment variables
-	WorkDir       string            // Working directory
-	Timeout       time.Duration     // Command timeout
+	ExternalRoot     bool
+	ExternalGitScope string
+	WritablePaths    []string          // Additional writable paths
+	ReadOnlyPaths    []string          // Additional read-only paths (for standard mode)
+	NetworkAccess    bool              // Deprecated: sandbox preserves host network access
+	EnvVars          map[string]string // Additional environment variables
+	WorkDir          string            // Working directory
+	Timeout          time.Duration     // Command timeout
 }
 
 // Options controls sandbox backends. It deliberately uses primitive values so

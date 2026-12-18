@@ -1,12 +1,15 @@
 package agentruntime
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
@@ -89,36 +92,105 @@ func TestExternalCommandInSandbox(t *testing.T) {
 	sessionRuntime.Registry.SetSandbox(backend)
 	sessionRuntime.Registry.RegisterDefaults()
 	directory := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = directory
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, output)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip(err)
+	}
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	git("config", "user.name", "Test")
+	git("config", "user.email", "test@example.org")
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
 	settings := config.DefaultSettings()
-	settings.Approval.AIAutoReview = false
 	lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Write result in "+directory)); err != nil {
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Write and commit result, then run a background job in "+directory)); err != nil {
 		t.Fatal(err)
 	}
+	runCtx, cancelRun := context.WithCancel(t.Context())
+	defer cancelRun()
 	for _, test := range []struct {
 		id, command string
 		approvals   int
 	}{
-		{"sync", "printf hello > result", 1},
-		{"background", "printf other > result &", 0},
-		{"git", "git add result", 0},
+		{"sync", "printf hello > result; printf visible", 1},
+		{"git", "git add result && git commit -m 'local'", 1},
+		{"git-async", "git add result &", 0},
+		{"git-detached", "git add result & git commit -m local", 0},
+		{"mixed", "git add result && pwd", 0},
+		{"other-root", "git -C . add result", 0},
+		{"denied", "printf unrequested > other &", 1},
+		{"background", "printf ready > started; sleep 3; printf late > after-cancel &", 1},
+		{"explicit", "printf done > completed", 1},
+		{"timeout", "sleep 3; printf late > after-timeout", 1},
+		{"kill", "sleep 3; printf late > after-kill", 1},
 	} {
-		args, _ := json.Marshal(map[string]string{"workDir": directory, "command": test.command})
+		params := map[string]any{"workDir": directory, "command": test.command}
+		timeout, explicit := map[string]int{"explicit": 30, "timeout": 1, "kill": 0}[test.id]
+		if explicit {
+			params["async"], params["timeout"] = true, timeout
+		}
+		if test.approvals != 0 {
+			response := `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested command"}`
+			if test.id == "denied" {
+				response = `{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`
+			}
+			mock.responses = append(mock.responses, []provider.StreamEvent{
+				{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(response),
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"},
+			})
+		}
+		args, _ := json.Marshal(params)
 		call := provider.ToolCallBlock{ID: test.id, Name: "bash", Arguments: args}
 		count := 0
 		var output string
-		for event := range lead.ExecuteBackgroundToolCall(t.Context(), call, "run") {
+		for event := range lead.ExecuteBackgroundToolCall(runCtx, call, "run") {
 			switch event.Type {
 			case agent.EventToolApprovalRequest:
 				count++
-				if event.ApprovalTool != "path_access" || event.ApprovalArgs["workDir"] != directory || event.ApprovalArgs["command"] != test.command {
+				if event.ApprovalTool != "path_access" || event.ApprovalArgs["workDir"] != directory || event.ApprovalArgs["command"] != strings.TrimSuffix(test.command, " &") {
 					t.Fatalf("wrong command grant: %+v", event.ApprovalArgs)
 				}
-				lead.HandleApprovalResponse(event.ApprovalID, true)
+				if test.id == "git" {
+					scope, _ := event.ApprovalArgs["gitScope"].(string)
+					if !strings.Contains(scope, filepath.Join(directory, ".git")) || strings.Contains(scope, sessionRuntime.WorkDir) {
+						t.Fatalf("wrong Git scope: %s", scope)
+					}
+				}
+				if explicit || strings.HasSuffix(test.command, " &") {
+					if timeout == 0 {
+						timeout = 600
+					}
+					if event.ApprovalArgs["async"] != true || event.ApprovalArgs["timeout"] != float64(timeout) {
+						t.Fatalf("missing job lifetime: %+v", event.ApprovalArgs)
+					}
+				}
+				_, _, _, input, eligible := lead.ApprovalReviewInput(event.ApprovalID, event.ApprovalTool, event.ApprovalArgs)
+				if !eligible || input.WorkDir != directory || input.Operation != event.ApprovalArgs["command"] || input.Async != (event.ApprovalArgs["async"] == true) || input.Grant != event.ApprovalArgs["reason"] {
+					t.Fatalf("incomplete review input: %+v", input)
+				}
+				approved, err := sessionRuntime.ReviewUnattendedApproval(runCtx, lead, "run", event)
+				lead.HandleApprovalResponse(event.ApprovalID, approved)
+				if err != nil || approved != (test.id != "denied") {
+					t.Fatalf("%s: approved=%t error=%v", test.id, approved, err)
+				}
 			case agent.EventToolExecutionEnd:
 				output = event.ToolResult
 			}
@@ -129,6 +201,76 @@ func TestExternalCommandInSandbox(t *testing.T) {
 		}
 		if err != nil || string(data) != "hello" || count != test.approvals || len(sessionRuntime.Registry.GetAdditionalDirectories()) != 0 {
 			t.Fatalf("%s: approvals=%d output=%s data=%q err=%v", test.id, count, output, data, err)
+		}
+		if test.id == "sync" && !strings.Contains(output, "[stdout]\nvisible\n[stderr]") {
+			t.Fatalf("unexpected sandbox output: %q", output)
+		}
+		if test.id == "git" && git("rev-list", "--all", "--count") != "1" {
+			t.Fatalf("missing external commit: %s", output)
+		}
+		if test.id == "denied" && sessionRuntime.Registry.JobManager().GetJob(1) != nil {
+			t.Fatal("denied job was started")
+		}
+		if test.id == "background" && !strings.Contains(output, "[jobId]\n1") {
+			t.Fatalf("missing job id: %s", output)
+		}
+	}
+	jobs := sessionRuntime.Registry.JobManager()
+	waitJob := func(id int) {
+		t.Helper()
+		job := jobs.GetJob(id)
+		if job == nil {
+			t.Fatalf("missing job %d", id)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for !job.IsDone() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !job.IsDone() {
+			t.Fatalf("job did not finish: %s", job.Status())
+		}
+	}
+	waitJob(2)
+	if err := jobs.KillJob(4); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(4)
+	waitJob(3)
+	if data, err := os.ReadFile(filepath.Join(directory, "completed")); err != nil || string(data) != "done" {
+		t.Fatalf("external job result: %q %v", data, err)
+	}
+	if jobs.GetJob(1).IsDone() {
+		t.Fatal("external job stopped when the launching tool returned")
+	}
+	if _, err := os.Stat(filepath.Join(directory, "started")); err != nil {
+		t.Fatal(err)
+	}
+	cancelRun()
+	waitJob(1)
+
+	args, _ := json.Marshal(map[string]any{"command": "sleep 3; printf late > after-run", "async": true, "workDir": directory})
+	manual := &scriptedTitleProvider{models: mock.models, responses: [][]provider.StreamEvent{
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "start", Name: "bash", Arguments: args,
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+	}}
+	manualSettings := config.DefaultSettings()
+	manualSettings.Approval.AIAutoReview = false
+	interactive, err := sessionRuntime.BuildAgent(AgentBuildOptions{Provider: manual, Model: manual.models[0], Mode: ModeAgent, Settings: manualSettings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range interactive.Run(t.Context(), "Start a temporary job in "+directory) {
+		if event.Type == agent.EventToolApprovalRequest {
+			interactive.HandleApprovalResponse(event.ApprovalID, event.ApprovalTool == "path_access")
+		}
+	}
+	waitJob(5)
+	time.Sleep(3500 * time.Millisecond)
+	for _, marker := range []string{"after-cancel", "after-timeout", "after-kill", "after-run"} {
+		if _, err := os.Stat(filepath.Join(directory, marker)); !os.IsNotExist(err) {
+			t.Errorf("unexpected late write: %s (%v)", marker, err)
 		}
 	}
 }

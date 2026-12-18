@@ -431,7 +431,12 @@ MothX 使用多层审批系统保障 Agent 模式安全。常规操作直接执�
 
 ### 跨目录审批
 
-在标准沙盒的 Agent 模式下，可以直接说：“修改 `/work/lib/version.go` 的版本号，然后在 `/work/lib` 运行 `go test ./...`。”主 Agent 可以为 `read`、`write`、`edit`、`insert` 申请单文件访问；执行命令时用 `bash.workDir` 指定已有目录。每次 `path_access` 审批只覆盖一个文件操作，或一条同步命令对该目录树的额外写权限，不改变会话根目录、不保存允许规则，也不传给子 Agent。多个目录分次申请。后台命令及需同时解锁 Git 元数据的操作不支持该授权。
+在标准沙盒的 Agent 模式下，可以直接说：“修改 `/work/lib/version.go` 的版本号，然后在 `/work/lib` 运行 `go test ./...`。”主 Agent 可以为 `read`、`write`、`edit`、`insert` 申请单文件访问；执行命令时用 `bash.workDir` 指定已有目录。每次 `path_access` 审批只覆盖一个文件操作或一条命令，不改变会话根目录、不保存允许规则，也不传给子 Agent。多个目录分次申请。
+
+跨目录命令仅将目标目录树作为可写工作区，不同时授予原项目、其他工作区或 `sandbox.allowedWrite` 中的写权限。
+
+- **后台任务**：使用 `async=true` 或命令末尾的 `&`。审批会显示时限；获准后，凭返回的 `jobId` 用 `jobs` 查看或用 `kill` 停止。当前 Run 结束、取消或达到时限时会停止任务。默认和上限均为 600 秒，可设更短的正整数 `timeout`；设为 0 不解除上限。
+- **本地 Git**：用户明确要求在目标仓库暂存或提交时，可在带独立 `.git` 目录的仓库根目录同步执行 `git add`、`git commit`，或在支持的 Shell 中组合为 `git add version.go && git commit -m 'Update version'`。一次审批同时列出命令和 Git 元数据范围。该授权不涵盖推送、混入其他命令、后台 Git 写入、`git -C` 或链接工作树。
 
 默认由独立 AI 核对用户请求、目标和实际影响；关闭 `approval.aiAutoReview` 后由交互端人工确认。授权不明确或审查失败会拒绝本次操作。禁止路径、受保护配置、只读限制、Serve 的 `allowedWorkDirs` 和 ACP 协商的工作区边界仍然生效。长期额外的命令写权限由用户配置 `sandbox.allowedWrite`，不等于把目录加入文件工具的工作区。
 

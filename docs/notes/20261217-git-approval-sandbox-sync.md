@@ -82,6 +82,8 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 - [x] `TestRunPrintAIApproval` 使用模拟模型和真实决策记录验证允许、拒绝、旧 `ask_user` 无效及硬限制先行。`TestAIReviewGlobalMigration` 覆盖新安装、旧配置和显式关闭。
 - [x] `TestBackgroundApprovalReviewUsesSubmittedIntent` 验证后台任务使用本次提交的意图，没有意图时不调用模型。`TestRequestToolApprovalIDsAreUniqueAcrossAgents` 验证主任务与子任务分别收到自己的决议。`TestWorktreeStartCommandRejectsInvalidSandbox` 验证工作树启动命令不会因无效策略而直接在宿主执行。
 - [x] `TestApprovalReviewReservation` 和 TUI 的 `TestManualApprovalDiscardsLateReview` 覆盖主动接管和迟到回复。设置选项和中英文用户手册已更新。
+- [x] 跨目录 `path_access` 只以目标目录作为可写工作区。`TestExternalCommandInSandbox` 在 Linux bwrap 用模拟代审验证真实暂存、提交、拒绝后台任务及 Run 取消。`TestExternalGitPolicyIsScopedToOneRepository` 检查嵌套仓库屏蔽、额外写根移除和下次执行恢复保护。这个范围仅覆盖跨目录命令，不包含下项的普通仓库 `git_access`。
+- [x] Linux 启动竞态：`mothx-runner` v0.0.1 的 `Start` 返回后立即停止任务，曾出现任务已结束但子进程仍延迟写文件。跨目录执行在 bwrap 内先用标准输入输出确认就绪，再按原始 argv 启动命令。`TestExternalCommandInSandbox` 对立即停止、超时、取消和 Run 自然结束检查实际延迟写入，而不只检查任务状态；修复后连续三轮通过。
 - [ ] SDK 的 `ProtectGit` 对整次进程生效。普通仓库授权期间，嵌套仓库和额外可写根还缺逐仓库隔离。需继续验收并发、取消、非标准 Git 布局、macOS 和 Windows。
 - [ ] 补齐后台恢复及子任务的可信意图、真实模型误判率、跨端接管与旧审计重放测试。当前模拟模型测试只验证决策协议。
 

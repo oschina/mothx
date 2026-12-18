@@ -26,6 +26,25 @@ func TestClassifyBashCommandHighRiskVariants(t *testing.T) {
 	}
 }
 
+func TestExternalGitCommandScope(t *testing.T) {
+	for _, protected := range []bool{true, false} {
+		backend := inspectionSandbox{protected: protected}
+		for _, command := range []string{`git add file`, `git commit -m 'one & two'`, `git add file && git commit -m local`} {
+			if decision := sandboxBashApproval(command, backend, nil); !decision.LocalGit || !decision.Required {
+				t.Errorf("missing local Git decision for %q: %+v", command, decision)
+			}
+		}
+		for _, command := range []string{
+			`git add file & git commit -m local`, `git add file &`, `git commit -m local | cat`,
+			`git add file > output`, `git -C . add file`, `git add file && git push`, `git add "$FILE"`,
+		} {
+			if decision := sandboxBashApproval(command, backend, nil); decision.LocalGit {
+				t.Errorf("unexpected external Git grant for %q: %+v", command, decision)
+			}
+		}
+	}
+}
+
 func TestSandboxBashApprovalRoutineShellForms(t *testing.T) {
 	backend := inspectionSandbox{protected: true}
 	for _, command := range []string{

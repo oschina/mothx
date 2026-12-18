@@ -201,8 +201,8 @@ Runs synchronous or background shell commands. On Windows, `mothx-runner` probes
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `command` | string | ✓ | - | Shell command string to execute. |
-| `workDir` | string | - | Current directory | Existing directory. For another project explicitly requested by the user, use its absolute path to request write access for this synchronous command. See [cross-directory approval](security.md#cross-directory-approval). |
-| `timeout` | integer | - | 45 | Maximum execution time in seconds (max 600). Use `async=true` for long-running processes; `timeout=0` means no tool-level deadline. |
+| `workDir` | string | - | Current directory | Existing directory. For another project explicitly requested by the user, use its absolute path to request write access for this command. See [cross-directory approval](security.md#cross-directory-approval). |
+| `timeout` | integer | - | 45 | Seconds (max 600); 0 disables the tool deadline. Exception: external background jobs are limited to the current run and at most 600 seconds even if omitted or set to 0. |
 | `async` | boolean | - | false | If `true` (or if command ends with `&`), the process starts in the background and returns a `jobId` immediately. |
 
 #### Example Payload (Synchronous):

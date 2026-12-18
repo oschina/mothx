@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -119,15 +120,28 @@ func (backend *runnerSandbox) CommandShell() string {
 }
 
 func (backend *runnerSandbox) GitWriteScope() (string, error) {
-	_, scope, err := backend.gitGrant()
+	_, scope, err := backend.gitGrant(backend.projectDir)
 	return scope, err
 }
 
-func (backend *runnerSandbox) gitGrant() ([]string, string, error) {
+func (backend *runnerSandbox) ExternalGitWriteScope(root string) (string, error) {
+	if err := backend.CheckExternalAccess(root, true, true); err != nil {
+		return "", err
+	}
+	entry := filepath.Join(root, ".git")
+	info, err := os.Lstat(entry)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("external Git access requires a repository root with its own .git directory")
+	}
+	_, scope, err := backend.gitGrant(root)
+	return scope, err
+}
+
+func (backend *runnerSandbox) gitGrant(root string) ([]string, string, error) {
 	if backend.level == LevelStrict {
 		return nil, "", fmt.Errorf("legacy strict sandbox is read-only; migrate to standard to enable project writes")
 	}
-	paths, err := gitWritePaths(backend.projectDir)
+	paths, err := gitWritePaths(root)
 	if err != nil {
 		return nil, "", err
 	}
@@ -136,7 +150,7 @@ func (backend *runnerSandbox) gitGrant() ([]string, string, error) {
 		return nil, "", err
 	}
 	for _, denied := range masks {
-		for _, path := range append(paths, filepath.Join(backend.projectDir, ".git")) {
+		for _, path := range append(paths, filepath.Join(root, ".git")) {
 			if pathsOverlap(denied, path) {
 				return nil, "", fmt.Errorf("Git access conflicts with a denied path")
 			}
@@ -144,6 +158,32 @@ func (backend *runnerSandbox) gitGrant() ([]string, string, error) {
 	}
 	data, err := json.Marshal(paths)
 	return paths, string(data), err
+}
+
+func nestedGitMasks(ctx context.Context, root string) ([]string, error) {
+	var masks []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !strings.EqualFold(entry.Name(), ".git") {
+			return nil
+		}
+		if filepath.Dir(path) != root {
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("cannot isolate symlinked Git metadata in %q", path)
+			}
+			masks = append(masks, path)
+		}
+		if entry.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return masks, err
 }
 
 func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner.Policy, error) {
@@ -162,8 +202,34 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 		EnvMode:        "inherit",
 	}
 	policy.ExtraWritable = append(policy.ExtraWritable, opts.WritablePaths...)
+	if opts.ExternalRoot {
+		root, err := canonicalSandboxPath(opts.WorkDir)
+		if err != nil || root != opts.WorkDir || gitAccess || len(opts.WritablePaths) != 0 {
+			return runner.Policy{}, fmt.Errorf("invalid external command scope")
+		}
+		if err := backend.CheckExternalAccess(root, true, true); err != nil {
+			return runner.Policy{}, err
+		}
+		policy.WorkspaceRoots = []string{root}
+		policy.ExtraWritable = nil
+		policy.ProtectGit = true
+		if opts.ExternalGitScope != "" {
+			scope, err := backend.ExternalGitWriteScope(root)
+			if err != nil || scope != opts.ExternalGitScope {
+				return runner.Policy{}, fmt.Errorf("external Git scope changed after approval")
+			}
+			nested, err := nestedGitMasks(ctx, root)
+			if err != nil {
+				return runner.Policy{}, fmt.Errorf("isolate nested Git metadata: %w", err)
+			}
+			policy.CredentialMask = append(policy.CredentialMask, nested...)
+			policy.ProtectGit = false
+		}
+	} else if opts.ExternalGitScope != "" {
+		return runner.Policy{}, fmt.Errorf("external Git scope requires a matching directory grant")
+	}
 	if gitAccess {
-		paths, scope, err := backend.gitGrant()
+		paths, scope, err := backend.gitGrant(backend.projectDir)
 		if err != nil {
 			return runner.Policy{}, err
 		}
@@ -204,7 +270,7 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 	if err != nil {
 		return nil, err
 	}
-	if opts.WorkDir != "" && opts.WorkDir != backend.projectDir {
+	if opts.WorkDir != "" && opts.WorkDir != policy.WorkspaceRoots[0] {
 		if err := task.SetCwd(opts.WorkDir); err != nil {
 			_ = task.Close(true)
 			return nil, err
@@ -223,12 +289,73 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 	} else {
 		request.Argv = append([]string{shell}, platform.ShellArgs(shell, command)...)
 	}
-	job, err := task.Start(ctx, request)
+	var job *runner.Job
+	if runtime.GOOS == "linux" && opts.ExternalRoot {
+		job, err = startExternalLinuxCommand(ctx, task, request)
+	} else {
+		job, err = task.Start(ctx, request)
+	}
 	if err != nil {
 		_ = task.Close(true)
 		return nil, err
 	}
 	return &runnerProcess{task, job}, nil
+}
+
+type launchOutput struct {
+	ready chan struct{}
+	sink  io.Writer
+}
+
+func (output *launchOutput) Write(data []byte) (int, error) {
+	if output.ready != nil && len(data) > 0 {
+		if len(data) != 1 || data[0] != 0 {
+			return 0, fmt.Errorf("unexpected sandbox startup output")
+		}
+		close(output.ready)
+		output.ready = nil
+		return 1, nil
+	}
+	if output.sink == nil {
+		return len(data), nil
+	}
+	return output.sink.Write(data)
+}
+
+func startExternalLinuxCommand(ctx context.Context, task *runner.Task, request runner.Request) (*runner.Job, error) {
+	input, release, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer input.Close()
+	defer release.Close()
+	ready := make(chan struct{})
+	request.Stdin = input
+	request.Stdout = &launchOutput{ready: ready, sink: request.Stdout}
+	request.Argv = append([]string{"/bin/sh", "-c", `printf '\000' && read -r start && [ "$start" = run ] && exec "$@"`, "mothx-launch"}, request.Argv...)
+	job, err := task.Start(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-ready:
+		if ctx.Err() == nil {
+			if _, err := io.WriteString(release, "run\n"); err == nil {
+				return job, nil
+			}
+		}
+	case <-ctx.Done():
+	case <-job.Done():
+		return job, nil
+	case <-time.After(10 * time.Second):
+	}
+	_ = release.Close()
+	job.Kill()
+	job.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, fmt.Errorf("mothx-runner: external sandbox failed to confirm startup")
 }
 
 func (backend *runnerSandbox) maskedPaths() ([]string, error) {

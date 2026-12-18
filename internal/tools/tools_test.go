@@ -47,6 +47,40 @@ func TestExternalGrantRechecksTarget(t *testing.T) {
 	}
 }
 
+func TestExternalGrantRejectsReplacedDirectories(t *testing.T) {
+	backend := sandbox.NewManagerWithOptions(t.TempDir(), sandbox.Options{}).FilePolicy(sandbox.LevelStandard)
+	for _, git := range []bool{false, true} {
+		directory, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant := ExternalPath{Path: filepath.Join(directory, "project"), Directory: true, Write: true}
+		target := grant.Path
+		if git {
+			target = filepath.Join(target, ".git")
+			grant.GitScope = target
+		}
+		if err := os.MkdirAll(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := grant.BindDirectory(); err != nil {
+			t.Fatal(err)
+		}
+		if err := grant.Validate(backend); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(target, target+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := grant.Validate(backend); err == nil {
+			t.Fatalf("accepted replaced directory %s", target)
+		}
+	}
+}
+
 func TestRunSandboxFileAccess(t *testing.T) {
 	project := t.TempDir()
 	registry := NewRegistry(project, sandbox.NewNoneSandbox())
