@@ -3273,24 +3273,22 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 			return "No active session.", nil
 		}
 		mode := strings.ToLower(parts[1])
-		switch mode {
-		case "plan", "agent", "yolo", "os":
-			sess, release, err := d.acquireCommandSession(msg.Platform, msg.UserID)
-			if err != nil {
-				return "❌ No active session.", nil
-			}
-			defer release()
-			sess.Lock()
-			defer sess.Unlock()
-			resolved := effectiveChannelMode(sess.Platform, mode)
-			sess.Mode = resolved
-			if resolved != mode {
-				return "Channel sessions always run in yolo mode.", nil
-			}
-			return fmt.Sprintf("✅ Mode set to %s.", resolved), nil
-		default:
+		if !agentruntime.IsValidMode(mode) {
 			return "Invalid mode. Use: agent, yolo, os", nil
 		}
+		sess, release, err := d.acquireCommandSession(msg.Platform, msg.UserID)
+		if err != nil {
+			return "❌ No active session.", nil
+		}
+		defer release()
+		sess.Lock()
+		defer sess.Unlock()
+		resolved := effectiveChannelMode(sess.Platform, mode)
+		sess.Mode = resolved
+		if resolved != mode {
+			return "Channel sessions always run in yolo mode.", nil
+		}
+		return fmt.Sprintf("✅ Mode set to %s.", resolved), nil
 	case "/compact":
 		sess, release, err := d.acquireCommandSession(msg.Platform, msg.UserID)
 		if err != nil {

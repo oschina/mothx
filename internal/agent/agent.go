@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -224,11 +223,12 @@ type Config struct {
 
 // AgentLoopConfig extends Config with loop-specific settings.
 type AgentLoopConfig struct {
-	PlanningRequest PlanningResolver
-	BashApproval    BashApprovalPolicy
-	isolated        *isolatedTurnPolicy
-	RunSandbox      sandbox.Sandbox
-	SandboxError    error
+	PlanningRequest      PlanningResolver
+	BashApproval         BashApprovalPolicy
+	ValidateExternalPath func(string) error
+	isolated             *isolatedTurnPolicy
+	RunSandbox           sandbox.Sandbox
+	SandboxError         error
 	Config
 
 	// ForcedMode is an already-resolved Runtime invariant inherited by managed
@@ -729,6 +729,8 @@ func (a *Agent) buildFrozenPrompt() {
 		a.config.MultiAgent,
 		a.config.Workflows,
 		SystemPromptOptions{
+			CommandShell:       sandbox.CommandShell(a.config.RunSandbox),
+			ExternalPathReview: a.config.ValidateExternalPath != nil,
 			ToolExecutionMode:  a.config.ToolExecutionMode,
 			MaxToolConcurrency: a.config.MaxToolConcurrency,
 			Authored:           a.config.Settings != nil && a.config.Settings.Authored,
@@ -1486,6 +1488,15 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 		plan := a.planning(messages, true)
 		a.backgroundPlanning.Store(&plan.ReadOnly)
 		systemPrompt += plan.Prompt
+	} else if a.AIReviewEnabled() {
+		// A recovery continuation has no new user message in this process.
+		// Recover the trusted intent from the already loaded transcript so an
+		// approval requested by the resumed remote run can still be reviewed.
+		a.mu.Lock()
+		if a.reviewIntent == "" {
+			a.reviewIntent = reviewUserIntent(messages)
+		}
+		a.mu.Unlock()
 	}
 	if a.backgroundPlan(messages) {
 		tools = planningSurface(tools)
@@ -3070,16 +3081,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: approval.BlockReason, ToolError: fmt.Errorf("%s", approval.BlockReason)})
 		return toolResult(approval.BlockReason, nil, true)
 	}
-	if tc.Name == "write" || tc.Name == "edit" || tc.Name == "insert" {
-		if path, ok := params["path"].(string); ok && path != "" && a.config.RunSandbox != nil && a.sandboxed() {
-			resolved, err := a.registry.ResolveToolPath(tools.ContextWithRunSandbox(ctx, a.config.RunSandbox), path, true)
-			if err != nil {
-				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
-				return toolResult(err.Error(), nil, true)
-			}
-			params = maps.Clone(params)
-			params["path"] = resolved
-		}
+	params, external, pathErr := a.prepareToolPath(ctx, ch, tc, params, approval)
+	if pathErr != nil {
+		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
+		return toolResult(pathErr.Error(), nil, true)
 	}
 	if approval.GitAccess {
 		if command, ok := bashCommandArg(params); ok {
@@ -3096,7 +3101,13 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			if async, _ := params["async"].(bool); async {
 				request["async"] = true
 			}
+			policyDigest := a.approvalPolicyDigest()
 			gitAccessApproved = a.resolveToolApproval(ctx, ch, tc.ID, "git_access", request)
+			if gitAccessApproved && a.approvalPolicyDigest() != policyDigest {
+				reason := "Approval policy changed while waiting for confirmation; retry the operation"
+				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+				return toolResult(reason, nil, true)
+			}
 			if !gitAccessApproved {
 				reason := "Git metadata access denied; .git is protected by the sandbox"
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
@@ -3104,8 +3115,14 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 		}
 	}
-	if !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
+	if external == nil && !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
+		policyDigest := a.approvalPolicyDigest()
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, params)
+		if approved && a.approvalPolicyDigest() != policyDigest {
+			reason := "Approval policy changed while waiting for confirmation; retry the operation"
+			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+			return toolResult(reason, nil, true)
+		}
 		if !approved {
 			reason := "Tool execution denied by reviewer"
 			a.sendEvent(ch, Event{
@@ -3136,6 +3153,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 	if a.config.RunSandbox != nil {
 		toolCtx = tools.ContextWithRunSandbox(toolCtx, a.config.RunSandbox)
+	}
+	if external != nil {
+		toolCtx = tools.ContextWithExternalPath(toolCtx, *external)
 	}
 
 	claimed, reused, err := a.claimToolExecutionWithRecovery(localTurnID, tc, params, allowReadOnlyRecovery)
@@ -3199,7 +3219,12 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		}
 	}
 
-	result, err := tool.Execute(toolCtx, params)
+	var result tools.ToolResult
+	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
+		err = fmt.Errorf("external operation changed after approval")
+	} else {
+		result, err = tool.Execute(toolCtx, params)
+	}
 	isError := err != nil
 	resultContent := result.Text
 	resultContents := result.Contents
@@ -3282,7 +3307,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // (and therefore the run loop) can reach its terminal event instead of parking
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
-	if a.config.ApprovalDecisionLookup != nil {
+	if toolName != "path_access" && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}

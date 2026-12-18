@@ -137,6 +137,20 @@ func TestACPDecisionTimeoutFallsBackToDefaultsAndHonorsConfiguration(t *testing.
 	}
 }
 
+func TestACPExternalPathPermission(t *testing.T) {
+	output := &syncedBuffer{}
+	server := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}
+	args := map[string]any{"reason": "Write once in /other", "command": "go test ./...", "workDir": "/other"}
+	if server.requestPermissionContext(t.Context(), "test", "call", "path_access", args) {
+		t.Fatal("unanswered request was granted")
+	}
+	for _, want := range []string{`"title":"Write once in /other"`, `"command":"go test ./..."`, `"workDir":"/other"`, `"kind":"allow_once"`} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("missing %s in %s", want, output.String())
+		}
+	}
+}
+
 func TestACPRequestPermissionHonorsConfiguredTimeout(t *testing.T) {
 	output := &syncedBuffer{}
 	s := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}

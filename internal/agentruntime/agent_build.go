@@ -32,6 +32,7 @@ type AgentBuildOptions struct {
 	ThinkingLevel          provider.ThinkingLevel
 	SandboxMgr             *sandbox.Manager
 	SandboxEnabled         *bool
+	ValidateExternalPath   func(string) error
 	MaxTokens              int
 	MaxTokensSet           bool
 	MaxTokensUserSet       bool
@@ -146,7 +147,7 @@ func (r *SessionRuntime) BuildTransientAgent(registry *tools.Registry, opts Agen
 	return r.buildAgent(registry, nil, opts, false)
 }
 
-func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.Manager, opts AgentBuildOptions, enableIterationBudget bool) (*agent.Agent, error) {
+func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.Manager, opts AgentBuildOptions, sessionBuild bool) (*agent.Agent, error) {
 	if registry == nil {
 		return nil, fmt.Errorf("agent runtime registry is required")
 	}
@@ -250,6 +251,16 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 			break
 		}
 	}
+	policySnapshot, snapshotErr := policy.BuildPolicySnapshot(PolicySnapshotOptions{
+		RequestedMode: opts.Mode, DefaultMode: settings.DefaultMode, WorkDir: registry.GetWorkDir(),
+		Settings: settings, Registry: registry, Backend: backend, SandboxErr: sandboxErr,
+	})
+	if snapshotErr != nil {
+		return nil, snapshotErr
+	}
+	if policySnapshot.Mode != mode {
+		return nil, fmt.Errorf("resolved policy mode %q disagrees with construction mode %q", policySnapshot.Mode, mode)
+	}
 	beforeToolCall := beforeToolCallForPolicy(policy, opts.BeforeToolCall)
 	beforeToolExecute := beforeToolExecuteForRuntime(r)
 	if opts.BeforeToolExecute != nil {
@@ -264,7 +275,8 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	// the extend_budget tool is registered on the shared registry only for a lead
 	// so sub-agents built from their own factory registries cannot reach it.
 	budgetPolicy := agent.IterationBudgetPolicy{}
-	if enableIterationBudget && !opts.AuxiliaryRole && opts.ParentID == "" {
+	lead := sessionBuild && !opts.AuxiliaryRole && opts.ParentID == ""
+	if lead {
 		// ResolveIterationBudget always yields an enabled policy (hard > soft), so a
 		// lead build always receives the renewal tool; the guard keeps the invariant
 		// explicit.
@@ -330,6 +342,12 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		GetSteeringMessages: steeringMessages,
 		GetFollowUpMessages: followUpMessages,
 		ForcedMode:          policy.ForcedMode(),
+	}
+	if lead && !opts.MinimalContext && !opts.SyntheticContinuation && policySnapshot.supportsExternalReview() {
+		loop.ValidateExternalPath = opts.ValidateExternalPath
+		if loop.ValidateExternalPath == nil && (policy.Source == SourceCLI || policy.Source == SourceTUI) {
+			loop.ValidateExternalPath = func(string) error { return nil }
+		}
 	}
 	if !opts.AuxiliaryRole {
 		loop.PlanningRequest = planningRequest

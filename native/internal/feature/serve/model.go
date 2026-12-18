@@ -20,7 +20,7 @@ import (
 // `mothx serve` process.
 
 var (
-	serveModes             = []string{"yolo", "agent", "plan", "os"}
+	serveModes             = []string{"yolo", "agent", "os"}
 	serveThinkingLevels    = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 	serveLogLevels         = []string{"debug", "info", "warn", "error"}
 	serveSystemPromptModes = []string{"append", "ignore"}

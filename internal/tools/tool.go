@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -558,7 +559,52 @@ func (r *Registry) WorkspaceView(workDir string, sb sandbox.Sandbox, additional 
 	}
 }
 
+type externalPathKey struct{}
+
+type ExternalPath struct {
+	Path      string
+	Write     bool
+	Directory bool
+	ArgsHash  string
+}
+
+func ExternalArgsHash(args map[string]any) string {
+	data, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func ContextWithExternalPath(ctx context.Context, grant ExternalPath) context.Context {
+	return context.WithValue(ctx, externalPathKey{}, grant)
+}
+
+func (grant ExternalPath) Validate(backend sandbox.Sandbox) error {
+	policy, ok := backend.(interface {
+		CheckExternalAccess(string, bool, bool) error
+	})
+	if !ok {
+		return fmt.Errorf("sandbox cannot validate external access")
+	}
+	resolved, err := canonicalizePath(grant.Path)
+	if err != nil || resolved != grant.Path {
+		return fmt.Errorf("external path changed; request access to its canonical target")
+	}
+	return policy.CheckExternalAccess(grant.Path, grant.Write, grant.Directory)
+}
+
 func (r *Registry) ResolveToolPath(ctx context.Context, path string, write bool) (string, error) {
+	if grant, ok := ctx.Value(externalPathKey{}).(ExternalPath); ok {
+		if grant.Directory || grant.Path != path || grant.Write != write {
+			return "", fmt.Errorf("path differs from the approved target")
+		}
+		backend, _ := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
+		if err := grant.Validate(backend); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
 	resolved, err := r.ResolvePath(path)
 	if err != nil {
 		return "", err
@@ -578,6 +624,14 @@ func (r *Registry) checkFileAccess(ctx context.Context, path string, write bool)
 		return policy.CheckFileAccess(path, write)
 	}
 	return nil
+}
+
+type OutsideWorkspaceError struct {
+	Path string
+}
+
+func (err *OutsideWorkspaceError) Error() string {
+	return fmt.Sprintf("path %s escapes session workspace roots", err.Path)
 }
 
 // ResolvePath resolves a user-provided path to an absolute path constrained to the work directory.
@@ -614,7 +668,7 @@ func (r *Registry) ResolvePath(path string) (string, error) {
 	workDir = filepath.Clean(workDir)
 	roots := append([]string{workDir}, additionalDirs...)
 	if !pathWithinRoots(path, roots) {
-		return "", fmt.Errorf("path %s escapes session workspace roots", path)
+		return "", &OutsideWorkspaceError{Path: path}
 	}
 
 	// Symlink fence: a lexical check alone can be defeated by a symlink inside

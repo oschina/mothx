@@ -684,30 +684,35 @@ func commandHighRisk(words []shellWord) bool {
 }
 
 func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
-	ask := agent.BashDecision{Required: true, Decided: true}
+	ask := agent.BashDecision{Required: true, Decided: true, HardRisk: true}
 	segments, ok := parseShellSegments(command)
 	if !ok || len(segments) == 0 {
 		return ask
 	}
 	isolated := backend != nil && backend.Level() != sandbox.LevelNone
+	compound := len(segments) > 1
 	protection, reportsGitProtection := backend.(interface{ GitWriteProtected() bool })
 	gitProtected := !reportsGitProtection || protection.GitWriteProtected()
 	gitAccess := false
 	gitOnly := true
 	required := false
+	hardRisk := false
 	for _, segment := range segments {
 		fields := wordTexts(segment.words)
 		if blacklistedSegment(segment.raw, fields, blacklist) {
 			required = true
+			hardRisk = true
 		}
 		for _, redirect := range segment.redirects {
 			if dangerousDevRedirect(redirect.word.text) || redirect.output && redirect.word.dynamic {
 				required = true
+				hardRisk = true
 			}
 		}
 		words, normalized := normalizeShellCommand(segment.words)
 		if !normalized {
 			required = true
+			hardRisk = true
 			continue
 		}
 		if len(words) == 0 {
@@ -715,11 +720,13 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		}
 		if words[0].dynamic {
 			required = true
+			hardRisk = true
 			continue
 		}
 		base := commandBase(words[0].text)
 		if commandHighRisk(words) || segment.piped && isShellExecutable(base) {
 			required = true
+			hardRisk = true
 		}
 		if base == "git" {
 			gitFields := wordTexts(words)
@@ -738,6 +745,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		gitOnly = false
 		if riskyShellExecutable(base) {
 			required = true
+			hardRisk = true
 			continue
 		}
 		segmentRequired, _ := commandApproval(words)
@@ -753,14 +761,14 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 	}
 	if gitAccess {
 		if !gitOnly {
-			return agent.BashDecision{Required: true, Decided: true, BlockReason: "Run Git metadata changes separately from other commands"}
+			return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: true, BlockReason: "Run Git metadata changes separately from other commands"}
 		}
-		return agent.BashDecision{Required: required, Decided: true, GitAccess: true}
+		return agent.BashDecision{Required: required, Decided: true, GitAccess: true, Compound: compound, HardRisk: hardRisk}
 	}
 	if required {
-		return ask
+		return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: hardRisk}
 	}
-	return agent.BashDecision{Decided: true}
+	return agent.BashDecision{Decided: true, Compound: compound}
 }
 
 func riskyShellExecutable(base string) bool {
@@ -1409,6 +1417,43 @@ func ClassifyBashCommand(command string) CommandRisk {
 }
 
 func containsHighRiskBash(command string) bool {
+	if risk, ok := parsedShellHighRisk(command); ok {
+		return risk
+	}
+	return containsHighRiskBashTokens(command)
+}
+
+// parsedShellHighRisk applies the same shell semantics used by Agent-mode
+// command approval to the unattended hard guard. Quoted data, comments and
+// redirects are interpreted before looking for a risky executable so harmless
+// text such as `echo "rm -rf /"` no longer triggers a hard block.
+func parsedShellHighRisk(command string) (bool, bool) {
+	segments, ok := parseShellSegments(command)
+	if !ok {
+		return false, false
+	}
+	for _, segment := range segments {
+		for _, redirect := range segment.redirects {
+			if dangerousDevRedirect(redirect.word.text) {
+				return true, true
+			}
+		}
+		words, normalized := normalizeShellCommand(segment.words)
+		if !normalized {
+			return false, false
+		}
+		if len(words) == 0 || words[0].dynamic {
+			continue
+		}
+		base := commandBase(words[0].text)
+		if commandHighRisk(words) || segment.piped && isShellExecutable(base) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func containsHighRiskBashTokens(command string) bool {
 	tokens := bashRiskTokens(command)
 	for i, token := range tokens {
 		base := executableBase(token)

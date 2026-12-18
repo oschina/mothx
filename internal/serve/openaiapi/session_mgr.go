@@ -2223,12 +2223,10 @@ func (s *Server) resolveSessionModeFromHeader(header *session.Header, sessionMod
 }
 
 func validateCapabilityMode(mode string) error {
-	switch mode {
-	case "", "plan", "agent", "yolo", "os":
+	if mode == "" || agentruntime.IsValidMode(mode) {
 		return nil
-	default:
-		return fmt.Errorf("%w: mode must be plan, agent, yolo, os, or empty string", ErrInvalidCapability)
 	}
+	return fmt.Errorf("%w: mode must be agent, yolo, os, or empty string", ErrInvalidCapability)
 }
 
 func (s *Server) defaultSessionCapabilities(workDir string, active bool, persisted bool) SessionCapabilities {
@@ -2982,7 +2980,8 @@ func (s *Server) buildAgentOptionsForSession(sess *APISession, model *provider.M
 	}
 
 	return agentruntime.AgentBuildOptions{
-		Provider: s.provider, ProviderName: s.providerName, Model: model,
+		ValidateExternalPath: s.cfg.ValidateWorkDir,
+		Provider:             s.provider, ProviderName: s.providerName, Model: model,
 		Mode: mode, ThinkingLevel: thinkingLevel, MaxTokens: agent.ResolveMaxTokens(model), MaxTokensSet: true,
 		Settings: runtimeSettings, Allow: s.getAllow(), ExtraContext: extraContext,
 		RuleContent: sess.RuleContent, MultiAgent: sess.MultiAgent,

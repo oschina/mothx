@@ -14,6 +14,16 @@ import (
 	"github.com/oschina/mothx/internal/config"
 )
 
+func TestExternalPathRespectsNegotiatedWorkspace(t *testing.T) {
+	server := &server{workspaceCwd: t.TempDir(), workspaceAdditionalDirectories: []string{t.TempDir()}}
+	if err := server.validateExternalPath(filepath.Join(server.workspaceAdditionalDirectories[0], "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.validateExternalPath(filepath.Join(t.TempDir(), "new.txt")); err == nil {
+		t.Fatal("allowed a path outside the negotiated roots")
+	}
+}
+
 func initACPWorktreeRepo(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {

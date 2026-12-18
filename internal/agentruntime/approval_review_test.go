@@ -191,6 +191,43 @@ func TestBackgroundApprovalReviewUsesSubmittedIntent(t *testing.T) {
 	}
 }
 
+func TestBackgroundApprovalReviewRecoversIntentFromHistory(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	runtime.Registry.SetSandbox(reviewTestSandbox{})
+	runtime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{{
+		{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"},
+	}}}
+	lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead.LoadHistoryMessages([]provider.Message{provider.NewUserMessage("Review the change")})
+	if _, err := lead.BuildBackgroundContinuationParams("run:next"); err != nil {
+		t.Fatal(err)
+	}
+	call := provider.ToolCallBlock{ID: "publish", Name: "bash", Arguments: json.RawMessage(`{"command":"npm publish"}`)}
+	for event := range lead.ExecuteBackgroundToolCall(t.Context(), call, "run:next") {
+		if event.Type != agent.EventToolApprovalRequest {
+			continue
+		}
+		approved, err := runtime.ReviewUnattendedApproval(t.Context(), lead, "run", event)
+		lead.HandleApprovalResponse(event.ApprovalID, approved)
+		if approved || err != nil {
+			t.Fatalf("approved=%v err=%v", approved, err)
+		}
+		resolution := runtime.Decisions.resolved[event.ApprovalID]
+		if resolution.Review == nil || resolution.Review.ReasonCode != "outside_intent" {
+			t.Fatalf("review=%+v", resolution.Review)
+		}
+	}
+	if mock.callCount() != 1 {
+		t.Fatalf("review calls=%d, recovered intent was not used", mock.callCount())
+	}
+}
+
 func TestApprovalReviewRecordedScope(t *testing.T) {
 	for tool, want := range map[string]string{"bash": "bash_once", "write": "write_once", "git_access": "git_access_once"} {
 		if got := approvalReviewScope(tool); got != want {
@@ -617,8 +654,15 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 	}{
 		{"allow", []provider.StreamEvent{valid}, "allow"},
 		{"text", []provider.StreamEvent{{Type: provider.StreamTextDelta, TextDelta: `{"verdict":"allow"}`}}, ""},
+		{"no call", nil, ""},
 		{"wrong tool", []provider.StreamEvent{titleToolCall("allow")}, ""},
 		{"multiple", []provider.StreamEvent{valid, titleToolCall("allow")}, ""},
+		{"extra fields", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "extra", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"ok","extra":true}`),
+		}}}, ""},
+		{"long summary", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "long", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"` + strings.Repeat("x", 201) + `"}`),
+		}}}, ""},
 		{"invalid", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
 			ID: "invalid", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"unsafe_effect","summary":"no"}`),
 		}}}, ""},

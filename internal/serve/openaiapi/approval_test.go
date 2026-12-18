@@ -3,6 +3,7 @@ package openaiapi
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -462,6 +463,20 @@ func TestResolveSessionApprovalRollsBackRuleWhenSaveFails(t *testing.T) {
 	defer sess.approvalMu.Unlock()
 	if _, ok := sess.pendingApprovals[request.ApprovalID]; !ok {
 		t.Fatal("approval must remain pending after rule persistence failure")
+	}
+}
+
+func TestExternalPathApprovalOnlyOnce(t *testing.T) {
+	server := newTestServer(t)
+	defer server.pool.Stop()
+	directory := t.TempDir()
+	request := server.approvalRequestFromEvent(&APISession{WorkDir: t.TempDir()}, "run", agent.Event{
+		ApprovalTool: "path_access", ApprovalArgs: map[string]any{
+			"command": "go test ./...", "workDir": directory, "path": directory, "reason": "Write once in " + directory,
+		},
+	})
+	if !strings.Contains(request.Summary, directory) || !strings.Contains(request.Summary, "go test ./...") || request.Context["workDir"] != directory || strings.Join(request.Actions, ",") != "approve_once,deny_once" {
+		t.Fatalf("external command approval = %+v", request)
 	}
 }
 

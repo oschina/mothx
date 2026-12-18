@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -103,6 +104,54 @@ func TestApprovalReviewOperationMaterial(t *testing.T) {
 	if intent == "" || strings.Contains(intent, "abc123") {
 		t.Fatalf("unexpected review intent: %q", intent)
 	}
+	writeSummary := approvalReviewChangeSummary("write", map[string]any{"path": path, "content": "package app\nconst token=abc123"})
+	if writeSummary == "" || !strings.Contains(writeSummary, "2 lines") || strings.Contains(writeSummary, "abc123") {
+		t.Fatalf("unexpected write change summary: %q", writeSummary)
+	}
+	editSummary := approvalReviewChangeSummary("edit", map[string]any{"edits": []any{map[string]any{"oldText": "old", "newText": "new secret=hidden"}}})
+	if editSummary == "" || !strings.Contains(editSummary, "Replace 1") || strings.Contains(editSummary, "hidden") {
+		t.Fatalf("unexpected edit change summary: %q", editSummary)
+	}
+	if got := approvalReviewOperation("mcp_demo_tool", map[string]any{"query": "hello"}); !strings.Contains(got, "mcp_demo_tool") || strings.Contains(got, "secret") {
+		t.Fatalf("unexpected MCP review operation: %q", got)
+	}
+}
+
+func TestApprovalReviewInputIncludesChangeSummaryAndPolicyDigest(t *testing.T) {
+	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{AIAutoReview: true})
+	a.mu.Lock()
+	a.reviewIntent = "update the application"
+	a.mu.Unlock()
+	a.pendingApprovals["approval-1"] = pendingApproval{ctx: context.Background()}
+	_, _, _, request, ok := a.ApprovalReviewInput("approval-1", "write", map[string]any{"path": "app.go", "content": "package app"})
+	if !ok || request.PolicyDigest == "" || !strings.Contains(request.ChangeSummary, "Write content") {
+		t.Fatalf("review input = %+v ok=%v", request, ok)
+	}
+	digest := a.approvalPolicyDigest()
+	a.config.Settings.Approval.BashWhitelist = []string{"go "}
+	if a.approvalPolicyDigest() == digest {
+		t.Fatal("approval policy digest ignored a policy change")
+	}
+}
+
+func TestNeedsApproval_UnknownExternalToolsRequireApproval(t *testing.T) {
+	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
+	if !a.NeedsApproval("mcp_demo_write", map[string]any{"value": "x"}) {
+		t.Fatal("unknown MCP tool should require approval in agent mode")
+	}
+	if a.NeedsApproval("mcp_demo_resource_read", map[string]any{"uri": "file:///tmp/a"}) || a.NeedsApproval("mcp_demo_prompt_get", map[string]any{}) {
+		t.Fatal("read-only MCP resource/prompt projection should not require approval")
+	}
+	if a.NeedsApproval("browser", map[string]any{"action": "snapshot"}) {
+		t.Fatal("read-only browser snapshot should not require approval")
+	}
+	if !a.NeedsApproval("browser", map[string]any{"action": "click", "selector": "@1"}) {
+		t.Fatal("side-effecting browser action should require approval in agent mode")
+	}
+	yolo := newApprovalTestAgent(t, "yolo", config.ApprovalSettings{})
+	if yolo.NeedsApproval("mcp_demo_write", map[string]any{}) {
+		t.Fatal("yolo mode should not prompt for MCP tools")
+	}
 }
 
 func TestNeedsApproval_AgentModeWriteConfirm(t *testing.T) {
@@ -133,6 +182,32 @@ func TestNeedsApproval_AgentModeWhitelistSkipsApproval(t *testing.T) {
 	})
 	if a.NeedsApproval("bash", map[string]any{"command": "go test ./..."}) {
 		t.Fatal("whitelisted bash command should not require approval in agent mode")
+	}
+}
+
+func TestNeedsApproval_AgentModeAllowRulesRespectHardRiskAndCompoundCommands(t *testing.T) {
+	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{
+		BashWhitelist: []string{"npm ", "ls "},
+	})
+	a.config.BashApproval = func(command string, _ sandbox.Sandbox, _ []string) BashDecision {
+		switch command {
+		case "npm publish":
+			return BashDecision{Required: true, Decided: true}
+		case "rm -rf build":
+			return BashDecision{Required: true, Decided: true, HardRisk: true}
+		case "ls && npm publish":
+			return BashDecision{Required: true, Decided: true, Compound: true}
+		}
+		return BashDecision{Decided: true}
+	}
+	if a.NeedsApproval("bash", map[string]any{"command": "npm publish"}) {
+		t.Fatal("whitelisted single command should not require approval")
+	}
+	if !a.NeedsApproval("bash", map[string]any{"command": "rm -rf build"}) {
+		t.Fatal("hard-risk command bypassed whitelist")
+	}
+	if !a.NeedsApproval("bash", map[string]any{"command": "ls && npm publish"}) {
+		t.Fatal("compound command bypassed prefix whitelist")
 	}
 }
 

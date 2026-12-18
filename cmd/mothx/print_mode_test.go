@@ -87,7 +87,7 @@ func TestRunPrintAIApproval(t *testing.T) {
 func TestRunPrintFailsWhenApprovalWouldBeRequired(t *testing.T) {
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model1", Name: "Model 1", ContextWindow: 128000}}, []provider.StreamEvent{
 		{Type: provider.StreamStart},
-		{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "call_1", Name: "bash", Arguments: []byte(`{"command":"python script.py"}`)}},
+		{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "call_1", Name: "bash", Arguments: []byte(`{"command":"npm publish"}`)}},
 		{Type: provider.StreamDone},
 	})
 	registry := tools.NewRegistry(t.TempDir(), nil)

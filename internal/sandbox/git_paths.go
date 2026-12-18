@@ -49,6 +49,21 @@ func gitWritePaths(projectDir string) ([]string, error) {
 		return nil, fmt.Errorf("Git worktree registration does not match %q", entry)
 	}
 	paths := []string{dir}
+	// A linked worktree's shared config and packed-refs can live outside the
+	// workspace (and may be hidden by a /tmp scratch bind), so include them with
+	// the shared object/ref/log metadata needed for commit to resolve identity
+	// and refs while the one-shot Git grant is active.
+	for _, name := range []string{"config", "packed-refs"} {
+		path := filepath.Join(common, name)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("invalid Git shared file %q", path)
+		}
+		paths = append(paths, path)
+	}
 	for _, name := range []string{"objects", "refs", "logs"} {
 		path := filepath.Join(common, name)
 		info, err := os.Lstat(path)

@@ -124,28 +124,41 @@ func (p Policy) ForcedMode() string {
 // run records, approvals, and recovery. Bound WeChat and Feishu sessions always
 // execute in yolo mode; a request or persisted capability cannot downgrade them.
 func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
+	mode, _, err := p.resolveMode(sessionMode, requestedMode)
+	return mode, err
+}
+
+func (p Policy) resolveMode(sessionMode, requestedMode string) (string, string, error) {
 	requestedMode = strings.TrimSpace(requestedMode)
 	// A source-forced mode is the security invariant. Ignore malformed or
 	// conflicting adapter hints rather than allowing a fallback to leak an
 	// unvalidated mode into an execution path.
 	if forced := p.ForcedMode(); forced != "" {
-		return forced, nil
+		return forced, "source_forced", nil
 	}
 	if requestedMode != "" && !IsValidMode(requestedMode) {
-		return "", fmt.Errorf("invalid mode %q", requestedMode)
+		return "", "", fmt.Errorf("invalid mode %q", requestedMode)
 	}
 	sessionMode = strings.TrimSpace(sessionMode)
 	if sessionMode == "router" {
 		sessionMode = ModePlan
 	}
 	if sessionMode != "" && !IsValidMode(sessionMode) {
-		return "", fmt.Errorf("invalid mode %q", sessionMode)
+		return "", "", fmt.Errorf("invalid mode %q", sessionMode)
 	}
 	if requestedMode != "" {
-		return requestedMode, nil
+		reason := "requested"
+		if requestedMode == ModePlan {
+			reason = "legacy_plan_request"
+		}
+		return requestedMode, reason, nil
 	}
 	if sessionMode != "" {
-		return sessionMode, nil
+		reason := "session"
+		if sessionMode == ModePlan {
+			reason = "legacy_plan_session"
+		}
+		return sessionMode, reason, nil
 	}
 	defaultMode := strings.TrimSpace(p.DefaultMode)
 	if defaultMode == "" {
@@ -154,12 +167,15 @@ func (p Policy) ResolveMode(sessionMode, requestedMode string) (string, error) {
 	// Legacy "router" values from older settings map to the read-only plan
 	// surface. Router mode has been removed.
 	if defaultMode == "router" {
-		return ModePlan, nil
+		return ModePlan, "legacy_router_default", nil
 	}
 	if !IsValidMode(defaultMode) {
-		return "", fmt.Errorf("invalid default mode %q", defaultMode)
+		return "", "", fmt.Errorf("invalid default mode %q", defaultMode)
 	}
-	return defaultMode, nil
+	if defaultMode == ModePlan {
+		return defaultMode, "legacy_plan_default", nil
+	}
+	return defaultMode, "default", nil
 }
 
 // IsValidMode reports whether mode is one of the public execution modes.

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -330,6 +331,32 @@ func TestSkillsDir(t *testing.T) {
 // ──────────────────────────────────────────────────────────────────────────────
 // Shell tests
 // ──────────────────────────────────────────────────────────────────────────────
+
+func TestWindowsCommandShell(t *testing.T) {
+	busybox := filepath.Join(t.TempDir(), "busybox.exe")
+	for _, test := range []struct {
+		available string
+		want      string
+	}{
+		{"pwsh.exe powershell.exe", "pwsh.exe"},
+		{"powershell.exe", "powershell.exe"},
+		{"", busybox},
+	} {
+		selected := windowsCommandShell(busybox, func(name string) (string, error) {
+			if strings.Contains(test.available, name) {
+				return name, nil
+			}
+			return "", os.ErrNotExist
+		})
+		if selected != test.want {
+			t.Errorf("selected %q, want %q", selected, test.want)
+		}
+	}
+	env := busyboxEnv(map[string]string{"Path": "custom", "OTHER": "keep"}, busybox)
+	if env["MOTHX_BUSYBOX"] != busybox || env["PATH"] != filepath.Dir(busybox)+string(os.PathListSeparator)+"custom" || env["OTHER"] != "keep" {
+		t.Fatalf("command environment = %v", env)
+	}
+}
 
 func TestDefaultShell(t *testing.T) {
 	shell := DefaultShell()

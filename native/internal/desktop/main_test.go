@@ -524,7 +524,7 @@ func TestApplicationSettingsPatchShapeIsMinimal(t *testing.T) {
 		Defaults: applicationSettingsDefaults{DefaultMode: "yolo", EnablePlanTool: true, EnableArtifact: true, EnableACPArtifact: true, Authored: true, UpdateCheck: true},
 	}
 	form := applicationSettingsFormFromView(view)
-	form.DefaultMode = "plan"
+	form.DefaultMode = "os"
 	form.EnableArtifact = false
 	form.UpdateCheck = false
 	patch := applicationSettingsPatch(view, &form)

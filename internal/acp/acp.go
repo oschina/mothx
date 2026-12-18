@@ -36,6 +36,7 @@ import (
 	"github.com/oschina/mothx/internal/skills"
 	"github.com/oschina/mothx/internal/systeminit"
 	"github.com/oschina/mothx/internal/tools"
+	"github.com/oschina/mothx/internal/util"
 	appversion "github.com/oschina/mothx/internal/version"
 )
 
@@ -2554,6 +2555,22 @@ func (s *server) workspaceRootAuthorized(dir string, allowed map[string]struct{}
 	return s != nil && s.worktrees != nil && s.worktrees.IsAuthorized(dir)
 }
 
+func (s *server) validateExternalPath(path string) error {
+	s.mu.Lock()
+	root := s.workspaceCwd
+	roots := append([]string{root}, s.workspaceAdditionalDirectories...)
+	s.mu.Unlock()
+	if root == "" {
+		return nil
+	}
+	for _, directory := range roots {
+		if within, err := util.IsWithinPath(directory, path); err == nil && within {
+			return nil
+		}
+	}
+	return fmt.Errorf("path is outside the negotiated workspace")
+}
+
 func acpInitialized(s *server) bool {
 	if s == nil {
 		return false
@@ -3127,6 +3144,19 @@ func (s *server) handleSetConfigOption(req rpcRequest) {
 				return
 			}
 		}
+		if configID == agentruntime.ConfigOptionSandbox && !enabled {
+			_, _, _, sessionMode, _ := rt.runtime.ConfigSnapshot()
+			_, effectiveMode, resolveErr := rt.runtime.ResolvePolicy(sessionMode, "", s.mode)
+			if resolveErr != nil {
+				effectiveMode = sessionMode
+			}
+			if effectiveMode == agentruntime.ModeAgent {
+				s.writeResponse(req.ID, nil, acpStructuredRPCError(-32602, "sandbox_required",
+					"Agent mode requires the standard sandbox; select Yolo or OS to run without it",
+					map[string]any{"sandbox": true, "mode": effectiveMode}))
+				return
+			}
+		}
 		mutationErr = s.withSessionMutationLease(in.SessionID, func() error {
 			return rt.runtime.SetCapabilityOption(configID, enabled)
 		})
@@ -3574,12 +3604,41 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	if workDir == "" {
 		workDir = s.cwd
 	}
-	policySnapshot, snapshotErr := json.Marshal(map[string]any{
+	policySnapshotMap := map[string]any{
 		"source": runSource, "mode": effectiveMode, "workDir": workDir,
 		"surface":      in.Meta.surface(),
 		"capabilities": map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled},
 		"sandbox":      map[string]any{"enabled": sandboxEnabled}, "approvalPolicy": "runtime", "questionPolicy": "runtime",
+	}
+	var snapshotBackend sandbox.Sandbox
+	if rt.runtime.SandboxMgr != nil {
+		snapshotBackend = rt.runtime.SandboxMgr.GetActive()
+	}
+	resolvedSnapshot, snapshotResolveErr := rt.runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
+		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: s.currentSettings(),
+		Registry: rt.runtime.Registry, Backend: snapshotBackend, PlanningVersion: agentruntime.LatestPlanVersion(rt.mgr, rt.execution),
 	})
+	if snapshotResolveErr != nil {
+		respondPrompt(nil, acpFailureRPCError(snapshotResolveErr, nil, agentruntime.PhaseAdmission))
+		return
+	}
+	policySnapshotMap["source"] = string(resolvedSnapshot.Source)
+	policySnapshotMap["mode"] = resolvedSnapshot.Mode
+	policySnapshotMap["modeReason"] = resolvedSnapshot.ModeReason
+	policySnapshotMap["planning"] = resolvedSnapshot.Planning
+	policySnapshotMap["planningVersion"] = resolvedSnapshot.PlanningVersion
+	policySnapshotMap["approval"] = resolvedSnapshot.Approval
+	policySnapshotMap["reviewer"] = resolvedSnapshot.Approval.Reviewer
+	policySnapshotMap["canAskUser"] = resolvedSnapshot.CanAskUser
+	policySnapshotMap["policyVersion"] = resolvedSnapshot.PolicyVersion
+	policySnapshotMap["policyDigest"] = resolvedSnapshot.Digest
+	policySnapshotMap["sandbox"] = map[string]any{
+		"enabled": sandboxEnabled, "level": resolvedSnapshot.Sandbox.Level, "backend": resolvedSnapshot.Sandbox.Backend,
+		"available": resolvedSnapshot.Sandbox.Available, "network": resolvedSnapshot.Sandbox.Network,
+		"writableRoots": resolvedSnapshot.Sandbox.WritableRoots, "readOnlyRoots": resolvedSnapshot.Sandbox.ReadOnlyRoots,
+		"protectedPaths": resolvedSnapshot.Sandbox.ProtectedPaths,
+	}
+	policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 	if snapshotErr != nil {
 		respondPrompt(nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
 		return
@@ -3762,7 +3821,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	}
 	var a *agent.Agent
 	a, err = rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
-		Provider: sessionProvider, ProviderName: sessionProviderName, Model: sessionModel,
+		ValidateExternalPath: s.validateExternalPath,
+		Provider:             sessionProvider, ProviderName: sessionProviderName, Model: sessionModel,
 		Settings: runSettings, Allow: s.allow, Mode: effectiveMode, ThinkingLevel: sessionThinking,
 		ExtraContext:   extraContext,
 		SandboxEnabled: &sandboxEnabled,
@@ -6079,11 +6139,15 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 	s.mu.Unlock()
 	timeout := s.effectivePermissionTimeout()
 	deadline := time.Now().Add(timeout)
+	title := toolName
+	if toolName == "path_access" {
+		title, _ = args["reason"].(string)
+	}
 	permissionRequest := requestPermissionRequest{
 		SessionID: sessionID,
 		ToolCall: permissionToolCall{
 			ToolCallID: toolCallID,
-			Title:      toolName,
+			Title:      title,
 			Kind:       acpToolKind(toolName),
 			Status:     "pending",
 			RawInput:   toolRawInput(args),

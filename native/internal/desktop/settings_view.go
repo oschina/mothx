@@ -80,7 +80,7 @@ func settingsFieldBlock(body func()) {
 }
 
 func (a *nativeApp) settingsDefaultsCard(p palette) {
-	a.settingsCard(p, "默认行为", "Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。", func() {
+	a.settingsCard(p, "默认行为", "Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒；命令可能以宿主进程权限访问工作区外资源。", func() {
 		groupRows(p,
 			func() {
 				settingRow(p, iconSliders, "默认模式", "", func() {

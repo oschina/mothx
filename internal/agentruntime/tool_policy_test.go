@@ -62,6 +62,11 @@ func TestContainsHighRiskBashIgnoresDevNull(t *testing.T) {
 	if !containsHighRiskBash(`cat > /dev/sda`) {
 		t.Fatal("block device redirect must remain high risk")
 	}
+	for _, command := range []string{`echo "rm -rf /"`, `printf '%s' 'sudo reboot'`, `# rm -rf /`, `rg 'git reset --hard' .`} {
+		if containsHighRiskBash(command) || ClassifyBashCommand(command) == CommandRiskHigh {
+			t.Errorf("quoted/comment text flagged high risk: %q", command)
+		}
+	}
 }
 
 func TestResolvedExecutionPolicyUsesPersistedChannelIdentity(t *testing.T) {

@@ -23,6 +23,7 @@ type runnerSandbox struct {
 	filePolicy
 	init   sync.Once
 	engine *runner.Runner
+	shell  string
 	err    error
 }
 
@@ -56,6 +57,9 @@ func (backend *runnerSandbox) probe() {
 	options := runner.Options{
 		WaitDelay: 100 * time.Millisecond,
 		Env: func(key string) string {
+			if runtime.GOOS == "windows" && key == "SHELL" {
+				return ""
+			}
 			if runtime.GOOS == "darwin" && key == "TMPDIR" {
 				return ""
 			}
@@ -63,6 +67,14 @@ func (backend *runnerSandbox) probe() {
 		},
 	}
 	if runtime.GOOS == "windows" {
+		options.BusyboxPath, _ = platform.WindowsBusyboxPath()
+		options.ParentEnv = os.Environ()
+		for index, entry := range options.ParentEnv {
+			key, value, _ := strings.Cut(entry, "=")
+			if strings.EqualFold(key, "PATH") || strings.EqualFold(key, "MOTHX_BUSYBOX") {
+				options.ParentEnv[index] = strings.ToUpper(key) + "=" + value
+			}
+		}
 		if exe, err := os.Executable(); err == nil {
 			helper := filepath.Join(filepath.Dir(exe), "mothx-runner.exe")
 			if info, err := os.Stat(helper); err == nil && info.Mode().IsRegular() {
@@ -81,6 +93,13 @@ func (backend *runnerSandbox) probe() {
 		backend.err = err
 		return
 	}
+	if runtime.GOOS == "windows" {
+		backend.shell = report.SelectedShell
+		if backend.shell == "" {
+			backend.err = fmt.Errorf("mothx-runner: no usable Windows shell")
+			return
+		}
+	}
 	for _, candidate := range report.Backends {
 		if candidate.Name == backend.Name() {
 			if !candidate.Available {
@@ -90,6 +109,13 @@ func (backend *runnerSandbox) probe() {
 		}
 	}
 	backend.err = fmt.Errorf("mothx-runner: %s unavailable", backend.Name())
+}
+
+func (backend *runnerSandbox) CommandShell() string {
+	if runtime.GOOS == "windows" && backend.IsAvailable() {
+		return backend.shell
+	}
+	return platform.CommandShell()
 }
 
 func (backend *runnerSandbox) GitWriteScope() (string, error) {
@@ -178,14 +204,26 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 	if err != nil {
 		return nil, err
 	}
-	job, err := task.Start(ctx, runner.Request{
-		Argv:    append([]string{shell}, platform.ShellArgs(shell, command)...),
+	if opts.WorkDir != "" && opts.WorkDir != backend.projectDir {
+		if err := task.SetCwd(opts.WorkDir); err != nil {
+			_ = task.Close(true)
+			return nil, err
+		}
+	}
+	request := runner.Request{
 		WorkDir: opts.WorkDir,
 		Env:     opts.EnvVars,
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Limits:  runner.Limits{Timeout: opts.Timeout},
-	})
+	}
+	if runtime.GOOS == "windows" {
+		request.Command, request.Shell = command, shell
+		request.Env = platform.WindowsCommandEnv(opts.EnvVars)
+	} else {
+		request.Argv = append([]string{shell}, platform.ShellArgs(shell, command)...)
+	}
+	job, err := task.Start(ctx, request)
 	if err != nil {
 		_ = task.Close(true)
 		return nil, err

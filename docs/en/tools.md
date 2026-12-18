@@ -194,13 +194,14 @@ Text-match parameters (`match`, `match_mode`, `occurrence`) are rejected on purp
 
 ### bash - Command Execution
 
-Executes a command using the shell (e.g., `/bin/bash` on Linux/macOS, BusyBox on Windows, or PowerShell as fallback). It supports both synchronous (blocking) and asynchronous (background) execution modes.
+Runs synchronous or background shell commands. On Windows, `mothx-runner` probes PowerShell 7 (`pwsh.exe`), then Windows PowerShell (`powershell.exe`), falling back to embedded `busybox.exe sh` on supported architectures. From PowerShell, use `busybox.exe ls` or `& $env:MOTHX_BUSYBOX ls`. A failed command is not retried under another shell.
 
 #### Parameters:
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `command` | string | ✓ | - | Shell command string to execute. |
+| `workDir` | string | - | Current directory | Existing directory. For another project explicitly requested by the user, use its absolute path to request write access for this synchronous command. See [cross-directory approval](security.md#cross-directory-approval). |
 | `timeout` | integer | - | 45 | Maximum execution time in seconds (max 600). Use `async=true` for long-running processes; `timeout=0` means no tool-level deadline. |
 | `async` | boolean | - | false | If `true` (or if command ends with `&`), the process starts in the background and returns a `jobId` immediately. |
 

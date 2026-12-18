@@ -81,7 +81,7 @@ func (t *BashTool) Name() string { return "bash" }
 
 func (t *BashTool) Description() string {
 	if platform.IsWindows() {
-		return "Execute a shell command (BusyBox first, PowerShell fallback). Use this for short commands, validation, and builds. The command runs in the current working directory. Sync runs default to 45s, max 600s. For long-running services like servers and watchers, use async=true."
+		return "Execute a Windows shell command (PowerShell preferred, BusyBox sh fallback). Sync runs default to 45s, max 600s. For long-running services use async=true."
 	}
 	return "Execute a bash command. Use this for short commands, validation, and builds. The command runs in the current working directory. Sync runs default to 45s, max 600s. For long-running services like servers and watchers, use async=true."
 }
@@ -98,7 +98,7 @@ func (t *BashTool) PromptGuidelines() []string {
 		"Examples that often need explicit timeout: curl, wget, npm install, go test, docker logs",
 	}
 	if platform.IsWindows() {
-		guidelines = append(guidelines, "On Windows, bash uses embedded BusyBox first and falls back to PowerShell if BusyBox is unavailable")
+		guidelines = append(guidelines, "Use the reported Windows shell dialect. From PowerShell, use busybox.exe <applet> for POSIX utilities when available.")
 	}
 	return guidelines
 }
@@ -110,6 +110,10 @@ func (t *BashTool) Parameters() json.RawMessage {
 			"command": {
 				"type": "string",
 				"description": "The shell command to execute"
+			},
+			"workDir": {
+				"type": "string",
+				"description": "Existing working directory. In Agent mode, use an absolute path for another project explicitly requested by the user. External write access requires one-time approval for this command."
 			},
 			"timeout": {
 				"type": "integer",
@@ -172,38 +176,52 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		}
 	}
 
-	workDir := t.registry.GetWorkDir()
-
 	envVars := t.executionEnvVars()
-	env := os.Environ()
-	for key, value := range envVars {
-		env = appendEnvValue(env, key, value)
-	}
-
 	sb, ok := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
 	if !ok {
 		sb = t.registry.GetSandbox()
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
+	workDir := t.registry.GetWorkDir()
+	grant, external := ctx.Value(externalPathKey{}).(ExternalPath)
+	if external && params["workDir"] == nil {
+		cancel()
+		return ToolResult{}, fmt.Errorf("external command requires workDir")
+	}
+	if raw, present := params["workDir"]; present {
+		directory, valid := raw.(string)
+		if !valid || directory == "" {
+			cancel()
+			return ToolResult{}, fmt.Errorf("workDir must be a non-empty directory")
+		}
+		if external {
+			if !usesRunner || !grant.Directory || !grant.Write || directory != grant.Path || async || sandbox.GitAccessFromContext(ctx) {
+				cancel()
+				return ToolResult{}, fmt.Errorf("invalid external command grant")
+			}
+			if err := grant.Validate(sb); err != nil {
+				cancel()
+				return ToolResult{}, err
+			}
+			workDir = grant.Path
+		} else {
+			resolved, err := t.registry.ResolveToolPath(ctx, directory, false)
+			if err != nil {
+				cancel()
+				return ToolResult{}, err
+			}
+			workDir = resolved
+		}
+	}
 	if sb != nil && sb.Level() != sandbox.LevelNone && !usesRunner && !sb.IsAvailable() {
 		cancel()
 		return ToolResult{}, fmt.Errorf("required sandbox %s is unavailable", sb.Level())
 	}
-	if platform.IsWindows() && !usesRunner {
-		shells := t.windowsShellCandidates()
-		for i, candidate := range shells {
-			cmd, runtimeLabel := t.buildWindowsCommand(cmdCtx, sb, candidate, command, workDir, env, timeout)
-			if cmd == nil {
-				cancel()
-				return ToolResult{}, fmt.Errorf("unsupported Windows sandbox backend")
-			}
-			result, err, launchErr := t.runCommand(cmd, command, workDir, async, cancel, runtimeLabel, nil)
-			if launchErr && i < len(shells)-1 {
-				continue
-			}
-			return result, err
+	if platform.IsWindows() {
+		shell = sandbox.CommandShell(sb)
+		if !usesRunner {
+			envVars = platform.WindowsCommandEnv(envVars)
 		}
-		return ToolResult{}, fmt.Errorf("no shell candidates available")
 	}
 
 	var cmd *exec.Cmd
@@ -216,13 +234,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		} else {
 			opts.WritablePaths = additionalDirs
 		}
+		if external {
+			opts.WritablePaths = append(opts.WritablePaths, workDir)
+		}
 		if usesRunner {
-			if platform.IsWindows() {
-				shell = t.windowsShellCandidates()[0]
-				if shell != "powershell.exe" {
-					opts.EnvVars["PATH"] = prefixPathValue(os.Getenv("PATH"), filepath.Dir(shell))
-				}
-			}
 			for _, entry := range nonInteractiveEnv(nil) {
 				key, value, _ := strings.Cut(entry, "=")
 				_, configured := opts.EnvVars[key]
@@ -252,10 +267,13 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			cleanup = func() { cleaner.CleanupCommand(cmd) }
 		}
 	} else {
+		env := os.Environ()
+		for key, value := range envVars {
+			env = appendEnvValue(env, key, value)
+		}
 		cmd = t.buildCommand(cmdCtx, shell, command, workDir, env)
 	}
-	result, err, _ := t.runCommand(cmd, command, workDir, async, cancel, runtimeForShell(shell), cleanup)
-	return result, err
+	return t.runCommand(cmd, command, workDir, async, cancel, runtimeForShell(shell), cleanup)
 }
 
 func (t *BashTool) executionEnvVars() map[string]string {
@@ -293,53 +311,6 @@ func (t *BashTool) configureCommand(cmd *exec.Cmd) {
 	ConfigureCommandProcess(cmd)
 }
 
-func (t *BashTool) windowsShellCandidates() []string {
-	if busyboxPath, ok := platform.WindowsBusyboxPath(); ok {
-		return []string{busyboxPath, "powershell.exe"}
-	}
-	return []string{"powershell.exe"}
-}
-
-func (t *BashTool) buildWindowsCommand(ctx context.Context, sb sandbox.Sandbox, shell, command, workDir string, env []string, timeout time.Duration) (*exec.Cmd, string) {
-	if sb != nil && sb.IsAvailable() {
-		opts := sandbox.ExecOpts{
-			WorkDir: workDir,
-			Timeout: timeout,
-			EnvVars: t.executionEnvVars(),
-		}
-		additionalDirs := t.registry.GetAdditionalDirectories()
-		if sb.Level() == sandbox.LevelStrict {
-			opts.ReadOnlyPaths = additionalDirs
-		} else {
-			opts.WritablePaths = additionalDirs
-		}
-		if shell != "powershell.exe" {
-			if busyboxPath, ok := platform.WindowsBusyboxPath(); ok {
-				opts.EnvVars["PATH"] = prefixPathValue(os.Getenv("PATH"), filepath.Dir(busyboxPath))
-			}
-		}
-		wrapper, ok := sb.(sandbox.CommandWrapper)
-		if !ok {
-			return nil, ""
-		}
-		return wrapper.WrapCommand(ctx, shell, command, opts), runtimeForShell(shell)
-	}
-
-	if shell != "powershell.exe" {
-		cmd := exec.CommandContext(ctx, shell, "sh", "-c", command)
-		cmd.Dir = workDir
-		cmd.Env = env
-		t.configureCommand(cmd)
-		return cmd, runtimeForShell(shell)
-	}
-
-	cmd := exec.CommandContext(ctx, shell, platform.ShellArgs(shell, command)...)
-	cmd.Dir = workDir
-	cmd.Env = env
-	t.configureCommand(cmd)
-	return cmd, runtimeForShell(shell)
-}
-
 func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.CommandStarter, shell, command string, opts sandbox.ExecOpts, async bool, cancel context.CancelFunc) (ToolResult, error) {
 	stdout, stderr := newLimitedBuffer(1<<20), newLimitedBuffer(1<<20)
 	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, stderr)
@@ -357,15 +328,14 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 		return backgroundResult(runtimeForShell(shell), command), nil
 	}
 	code, err := process.Wait()
-	result, err, _ := formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
-	return result, err
+	return formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
 }
 
 func backgroundResult(runtimeLabel, command string) ToolResult {
 	return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command))
 }
 
-func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error, bool) {
+func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error) {
 	if async {
 		const maxJobOutput = 1000000 // 1 MB limit per stream
 		stdout := newLimitedBuffer(maxJobOutput)
@@ -380,7 +350,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			if cancel != nil {
 				cancel()
 			}
-			return ToolResult{}, err, isLaunchError(err)
+			return ToolResult{}, err
 		}
 
 		job := t.jobManager.AddJob(cmd, command, cancel)
@@ -396,7 +366,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			}
 			job.MarkDone(stdout.Bytes(), stderr.Bytes(), err)
 		}()
-		return backgroundResult(runtimeLabel, command), nil, false
+		return backgroundResult(runtimeLabel, command), nil
 	}
 
 	const maxSyncOutput = 1 << 20 // 1 MB per stream
@@ -410,7 +380,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 		cleanup()
 	}
 	if err != nil && isLaunchError(err) {
-		return ToolResult{}, err, true
+		return ToolResult{}, err
 	}
 
 	exitCode := 0
@@ -420,7 +390,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 	return formatCommandResult(command, workDir, runtimeLabel, stdout, stderr, exitCode, err)
 }
 
-func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *limitedBuffer, exitCode int, err error) (ToolResult, error, bool) {
+func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *limitedBuffer, exitCode int, err error) (ToolResult, error) {
 	stdoutStr := strings.TrimRight(platform.DecodeProcessOutput(stdout.Bytes()), "\n")
 	stderrStr := platform.DecodeProcessOutput(stderr.Bytes())
 	stderrStr = strings.TrimRight(stderrStr, "\n")
@@ -456,15 +426,15 @@ func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *
 
 	if err != nil {
 		if errors.Is(err, exec.ErrWaitDelay) {
-			return NewTextToolResult(resultStr), nil, false
+			return NewTextToolResult(resultStr), nil
 		}
 		if _, ok := err.(*exec.ExitError); ok {
-			return NewTextToolResult(resultStr), nil, false
+			return NewTextToolResult(resultStr), nil
 		}
-		return ToolResult{}, fmt.Errorf("command failed: %w\n%s", err, resultStr), false
+		return ToolResult{}, fmt.Errorf("command failed: %w\n%s", err, resultStr)
 	}
 
-	return NewTextToolResult(resultStr), nil, false
+	return NewTextToolResult(resultStr), nil
 }
 
 func (t *BashTool) defaultTimeout(params map[string]any) time.Duration {
@@ -509,16 +479,6 @@ func (t *BashTool) ExecutionTimeout(params map[string]any) (time.Duration, bool)
 	return timeout, true
 }
 
-func prefixPathValue(pathValue, dir string) string {
-	if dir == "" {
-		return pathValue
-	}
-	if pathValue == "" {
-		return dir
-	}
-	return dir + string(os.PathListSeparator) + pathValue
-}
-
 func nonInteractiveEnv(env []string) []string {
 	env = setEnvDefault(env, "GIT_TERMINAL_PROMPT", "0")
 	env = setEnvDefault(env, "GIT_ASKPASS", "true")
@@ -542,7 +502,7 @@ func runtimeForShell(shell string) string {
 	switch {
 	case strings.Contains(strings.ToLower(shell), "busybox"):
 		return "busybox"
-	case strings.Contains(strings.ToLower(shell), "powershell"):
+	case strings.Contains(strings.ToLower(shell), "powershell"), strings.EqualFold(filepath.Base(shell), "pwsh.exe"):
 		return "powershell"
 	case strings.Contains(strings.ToLower(shell), "cmd"):
 		return "cmd"

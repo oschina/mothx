@@ -307,6 +307,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 	risk := "medium"
 	reason := "requires confirmation in agent mode"
 	details := map[string]any{}
+	workDir := sess.WorkDir
 	switch toolName {
 	case "bash":
 		command := approvalCommand(args)
@@ -314,6 +315,21 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		risk = "high"
 		details["command"] = command
 		details["workDir"] = sess.WorkDir
+		if directory, ok := args["workDir"].(string); ok {
+			workDir = directory
+			details["workDir"] = directory
+			summary = "Run bash in " + directory + ": " + command
+		}
+	case "path_access":
+		risk = "high"
+		reason, _ = args["reason"].(string)
+		summary = reason
+		details["path"], details["operation"] = args["path"], args["operation"]
+		if command := approvalCommand(args); command != "" {
+			workDir, _ = args["workDir"].(string)
+			summary += ": " + command
+			details["workDir"], details["command"] = args["workDir"], command
+		}
 	case "write", "edit", "insert", "delete":
 		path := approvalPath(args)
 		summary = approvalCapitalize(toolName) + " " + path
@@ -344,7 +360,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		ApprovalID: ev.ApprovalID, ToolCallID: ev.ToolCallID, SessionID: sess.ID, RunID: runID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano), AgentID: string(ev.AgentID), Mode: mode,
 		Risk: risk, Summary: summary, Reason: reason,
 		Tool:    map[string]any{"name": toolName, "label": approvalToolLabel(toolName), "args": args, "details": details},
-		Context: map[string]any{"workDir": sess.WorkDir}, Actions: actions,
+		Context: map[string]any{"workDir": workDir}, Actions: actions,
 	}
 }
 

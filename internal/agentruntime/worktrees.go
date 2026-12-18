@@ -259,7 +259,7 @@ func (m *WorktreeManager) runStartCommand(ctx context.Context, directory, comman
 	opts := sandbox.ExecOpts{WorkDir: directory}
 	switch backend := sb.(type) {
 	case sandbox.CommandStarter:
-		process, err := backend.StartCommand(ctx, platform.DefaultShell(), command, opts, io.Discard, &stderr)
+		process, err := backend.StartCommand(ctx, sandbox.CommandShell(sb), command, opts, io.Discard, &stderr)
 		runErr = err
 		if err == nil {
 			code, err := process.Wait()
@@ -269,7 +269,8 @@ func (m *WorktreeManager) runStartCommand(ctx context.Context, directory, comman
 			}
 		}
 	case sandbox.CommandWrapper:
-		cmd := backend.WrapCommand(ctx, platform.DefaultShell(), command, opts)
+		opts.EnvVars = platform.WindowsCommandEnv(opts.EnvVars)
+		cmd := backend.WrapCommand(ctx, sandbox.CommandShell(sb), command, opts)
 		if cmd == nil {
 			return fmt.Errorf("sandbox produced no command for the worktree start command")
 		}

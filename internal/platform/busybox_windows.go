@@ -52,7 +52,7 @@ func ensureWindowsBusybox() (string, error) {
 	if !ok {
 		return "", nil
 	}
-	return ensureBusyboxAsset(filepath.Join(ConfigDir(), "bin"), name, data)
+	return ensureBusyboxAsset(filepath.Join(ConfigDir(), "bin", runtime.GOARCH), name, data)
 }
 
 // ensureBusyboxAsset installs data as dir/name and returns its path. The
@@ -96,9 +96,9 @@ func ensureBusyboxAsset(dir, name string, data []byte) (string, error) {
 func busyboxAssetForArch(arch string) (name string, data []byte, ok bool) {
 	switch arch {
 	case "amd64":
-		return "busybox-windows-x86_64.exe", busyboxX8664, true
+		return "busybox.exe", busyboxX8664, true
 	case "386":
-		return "busybox-windows-x86.exe", busyboxX86, true
+		return "busybox.exe", busyboxX86, true
 	default:
 		return "", nil, false
 	}

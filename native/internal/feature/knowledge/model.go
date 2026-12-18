@@ -29,7 +29,7 @@ const (
 
 var (
 	Profiles = []string{"documents", "code", "notes", "mixed"}
-	Modes    = []string{"yolo", "agent", "plan", "os"}
+	Modes    = []string{"yolo", "agent", "os"}
 )
 
 // Base mirrors session.KnowledgeBase as projected by ACP.

@@ -379,7 +379,7 @@ func TestManageApplicationSettingsProjectionAndPatchStaySecretSafe(t *testing.T)
 
 	updated := manageFixtureResult(t, callManageFixture(t, srv, output, 2, "mothx/manage/application/patch", map[string]any{
 		"patch": map[string]any{
-			"defaults":        map[string]any{"defaultMode": "plan", "enablePlanTool": false, "enableArtifact": true, "enableACPArtifact": true, "authored": true, "updateCheck": false},
+			"defaults":        map[string]any{"defaultMode": "yolo", "enablePlanTool": false, "enableArtifact": true, "enableACPArtifact": true, "authored": true, "updateCheck": false},
 			"contextFiles":    map[string]any{"enabled": false, "extraFiles": []string{"AGENTS.md", "TEAM.md"}},
 			"toolExecution":   map[string]any{"mode": "sequential", "maxConcurrency": 1},
 			"imageGeneration": map[string]any{"enabled": true, "provider": "openai", "apiType": "openai-images", "baseUrl": "https://images.example/v1", "model": "image-model", "token": "img-REPLACED-SECRET"},
@@ -398,7 +398,7 @@ func TestManageApplicationSettingsProjectionAndPatchStaySecretSafe(t *testing.T)
 	if approval, _ := updated["approval"].(map[string]any); approval["aiAutoReview"] != true {
 		t.Fatalf("AI review setting missing from updated application settings: %v", approval)
 	}
-	if defaults["defaultMode"] != "plan" || defaults["enablePlanTool"] != false || defaults["enableArtifact"] != true || defaults["enableACPArtifact"] != true {
+	if defaults["defaultMode"] != "yolo" || defaults["enablePlanTool"] != false || defaults["enableArtifact"] != true || defaults["enableACPArtifact"] != true {
 		t.Fatalf("updated defaults = %#v", defaults)
 	}
 	if !srv.artifact {
@@ -1692,7 +1692,7 @@ func TestManageKnowledgeBasesCreateScanQueryAndDelete(t *testing.T) {
 		"id": baseID,
 		"knowledgeBase": map[string]any{
 			"name": "Product notes", "rootDir": source, "preprocessProfile": "documents",
-			"provider": "", "model": "", "mode": "plan", "schedule": "manual", "enabled": true,
+			"provider": "", "model": "", "mode": "agent", "schedule": "manual", "enabled": true,
 		},
 	}))
 	updatedBase, _ := updated["knowledgeBase"].(map[string]any)

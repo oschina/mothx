@@ -680,6 +680,9 @@ func formatBashApprovalArgs(args map[string]any) string {
 
 func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any) string {
 	var lines []string
+	if directory, ok := args["workDir"].(string); ok && directory != "" {
+		lines = append(lines, tr.Text(i18n.MsgApprovalPathLabel, directory))
+	}
 	if command := approvalCommand(args); command != "" {
 		lines = append(lines, statusStyle.Render(tr.Text(i18n.MsgApprovalCommandLabel)))
 		lines = append(lines, indentLines(command, "  "))

@@ -59,6 +59,58 @@ func (policy filePolicy) CheckFileAccess(path string, write bool) error {
 	return nil
 }
 
+func (policy filePolicy) CheckExternalAccess(path string, write, directory bool) error {
+	if policy.level != LevelStandard || !filepath.IsAbs(path) || filepath.Dir(path) == path {
+		return fmt.Errorf("external access requires a specific path and a standard sandbox")
+	}
+	if runtime.GOOS == "windows" && (len(filepath.VolumeName(path)) != 2 || strings.Contains(path[2:], ":")) {
+		return fmt.Errorf("external access requires a local drive path")
+	}
+	if pathContains(path, os.TempDir()) || strings.ContainsAny(path, "\r\n\x00") {
+		return fmt.Errorf("invalid external target")
+	}
+	if err := policy.CheckFileAccess(path, write); err != nil {
+		return err
+	}
+	if pathContains(path, policy.projectDir) || pathsOverlap(policy.configDir, path) {
+		return fmt.Errorf("external path overlaps the project or MothX configuration")
+	}
+	for _, denied := range policy.options.DeniedPaths {
+		if pathsOverlap(denied, path) {
+			return fmt.Errorf("external path overlaps a denied path")
+		}
+	}
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		switch strings.ToLower(part) {
+		case ".git", ".mothx", ".mcp.json", ".codex", ".agents", ".claude", ".ssh", ".gnupg", ".aws", ".kube", ".config", ".env", ".netrc":
+			return fmt.Errorf("external path contains protected configuration")
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && pathContains(path, home) {
+		return fmt.Errorf("cannot grant the home directory or its parents")
+	}
+	system := []string{"/etc", "/dev", "/proc", "/sys", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/System", "/Library", "/run"}
+	if runtime.GOOS == "windows" {
+		system = append(platform.SandboxPaths(), os.Getenv("SystemRoot"), os.Getenv("ProgramFiles"), os.Getenv("ProgramData"))
+	}
+	for _, root := range system {
+		if root != "" && pathContains(root, path) {
+			return fmt.Errorf("cannot grant a system path")
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if write && !directory && os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if directory && !info.IsDir() || !directory && !info.Mode().IsRegular() {
+		return fmt.Errorf("external path has the wrong file type")
+	}
+	return nil
+}
+
 // NormalizeOptions resolves sandbox path rules against projectDir and rejects
 // ambiguous allow/deny overlaps before a backend constructs any mounts.
 func NormalizeOptions(projectDir string, opts Options) (Options, error) {

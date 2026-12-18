@@ -262,6 +262,53 @@ func DefaultShell() string {
 	})
 }
 
+func CommandShell() string {
+	if !IsWindows() {
+		return DefaultShell()
+	}
+	busybox, _ := WindowsBusyboxPath()
+	return windowsCommandShell(busybox, exec.LookPath)
+}
+
+func windowsCommandShell(busybox string, lookup func(string) (string, error)) string {
+	for _, name := range []string{"pwsh.exe", "powershell.exe"} {
+		if path, err := lookup(name); err == nil {
+			return path
+		}
+	}
+	if busybox != "" {
+		return busybox
+	}
+	return "cmd.exe"
+}
+
+func WindowsCommandEnv(env map[string]string) map[string]string {
+	busybox, ok := WindowsBusyboxPath()
+	if !ok {
+		return env
+	}
+	return busyboxEnv(env, busybox)
+}
+
+func busyboxEnv(env map[string]string, busybox string) map[string]string {
+	result := make(map[string]string, len(env)+2)
+	path := os.Getenv("PATH")
+	for key, value := range env {
+		switch {
+		case strings.EqualFold(key, "PATH"):
+			path = value
+		case !strings.EqualFold(key, "MOTHX_BUSYBOX"):
+			result[key] = value
+		}
+	}
+	result["MOTHX_BUSYBOX"] = busybox
+	result["PATH"] = filepath.Dir(busybox)
+	if path != "" {
+		result["PATH"] += string(os.PathListSeparator) + path
+	}
+	return result
+}
+
 func defaultShellForOS(goos string, isExecutable func(string) bool, lookPath func(string) bool) string {
 	switch goos {
 	case "windows":

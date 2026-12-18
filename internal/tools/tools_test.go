@@ -20,6 +20,33 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func TestExternalGrantRechecksTarget(t *testing.T) {
+	root := t.TempDir()
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry(root, nil)
+	backend := sandbox.NewManagerWithOptions(root, sandbox.Options{}).FilePolicy(sandbox.LevelStandard)
+	path := filepath.Join(directory, "note.txt")
+	ctx := ContextWithExternalPath(ContextWithRunSandbox(t.Context(), backend), ExternalPath{Path: path, Write: true})
+	if _, err := registry.ResolveToolPath(ctx, path, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.ResolveToolPath(ctx, path+".other", true); err == nil {
+		t.Fatal("approved another file")
+	}
+	if _, err := registry.ResolveToolPath(ctx, path, false); err == nil {
+		t.Fatal("approved a different operation")
+	}
+	if err := os.Symlink(t.TempDir(), path); err != nil {
+		t.Skip(err)
+	}
+	if _, err := registry.ResolveToolPath(ctx, path, true); err == nil {
+		t.Fatal("approved a changed target")
+	}
+}
+
 func TestRunSandboxFileAccess(t *testing.T) {
 	project := t.TempDir()
 	registry := NewRegistry(project, sandbox.NewNoneSandbox())
@@ -898,11 +925,14 @@ func TestBashToolExecutionTimeout(t *testing.T) {
 
 func TestBashToolExecuteNonZeroExitCode(t *testing.T) {
 	sb := sandbox.NewNoneSandbox()
-	r := NewRegistry("/tmp", sb)
+	r := NewRegistry(t.TempDir(), sb)
 	tool := NewBashTool(r)
-
+	command := "echo boom >&2; exit 7"
+	if platform.IsWindows() && runtimeForShell(platform.CommandShell()) == "powershell" {
+		command = "[Console]::Error.WriteLine('boom'); exit 7"
+	}
 	result, err := tool.Execute(context.Background(), map[string]any{
-		"command": "echo boom >&2; exit 7",
+		"command": command,
 	})
 
 	if err != nil {
@@ -951,7 +981,7 @@ func TestBashToolWindowsSandboxCommandPassesEnvVars(t *testing.T) {
 	})
 	tool := NewBashTool(r)
 
-	tool.buildWindowsCommand(context.Background(), sb, "powershell.exe", "echo hello", "/tmp", os.Environ(), 120*time.Second)
+	_, _ = tool.Execute(t.Context(), map[string]any{"command": "echo hello"})
 
 	if sb.opts.EnvVars == nil {
 		t.Fatal("expected sandbox command environment variables to be initialized")
@@ -966,7 +996,9 @@ func TestBashToolWindowsBusyboxCommandUsesShC(t *testing.T) {
 	r := NewRegistry("/tmp", sb)
 	tool := NewBashTool(r)
 
-	cmd, runtimeLabel := tool.buildWindowsCommand(context.Background(), sb, "C:/Users/test/.mothx/bin/busybox64u.exe", "echo hello", "/tmp", os.Environ(), 120*time.Second)
+	shell := "C:/Users/test/.mothx/bin/busybox.exe"
+	cmd := tool.buildCommand(t.Context(), shell, "echo hello", t.TempDir(), os.Environ())
+	runtimeLabel := runtimeForShell(shell)
 	if runtimeLabel != "busybox" {
 		t.Fatalf("expected runtime label busybox, got %q", runtimeLabel)
 	}

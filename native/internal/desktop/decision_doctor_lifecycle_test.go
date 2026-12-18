@@ -9,6 +9,23 @@ import (
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
+func TestExternalPathPermissionProjection(t *testing.T) {
+	app := testApp()
+	queue := installDispatchQueue(app)
+	app.currentSession = "s1"
+	app.handleReverse(app.client(), incoming{
+		ID: json.RawMessage(`7`), Method: "session/request_permission",
+		Params: json.RawMessage(`{"sessionId":"s1","toolCall":{"title":"Write once in /other","rawInput":{"workDir":"/other","command":"go test ./..."}},"options":[{"optionId":"allow-once","kind":"allow_once"}]}`),
+	})
+	queue.drain()
+	for _, message := range app.messages {
+		if card := message.Decision; card != nil && card.Title == "Write once in /other" && card.Prompt == "go test ./..." && len(card.Options) == 1 && card.Options[0].Kind == "allow_once" {
+			return
+		}
+	}
+	t.Fatal("missing one-time permission with directory and command")
+}
+
 // A finished run has no live decision left: the Runtime terminalized them with
 // the run. Their cards must close, or a late click reports a choice that
 // nothing will act on.

@@ -61,6 +61,19 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 		effectiveSettingsValue.SessionDir = runtimeManager.GetSessionDir()
 	}
 	effectiveSettings := &effectiveSettingsValue
+	snapshotOpts := PolicySnapshotOptions{
+		DefaultMode: effectiveSettings.DefaultMode, WorkDir: opts.Runtime.WorkDir, Settings: effectiveSettings, Registry: opts.Runtime.Registry,
+	}
+	if opts.Runtime.SandboxMgr != nil {
+		snapshotOpts.Backend = opts.Runtime.SandboxMgr.GetActive()
+	}
+	policySnapshot, err := policy.BuildPolicySnapshot(snapshotOpts)
+	if err != nil {
+		return nil, err
+	}
+	snapshotPolicy := PolicyForSource(policySnapshot.Source, effectiveSettings.DefaultMode)
+	snapshotPolicy.IterationBudget = policy.IterationBudget
+	policy = snapshotPolicy
 	// A team expert binding forces multi-agent capability for the session at
 	// the shared manager boundary; adapters may not downgrade it.
 	expertBinding, mailbox := opts.Runtime.ExpertState()

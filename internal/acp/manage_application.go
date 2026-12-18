@@ -203,7 +203,7 @@ func manageApplicationValidateField(section, field string, raw json.RawMessage) 
 		case "defaultMode":
 			value, _, err := manageDecodeOptionalString(raw)
 			if err != nil || !manageAllowedModes[strings.TrimSpace(value)] {
-				return fmt.Errorf("must be one of agent, plan, yolo, os")
+				return fmt.Errorf("must be one of %s", strings.Join(agentruntime.SelectableModes(), ", "))
 			}
 			return nil
 		default:

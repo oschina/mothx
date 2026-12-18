@@ -21,6 +21,7 @@ import (
 type tuiRun struct {
 	execution  *agentruntime.ExecutionRuntime
 	decisions  *agentruntime.DecisionService
+	runtime    *agentruntime.SessionRuntime
 	sessionID  string
 	id         string
 	sessionDir string
@@ -224,7 +225,31 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 		if snapshotErr != nil {
 			return nil, snapshotErr
 		}
-		policySnapshot, snapshotErr := json.Marshal(map[string]any{"source": "tui", "mode": r.mode, "workDir": r.workDir, "approvalPolicy": "runtime", "questionPolicy": "runtime"})
+		policySnapshotMap := map[string]any{"source": "tui", "mode": r.mode, "workDir": r.workDir, "approvalPolicy": "runtime", "questionPolicy": "runtime"}
+		if r.runtime != nil {
+			snapshotOpts := agentruntime.PolicySnapshotOptions{
+				SessionMode: r.mode, DefaultMode: r.mode, WorkDir: r.workDir, Settings: r.runtime.SettingsSnapshot(),
+				Registry: r.runtime.Registry, PlanningVersion: agentruntime.LatestPlanVersion(r.runtime.Manager, r.execution),
+			}
+			if r.runtime.SandboxMgr != nil {
+				snapshotOpts.Backend = r.runtime.SandboxMgr.GetActive()
+			}
+			if resolved, resolveErr := r.runtime.ResolvePolicySnapshot(snapshotOpts); resolveErr == nil {
+				policySnapshotMap["source"] = string(resolved.Source)
+				policySnapshotMap["mode"] = resolved.Mode
+				policySnapshotMap["modeReason"] = resolved.ModeReason
+				policySnapshotMap["planning"] = resolved.Planning
+				policySnapshotMap["planningVersion"] = resolved.PlanningVersion
+				policySnapshotMap["approval"] = resolved.Approval
+				policySnapshotMap["reviewer"] = resolved.Approval.Reviewer
+				policySnapshotMap["canAskUser"] = resolved.CanAskUser
+				policySnapshotMap["policyVersion"] = resolved.PolicyVersion
+				policySnapshotMap["policyDigest"] = resolved.Digest
+				policySnapshotMap["tools"] = resolved.Tools.Effective
+				policySnapshotMap["sandbox"] = resolved.Sandbox
+			}
+		}
+		policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 		if snapshotErr != nil {
 			return nil, snapshotErr
 		}

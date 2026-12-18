@@ -401,9 +401,9 @@ func (a *App) cycleMode() {
 	case "agent":
 		modeLabel = "🔧 AGENT - Sandboxed bash, approvals as needed"
 	case "yolo":
-		modeLabel = "🚀 YOLO - Full access"
+		modeLabel = "🚀 YOLO - Full access, sandbox off by default (may access outside the workspace with host process permissions)"
 	case "os":
-		modeLabel = "🖥 OS - Bash only, sandbox off by default"
+		modeLabel = "🖥 OS - Bash only, sandbox off by default (may access outside the workspace with host process permissions)"
 	}
 	a.addMessage(statusStyle.Render(fmt.Sprintf("Mode: %s", modeLabel)))
 }
@@ -722,6 +722,7 @@ func (a *App) launchPromptRun(input string, echo bool) tea.Cmd {
 	}
 	a.run.mode = a.mode
 	a.run.workDir = a.currentCwd()
+	a.run.runtime = a.runtime
 	a.run.coordinator = a.runtime.SubmissionCoordinator()
 	a.runtime.SetExecution(a.run.execution)
 	a.runtime.SetDecisions(a.run.decisions)
@@ -933,6 +934,7 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 	}
 	run.mode = msg.submission.mode
 	run.workDir = a.currentCwd()
+	run.runtime = a.runtime
 	a.run = run
 	a.runtime.SetExecution(run.execution)
 	a.runtime.SetDecisions(run.decisions)

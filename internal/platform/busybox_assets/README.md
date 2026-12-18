@@ -25,8 +25,9 @@ Replace them with the matching UTF-8 assets from the next published release.
 
 `internal/platform/busybox_windows.go` embeds both files with `go:embed`,
 extracts the one matching the current Windows architecture into the Windows
-config `bin` directory on first use, and exposes it as the default shell for the
-`bash` tool when no other shell is available.
+config directory as `bin/<GOARCH>/busybox.exe` on first use. PowerShell can
+invoke it by name or via `$env:MOTHX_BUSYBOX`. It also supplies the fallback
+shell when PowerShell is unavailable.
 
 MothX does not rely on the shell for arbitrary child-process encoding. Captured
 stdout/stderr is normalized at the tool boundary by

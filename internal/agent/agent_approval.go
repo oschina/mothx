@@ -2,7 +2,11 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -10,6 +14,7 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 var (
@@ -22,13 +27,15 @@ var (
 // contents, conversation history, or raw tool arguments beyond the operation
 // needed to judge scope.
 type ApprovalReviewRequest struct {
-	Tool      string `json:"tool"`
-	Operation string `json:"operation"`
-	WorkDir   string `json:"workDir,omitempty"`
-	Sandbox   string `json:"sandbox,omitempty"`
-	Intent    string `json:"intent"`
-	Async     bool   `json:"async,omitempty"`
-	Grant     string `json:"grant,omitempty"`
+	Tool          string `json:"tool"`
+	Operation     string `json:"operation"`
+	WorkDir       string `json:"workDir,omitempty"`
+	Sandbox       string `json:"sandbox,omitempty"`
+	Intent        string `json:"intent"`
+	Async         bool   `json:"async,omitempty"`
+	Grant         string `json:"grant,omitempty"`
+	ChangeSummary string `json:"changeSummary,omitempty"`
+	PolicyDigest  string `json:"-"`
 }
 
 func truncateReviewText(text string, limit int) string {
@@ -54,11 +61,14 @@ func sanitizeReviewOperation(text string, limit int) string {
 }
 
 func approvalReviewOperation(tool string, args map[string]any) string {
+	if tool == "path_access" {
+		tool, _ = args["operation"].(string)
+	}
 	switch tool {
 	case "bash", "git_access":
 		command, _ := bashCommandArg(args)
 		return sanitizeReviewOperation(command, 2048)
-	case "write", "edit", "insert", "delete":
+	case "read", "write", "edit", "insert", "delete":
 		for _, key := range []string{"path", "file_path", "filePath"} {
 			if path, ok := args[key].(string); ok && strings.TrimSpace(path) != "" {
 				return sanitizeReviewOperation(path, 1024)
@@ -66,7 +76,119 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		}
 		return ""
 	}
+	if strings.HasPrefix(tool, "mcp_") || tool == "browser" {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			return ""
+		}
+		summary := sanitizeReviewText(string(raw), 1024)
+		if summary == "" {
+			return ""
+		}
+		return sanitizeReviewOperation(tool+" "+summary, 1536)
+	}
 	return ""
+}
+
+// externalToolRequiresApproval treats MCP calls without reliable capability
+// metadata as unknown risk and requires an approver for them. Read-only MCP
+// resource/prompt projections and explicitly read-only browser actions stay
+// available without review.
+func externalToolRequiresApproval(toolName string, args map[string]any) bool {
+	if strings.HasPrefix(toolName, "mcp_") {
+		return !strings.Contains(toolName, "_resource_") && !strings.Contains(toolName, "_prompt_")
+	}
+	if toolName != "browser" {
+		return false
+	}
+	action, _ := args["action"].(string)
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "snapshot", "get_text", "get_html", "get_value", "get_attr", "get_url", "get_title",
+		"is_visible", "is_enabled", "is_checked", "wait_ms", "wait_for_selector", "wait_for_text", "wait_for_url",
+		"cookies_get", "screenshot":
+		return false
+	default:
+		return true
+	}
+}
+
+// approvalReviewChangeSummary gives the reviewer a bounded, redacted view of
+// what file content the operation changes. It deliberately sends a short
+// preview instead of the complete file body.
+func approvalReviewChangeSummary(tool string, args map[string]any) string {
+	switch tool {
+	case "write":
+		content, _ := args["content"].(string)
+		return reviewContentPreview("Write content", content, 700)
+	case "insert":
+		content, _ := args["content"].(string)
+		return reviewContentPreview("Insert content", content, 700)
+	case "edit":
+		editsRaw, _ := args["edits"].([]any)
+		if len(editsRaw) == 0 {
+			return ""
+		}
+		var summary strings.Builder
+		fmt.Fprintf(&summary, "Replace %d text block(s)", len(editsRaw))
+		for index, raw := range editsRaw {
+			if index >= 3 {
+				summary.WriteString("\n... additional edits omitted")
+				break
+			}
+			edit, _ := raw.(map[string]any)
+			oldText, _ := edit["oldText"].(string)
+			newText, _ := edit["newText"].(string)
+			fmt.Fprintf(&summary, "\n#%d replace %d chars with %d chars", index+1, utf8.RuneCountInString(oldText), utf8.RuneCountInString(newText))
+			if oldText != "" {
+				summary.WriteString("\n- " + sanitizeReviewText(oldText, 180))
+			}
+			if newText != "" {
+				summary.WriteString("\n+ " + sanitizeReviewText(newText, 180))
+			}
+		}
+		return truncateReviewText(summary.String(), 1200)
+	default:
+		return ""
+	}
+}
+
+func reviewContentPreview(label, content string, limit int) string {
+	if content == "" {
+		return ""
+	}
+	lines := strings.Count(content, "\n") + 1
+	summary := fmt.Sprintf("%s: %d lines, %d chars", label, lines, utf8.RuneCountInString(content))
+	if preview := sanitizeReviewText(content, limit); preview != "" {
+		summary += "\n" + preview
+	}
+	return summary
+}
+
+// approvalPolicyDigest is the per-Agent approval permission summary used to
+// invalidate a pending request when the effective mode, sandbox, filesystem
+// roots, approval settings or project allow rules change while it waits.
+func (a *Agent) approvalPolicyDigest() string {
+	if a == nil {
+		return ""
+	}
+	values := []any{a.config.Mode, a.config.Allow.Snapshot()}
+	if a.config.Settings != nil {
+		values = append(values, a.config.Settings.Approval, a.config.Settings.Sandbox, a.config.Settings.DefaultMode)
+	}
+	if a.registry != nil {
+		values = append(values, a.registry.GetWorkDir(), a.registry.GetAdditionalDirectories())
+	}
+	if backend := a.approvalSandbox(); backend != nil {
+		values = append(values, backend.Name(), backend.Level().String())
+		if protected, ok := backend.(interface{ GitWriteProtected() bool }); ok {
+			values = append(values, protected.GitWriteProtected())
+		}
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func reviewUserIntent(messages []provider.Message) string {
@@ -138,9 +260,18 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	if intent == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
-	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent}
+	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PolicyDigest: a.approvalPolicyDigest()}
+	if request.PolicyDigest == "" {
+		return nil, nil, nil, ApprovalReviewRequest{}, false
+	}
 	request.Async, _ = args["async"].(bool)
-	if tool == "git_access" {
+	if tool == "write" || tool == "edit" || tool == "insert" || tool == "delete" {
+		request.ChangeSummary = approvalReviewChangeSummary(tool, args)
+	}
+	if tool == "path_access" {
+		request.ChangeSummary, _ = args["changeSummary"].(string)
+	}
+	if tool == "git_access" || tool == "path_access" {
 		grant, _ := args["reason"].(string)
 		request.Grant = sanitizeReviewOperation(grant, 4096)
 		if request.Grant == "" {
@@ -148,7 +279,11 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		}
 	}
 	if a.registry != nil {
-		request.WorkDir = sanitizeReviewOperation(a.registry.GetWorkDir(), 1024)
+		workDir := a.registry.GetWorkDir()
+		if directory, ok := args["workDir"].(string); ok && (tool == "bash" || tool == "path_access") {
+			workDir = directory
+		}
+		request.WorkDir = sanitizeReviewOperation(workDir, 1024)
 		if request.WorkDir == "" {
 			return nil, nil, nil, ApprovalReviewRequest{}, false
 		}
@@ -171,9 +306,91 @@ type BashDecision struct {
 	Required    bool
 	Decided     bool
 	GitAccess   bool
+	// Compound marks a command with more than one shell segment. Prefix-based
+	// allow rules must not cover a multi-command line.
+	Compound bool
+	// HardRisk marks requests that project allow rules and the Bash whitelist
+	// must not suppress: hard high-risk commands, blacklist matches, unsafe or
+	// unparseable shell forms, and dangerous redirects.
+	HardRisk bool
 }
 
 type BashApprovalPolicy func(string, sandbox.Sandbox, []string) BashDecision
+
+func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provider.ToolCallBlock, args map[string]any, approval BashDecision) (map[string]any, *tools.ExternalPath, error) {
+	key := "path"
+	switch call.Name {
+	case "bash":
+		key = "workDir"
+	case "read", "write", "edit", "insert":
+		if a.config.RunSandbox == nil || !a.sandboxed() {
+			return args, nil, nil
+		}
+	default:
+		return args, nil, nil
+	}
+	path, _ := args[key].(string)
+	if path == "" {
+		return args, nil, nil
+	}
+	grant := tools.ExternalPath{Write: call.Name != "read", Directory: call.Name == "bash"}
+	backend := a.config.RunSandbox
+	if backend != nil {
+		ctx = tools.ContextWithRunSandbox(ctx, backend)
+	}
+	resolved, err := a.registry.ResolveToolPath(ctx, path, grant.Write && !grant.Directory)
+	if err == nil {
+		if grant.Directory && approval.GitAccess && resolved != a.registry.GetWorkDir() {
+			return nil, nil, fmt.Errorf("Git metadata access is limited to the session working directory")
+		}
+		args = maps.Clone(args)
+		args[key] = resolved
+		return args, nil, nil
+	}
+	var outside *tools.OutsideWorkspaceError
+	if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true || !errors.As(err, &outside) {
+		return nil, nil, err
+	}
+	grant.Path = outside.Path
+	if err := a.config.ValidateExternalPath(grant.Path); err != nil {
+		return nil, nil, err
+	}
+	if err := grant.Validate(backend); err != nil {
+		return nil, nil, err
+	}
+	args = maps.Clone(args)
+	args[key] = grant.Path
+	grant.ArgsHash = tools.ExternalArgsHash(args)
+	if grant.ArgsHash == "" {
+		return nil, nil, fmt.Errorf("cannot bind external access to tool arguments")
+	}
+	request := map[string]any{
+		"operation": call.Name, "path": grant.Path, "argsHash": grant.ArgsHash,
+		"reason": fmt.Sprintf("Allow %s once on external file %s", call.Name, grant.Path),
+	}
+	if grant.Directory {
+		command, ok := bashCommandArg(args)
+		async, _ := args["async"].(bool)
+		if _, supported := backend.(sandbox.CommandStarter); !supported || !ok || async || strings.HasSuffix(command, "&") || approval.GitAccess {
+			return nil, nil, fmt.Errorf("external commands require a synchronous sandbox runner without a Git metadata grant")
+		}
+		request["reason"] = "Allow this command once with write access to external directory " + grant.Path
+		request["workDir"], request["command"] = grant.Path, command
+	} else if grant.Write {
+		request["changeSummary"] = approvalReviewChangeSummary(call.Name, args)
+	}
+	digest := a.approvalPolicyDigest()
+	if digest == "" || !a.resolveToolApproval(ctx, ch, call.ID, "path_access", request) {
+		return nil, nil, fmt.Errorf("one-time external %s denied for %s", call.Name, grant.Path)
+	}
+	if ctx.Err() != nil || digest != a.approvalPolicyDigest() {
+		return nil, nil, fmt.Errorf("external access approval is no longer valid")
+	}
+	if err := a.config.ValidateExternalPath(grant.Path); err != nil {
+		return nil, nil, err
+	}
+	return args, &grant, nil
+}
 
 func (a *Agent) approvalSandbox() sandbox.Sandbox {
 	if a.config.RunSandbox != nil {
@@ -213,6 +430,9 @@ func (a *Agent) needsApproval(toolName string, args map[string]any, approval Bas
 			a.config.Settings.Approval.ConfirmBeforeWrite != nil &&
 			*a.config.Settings.Approval.ConfirmBeforeWrite
 	}
+	if a.config.Mode == "agent" && externalToolRequiresApproval(toolName, args) {
+		return true
+	}
 	if toolName != "bash" {
 		return false
 	}
@@ -225,7 +445,13 @@ func (a *Agent) needsApproval(toolName string, args map[string]any, approval Bas
 		return false
 	case "agent":
 		if approval.Decided {
-			return approval.Required
+			if !approval.Required {
+				return false
+			}
+			if !approval.HardRisk && !approval.Compound && (a.isBashProjectAllowed(args) || a.isBashWhitelisted(args)) {
+				return false
+			}
+			return true
 		}
 		// Agent mode: project allow rules and settings whitelists can skip approval.
 		if a.isBashProjectAllowed(args) {

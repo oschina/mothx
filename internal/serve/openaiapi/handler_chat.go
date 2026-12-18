@@ -293,7 +293,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
-		Provider: currentProvider, ProviderName: s.providerName, Model: currentModel,
+		ValidateExternalPath: s.cfg.ValidateWorkDir,
+		Provider:             currentProvider, ProviderName: s.providerName, Model: currentModel,
 		Settings: runtimeSettings, Allow: s.getAllow(), Mode: mode,
 		ExtraContext: extraContext, ThinkingLevel: thinkingLevel,
 		MaxTokens: maxTokens, MaxTokensSet: true,

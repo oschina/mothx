@@ -8,6 +8,25 @@ import (
 	"testing"
 )
 
+func TestExternalPathPolicy(t *testing.T) {
+	project, directory := t.TempDir(), t.TempDir()
+	denied := filepath.Join(directory, "private")
+	policy := newFilePolicy(project, LevelStandard, Options{DeniedPaths: []string{denied}})
+	path := filepath.Join(directory, "note.txt")
+	if err := policy.CheckExternalAccess(path, true, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, restricted := range []string{directory, filepath.Dir(project), os.TempDir(), filepath.Join(denied, "file"), filepath.Join(directory, ".git", "config"), filepath.Join(directory, ".mothx", "settings.json")} {
+		if err := policy.CheckExternalAccess(restricted, true, restricted == directory); err == nil {
+			t.Fatalf("granted restricted path %s", restricted)
+		}
+	}
+	policy.level = LevelStrict
+	if err := policy.CheckExternalAccess(path, true, false); err == nil {
+		t.Fatal("strict allowed external write")
+	}
+}
+
 func TestNormalizeTmpSize(t *testing.T) {
 	for input, want := range map[string]string{"100m": "104857600", "1g": "1073741824", "4096": "4096", "2KB": "2048"} {
 		got, err := normalizeTmpSize(input)

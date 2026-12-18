@@ -194,13 +194,14 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 
 ### bash - 命令执行
 
-执行指定的 Shell 命令（如 Linux/macOS 上的 `/bin/bash`、Windows 上的 BusyBox，或回退到 PowerShell）。该工具完美支持同步（阻塞）和异步（后台运行）两种模式。
+执行同步或后台 Shell 命令。Windows 沙盒由 `mothx-runner` 优先探测 PowerShell 7（`pwsh.exe`）、Windows PowerShell（`powershell.exe`），均不可用时回退到内置 `busybox.exe sh`（支持的架构）。在 PowerShell 内可直接用 `busybox.exe ls`，也可用 `& $env:MOTHX_BUSYBOX ls`。命令本身失败不会换 Shell 重跑。
 
 #### 参数：
 
 | 参数名 | 类型 | 必填 | 默认值 | 描述 |
 |--------|------|------|--------|------|
 | `command` | string | ✓ | - | 要执行的完整 Shell 命令。 |
+| `workDir` | string | - | 当前工作目录 | 已存在的目录。用户明确要求操作另一项目时，用绝对路径申请本次同步命令的目录写权限，见[跨目录审批](security.md#跨目录审批)。 |
 | `timeout` | integer | - | 45 | 最大执行超时时间，单位秒（最大 600 秒）。长驻服务应使用 `async=true`；`timeout=0` 表示不设置工具层 deadline。 |
 | `async` | boolean | - | false | 如果设为 `true`（或者命令以 `&` 结尾），进程将进入后台异步执行，并立即返回一个 `jobId`。 |
 

@@ -397,15 +397,16 @@ var manageSettingsPatchFields = map[string]bool{
 	"webSearchEnabled": true,
 }
 
-// manageAllowedModes and manageAllowedThinkingLevels mirror the mode and
-// thinking vocabulary this ACP process already exposes through
-// session/set_mode and the provider thinking levels.
-var manageAllowedModes = map[string]bool{
-	agentruntime.ModeAgent: true,
-	agentruntime.ModePlan:  true,
-	agentruntime.ModeYolo:  true,
-	agentruntime.ModeOS:    true,
-}
+// manageAllowedModes mirrors the selectable mode vocabulary exposed by the
+// shared Runtime. Legacy plan/router values remain readable by the Runtime
+// resolver, but adapters must not accept them as new default-mode writes.
+var manageAllowedModes = func() map[string]bool {
+	modes := make(map[string]bool)
+	for _, mode := range agentruntime.SelectableModes() {
+		modes[mode] = true
+	}
+	return modes
+}()
 
 var manageAllowedThinkingLevels = map[string]bool{
 	string(provider.ThinkingOff):     true,
@@ -723,7 +724,7 @@ func (s *server) handleManageSettingsPatch(req rpcRequest) {
 		case "defaultMode":
 			text, _, decodeErr := manageDecodeOptionalString(value)
 			if decodeErr != nil || !manageAllowedModes[strings.TrimSpace(text)] {
-				invalid(field, "mode must be one of agent, plan, yolo, os")
+				invalid(field, "mode must be one of "+strings.Join(agentruntime.SelectableModes(), ", "))
 				return
 			}
 			updates["defaultMode"] = strings.TrimSpace(text)

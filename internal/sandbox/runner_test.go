@@ -94,6 +94,22 @@ func TestRunnerCommands(t *testing.T) {
 			}
 			shell := "/bin/sh"
 			if runtime.GOOS == "windows" {
+				selected := backend.CommandShell()
+				if strings.Contains(strings.ToLower(selected), "powershell") || strings.EqualFold(filepath.Base(selected), "pwsh.exe") {
+					var output, diagnostic bytes.Buffer
+					command := `Write-Output $env:CHECK`
+					if _, ok := platform.WindowsBusyboxPath(); ok {
+						command = `busybox.exe echo $env:CHECK`
+					}
+					opts := ExecOpts{WorkDir: project, EnvVars: map[string]string{"CHECK": "hello"}, Timeout: 10 * time.Second}
+					process, err := backend.StartCommand(t.Context(), selected, command, opts, &output, &diagnostic)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if code, err := process.Wait(); err != nil || code != 0 || strings.TrimSpace(output.String()) != "hello" {
+						t.Fatalf("PowerShell: %d %v %q %q", code, err, output.String(), diagnostic.String())
+					}
+				}
 				var ok bool
 				if shell, ok = platform.WindowsBusyboxPath(); !ok {
 					t.Skip("no BusyBox")

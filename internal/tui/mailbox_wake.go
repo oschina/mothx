@@ -118,11 +118,13 @@ func (a *App) startMailboxWakeRun(msg mailboxWakeStartedMsg) (tea.Model, tea.Cmd
 	run := &tuiRun{
 		execution:            a.runtime.Execution,
 		decisions:            a.runtime.Decisions,
+		runtime:              a.runtime,
 		sessionID:            msg.run.SessionID,
 		id:                   msg.run.RunID,
 		sessionDir:           sessionDir,
 		model:                msg.run.Model,
 		mode:                 msg.run.Mode,
+		workDir:              a.currentCwd(),
 		runtimeOwnedTerminal: true,
 	}
 	a.eventCh = nil

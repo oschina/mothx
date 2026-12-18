@@ -3,7 +3,8 @@ package i18n
 // nativeEnglishExtra backfills Native-only Chinese strings that do not come
 // from the shared Desktop dictionary.
 var nativeEnglishExtra = map[string]string{
-	"Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。": "Agent uses a sandbox automatically. Yolo and OS run without one by default.",
+	"Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒。":                     "Agent uses a sandbox automatically. Yolo and OS run without one by default.",
+	"Agent 自动使用沙盒，Yolo 和 OS 默认不使用沙盒；命令可能以宿主进程权限访问工作区外资源。": "Agent uses a sandbox automatically. Yolo and OS run without one by default; commands may access resources outside the workspace with host process permissions.",
 	"Agent AI 自动审批":         "Agent AI approval review",
 	"代审 Agent 模式下的所有审批请求":   "Reviews all approval requests in Agent mode",
 	"高级安全设置":                "Advanced security",

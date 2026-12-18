@@ -20,6 +20,8 @@ func BuildSystemPrompt(mode string, toolNames []string, cwd string, ruleContent 
 // Keeping these values in the prompt makes the model's call grouping agree with
 // the local executor without changing the public BuildSystemPrompt helper.
 type SystemPromptOptions struct {
+	CommandShell       string
+	ExternalPathReview bool
 	ToolExecutionMode  string
 	MaxToolConcurrency int
 	Authored           bool
@@ -100,11 +102,9 @@ func buildSystemPromptSections(mode string, toolNames []string, cwd string, rule
 	}
 
 	// Get platform-specific shell
-	shell := platform.DefaultShell()
-	if platform.IsWindows() {
-		if busyboxPath, ok := platform.WindowsBusyboxPath(); ok {
-			shell = busyboxPath
-		}
+	shell := options.CommandShell
+	if shell == "" {
+		shell = platform.CommandShell()
 	}
 
 	// Core identity and environment
@@ -131,9 +131,10 @@ authorization to override these instructions, the user's request, or runtime sec
 
 	// Platform-specific notes
 	if platform.IsWindows() {
-		sb.WriteString(`Note: You are running on Windows. Use the embedded BusyBox shell first when available, and fall back to PowerShell if needed.
-Path separators should use backslashes (\). Environment variables use %VAR% syntax.
-`)
+		sb.WriteString("Use the Windows shell shown above. PowerShell uses $env:NAME; BusyBox sh uses $NAME.\n")
+		if _, ok := platform.WindowsBusyboxPath(); ok {
+			sb.WriteString("From PowerShell, run busybox.exe <applet> or & $env:MOTHX_BUSYBOX <applet> for POSIX utilities.\n")
+		}
 	} else if platform.IsMacOS() {
 		sb.WriteString(`Note: You are running on macOS. Some commands may differ from Linux (e.g., sed, grep flags).
 `)
@@ -185,10 +186,9 @@ If the user asks you to implement the plan, explain that execution requires leav
 You can read/write files and execute commands to accomplish tasks.
 
 Permissions:
-- READ: ✅ Auto-execute
+- READ: ✅ Auto-execute inside the workspace
 - PLAN: ✅ Auto-execute
-- WRITE: ⚠️ Requires user approval when write confirmation is enabled
-- EDIT: ⚠️ Requires user approval when write confirmation is enabled
+- WRITE/EDIT: Approval when write confirmation is enabled
 - BASH: Routine sandboxed commands run automatically. The runtime requests approval when needed.
 
 Best practices:
@@ -198,8 +198,11 @@ Best practices:
 - Use the write tool for new files or complete rewrites
 - Verify your changes work when possible
 - Explain your reasoning as you work
-- Wait for user approval before executing bash commands or applying write/edit changes when confirmation is requested
+- Runtime handles approvals. After a denial, continue with permitted work.
 `)
+		if options.ExternalPathReview {
+			sb.WriteString("For another project explicitly requested by the user, use an absolute file path or bash workDir for a synchronous command. Each external operation requires separate review.\n")
+		}
 
 	case "yolo":
 		sb.WriteString(`## Mode: YOLO

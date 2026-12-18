@@ -18,9 +18,12 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/ai/title"
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 type submitRunRequest struct {
@@ -64,45 +67,78 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 	sort.Strings(activeSkills)
 	requestedTools := append([]string(nil), req.Tools...)
 	sort.Strings(requestedTools)
-	effectiveTools := append([]string(nil), requestedTools...)
-	if sess != nil && sess.Registry != nil {
-		effectiveTools = effectiveTools[:0]
-		for _, definition := range sess.Registry.Definitions() {
-			if definition.Name != "" {
-				effectiveTools = append(effectiveTools, definition.Name)
-			}
+	workDir := ""
+	var settings *config.Settings
+	var registry *tools.Registry
+	var snapshotBackend sandbox.Sandbox
+	if sess != nil {
+		workDir = sess.WorkDir
+		registry = sess.Registry
+		if sess.SandboxMgr != nil {
+			snapshotBackend = sess.SandboxMgr.GetActive()
 		}
-		sort.Strings(effectiveTools)
+		if sess.Runtime != nil {
+			settings = sess.Runtime.SettingsSnapshot()
+		}
+	}
+	if settings == nil && s != nil {
+		settings = s.settings
+	}
+	if snapshotBackend == nil && s != nil && s.sandboxMgr != nil {
+		snapshotBackend = s.sandboxMgr.GetActive()
+	}
+	policySnapshot, snapshotErr := agentruntime.PolicyForSource(agentruntime.RuntimeSource(source), mode).BuildPolicySnapshot(agentruntime.PolicySnapshotOptions{
+		SessionMode: mode, WorkDir: workDir, Settings: settings, Registry: registry, Backend: snapshotBackend,
+	})
+	if snapshotErr != nil {
+		return nil, snapshotErr
+	}
+	effectiveTools := append([]string(nil), policySnapshot.Tools.Effective...)
+	sandboxEnabled := policySnapshot.Sandbox.Level != sandbox.LevelNone.String()
+	planningVersion := ""
+	if sess != nil && sess.Manager != nil {
+		planningVersion = agentruntime.LatestPlanVersion(sess.Manager, sess.executionRuntime())
 	}
 	snapshot := map[string]any{
-		"source":   source,
-		"provider": strings.TrimSpace(req.Provider),
-		"mode":     mode,
-		"workDir": func() string {
-			if sess == nil {
-				return ""
-			}
-			return sess.WorkDir
-		}(),
-		"tools":          requestedTools,
-		"effectiveTools": effectiveTools,
-		"skills":         activeSkills,
-		"capabilities":   capabilitySnapshotFromSession(sess).values(),
-		"approvalPolicy": "runtime",
-		"questionPolicy": "runtime",
-		"runPolicy":      map[string]any{},
+		"source":          string(policySnapshot.Source),
+		"sourceMode":      mode,
+		"provider":        strings.TrimSpace(req.Provider),
+		"mode":            policySnapshot.Mode,
+		"modeReason":      policySnapshot.ModeReason,
+		"planning":        policySnapshot.Planning,
+		"planningVersion": planningVersion,
+		"workDir":         workDir,
+		"tools":           requestedTools,
+		"effectiveTools":  effectiveTools,
+		"skills":          activeSkills,
+		"capabilities":    capabilitySnapshotFromSession(sess).values(),
+		"approval":        policySnapshot.Approval,
+		"reviewer":        policySnapshot.Approval.Reviewer,
+		"canAskUser":      policySnapshot.CanAskUser,
+		"policyVersion":   policySnapshot.PolicyVersion,
+		"policyDigest":    policySnapshot.Digest,
+		"approvalPolicy":  "runtime",
+		"questionPolicy":  "runtime",
+		"runPolicy":       map[string]any{},
+		"sandbox": map[string]any{
+			"enabled":        sandboxEnabled,
+			"level":          policySnapshot.Sandbox.Level,
+			"backend":        policySnapshot.Sandbox.Backend,
+			"available":      policySnapshot.Sandbox.Available,
+			"network":        policySnapshot.Sandbox.Network,
+			"writableRoots":  policySnapshot.Sandbox.WritableRoots,
+			"readOnlyRoots":  policySnapshot.Sandbox.ReadOnlyRoots,
+			"protectedPaths": policySnapshot.Sandbox.ProtectedPaths,
+		},
+	}
+	if policySnapshot.Sandbox.Error != "" {
+		snapshot["sandbox"].(map[string]any)["error"] = policySnapshot.Sandbox.Error
 	}
 	if s != nil && s.cfg != nil {
-		snapshot["sandbox"] = map[string]any{
-			"enabled": s.cfg.Sandbox.Enabled,
-			"level":   s.cfg.Sandbox.Level,
-		}
 		snapshot["runPolicy"] = map[string]any{
 			"requestTimeoutSeconds":   s.cfg.RequestTimeoutSecs,
 			"backgroundRunMaxSeconds": s.cfg.BackgroundRunMaxSecs,
 		}
-	} else {
-		snapshot["sandbox"] = map[string]any{"enabled": false, "level": ""}
 	}
 	return json.Marshal(snapshot)
 }
@@ -957,7 +993,8 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 	// Build the local Agent through the shared SessionRuntime. Responses
 	// background runs use a separate remote driver and do not enter here.
 	a, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
-		Provider: runProvider, ProviderName: providerName, Model: model,
+		ValidateExternalPath: s.cfg.ValidateWorkDir,
+		Provider:             runProvider, ProviderName: providerName, Model: model,
 		Settings: s.settingsForSession(sess), Allow: s.getAllow(), Mode: mode,
 		ConversationTurnID: "turn-" + intentID, IntentID: intentID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,

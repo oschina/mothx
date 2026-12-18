@@ -6,6 +6,8 @@ import (
 	"io"
 	"os/exec"
 	"time"
+
+	"github.com/oschina/mothx/internal/platform"
 )
 
 // Level defines the sandbox restriction level.
@@ -96,6 +98,13 @@ type Process interface {
 
 type CommandStarter interface {
 	StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error)
+}
+
+func CommandShell(backend Sandbox) string {
+	if resolver, ok := backend.(interface{ CommandShell() string }); ok {
+		return resolver.CommandShell()
+	}
+	return platform.CommandShell()
 }
 
 // Sandbox is the interface for sandbox implementations.
