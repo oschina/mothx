@@ -105,6 +105,25 @@ func (t *BashTool) PromptGuidelines() []string {
 }
 
 func (t *BashTool) Parameters() json.RawMessage {
+	return bashParameters(true, false)
+}
+
+func bashParameters(withJobs, withInput bool) json.RawMessage {
+	var yieldOption string
+	if withJobs {
+		yieldOption = `			"yieldTimeMs": {
+				"type": "integer", "minimum": 0, "maximum": 30000,
+				"description": "Wait up to this many milliseconds before returning a run-bound job ID. Does not change timeout. Not for async or temporary grants."
+			},
+`
+	}
+	if withInput {
+		yieldOption += `			"stdin": {
+				"type": "boolean",
+				"description": "Open a pipe for write_stdin. Requires yieldTimeMs and separate review for each input. No PTY or temporary grants."
+			},
+`
+	}
 	return json.RawMessage(`{
 		"type": "object",
 		"properties": {
@@ -126,7 +145,7 @@ func (t *BashTool) Parameters() json.RawMessage {
 				"type": "integer",
 				"description": "Seconds (default 45, max 600). 0 disables the tool deadline except for external jobs, limited to the current run and 600s."
 			},
-			"async": {
+` + yieldOption + `			"async": {
 				"type": "boolean",
 				"description": "Run command in background (for long-running services like servers). Returns immediately with a job ID. Use 'jobs' tool to check status."
 			}
@@ -201,6 +220,39 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("command is required")
 	}
 	grant, external := ctx.Value(externalPathKey{}).(ExternalPath)
+	if async && sandbox.GitAccessFromContext(ctx) {
+		return ToolResult{}, fmt.Errorf("one-time Git metadata access requires a synchronous command")
+	}
+	launch := jobLaunch{ctx: ctx, async: async}
+	if raw, present := params["stdin"]; present {
+		open, valid := raw.(bool)
+		if !valid {
+			return ToolResult{}, fmt.Errorf("stdin must be a boolean")
+		}
+		if open {
+			action, _ := ctx.Value(inputActionKey{}).(inputAction)
+			if _, yield := params["yieldTimeMs"]; !yield || action.owner.agentID == "" || action.owner.policy == "" || action.job != nil {
+				return ToolResult{}, fmt.Errorf("stdin requires an approved run-bound command with yieldTimeMs")
+			}
+			launch.inputOwner = action.owner
+		}
+	}
+	if _, requested := params["yieldTimeMs"]; requested {
+		if async || external || sandbox.GitAccessFromContext(ctx) {
+			return ToolResult{}, fmt.Errorf("yieldTimeMs cannot be combined with async or temporary grants")
+		}
+		wait, err := jobWait(params)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		launch.scope = sandbox.RunScopeFromContext(ctx)
+		if launch.scope == nil || ctx.Done() == nil || ctx.Err() != nil {
+			return ToolResult{}, fmt.Errorf("yieldTimeMs requires a live cancellable run")
+		}
+		launch.yield, launch.wait = true, wait
+	} else if async && external {
+		launch.scope = sandbox.RunScopeFromContext(ctx)
+	}
 	paths, err := BashWritablePaths(params)
 	if err != nil {
 		return ToolResult{}, err
@@ -219,6 +271,12 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		}
 		timeout = ExternalJobTimeout(params)
 		cmdCtx, cancel = context.WithTimeout(ctx, timeout)
+	} else if launch.yield {
+		if timeout > 0 {
+			cmdCtx, cancel = context.WithTimeout(ctx, timeout)
+		} else {
+			cmdCtx, cancel = context.WithCancel(ctx)
+		}
 	} else if async {
 		cmdCtx, cancel = context.WithCancel(context.Background())
 	} else {
@@ -246,6 +304,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		sb = t.registry.GetSandbox()
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
+	if launch.inputOwner.agentID != "" && !jobInputAvailable(sb) {
+		cancel()
+		return ToolResult{}, fmt.Errorf("sandbox does not support run-bound stdin")
+	}
 	workDir := t.registry.GetWorkDir()
 	if external && params["workDir"] == nil {
 		cancel()
@@ -286,7 +348,7 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	}
 	if sb != nil && sb.Level() != sandbox.LevelNone && !usesRunner && !sb.IsAvailable() {
 		cancel()
-		return ToolResult{}, fmt.Errorf("required sandbox %s is unavailable", sb.Level())
+		return commandStartError(fmt.Errorf("%w: required sandbox %s is unavailable", sandbox.ErrBackendUnavailable, sb.Level()))
 	}
 	if platform.IsWindows() {
 		shell = sandbox.CommandShell(sb)
@@ -324,7 +386,7 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			if sandbox.GitAccessFromContext(ctx) {
 				cmdCtx = sandbox.ContextWithGitScope(cmdCtx, sandbox.GitScope(ctx))
 			}
-			return t.runSandboxCommand(cmdCtx, starter, shell, command, opts, async, cancel)
+			return t.runSandboxCommand(cmdCtx, starter, shell, command, opts, launch, cancel)
 		}
 		if sandbox.GitAccessFromContext(ctx) {
 			gitSB, supported := sb.(sandbox.GitAccessSandbox)
@@ -349,7 +411,7 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		}
 		cmd = t.buildCommand(cmdCtx, shell, command, workDir, env)
 	}
-	return t.runCommand(cmd, command, workDir, async, cancel, runtimeForShell(shell), cleanup)
+	return t.runCommand(cmd, command, workDir, launch, cancel, runtimeForShell(shell), cleanup)
 }
 
 func (t *BashTool) executionEnvVars() map[string]string {
@@ -387,41 +449,57 @@ func (t *BashTool) configureCommand(cmd *exec.Cmd) {
 	ConfigureCommandProcess(cmd)
 }
 
-func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.CommandStarter, shell, command string, opts sandbox.ExecOpts, async bool, cancel context.CancelFunc) (ToolResult, error) {
+func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.CommandStarter, shell, command string, opts sandbox.ExecOpts, launch jobLaunch, cancel context.CancelFunc) (ToolResult, error) {
+	if launch.async || launch.yield {
+		output := newJobOutput(jobOutputLimit)
+		var input *jobInput
+		var stdin *os.File
+		if launch.inputOwner.agentID != "" {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				cancel()
+				return commandStartError(err)
+			}
+			stdin, opts.Stdin = reader, reader
+			input = &jobInput{owner: launch.inputOwner, workDir: opts.WorkDir, pipe: writer, index: 1}
+		}
+		process, err := starter.StartCommand(ctx, shell, command, opts, output.writer(false), output.writer(true))
+		if stdin != nil {
+			_ = stdin.Close()
+		}
+		if err != nil {
+			input.close()
+			cancel()
+			return commandStartError(err)
+		}
+		job := t.jobManager.addJob(nil, process.PID(), command, cancel, output, launch.scope, input)
+		go func() {
+			defer cancel()
+			code, err := process.Wait()
+			job.markDone(code, err, processDiagnostic(process))
+		}()
+		return launch.result(t.jobManager, job, runtimeForShell(shell), opts.WorkDir)
+	}
 	stdout, stderr := newLimitedBuffer(1<<20), newLimitedBuffer(1<<20)
 	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, stderr)
 	if err != nil {
 		cancel()
-		return ToolResult{}, err
-	}
-	if async {
-		job := t.jobManager.addJob(nil, process.PID(), command, cancel)
-		go func() {
-			defer cancel()
-			code, err := process.Wait()
-			job.markDone(stdout.Bytes(), stderr.Bytes(), code, err)
-		}()
-		return backgroundResult(runtimeForShell(shell), command, job.ID), nil
+		return commandStartError(err)
 	}
 	code, err := process.Wait()
 	result, err := formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
-	if diagnostic, ok := process.(interface{ PermissionDenied() bool }); ok && err == nil && code != 0 {
-		result.PermissionDenied = diagnostic.PermissionDenied()
-	}
-	return result, err
+	return withDiagnostic(result, err, processDiagnostic(process))
 }
 
 func backgroundResult(runtimeLabel, command string, jobID int) ToolResult {
 	return NewTextToolResult(fmt.Sprintf("[runtime]\n%s\n[command]\n%s\n[jobId]\n%d\nUse 'jobs' tool to check status or 'kill' to stop.", runtimeLabel, command, jobID))
 }
 
-func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error) {
-	if async {
-		const maxJobOutput = 1000000 // 1 MB limit per stream
-		stdout := newLimitedBuffer(maxJobOutput)
-		stderr := newLimitedBuffer(maxJobOutput)
-		cmd.Stdout = stdout
-		cmd.Stderr = stderr
+func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, launch jobLaunch, cancel context.CancelFunc, runtimeLabel string, cleanup func()) (ToolResult, error) {
+	if launch.async || launch.yield {
+		output := newJobOutput(jobOutputLimit)
+		cmd.Stdout = output.writer(false)
+		cmd.Stderr = output.writer(true)
 
 		if err := cmd.Start(); err != nil {
 			if cleanup != nil {
@@ -430,11 +508,12 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			if cancel != nil {
 				cancel()
 			}
-			return ToolResult{}, err
+			return commandStartError(err)
 		}
 
-		job := t.jobManager.AddJob(cmd, command, cancel)
+		job := t.jobManager.addJob(cmd, cmd.Process.Pid, command, cancel, output, launch.scope, nil)
 		go func() {
+			defer cancel()
 			defer func() {
 				if cleanup != nil {
 					cleanup()
@@ -444,9 +523,9 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 			if errors.Is(err, exec.ErrWaitDelay) {
 				err = nil
 			}
-			job.MarkDone(stdout.Bytes(), stderr.Bytes(), err)
+			job.MarkDone(nil, nil, err)
 		}()
-		return backgroundResult(runtimeLabel, command, job.ID), nil
+		return launch.result(t.jobManager, job, runtimeLabel, workDir)
 	}
 
 	const maxSyncOutput = 1 << 20 // 1 MB per stream
@@ -460,7 +539,7 @@ func (t *BashTool) runCommand(cmd *exec.Cmd, command, workDir string, async bool
 		cleanup()
 	}
 	if err != nil && isLaunchError(err) {
-		return ToolResult{}, err
+		return commandStartError(err)
 	}
 
 	exitCode := 0
@@ -555,6 +634,9 @@ func clampTimeout(seconds float64) time.Duration {
 // ExecutionTimeout lets bash align the agent-level tool deadline with the
 // runtime behavior exposed by Execute.
 func (t *BashTool) ExecutionTimeout(params map[string]any) (time.Duration, bool) {
+	if _, requested := params["yieldTimeMs"]; requested {
+		return 0, true
+	}
 	timeout := t.defaultTimeout(params)
 	return timeout, true
 }

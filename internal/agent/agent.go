@@ -223,6 +223,7 @@ type Config struct {
 
 // AgentLoopConfig extends Config with loop-specific settings.
 type AgentLoopConfig struct {
+	ApprovalForAgent     func(context.Context, *Agent, string, string, map[string]any) bool
 	PlanningRequest      PlanningResolver
 	BashApproval         BashApprovalPolicy
 	ValidateExternalPath func(string) error
@@ -494,6 +495,7 @@ type Agent struct {
 	// lock (steering injection), and a re-entrant RLock would deadlock.
 	runCtx             atomic.Pointer[context.Context]
 	reviewIntent       string
+	reviewParent       *Agent
 	backgroundPlanning atomic.Pointer[bool]
 	// droppedEvents counts events skipped because the run context finished while
 	// the consumer was no longer reading. Reported once when the run ends.
@@ -649,7 +651,7 @@ func (a *Agent) buildFrozenPrompt() {
 		a.toolAliases = nil
 		return
 	}
-	toolDefs := a.registry.ModeTools(a.config.Mode)
+	toolDefs := a.registry.RunTools(a.config.Mode, a.config.RunSandbox)
 	hostedTools, hasHostedTools := nativeWebToolDefinitions(a.config.Settings, a.config.Provider)
 	aliasToCanonical := make(map[string]string)
 	canonicalToAlias := make(map[string]string)
@@ -1447,7 +1449,7 @@ func planningTool(name string) bool {
 	return false
 }
 
-func planningSurface(definitions []provider.ToolDefinition) []provider.ToolDefinition {
+func PlanningSurface(definitions []provider.ToolDefinition) []provider.ToolDefinition {
 	var filtered []provider.ToolDefinition
 	for _, definition := range definitions {
 		if definition.Kind != "hosted" && planningTool(definition.Name) {
@@ -1499,7 +1501,7 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 		a.mu.Unlock()
 	}
 	if a.backgroundPlan(messages) {
-		tools = planningSurface(tools)
+		tools = PlanningSurface(tools)
 		systemPrompt += planningPrompt
 	}
 	messages = append(messages, a.buildSessionContextMessage())
@@ -1831,7 +1833,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 		turn := a.prepareTurn(i, limit)
 		systemPrompt := a.frozenSystemPrompt + plan.Prompt
 		if planning {
-			turn.tools = planningSurface(turn.tools)
+			turn.tools = PlanningSurface(turn.tools)
 			if plan.Version != "" || plan.Prompt == "" {
 				systemPrompt += planningPrompt
 			} else {
@@ -3099,12 +3101,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 			request := map[string]any{"command": command, "reason": "Allow Git metadata writes for this command only: " + gitScope, "workDir": a.registry.GetWorkDir()}
 			request["agentId"] = string(a.ID())
-			if async, _ := params["async"].(bool); async {
-				request["async"] = true
-			}
-			policyDigest := a.approvalPolicyDigest()
+			policyDigest := a.ApprovalPolicyDigest()
 			gitAccessApproved = a.resolveToolApproval(ctx, ch, tc.ID, "git_access", request)
-			if gitAccessApproved && a.approvalPolicyDigest() != policyDigest {
+			if gitAccessApproved && a.ApprovalPolicyDigest() != policyDigest {
 				reason := "Approval policy changed while waiting for confirmation; retry the operation"
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
@@ -3116,10 +3115,22 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 		}
 	}
+	var inputDigest, inputHash string
+	executionCtx := ctx
 	if external == nil && !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
-		policyDigest := a.approvalPolicyDigest()
-		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, params)
-		if approved && a.approvalPolicyDigest() != policyDigest {
+		policyDigest := a.ApprovalPolicyDigest()
+		request := params
+		if isJobInputCall(tc.Name, params) {
+			inputDigest, inputHash = policyDigest, tools.ExternalArgsHash(params)
+			var inputErr error
+			executionCtx, request, inputErr = a.prepareJobInput(ctx, tc.Name, params, inputDigest)
+			if inputErr != nil {
+				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: inputErr.Error(), ToolError: inputErr})
+				return toolResult(inputErr.Error(), nil, true)
+			}
+		}
+		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, request)
+		if approved && a.ApprovalPolicyDigest() != policyDigest {
 			reason := "Approval policy changed while waiting for confirmation; retry the operation"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 			return toolResult(reason, nil, true)
@@ -3138,10 +3149,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	// Execute tool with timeout
-	toolCtx := ctx
+	toolCtx := executionCtx
 	if external == nil || !external.Async {
 		var cancel context.CancelFunc
-		toolCtx, cancel = toolExecutionContext(ctx, tool, params)
+		toolCtx, cancel = toolExecutionContext(executionCtx, tool, params)
 		defer cancel()
 	}
 
@@ -3227,11 +3238,13 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	var result tools.ToolResult
 	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
 		err = fmt.Errorf("external operation changed after approval")
+	} else if inputDigest != "" && (inputDigest != a.ApprovalPolicyDigest() || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
+		err = fmt.Errorf("job input authorization is no longer valid")
 	} else {
 		result, err = tool.Execute(toolCtx, params)
 	}
 	if result.PermissionDenied && tc.Name == "bash" && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
-		result.Text += "\n[permission_hint]\nCheck partial effects first. If the user requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
+		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. Only for user-requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
 	resultContent := result.Text
@@ -3315,10 +3328,13 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // (and therefore the run loop) can reach its terminal event instead of parking
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
-	if toolName != "path_access" && a.config.ApprovalDecisionLookup != nil {
+	if toolName != "path_access" && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}
+	}
+	if a.config.ApprovalForAgent != nil {
+		return a.config.ApprovalForAgent(ctx, a, toolCallID, toolName, args)
 	}
 	if a.config.ApprovalHandler != nil {
 		return a.config.ApprovalHandler(toolCallID, toolName, args)

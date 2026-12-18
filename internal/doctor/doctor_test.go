@@ -16,9 +16,26 @@ import (
 func TestSandboxCheckReportsInvalidPolicy(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Sandbox.TmpSize = "invalid"
-	checks := checkSandbox(t.TempDir(), settings)
+	checks := checkSandbox(t.TempDir(), settings, false)
 	if checks[0].Status != StatusWarn || !strings.Contains(checks[0].Detail, "tmpSize") {
 		t.Fatalf("sandbox check: %+v", checks)
+	}
+}
+
+func TestSandboxCacheReport(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	for _, clean := range []bool{false, true} {
+		checks := checkSandbox(t.TempDir(), config.DefaultSettings(), clean)
+		if checks[0].Status != StatusOK {
+			t.Skip(checks[0].Detail)
+		}
+		cache := checkByID(t, Response{Checks: checks}, "sandbox.cache")
+		if cache.Status != StatusOK || !strings.Contains(cache.Detail, "tasks=0, bytes=0") || strings.Contains(cache.Detail, "removed=0") != clean {
+			t.Fatalf("clean=%v cache=%+v", clean, cache)
+		}
 	}
 }
 

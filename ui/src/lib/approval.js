@@ -43,6 +43,10 @@ export function approvalBelongsToSession(currentSessionID, approval) {
   return Boolean(currentID && approvalSessionID(approval, currentID) === currentID);
 }
 
+export function approvalOffersTakeover(approval) {
+  return Boolean(approval?.reviewing && Array.isArray(approval.actions) && approval.actions.includes('take_over'));
+}
+
 const aiReviewMessagePrefix = 'AI · ';
 
 const aiReviewReasonKeys = {

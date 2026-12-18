@@ -153,6 +153,26 @@ func TestRehydrateSessionDecisionsDoesNotReviveResolved(t *testing.T) {
 	}
 }
 
+func TestOrphanRecoveryExpiresManualApprovalOnce(t *testing.T) {
+	store, sessionID := newDecisionTestSession(t)
+	run := seedDecisionTestRun(t, store, DurableRun{ID: "orphan", SessionID: sessionID, Status: "running"})
+	seedDecisionEvent(t, store, DecisionRecord{
+		ID: "approval", RunID: run.ID, SessionID: sessionID, Kind: DecisionApproval, Status: DecisionStatusPending,
+		ExpiresAt: time.Now().Add(-time.Minute), ManualTakeover: &ApprovalReviewAudit{ToolCallID: "call"},
+	}, "approval_requested")
+	if _, err := RecoverOrphanedSessionRun(store, sessionID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := RehydrateSessionDecisions(t.Context(), nil, DecisionRehydrateOptions{SessionDir: store, SessionID: sessionID}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := LoadRunDecisionRecords(store, sessionID, run.ID)
+	var payload struct{ ReviewAttempt *ApprovalReviewAudit }
+	if err != nil || len(records) != 2 || records[1].Status != DecisionStatusTimedOut || records[1].Value != "deny_once" || json.Unmarshal(records[1].Payload, &payload) != nil || payload.ReviewAttempt == nil || payload.ReviewAttempt.ToolCallID != "call" {
+		t.Fatalf("unexpected recovery: %+v %v", records, err)
+	}
+}
+
 func TestDecisionServiceRehydrateIsSortedAndIdempotent(t *testing.T) {
 	var service DecisionService
 	requests, err := service.Rehydrate([]DecisionRecord{

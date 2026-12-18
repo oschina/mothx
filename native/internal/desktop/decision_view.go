@@ -48,9 +48,13 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 			case "manual":
 				ui.Text(T("AI 已转人工确认")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 			case "allow":
-				ui.Text(T("AI 已允许本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+				if !d.Resolved {
+					ui.Text(T("AI 已允许本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+				}
 			case "deny":
-				ui.Text(T("AI 已拒绝本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+				if !d.Resolved {
+					ui.Text(T("AI 已拒绝本次操作")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+				}
 			}
 			if input := prettyToolInput(d.RawInput); input != "" {
 				ui.Text(input).Style(s.Font("monospace"), s.FontSize(10), s.Padding(7, 9), s.Radius(7), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border), s.MaxLines(12)).Selectable()
@@ -136,6 +140,13 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 			})
 			ui.Spacer()
 			if d.Kind == "permission" {
+				if d.ReviewStatus == "reviewing" && a.featureEnabled("approvalTakeover") {
+					ui.Button(T("接管审批")).Key("decision:" + id + ":takeover").OnClick(func() {
+						a.takeoverApproval(d)
+
+						a.repaint()
+					})
+				}
 				for _, option := range d.Options {
 					option := option
 					label := option.Label

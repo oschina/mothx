@@ -498,9 +498,39 @@ func TestDoctorJSONWritesOnlyOneJSONResponse(t *testing.T) {
 	if result.Version == "" || len(result.Checks) == 0 {
 		t.Fatalf("doctor result = %#v, want version and checks", result)
 	}
+	for _, check := range result.Checks {
+		if check.ID == "sandbox.exec_server" {
+			t.Fatal("default doctor probed exec-server")
+		}
+	}
 	if stderr.Len() != 0 {
 		t.Fatalf("doctor --json stderr = %q, want empty", stderr.String())
 	}
+}
+
+func TestDoctorExecServer(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	cmd := newDoctorCommand()
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--json", "--exec-server", "relative-runner"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		OK     bool
+		Checks []struct{ ID, Status string }
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.OK || stderr.Len() != 0 {
+		t.Fatalf("doctor: %v %s %s", err, stdout.String(), stderr.String())
+	}
+	for _, check := range result.Checks {
+		if check.ID == "sandbox.exec_server" && check.Status == "error" {
+			return
+		}
+	}
+	t.Fatal("missing failed exec-server check")
 }
 
 func TestRootStillDispatchesACPSubcommand(t *testing.T) {

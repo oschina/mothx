@@ -1549,6 +1549,8 @@ func (s *server) dispatchRequest(req rpcRequest) {
 		s.handleWorktreeReset(req)
 	case "mothx/attachment/fetch":
 		s.handleAttachmentFetch(req)
+	case "mothx/approval/takeover":
+		s.handleApprovalTakeover(req)
 	case "mothx/attachment/list":
 		s.handleAttachmentList(req)
 	case "mothx/subagent/list":
@@ -2209,6 +2211,7 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"workspaceExtend",
 				"decisionDeadline",
 				"approvalReview",
+				"approvalTakeover",
 				"planningActions",
 				"subagentEvents",
 				// subagentPanel advertises the read-only child-agent list and
@@ -3616,7 +3619,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	}
 	resolvedSnapshot, snapshotResolveErr := rt.runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
 		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: s.currentSettings(),
-		Registry: rt.runtime.Registry, Backend: snapshotBackend, PlanningVersion: agentruntime.LatestPlanVersion(rt.mgr, rt.execution),
+		Registry: rt.runtime.Registry, Backend: snapshotBackend,
+		Submission: &agentruntime.PolicySubmission{Text: userText, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
 	})
 	if snapshotResolveErr != nil {
 		respondPrompt(nil, acpFailureRPCError(snapshotResolveErr, nil, agentruntime.PhaseAdmission))
@@ -3627,13 +3631,14 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	policySnapshotMap["modeReason"] = resolvedSnapshot.ModeReason
 	policySnapshotMap["planning"] = resolvedSnapshot.Planning
 	policySnapshotMap["planningVersion"] = resolvedSnapshot.PlanningVersion
+	policySnapshotMap["tools"] = resolvedSnapshot.Tools.Effective
 	policySnapshotMap["approval"] = resolvedSnapshot.Approval
 	policySnapshotMap["reviewer"] = resolvedSnapshot.Approval.Reviewer
 	policySnapshotMap["canAskUser"] = resolvedSnapshot.CanAskUser
 	policySnapshotMap["policyVersion"] = resolvedSnapshot.PolicyVersion
 	policySnapshotMap["policyDigest"] = resolvedSnapshot.Digest
 	policySnapshotMap["sandbox"] = map[string]any{
-		"enabled": sandboxEnabled, "level": resolvedSnapshot.Sandbox.Level, "backend": resolvedSnapshot.Sandbox.Backend,
+		"enabled": resolvedSnapshot.Sandbox.Level != sandbox.LevelNone.String(), "level": resolvedSnapshot.Sandbox.Level, "backend": resolvedSnapshot.Sandbox.Backend,
 		"available": resolvedSnapshot.Sandbox.Available, "network": resolvedSnapshot.Sandbox.Network,
 		"writableRoots": resolvedSnapshot.Sandbox.WritableRoots, "readOnlyRoots": resolvedSnapshot.Sandbox.ReadOnlyRoots,
 		"protectedPaths": resolvedSnapshot.Sandbox.ProtectedPaths,
@@ -3819,8 +3824,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		settingsCopy.WebSearch.Enabled = config.BoolPtr(webSearchEnabled)
 		runSettings = &settingsCopy
 	}
-	var a *agent.Agent
-	a, err = rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
+	a, err := rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		ValidateExternalPath: s.validateExternalPath,
 		Provider:             sessionProvider, ProviderName: sessionProviderName, Model: sessionModel,
 		Settings: runSettings, Allow: s.allow, Mode: effectiveMode, ThinkingLevel: sessionThinking,
@@ -3830,12 +3834,12 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		GetSteeringMessages: esmSteeringMessages(runSettings, rt.id),
 		ConversationTurnID:  "turn-" + intent.ID, IntentID: intent.ID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
-		ApprovalHandler: func(toolCallID, toolName string, args map[string]any) bool {
+		ApprovalForAgent: func(callCtx context.Context, owner *agent.Agent, toolCallID, toolName string, args map[string]any) bool {
 			if err := rt.execution.WaitForApproval(runID); err != nil {
 				return false
 			}
 			defer func() { _ = rt.execution.Resume(runID) }()
-			return s.requestAgentPermission(ctx, rt.id, toolCallID, toolName, args, a)
+			return s.requestAgentPermission(callCtx, rt.id, toolCallID, toolName, args, owner)
 		},
 	})
 	if err != nil {
@@ -5879,6 +5883,9 @@ func (s *server) replayPendingDecisionRequests(sessionID string) error {
 			if err := s.notifyRequest(id, "session/request_permission", request); err != nil {
 				return err
 			}
+			if record.ManualTakeover != nil {
+				s.notifyApprovalReview(sessionID, id, "manual")
+			}
 		}
 	}
 	return nil
@@ -6131,6 +6138,39 @@ func (s *server) requestPermissionContext(ctx context.Context, sessionID, toolCa
 	return s.requestAgentPermission(ctx, sessionID, toolCallID, toolName, args, nil)
 }
 
+func (s *server) notifyApprovalReview(sessionID, id, status string) {
+	_ = s.notifyExtension("_mothx/session_event", map[string]any{
+		"sessionId": sessionID, "requestId": id, "event": "approval_review", "status": status,
+	})
+}
+
+func (s *server) handleApprovalTakeover(req rpcRequest) {
+	var in struct {
+		SessionID string `json:"sessionId"`
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(req.Params, &in); err != nil || in.SessionID == "" || in.RequestID == "" {
+		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "sessionId and requestId are required"})
+		return
+	}
+	rt := s.sessionRuntime(in.SessionID)
+	if rt == nil || rt.decisions == nil {
+		s.writeResponse(req.ID, nil, s.sessionNotFoundError(in.SessionID))
+		return
+	}
+	settings := s.currentSettings()
+	if settings == nil {
+		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: "approval store unavailable"})
+		return
+	}
+	if err := rt.decisions.TakeOverApprovalReviewWithStore(in.RequestID, settings.GetSessionDir(), agentruntime.SourceACP); err != nil {
+		s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32000, Message: err.Error()})
+		return
+	}
+	s.notifyApprovalReview(in.SessionID, in.RequestID, "manual")
+	s.writeResponse(req.ID, struct{}{}, nil)
+}
+
 func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCallID, toolName string, args map[string]any, parent *agent.Agent) bool {
 	id := s.nextRequestID()
 	ch := make(chan json.RawMessage, 1)
@@ -6164,7 +6204,7 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 	}
 	if rt != nil {
 		request := agentruntime.DecisionRequest{ID: id, SessionID: sessionID, RunID: s.sessionRunID(sessionID), Kind: agentruntime.DecisionApproval}
-		request = request.WithApprovalTarget(toolCallID, toolName, args, deadline)
+		request = request.WithApprovalTarget(toolCallID, toolName, args, deadline).WithApprovalProjection(permissionRequest)
 		if err := rt.decisions.RegisterWithPersist(request, func(pending agentruntime.DecisionRequest) error {
 			return s.persistDecisionRecordWithDeadline(sessionID, pending.RunID, id, pending.Kind, "pending", "", permissionRequest, deadline)
 		}); err != nil {
@@ -6186,14 +6226,9 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 	stopDeadlineReminders := s.scheduleDecisionDeadline(sessionID, id, agentruntime.DecisionApproval, timeout, deadline)
 	defer stopDeadlineReminders()
 	var reviews chan agentruntime.ApprovalReview
-	notifyReview := func(status string) {
-		_ = s.notifyExtension("_mothx/session_event", map[string]any{
-			"sessionId": sessionID, "requestId": id, "event": "approval_review", "status": status,
-		})
-	}
 	if rt != nil && parent != nil {
 		if review := rt.runtime.PrepareApprovalReview(parent, id, toolName, args); review != nil {
-			notifyReview("reviewing")
+			s.notifyApprovalReview(sessionID, id, "reviewing")
 			reviews = make(chan agentruntime.ApprovalReview, 1)
 			go func() { reviews <- review() }()
 		} else if parent.AIReviewEnabled() {
@@ -6217,18 +6252,24 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 			return false
 		case result := <-reviews:
 			reviews = nil
+			if rt.decisions.ApprovalTakenOver(id) {
+				continue
+			}
 			approved, decided := result.Decision()
 			s.mu.Lock()
 			pending := s.pending[id] == ch
-			if pending {
-				delete(s.pending, id)
-			}
 			s.mu.Unlock()
 			if !pending {
 				continue
 			}
 			if !decided || result.Audit == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
-				s.resolveDecision(sessionID, id, agentruntime.DecisionApproval, "reject-once", "cancelled")
+				err := s.resolveDecisionResult(sessionID, agentruntime.DecisionResolution{
+					ID: id, Kind: agentruntime.DecisionApproval, Value: "reject-once", Status: "cancelled", ReviewFallback: true,
+				})
+				if err != nil && rt.decisions.ApprovalTakenOver(id) {
+					continue
+				}
+				s.deletePending(id)
 				_ = s.notifyRequest(id, "$/cancel_request", map[string]any{"requestId": id})
 				return false
 			}
@@ -6239,8 +6280,12 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 			err := s.resolveDecisionResult(sessionID, agentruntime.DecisionResolution{
 				ID: id, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: value, Review: result.Audit,
 			})
+			if err != nil && rt.decisions.ApprovalTakenOver(id) {
+				continue
+			}
+			s.deletePending(id)
 			if err == nil {
-				notifyReview(result.Verdict)
+				s.notifyApprovalReview(sessionID, id, result.Verdict)
 			}
 			_ = s.notifyRequest(id, "$/cancel_request", map[string]any{"requestId": id})
 			return err == nil && approved && ctx.Err() == nil

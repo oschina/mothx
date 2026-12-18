@@ -60,7 +60,8 @@ entry and main page offline and fails on untranslated Chinese UI leaking through
 The Home view ports the Desktop presets (Office/Code/Create), their execution
 protocols, quick cards, custom logo, and background image with opacity, blur,
 fit, and position. The sidebar, empty state, and app icon use the MothX brand
-mark from `docs/assets/mothx.png` (a cleaned copy lives in `internal/icons/assets/mothx.png`).
+mark from `docs/assets/mothx.svg`. The embedded logo and app icon are PNG exports
+in `internal/icons/assets/mothx.png` and `resources/icon.png`.
 
 ## Run
 

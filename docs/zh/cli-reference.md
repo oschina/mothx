@@ -314,12 +314,13 @@ mothx speedtest --concurrency 4 --runs 2
 诊断你的 MothX 环境：系统信息、配置文件、Provider、模型、沙箱、MCP 等。
 
 ```
-mothx doctor [--json]
+mothx doctor [--json] [--exec-server /absolute/path/to/mothx-runner]
 ```
 
 | 标志 | 默认值 | 描述 |
 |------|--------|------|
 | `--json` | `false` | 只在 stdout 输出一份机器可读 JSON 诊断（`{ ok, version, summary, checks }`） |
+| `--exec-server` | 关闭 | 仅 Linux：启动工作区外可信的 Runner，检查本地 v1 握手。不投递命令，不启用托管。 |
 
 检查项目：
 - **环境**: OS/架构、Go 版本、Shell、Home/工作目录

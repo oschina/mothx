@@ -177,6 +177,7 @@ type decision struct {
 	Resolved      bool
 	ResolvedValue string
 	ReviewStatus  string
+	takingOver    bool
 	// Error records a failed reverse-response write. The decision stays
 	// unresolved so the person can retry instead of seeing a false success.
 	Error  string
@@ -718,12 +719,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 			}
 		}
 	case "approval_review":
-		for _, message := range a.messages {
-			if card := message.Decision; card != nil && card.Kind == "permission" && !card.Resolved && decisionIDString(card.ID) == ev.RequestID {
-				card.ReviewStatus = ev.Status
-				break
-			}
-		}
+		a.applyApprovalReview(ev)
 	case "decision_deadline":
 		a.applyDecisionDeadline(ev)
 	case "run_status":
@@ -781,6 +777,40 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 		a.setStatusLine("正在生成…")
 	case "subagent":
 		a.applySubagentEvent(ev)
+	}
+}
+
+func (a *nativeApp) applyApprovalReview(ev sessionEvent) {
+	requestID := strings.TrimSpace(ev.RequestID)
+	if requestID == "" {
+		return
+	}
+	for _, message := range a.messages {
+		card := message.Decision
+		if card == nil || card.Kind != "permission" || decisionIDString(card.ID) != requestID {
+			continue
+		}
+		status := strings.TrimSpace(ev.Status)
+		switch status {
+		case "allow", "deny":
+			card.ReviewStatus = status
+			if !card.Resolved {
+				card.Resolved = true
+				if status == "allow" {
+					card.ResolvedValue = T("AI 已允许本次操作")
+				} else {
+					card.ResolvedValue = T("AI 已拒绝本次操作")
+				}
+				card.Deadline = time.Time{}
+				card.Error = ""
+				message.Done = true
+			}
+		default:
+			if !card.Resolved {
+				card.ReviewStatus = status
+			}
+		}
+		return
 	}
 }
 

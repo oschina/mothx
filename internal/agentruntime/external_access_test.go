@@ -236,6 +236,146 @@ func waitExternalJob(t *testing.T, sessionRuntime *SessionRuntime, id int) {
 	}
 }
 
+func TestAgentJobInputApproval(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux runner integration")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/bash")
+	sessionRuntime, _ := nativeTitleRuntime(t)
+	backend, err := sandbox.NewManager(sessionRuntime.WorkDir).GetForLevel(sandbox.LevelStandard)
+	if err != nil {
+		t.Skip(err)
+	}
+	sessionRuntime.Registry.SetSandbox(backend)
+	sessionRuntime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	settings := config.DefaultSettings()
+	settings.Approval.BashWhitelist = []string{"cat "}
+	policy := PolicyForSource(SourceWebUI, settings.DefaultMode)
+	snapshot, err := policy.BuildPolicySnapshot(PolicySnapshotOptions{WorkDir: sessionRuntime.WorkDir, Settings: settings, Registry: sessionRuntime.Registry, Backend: backend})
+	if err != nil || snapshot.Sandbox.Capabilities == nil || !snapshot.Sandbox.Capabilities.StdinPipe || !slices.Contains(snapshot.Tools.Effective, "write_stdin") || !slices.Contains(snapshot.Approval.Triggers, "write_stdin") {
+		t.Fatalf("missing input capability in policy: %+v, %v", snapshot, err)
+	}
+	lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{
+		Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings,
+		ApprovalDecisionLookup: func(string, string, map[string]any) (bool, bool) { return true, true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Use cat to write only hello to result, then close input")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = sandbox.ContextWithRunTasks(ctx, "run")
+	for _, step := range []struct {
+		id, name, args, verdict string
+	}{
+		{"open", "bash", `{"command":"cat > result","yieldTimeMs":0,"stdin":true}`, "allow"},
+		{"sensitive", "write_stdin", `{"jobId":1,"inputIndex":1,"text":"password=example"}`, ""},
+		{"deny", "write_stdin", `{"jobId":1,"inputIndex":1,"text":"other"}`, "deny"},
+		{"write", "write_stdin", `{"jobId":1,"inputIndex":1,"text":"hello"}`, "allow"},
+		{"duplicate", "write_stdin", `{"jobId":1,"inputIndex":1,"text":"hello"}`, ""},
+		{"close", "write_stdin", `{"jobId":1,"inputIndex":2,"eof":true}`, "allow"},
+		{"late", "write_stdin", `{"jobId":1,"inputIndex":3,"text":"late"}`, ""},
+	} {
+		if step.verdict != "" {
+			response := `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested action"}`
+			if step.verdict == "deny" {
+				response = `{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`
+			}
+			mock.responses = append(mock.responses, []provider.StreamEvent{
+				{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+					ID: "review-" + step.id, Name: reviewToolName, Arguments: json.RawMessage(response),
+				}}, {Type: provider.StreamDone, StopReason: "toolUse"},
+			})
+		}
+		call := provider.ToolCallBlock{ID: step.id, Name: step.name, Arguments: json.RawMessage(step.args)}
+		approvals, finished := 0, false
+		for event := range lead.ExecuteBackgroundToolCall(ctx, call, "run") {
+			switch event.Type {
+			case agent.EventToolApprovalRequest:
+				approvals++
+				_, _, _, review, eligible := lead.ApprovalReviewInput(event.ApprovalID, event.ApprovalTool, event.ApprovalArgs)
+				if !eligible || review.WorkDir != sessionRuntime.WorkDir || !strings.Contains(review.Operation, "cat") || step.id == "open" && review.Grant == "" {
+					t.Errorf("%s missing approval material: %+v", step.id, review)
+				}
+				if step.name == "write_stdin" {
+					var input map[string]any
+					if json.Unmarshal([]byte(review.Operation), &input) != nil || input["command"] != "cat > result" || input["jobId"] != 1.0 || input["eof"] != (step.id == "close") || input["text"] != event.ApprovalArgs["text"] {
+						t.Errorf("%s input not reviewed: %s", step.id, review.Operation)
+					}
+				}
+				approved, err := sessionRuntime.ReviewUnattendedApproval(ctx, lead, "run", event)
+				lead.HandleApprovalResponse(event.ApprovalID, approved)
+				if err != nil || approved != (step.verdict == "allow") {
+					t.Fatalf("%s approval=%v: %v", step.id, approved, err)
+				}
+			case agent.EventToolExecutionEnd:
+				finished = true
+				if (event.ToolError == nil) != (step.verdict == "allow") {
+					t.Fatalf("%s result %s: %v", step.id, event.ToolResult, event.ToolError)
+				}
+			}
+		}
+		if !finished || (approvals == 1) != (step.verdict != "") {
+			t.Fatalf("%s approvals=%d finished=%t", step.id, approvals, finished)
+		}
+	}
+	waitExternalJob(t, sessionRuntime, 1)
+	data, err := os.ReadFile(filepath.Join(sessionRuntime.WorkDir, "result"))
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("received %q: %v", data, err)
+	}
+}
+
+func TestAgentYieldJobLifecycle(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux runner integration")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/bash")
+	sessionRuntime, _ := nativeTitleRuntime(t)
+	backend, err := sandbox.NewManager(sessionRuntime.WorkDir).GetForLevel(sandbox.LevelStandard)
+	if err != nil {
+		t.Skip(err)
+	}
+	sessionRuntime.Registry.SetSandbox(backend)
+	sessionRuntime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "start", Name: "bash", Arguments: json.RawMessage(`{"command":"printf ready; sleep 20","yieldTimeMs":0}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "poll", Name: "jobs", Arguments: json.RawMessage(`{"jobId":1,"cursor":0,"yieldTimeMs":3000}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
+	}}
+	settings := config.DefaultSettings()
+	settings.Approval.AIAutoReview = false
+	lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for event := range lead.Run(t.Context(), "Start the test command and check its output") {
+		switch event.Type {
+		case agent.EventToolApprovalRequest:
+			lead.HandleApprovalResponse(event.ApprovalID, true)
+		case agent.EventToolExecutionEnd:
+			results = append(results, event.ToolResult)
+		}
+	}
+	if len(results) != 2 || !strings.Contains(results[0], "[jobId]\n1") || !strings.Contains(results[1], "STDOUT:\nready") || !strings.Contains(results[1], "Status:    running") {
+		t.Fatalf("job did not persist between tool calls: %q", results)
+	}
+	waitExternalJob(t, sessionRuntime, 1)
+}
+
 func TestExternalCommandInSandbox(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux runner integration")

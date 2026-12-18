@@ -19,15 +19,16 @@ import (
 // tuiRun adapts the Bubble Tea stream to the shared execution lifecycle. It
 // intentionally does not own rendering or event translation.
 type tuiRun struct {
-	execution  *agentruntime.ExecutionRuntime
-	decisions  *agentruntime.DecisionService
-	runtime    *agentruntime.SessionRuntime
-	sessionID  string
-	id         string
-	sessionDir string
-	workDir    string
-	model      string
-	mode       string
+	execution   *agentruntime.ExecutionRuntime
+	decisions   *agentruntime.DecisionService
+	runtime     *agentruntime.SessionRuntime
+	sessionID   string
+	id          string
+	sessionDir  string
+	workDir     string
+	model       string
+	mode        string
+	policyInput agentruntime.PolicySubmission
 	// agent is the Runtime-built Agent for an automatic continuation. The
 	// foreground run keeps the cached App.agent instead.
 	agent *agent.Agent
@@ -227,9 +228,11 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 		}
 		policySnapshotMap := map[string]any{"source": "tui", "mode": r.mode, "workDir": r.workDir, "approvalPolicy": "runtime", "questionPolicy": "runtime"}
 		if r.runtime != nil {
+			submission := r.policyInput
+			submission.Text, submission.Runtime, submission.Execution = input.Text, r.runtime, r.execution
 			snapshotOpts := agentruntime.PolicySnapshotOptions{
 				SessionMode: r.mode, DefaultMode: r.mode, WorkDir: r.workDir, Settings: r.runtime.SettingsSnapshot(),
-				Registry: r.runtime.Registry, PlanningVersion: agentruntime.LatestPlanVersion(r.runtime.Manager, r.execution),
+				Registry: r.runtime.Registry, Submission: &submission,
 			}
 			if r.runtime.SandboxMgr != nil {
 				snapshotOpts.Backend = r.runtime.SandboxMgr.GetActive()

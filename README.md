@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/mothx.png" alt="MothX" width="128" height="128">
+  <img src="docs/assets/mothx.svg" alt="MothX" width="128" height="128">
 </p>
 
 <h1 align="center">MothX</h1>

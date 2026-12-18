@@ -3602,28 +3602,77 @@ func buildSessionDetails(sessions []SessionInfo, skipEventStorePreview bool) ([]
 
 	// EventStore sessions keep payloads out of SQLite, so preview/name data is
 	// reconstructed through the canonical Runtime-owned replay rather than by
-	// reintroducing a payload column into the projection table. The display
-	// projection is cached by physical event-store fingerprint, so a repeated
-	// list (Desktop loads several pages on startup) does not rescan every
-	// session's transcript. Callers that paginate before rendering use
-	// FillSessionDetailPreviews to do this for the current page only.
-	if skipEventStorePreview {
-		sort.Slice(details, func(i, j int) bool {
-			return details[i].ModTime.After(details[j].ModTime)
-		})
-		return details, nil
+	// reintroducing a payload column into the projection table. The persisted
+	// display projection answers the common path without touching EventStore
+	// bytes; sessions without a row keep the bounded scan fallback. Callers
+	// that paginate before rendering use FillSessionDetailPreviews to do this
+	// for the current page only.
+	if !skipEventStorePreview {
+		fillSessionDetailDisplays(filepath.Dir(dbPath), details)
 	}
+	// Sort by modification time (newest first).
+	sort.Slice(details, func(i, j int) bool {
+		return details[i].ModTime.After(details[j].ModTime)
+	})
+
+	return details, nil
+}
+
+// fillSessionDetailDisplays resolves preview/title metadata for details whose
+// legacy SQLite aggregates are empty. Persisted display projections answer the
+// common path in one bulk read; sessions without a row keep the bounded
+// parallel EventStore scan fallback, and only rows still unresolved fall back
+// to a canonical open.
+func fillSessionDetailDisplays(sessionDir string, details []SessionDetail) {
+	indices := make([]int, 0, len(details))
+	ids := make([]string, 0, len(details))
 	for i := range details {
 		if details[i].MessageCount == 0 || details[i].Preview != "" || details[i].Name != "" {
 			continue
 		}
-		sessionDir := filepath.Dir(resolveDBPath(sessions[i].Path))
-		if state, ok := loadEventStoreDisplay(sessionDir, details[i].ID); ok {
-			details[i].Preview = state.Preview
-			details[i].Name = state.Title
+		indices = append(indices, i)
+		ids = append(ids, details[i].ID)
+	}
+	if len(indices) == 0 {
+		return
+	}
+
+	resolved := make(map[string]struct{}, len(ids))
+	if projections, err := loadDisplayProjections(context.Background(), sessionDir, ids); err == nil {
+		for _, idx := range indices {
+			state, ok := projections[details[idx].ID]
+			if !ok {
+				continue
+			}
+			details[idx].Preview = state.Preview
+			details[idx].Name = state.Title
+			resolved[details[idx].ID] = struct{}{}
+		}
+	}
+
+	missingIDs := make([]string, 0, len(ids))
+	for _, idx := range indices {
+		if _, ok := resolved[details[idx].ID]; ok {
 			continue
 		}
-		manager, err := OpenByIDExact(sessionDir, details[i].ID)
+		missingIDs = append(missingIDs, details[idx].ID)
+	}
+	if len(missingIDs) == 0 {
+		return
+	}
+	prefetchEventStoreDisplays(sessionDir, missingIDs)
+
+	for _, idx := range indices {
+		id := details[idx].ID
+		if _, ok := resolved[id]; ok {
+			continue
+		}
+		if state, ok := loadEventStoreDisplay(sessionDir, id); ok {
+			details[idx].Preview = state.Preview
+			details[idx].Name = state.Title
+			continue
+		}
+		manager, err := OpenByIDExact(sessionDir, id)
 		if err != nil {
 			continue
 		}
@@ -3642,20 +3691,14 @@ func buildSessionDetails(sessions []SessionInfo, skipEventStorePreview bool) ([]
 				}
 			}
 			if text != "" {
-				details[i].Preview = util.TruncateWithSuffix(text, 60, "...")
+				details[idx].Preview = util.TruncateWithSuffix(text, 60, "...")
 			}
 			break
 		}
 		if info, ok := manager.GetLatestSessionInfo(); ok {
-			details[i].Name = info.Name
+			details[idx].Name = info.Name
 		}
 	}
-	// Sort by modification time (newest first).
-	sort.Slice(details, func(i, j int) bool {
-		return details[i].ModTime.After(details[j].ModTime)
-	})
-
-	return details, nil
 }
 
 // RecordUsage records a single LLM request's token usage and timing.

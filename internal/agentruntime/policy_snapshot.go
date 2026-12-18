@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/tools"
@@ -16,20 +18,21 @@ import (
 // PolicySchemaVersion identifies the effective-policy snapshot semantics. Bump
 // it when a field meaning changes so stored approvals and intents from an older
 // rule set cannot silently authorize a new execution model.
-const PolicySchemaVersion = "2026-12-17"
+const PolicySchemaVersion = "2026-12-19.2"
 
 // PolicySandboxSnapshot is the resolved sandbox view for one run. It is a
 // logical projection, not a persisted settings model.
 type PolicySandboxSnapshot struct {
-	Level          string   `json:"level"`
-	Backend        string   `json:"backend,omitempty"`
-	Available      bool     `json:"available"`
-	WorkDir        string   `json:"workDir,omitempty"`
-	WritableRoots  []string `json:"writableRoots,omitempty"`
-	ReadOnlyRoots  []string `json:"readOnlyRoots,omitempty"`
-	ProtectedPaths []string `json:"protectedPaths,omitempty"`
-	Network        bool     `json:"network"`
-	Error          string   `json:"error,omitempty"`
+	Capabilities   *sandbox.ExecutionCapabilities `json:"capabilities,omitempty"`
+	Level          string                         `json:"level"`
+	Backend        string                         `json:"backend,omitempty"`
+	Available      bool                           `json:"available"`
+	WorkDir        string                         `json:"workDir,omitempty"`
+	WritableRoots  []string                       `json:"writableRoots,omitempty"`
+	ReadOnlyRoots  []string                       `json:"readOnlyRoots,omitempty"`
+	ProtectedPaths []string                       `json:"protectedPaths,omitempty"`
+	Network        bool                           `json:"network"`
+	Error          string                         `json:"error,omitempty"`
 }
 
 // PolicyToolsSnapshot is the final mode-filtered tool surface for one run.
@@ -74,6 +77,17 @@ type PolicySnapshotOptions struct {
 	SandboxErr      error
 	Planning        bool
 	PlanningVersion string
+	Submission      *PolicySubmission
+}
+
+type PolicySubmission struct {
+	Text       string
+	Runtime    *SessionRuntime
+	Execution  *ExecutionRuntime
+	Allow      *config.AllowConfig
+	MultiAgent bool
+	Workflows  bool
+	Background bool
 }
 
 // ResolvePolicySnapshot resolves this Runtime's authoritative source and
@@ -101,17 +115,27 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 	if err != nil {
 		return PolicySnapshot{}, err
 	}
+	turn, version := opts.submissionPlan(mode)
 	snapshot := PolicySnapshot{
 		Source:          p.Source,
 		Mode:            mode,
 		ModeReason:      reason,
-		Planning:        opts.Planning,
-		PlanningVersion: opts.PlanningVersion,
+		Planning:        opts.Planning || turn.ReadOnly || mode == ModePlan,
+		PlanningVersion: version,
 		PolicyVersion:   PolicySchemaVersion,
 	}
 	snapshot.Sandbox = buildPolicySandboxSnapshot(mode, opts)
-	snapshot.Tools = buildPolicyToolsSnapshot(mode, opts.Registry)
+	noTools := opts.Submission != nil && !opts.Submission.Background && turn.ReadOnly && turn.Policy == ""
+	snapshot.Tools = buildPolicyToolsSnapshot(mode, opts.Registry, opts.Backend, opts.Planning || turn.ReadOnly, noTools)
 	snapshot.Approval, snapshot.CanAskUser = buildPolicyApprovalSnapshot(p.Source, mode, opts.Settings)
+	if snapshot.Planning {
+		snapshot.Approval = PolicyApprovalSnapshot{Reviewer: "none"}
+		snapshot.Sandbox.WritableRoots = nil
+	}
+	if slices.Contains(snapshot.Tools.Effective, "write_stdin") {
+		snapshot.Approval.Triggers = append(snapshot.Approval.Triggers, "write_stdin")
+		sort.Strings(snapshot.Approval.Triggers)
+	}
 	if snapshot.supportsExternalReview() {
 		snapshot.Approval.Triggers = append(snapshot.Approval.Triggers, "path_access")
 		sort.Strings(snapshot.Approval.Triggers)
@@ -153,6 +177,9 @@ func buildPolicySandboxSnapshot(mode string, opts PolicySnapshotOptions) PolicyS
 	if opts.SandboxErr != nil {
 		snapshot.Error = opts.SandboxErr.Error()
 		snapshot.Available = false
+	}
+	if snapshot.Available && level != sandbox.LevelNone {
+		snapshot.Capabilities = sandbox.Capabilities(opts.Backend)
 	}
 	writable := make([]string, 0, 1+len(settings.AllowedWrite))
 	if level != sandbox.LevelNone && level != sandbox.LevelStrict && workDir != "" {
@@ -206,11 +233,14 @@ func sortedUniquePolicyPaths(paths []string) []string {
 	return out
 }
 
-func buildPolicyToolsSnapshot(mode string, registry *tools.Registry) PolicyToolsSnapshot {
-	if registry == nil {
+func buildPolicyToolsSnapshot(mode string, registry *tools.Registry, backend sandbox.Sandbox, planning, noTools bool) PolicyToolsSnapshot {
+	if registry == nil || noTools {
 		return PolicyToolsSnapshot{Effective: []string{}}
 	}
-	definitions := registry.ModeTools(mode)
+	definitions := registry.RunTools(mode, backend)
+	if planning {
+		definitions = agent.PlanningSurface(definitions)
+	}
 	names := make([]string, 0, len(definitions))
 	for _, definition := range definitions {
 		if definition.Name != "" {
@@ -231,7 +261,7 @@ func buildPolicyApprovalSnapshot(source RuntimeSource, mode string, settings *co
 			autoReview = settings.Approval.AIAutoReview
 		}
 		snapshot.AutoReview = autoReview
-		snapshot.CanTakeOver = autoReview
+		snapshot.CanTakeOver = autoReview && canAskUser
 		snapshot.Reviewer = "user"
 		if autoReview {
 			snapshot.Reviewer = "ai"

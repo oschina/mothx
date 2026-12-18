@@ -20,6 +20,7 @@ import (
 
 type sessionsDialogState struct {
 	Open    bool
+	Loading bool
 	Cursor  int
 	Items   []session.SessionDetail
 	Cwd     string
@@ -28,6 +29,17 @@ type sessionsDialogState struct {
 	// Execution projects the canonical cross-process execution state per listed
 	// session ID. A missing entry is unknown (unreadable), never idle.
 	Execution map[string]agentruntime.SessionExecutionSnapshot
+}
+
+// sessionsDialogLoadedMsg carries the result of a session list load performed
+// off the Bubble Tea update loop. seq fences stale results after a close or a
+// newer open.
+type sessionsDialogLoadedMsg struct {
+	seq       uint64
+	cwd       string
+	details   []session.SessionDetail
+	execution map[string]agentruntime.SessionExecutionSnapshot
+	err       error
 }
 
 var sessionsDialogStyle = lipgloss.NewStyle().
@@ -66,10 +78,9 @@ func (a *App) getCurrentSessionID() string {
 }
 
 // handleSessionsCommand handles the /sessions command and its subcommands.
-func (a *App) handleSessionsCommand(parts []string) {
+func (a *App) handleSessionsCommand(parts []string) tea.Cmd {
 	if len(parts) == 1 {
-		a.openSessionsDialog()
-		return
+		return a.openSessionsDialog()
 	}
 
 	sub := strings.ToLower(parts[1])
@@ -79,7 +90,7 @@ func (a *App) handleSessionsCommand(parts []string) {
 	case "set", "switch", "use":
 		if len(parts) < 3 {
 			a.addCommandError(commandUsage(a.translator, "/sessions set <id>"))
-			return
+			return nil
 		}
 		a.sessionsSet(parts[2])
 	case "clear", "new":
@@ -87,7 +98,7 @@ func (a *App) handleSessionsCommand(parts []string) {
 	case "del", "delete", "rm":
 		if len(parts) < 3 {
 			a.addCommandError(commandUsage(a.translator, "/sessions del <id>"))
-			return
+			return nil
 		}
 		a.sessionsDel(parts[2])
 	case "fork", "branch":
@@ -95,6 +106,7 @@ func (a *App) handleSessionsCommand(parts []string) {
 	default:
 		a.addCommandError(a.translator.Text(i18n.MsgSessionsUnknownSubcommand, sub))
 	}
+	return nil
 }
 
 func (a *App) forkCurrentSession() {
@@ -142,35 +154,61 @@ func (a *App) sessionsCwd() string {
 	return "."
 }
 
-func (a *App) openSessionsDialog() {
+func (a *App) openSessionsDialog() tea.Cmd {
 	if a.isThinking || a.preparingSession || a.hasPendingSubmissions() {
 		a.addCommandError(a.translator.Text(i18n.MsgSessionsCannotSwitchRunning))
-		return
+		return nil
 	}
 	cwd := a.sessionsCwd()
-	details, err := session.ListForDirDetailed(cwd, a.getSessionDir())
-	state := sessionsDialogState{
-		Open:  true,
-		Items: details,
-		Cwd:   cwd,
+	sessionDir := a.getSessionDir()
+	a.sessionsDialogSeq++
+	seq := a.sessionsDialogSeq
+	a.sessionsDialog = sessionsDialogState{
+		Open:    true,
+		Loading: true,
+		Cwd:     cwd,
 	}
-	state.Execution = a.sessionsExecutionStates(details)
-	if err != nil {
-		state.Error = a.translator.Text(i18n.MsgSessionsErrorListing, err)
+	a.input = a.input.Blur()
+	a.scheduleRender()
+
+	return func() tea.Msg {
+		details, err := session.ListForDirDetailed(cwd, sessionDir)
+		return sessionsDialogLoadedMsg{
+			seq:       seq,
+			cwd:       cwd,
+			details:   details,
+			execution: sessionExecutionStatesForDir(sessionDir, details),
+			err:       err,
+		}
 	}
+}
+
+func (a *App) handleSessionsDialogLoaded(msg sessionsDialogLoadedMsg) {
+	if !a.sessionsDialog.Open || msg.seq != a.sessionsDialogSeq || msg.cwd != a.sessionsDialog.Cwd {
+		return
+	}
+	a.sessionsDialog.Loading = false
+	a.sessionsDialog.Items = msg.details
+	a.sessionsDialog.Execution = msg.execution
+	if msg.err != nil {
+		a.sessionsDialog.Error = a.translator.Text(i18n.MsgSessionsErrorListing, msg.err)
+		a.scheduleRender()
+		return
+	}
+	a.sessionsDialog.Error = ""
+	a.sessionsDialog.Cursor = 0
 	currentID := a.getCurrentSessionID()
-	for i, d := range details {
+	for i, d := range msg.details {
 		if d.ID == currentID {
-			state.Cursor = i
+			a.sessionsDialog.Cursor = i
 			break
 		}
 	}
-	a.sessionsDialog = state
-	a.input = a.input.Blur()
 	a.scheduleRender()
 }
 
 func (a *App) closeSessionsDialog() {
+	a.sessionsDialogSeq++
 	a.sessionsDialog = sessionsDialogState{}
 	a.input = a.input.Focus()
 	a.scheduleRender()
@@ -180,6 +218,10 @@ func (a *App) closeSessionsDialog() {
 // for a listed page of sessions. It is a read-only projection: unreadable
 // sessions are omitted (unknown, never idle) and must not fail the listing.
 func (a *App) sessionsExecutionStates(details []session.SessionDetail) map[string]agentruntime.SessionExecutionSnapshot {
+	return sessionExecutionStatesForDir(a.getSessionDir(), details)
+}
+
+func sessionExecutionStatesForDir(sessionDir string, details []session.SessionDetail) map[string]agentruntime.SessionExecutionSnapshot {
 	if len(details) == 0 {
 		return nil
 	}
@@ -187,7 +229,7 @@ func (a *App) sessionsExecutionStates(details []session.SessionDetail) map[strin
 	for _, d := range details {
 		ids = append(ids, d.ID)
 	}
-	return agentruntime.InspectSessionExecutions(a.getSessionDir(), ids)
+	return agentruntime.InspectSessionExecutions(sessionDir, ids)
 }
 
 // sessionExecutionBadge renders the compact ownership badge for one projected
@@ -546,7 +588,9 @@ func (a *App) renderSessionsDialog() string {
 	}
 	lines = append(lines, statusStyle.Render(path), "")
 
-	if len(a.sessionsDialog.Items) == 0 {
+	if a.sessionsDialog.Loading {
+		lines = append(lines, statusStyle.Render(a.translator.Text(i18n.MsgSessionsLoading)))
+	} else if len(a.sessionsDialog.Items) == 0 {
 		lines = append(lines, a.translator.Text(i18n.MsgSessionsNoSessions))
 	} else {
 		limit := 10

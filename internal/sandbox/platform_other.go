@@ -4,6 +4,8 @@ package sandbox
 
 import "context"
 
+func RunScopeFromContext(ctx context.Context) *RunScope { return nil }
+
 func ContextWithRunTasks(ctx context.Context, runID string) context.Context {
 	return ctx
 }

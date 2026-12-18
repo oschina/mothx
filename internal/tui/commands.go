@@ -861,7 +861,7 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 		a.stopPrintLoop()
 		return tea.Quit
 	case "/sessions":
-		a.handleSessionsCommand(parts)
+		return a.handleSessionsCommand(parts)
 	case "/mcpmgr":
 		scope := "project"
 		if len(parts) > 2 || (len(parts) == 2 && parts[1] != "project" && parts[1] != "global") {

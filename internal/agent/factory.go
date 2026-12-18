@@ -174,8 +174,9 @@ type WorktreeResolution struct {
 }
 
 type AgentOptions struct {
-	ID       agentpkg.AgentID
-	ParentID agentpkg.AgentID
+	reviewParent *Agent
+	ID           agentpkg.AgentID
+	ParentID     agentpkg.AgentID
 	// Member metadata is a display snapshot for a named expert-team child.
 	// AgentFactory does not interpret it; AgentManager retains it alongside the
 	// child lifecycle so adapters can project the same canonical identity.
@@ -436,7 +437,11 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 		}
 	}
 
+	if opts.reviewParent != nil && opts.ApprovalHandler == nil {
+		loopCfg.ApprovalForAgent = opts.reviewParent.config.ApprovalForAgent
+	}
 	a := NewWithLoopConfig(loopCfg, registry)
+	a.reviewParent = opts.reviewParent
 	return NewAgentAdapter(a)
 }
 

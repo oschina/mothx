@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 // DecisionKind identifies an interactive decision that can pause a run.
@@ -16,22 +17,35 @@ const (
 
 // DecisionRequest is the adapter-neutral identity of a pending decision.
 type DecisionRequest struct {
-	ID        string
-	RunID     string
-	SessionID string
-	Kind      DecisionKind
-	Resolve   func(string) error
-	review    *approvalReservation
-	target    approvalTarget
+	ID         string
+	RunID      string
+	SessionID  string
+	Kind       DecisionKind
+	Resolve    func(string) error
+	review     *approvalReservation
+	target     approvalTarget
+	manual     *ApprovalReviewAudit
+	projection any
+	rehydrated bool
+	expiry     *time.Timer
+}
+
+func (s *DecisionService) dropPendingLocked(id string) {
+	if timer := s.pending[id].expiry; timer != nil {
+		timer.Stop()
+	}
+	delete(s.pending, id)
+	delete(s.resolvers, id)
 }
 
 // DecisionResolution is the adapter-neutral result of resolving a decision.
 type DecisionResolution struct {
-	ID     string
-	Kind   DecisionKind
-	Status string
-	Value  string
-	Review *ApprovalReviewAudit
+	ID             string
+	Kind           DecisionKind
+	Status         string
+	Value          string
+	Review         *ApprovalReviewAudit
+	ReviewFallback bool
 }
 
 func (resolution DecisionResolution) Payload() map[string]any {
@@ -68,6 +82,10 @@ type DecisionService struct {
 // protocol callbacks. Adapters may bind callbacks after reconnect/restore.
 // Rehydration is idempotent for an already identical pending decision.
 func (s *DecisionService) Rehydrate(records []DecisionRecord) ([]DecisionRequest, error) {
+	return s.rehydrate(records, "")
+}
+
+func (s *DecisionService) rehydrate(records []DecisionRecord, completeSession string) ([]DecisionRequest, error) {
 	if s == nil {
 		return nil, fmt.Errorf("decision service is nil")
 	}
@@ -98,16 +116,40 @@ func (s *DecisionService) Rehydrate(records []DecisionRecord) ([]DecisionRequest
 	result := make([]DecisionRequest, 0, len(ids))
 	for _, id := range ids {
 		record := pending[id]
-		request := DecisionRequest{ID: record.ID, RunID: record.RunID, SessionID: record.SessionID, Kind: record.Kind}
+		request := DecisionRequest{ID: record.ID, RunID: record.RunID, SessionID: record.SessionID, Kind: record.Kind, rehydrated: true}
+		if _, resolved := s.resolved[id]; resolved {
+			continue
+		}
+		if record.Kind == DecisionApproval {
+			request.target.deadline = record.ExpiresAt
+			request.manual = record.ManualTakeover
+		}
 		if existing, ok := s.pending[id]; ok {
 			if existing.RunID != request.RunID || existing.SessionID != request.SessionID || existing.Kind != request.Kind {
 				return nil, fmt.Errorf("rehydrated decision conflicts with pending decision: %s", id)
+			}
+			if _, resolving := s.resolving[id]; !resolving && existing.manual == nil && request.manual != nil {
+				existing.review.stop()
+				existing.manual = request.manual
+				s.pending[id] = existing
 			}
 			result = append(result, existing)
 			continue
 		}
 		s.pending[id] = request
 		result = append(result, request)
+	}
+	if completeSession != "" {
+		for id, request := range s.pending {
+			if !request.rehydrated || request.SessionID != completeSession || s.resolvers[id] != nil || request.review != nil {
+				continue
+			}
+			_, active := pending[id]
+			_, resolving := s.resolving[id]
+			if !active && !resolving {
+				delete(s.pending, id)
+			}
+		}
 	}
 	return result, nil
 }
@@ -223,8 +265,7 @@ func (s *DecisionService) Discard(id string) {
 	// A resolution already in flight owns this decision state; let it finish
 	// instead of allowing a second resolver to run.
 	if cleanup, inFlight := s.resolving[id]; !inFlight {
-		delete(s.pending, id)
-		delete(s.resolvers, id)
+		s.dropPendingLocked(id)
 	} else if cleanup == nil {
 		s.resolving[id] = &DecisionResolution{}
 	}
@@ -237,9 +278,9 @@ func (s *DecisionService) resolutionFailedLocked(request DecisionRequest) {
 	if cleanup == nil {
 		return
 	}
-	delete(s.pending, request.ID)
-	delete(s.resolvers, request.ID)
+	s.dropPendingLocked(request.ID)
 	if cleanup.ID != "" {
+		request.projection = nil
 		s.resolved[request.ID] = *cleanup
 		s.resolvedRequests[request.ID] = request
 	}
@@ -254,6 +295,14 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	}
 	s.mu.Lock()
 	request, ok := s.pending[resolution.ID]
+	if resolution.ReviewFallback && (!ok || request.manual != nil) {
+		s.mu.Unlock()
+		return DecisionRequest{}, fmt.Errorf("automatic review no longer owns approval: %s", resolution.ID)
+	}
+	if ok && request.Kind == DecisionApproval && resolution.Status == DecisionStatusResolved && request.target.expired() {
+		s.mu.Unlock()
+		return DecisionRequest{}, fmt.Errorf("approval expired: %s", resolution.ID)
+	}
 	if resolution.Review != nil && (!ok || request.target.expired() || !request.review.accepts(resolution)) {
 		s.mu.Unlock()
 		return DecisionRequest{}, fmt.Errorf("approval review is no longer active: %s", resolution.ID)
@@ -326,8 +375,7 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	s.mu.Lock()
 	delete(s.resolving, resolution.ID)
 	if current, stillPending := s.pending[resolution.ID]; stillPending {
-		delete(s.pending, resolution.ID)
-		delete(s.resolvers, resolution.ID)
+		s.dropPendingLocked(resolution.ID)
 		if s.resolved == nil {
 			s.resolved = make(map[string]DecisionResolution)
 		}
@@ -335,6 +383,7 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 			s.resolvedRequests = make(map[string]DecisionRequest)
 		}
 		s.resolved[resolution.ID] = resolution
+		current.projection = nil
 		s.resolvedRequests[resolution.ID] = current
 		s.mu.Unlock()
 		return current, nil
@@ -387,8 +436,7 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 				s.mu.Unlock()
 				continue
 			}
-			delete(s.pending, request.ID)
-			delete(s.resolvers, request.ID)
+			s.dropPendingLocked(request.ID)
 			if s.resolved == nil {
 				s.resolved = make(map[string]DecisionResolution)
 			}
@@ -396,6 +444,7 @@ func (s *DecisionService) ClearRunWithValue(runID, value string) []DecisionReque
 				s.resolvedRequests = make(map[string]DecisionRequest)
 			}
 			s.resolved[request.ID] = DecisionResolution{ID: request.ID, Kind: request.Kind, Status: "cancelled", Value: value}
+			request.projection = nil
 			s.resolvedRequests[request.ID] = request
 			cleared = append(cleared, request)
 		} else {
@@ -424,8 +473,7 @@ func (s *DecisionService) ClearRun(runID string) []DecisionRequest {
 			continue
 		}
 		cleared = append(cleared, request)
-		delete(s.pending, id)
-		delete(s.resolvers, id)
+		s.dropPendingLocked(id)
 		if s.resolved == nil {
 			s.resolved = make(map[string]DecisionResolution)
 		}
@@ -433,6 +481,7 @@ func (s *DecisionService) ClearRun(runID string) []DecisionRequest {
 			s.resolvedRequests = make(map[string]DecisionRequest)
 		}
 		s.resolved[id] = DecisionResolution{ID: id, Kind: request.Kind, Status: "cancelled"}
+		request.projection = nil
 		s.resolvedRequests[id] = request
 	}
 	return cleared

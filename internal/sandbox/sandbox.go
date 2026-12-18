@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -51,6 +52,7 @@ func ParseLevel(s string) (Level, error) {
 
 // ExecOpts contains options for executing a command in a sandbox.
 type ExecOpts struct {
+	Stdin                 io.Reader
 	ExternalRoot          bool
 	ExternalGitScope      string
 	ExternalWritablePaths []string
@@ -100,6 +102,38 @@ type Process interface {
 	PID() int
 	Wait() (int, error)
 }
+
+type ExecutionCapabilities struct {
+	Target       string `json:"target"`
+	Platform     string `json:"platform"`
+	WriteScope   bool   `json:"writeScope"`
+	DenyEntries  bool   `json:"denyEntries"`
+	DenyExec     bool   `json:"denyExec"`
+	ProcessTree  bool   `json:"processTree"`
+	StreamOutput bool   `json:"streamOutput"`
+	StdinPipe    bool   `json:"stdinPipe"`
+}
+
+func Capabilities(backend Sandbox) *ExecutionCapabilities {
+	if provider, ok := backend.(interface{ ExecutionCapabilities() *ExecutionCapabilities }); ok {
+		return provider.ExecutionCapabilities()
+	}
+	return nil
+}
+
+var ErrPolicyRejected = errors.New("sandbox policy rejected command")
+var ErrBackendUnavailable = errors.New("sandbox backend unavailable")
+
+type ExecutionDiagnostic struct {
+	Reason           string   `json:"reason"`
+	Backend          string   `json:"backend,omitempty"`
+	Enforcement      string   `json:"enforcement,omitempty"`
+	Gaps             []string `json:"gaps,omitempty"`
+	PermissionSignal bool     `json:"permissionSignal,omitempty"`
+	RetrySafe        bool     `json:"retrySafe"`
+}
+
+type RunScope struct{ id string }
 
 type CommandStarter interface {
 	StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error)
@@ -258,6 +292,22 @@ func (m *Manager) GetForLevel(level Level) (Sandbox, error) {
 		return nil, fmt.Errorf("sandbox %s not available", level)
 	}
 	return sb, nil
+}
+
+type CacheReport struct {
+	Tasks   int
+	Bytes   int64
+	Removed int
+}
+
+func (m *Manager) InspectCache(clean bool) (CacheReport, error) {
+	backend, ok := m.sandboxes[LevelStandard].(interface {
+		inspectCache(bool) (CacheReport, error)
+	})
+	if !ok {
+		return CacheReport{}, fmt.Errorf("runner cache unavailable")
+	}
+	return backend.inspectCache(clean)
 }
 
 // FormatSandboxInfo returns a human-readable description of the sandbox state.

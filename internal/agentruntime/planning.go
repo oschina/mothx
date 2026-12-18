@@ -14,8 +14,12 @@ import (
 )
 
 func LatestPlanVersion(manager *session.Manager, execution *ExecutionRuntime) string {
+	return latestPlanMessage(manager, execution).PlanVersion
+}
+
+func latestPlanMessage(manager *session.Manager, execution *ExecutionRuntime) provider.Message {
 	if manager == nil {
-		return ""
+		return provider.Message{}
 	}
 	recent := manager.RecentMessagesUntil(func(provider.Message) bool { return true })
 	if execution != nil {
@@ -26,13 +30,13 @@ func LatestPlanVersion(manager *session.Manager, execution *ExecutionRuntime) st
 		if run != nil && header != nil && run.SessionID == header.ID && execution.finished &&
 			execution.state == RunStateCompleted && run.AssistantMessage != nil &&
 			(len(recent) == 0 || recent[0].Timestamp.Before(run.AssistantMessage.Timestamp)) {
-			return run.AssistantMessage.PlanVersion
+			return *run.AssistantMessage
 		}
 	}
 	if len(recent) == 0 || recent[0].Role != "assistant" {
-		return ""
+		return provider.Message{}
 	}
-	return recent[0].PlanVersion
+	return recent[0]
 }
 
 func planningText(message provider.Message) string {
@@ -92,6 +96,31 @@ func planningHistory(messages []provider.Message, manager *session.Manager, back
 	return recent
 }
 
+func (opts *PolicySnapshotOptions) submissionPlan(mode string) (agent.PlanningTurn, string) {
+	submission := opts.Submission
+	if submission == nil {
+		return agent.PlanningTurn{}, opts.PlanningVersion
+	}
+	cfg := agent.Config{Mode: mode, Allow: submission.Allow, Settings: opts.Settings, MultiAgent: submission.MultiAgent, Workflows: submission.Workflows}
+	if runtime := submission.Runtime; runtime != nil {
+		runtime.mu.RLock()
+		cfg.Session = runtime.Manager
+		cfg.MultiAgent = cfg.MultiAgent || runtime.Expert != nil && runtime.Expert.Team
+		manager, enabled := runtime.SandboxMgr, runtime.SandboxEnabled
+		runtime.mu.RUnlock()
+		if opts.Registry != nil && opts.Settings != nil {
+			opts.Backend, opts.SandboxErr = resolveRunSandbox(mode, opts.Registry.GetWorkDir(), opts.Settings, manager, opts.Registry.GetSandbox(), enabled)
+		}
+	}
+	previous := latestPlanMessage(cfg.Session, submission.Execution)
+	recent := []provider.Message{previous}
+	if previous.PlanVersion == "" {
+		recent = planningHistory(nil, cfg.Session, false)
+	}
+	turn := resolvePlanningTurn(strings.TrimSpace(submission.Text), recent, cfg, opts.Backend, !submission.Background, previous.PlanVersion)
+	return turn, previous.PlanVersion
+}
+
 func planningRequest(messages []provider.Message, cfg agent.Config, backend sandbox.Sandbox, background bool) agent.PlanningTurn {
 	var current provider.Message
 	for index := len(messages) - 1; index >= 0; index-- {
@@ -106,6 +135,28 @@ func planningRequest(messages []provider.Message, cfg agent.Config, backend sand
 	if latest {
 		recent = recent[1:]
 	}
+	var precedingVersion string
+	if len(messages) >= 2 {
+		precedingVersion = messages[len(messages)-2].PlanVersion
+	}
+	canConfirm := latest && !background && len(messages) > 0 && !messages[len(messages)-1].SystemInjected
+	turn := resolvePlanningTurn(input, recent, cfg, backend, canConfirm, precedingVersion)
+	if background || turn.Policy == "" {
+		return turn
+	}
+	if cfg.Mode == ModeOS {
+		turn.Prompt += "\n\nNo read-only shell is available. Use only existing context and disclose this limitation."
+	}
+	turn.Version = session.GenerateID()
+	label := "Read-only plan · Execute `%s` · Discuss `/plan continue` · Exit `/plan end`"
+	if strings.IndexFunc(input, func(char rune) bool { return unicode.Is(unicode.Han, char) }) >= 0 {
+		label = "只读规划 · 执行 `%s` · 继续讨论 `/plan continue` · 结束 `/plan end`"
+	}
+	turn.Footer = fmt.Sprintf("\n\n"+label, "/plan execute "+turn.Version)
+	return turn
+}
+
+func resolvePlanningTurn(input string, recent []provider.Message, cfg agent.Config, backend sandbox.Sandbox, canConfirm bool, precedingVersion string) agent.PlanningTurn {
 	var previous provider.Message
 	active := false
 	for index, message := range recent {
@@ -142,28 +193,15 @@ func planningRequest(messages []provider.Message, cfg agent.Config, backend sand
 	policy := planPolicy(cfg, backend)
 	if fields := strings.Fields(input); len(fields) >= 2 && fields[0] == "/plan" && fields[1] == "execute" {
 		if !active || previous.PlanVersion == "" || len(recent) == 0 || recent[0].PlanVersion != previous.PlanVersion ||
-			input != "/plan execute "+previous.PlanVersion || !latest || background || cfg.Mode == ModePlan ||
-			len(messages) == 0 || messages[len(messages)-1].SystemInjected {
+			input != "/plan execute "+previous.PlanVersion || !canConfirm || cfg.Mode == ModePlan {
 			turn.Prompt = "\n\nThis plan confirmation is stale or unavailable. Explain that nothing was executed. Ask the user to review a fresh plan."
 			return turn
 		}
-		if policy != "" && previous.PlanPolicy == policy && len(messages) >= 2 && messages[len(messages)-2].PlanVersion == previous.PlanVersion {
+		if precedingVersion == previous.PlanVersion && policy != "" && previous.PlanPolicy == policy {
 			return agent.PlanningTurn{Confirmed: true, Prompt: "\n\nThe user confirmed the latest plan for implementation. Execute only that plan under the current tool and approval policy."}
 		}
 		turn.Prompt = fmt.Sprintf("\n\nExecution permissions or available plan context changed (previous mode %s, current mode %s). Nothing was executed. Explain the change, restate the plan and require fresh confirmation.", previous.PlanMode, cfg.Mode)
 	}
-	if background {
-		return turn
-	}
-	if cfg.Mode == ModeOS {
-		turn.Prompt += "\n\nNo read-only shell is available. Use only existing context and disclose this limitation."
-	}
 	turn.Policy = policy
-	turn.Version = session.GenerateID()
-	label := "Read-only plan · Execute `%s` · Discuss `/plan continue` · Exit `/plan end`"
-	if strings.IndexFunc(input, func(char rune) bool { return unicode.Is(unicode.Han, char) }) >= 0 {
-		label = "只读规划 · 执行 `%s` · 继续讨论 `/plan continue` · 结束 `/plan end`"
-	}
-	turn.Footer = fmt.Sprintf("\n\n"+label, "/plan execute "+turn.Version)
 	return turn
 }

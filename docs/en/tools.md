@@ -53,7 +53,8 @@ Calls report their start in the order the model emitted them, so a later call's 
 | [`browser`](#browser---browser-automation) | Web | Control a Chromium-family browser through vibe-browser | Network + local process control | Enabled by `--browser` / browser capability |
 | [`image_generation`](#image_generation---image-generation) | Media | Generate images from a text prompt | Provider request | Enabled by `imageGeneration.enabled` |
 | [`bash`](#bash---command-execution) | Execution | Run shell commands (supports sync & async) | Subject to Sandbox Level | CLI, ACP, Serve, Channels |
-| [`jobs`](#jobs---background-job-management) | Execution | List or check status of background jobs | Read-only access allowed | All modes |
+| [`jobs`](#jobs---background-job-management) | Execution | Inspect jobs or clear finished records | Visible jobs only | Agent, Yolo |
+| [`write_stdin`](#write_stdin---write-to-job-stdin) | Execution | Write text or close the input pipe | One approval per call | Local Linux standard sandbox, Agent |
 | [`kill`](#kill---stop-background-job) | Execution | Stop a running background job | Requires Standard/Yolo | CLI, ACP, Serve, Channels |
 | [`plan`](#plan---task-planning) | Session | Update a visible progress/task plan | Read-only access allowed | All modes |
 | [`question`](#question---user-clarification) | Session | Prompt user for multiple-choice input | Plan & Agent mode | TUI & ACP |
@@ -205,6 +206,12 @@ Runs synchronous or background shell commands. On Windows, `mothx-runner` probes
 | `additionalWritablePaths` | string[] | - | `[]` | Up to 8 existing directories as canonical absolute paths, writable for this command only. Request the smallest user-authorized scope. Do not combine with Git metadata writes. |
 | `timeout` | integer | - | 45 | Seconds (max 600); 0 disables the tool deadline. Exception: external background jobs are limited to the current run and at most 600 seconds even if omitted or set to 0. |
 | `async` | boolean | - | false | If `true` (or if command ends with `&`), the process starts in the background and returns a `jobId` immediately. |
+| `yieldTimeMs` | integer | - | Off | Wait 0–30000 ms. Requires `jobs` in the current run. Incompatible with `async`, trailing `&`, or temporary grants. |
+| `stdin` | boolean | - | false | Explicitly open an input pipe. Requires `yieldTimeMs` and `write_stdin` in this run. This is not a PTY. |
+
+For example, `{"command":"go test ./...","yieldTimeMs":1000,"timeout":120}` returns a normal result if the command finishes within one second and the output fits on one page. Otherwise it returns a `jobId` and the first page. Continue with `jobs`; **do not resubmit the command**. The 120-second execution deadline still applies. Only this run can read or stop the job, and ending the run cancels it. Commands requesting Git metadata writes must run synchronously.
+
+For runner failures, `[execution_diagnostic]` can include the reason, backend, actual enforcement, and gaps. A `permissionSignal` is a clue, not proof that the sandbox blocked the command. Check the cause and any partial effects first. No automatic escalation, removal of isolation, or retry occurs.
 
 #### Example Payload (Synchronous):
 ```json
@@ -234,26 +241,28 @@ Runs synchronous or background shell commands. On Windows, `mothx-runner` probes
 
 ### jobs - Background Job Management
 
-List, query, or clean up asynchronous shell processes spawned with `bash` (`async=true`).
-
-#### Parameters:
+Use `{}` to list visible `bash` jobs, including those returned by `async` and `yieldTimeMs`. Reading live output by ID does not start a new process.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `jobId` | integer | - | Query detailed logs, start time, CPU elapsed time, and status for a specific job. |
-| `cleanup` | boolean | - | Remove finished jobs from the manager list. |
+| `jobId` | integer | - | Query status, elapsed time, and one page of stdout and stderr. |
+| `cursor` | integer | - | Byte cursor from the previous response, default 0. Requires `jobId`. |
+| `yieldTimeMs` | integer | - | If caught up, wait for data or completion, 0–30000 ms, default 0. Requires `jobId`. |
+| `cleanup` | boolean | - | Use `true` alone to remove visible finished jobs. |
 
-#### Example Payload (List All):
-```json
-{}
-```
+Example: `{"jobId":1,"cursor":256,"yieldTimeMs":1000}`. Pass the returned `[cursor]` rather than calculating it. Each page contains up to 16 KiB. The two streams share a rolling 1 MiB buffer; `[dropped_bytes]` reports expired bytes if the cursor fell behind. Continue while the job is running or `[more]` is `true`.
 
-#### Example Payload (Query Specific Job):
-```json
-{
-  "jobId": 1
-}
-```
+---
+
+### write_stdin - Write to Job Stdin
+
+Available only in Agent mode with the local Linux standard sandbox. Stdin is closed by default. Opening a pipe, each write, and sending EOF alone require individual approvals under the current AI or manual review policy. Detached services and temporary external or Git write grants cannot use this feature.
+
+1. Call `bash` with `{"command":"cat","stdin":true,"yieldTimeMs":0}` and read `[jobId]` and `[inputIndex]`.
+2. If both are 1, call `write_stdin` with `{"jobId":1,"inputIndex":1,"text":"hello\n","eof":true}`. Text is literal, with no implicit newline. Send at most 2048 UTF-8 bytes per call, without NUL. To close without writing, use `{"jobId":1,"inputIndex":1,"eof":true}` instead.
+3. Read status and output with `jobs`. If the pipe is still open, use the latest `[inputIndex]` for the next write. It is independent of the output `[cursor]`. Denial does not consume an index. A successful write only means that the pipe accepted the bytes, not that the program acted on them.
+
+Only the original run and agent under the same policy can write. A closed pipe cannot be reopened. A blocked write closes the pipe after two seconds. If delivery is uncertain, inspect state and side effects rather than resending. Input can appear in tool records and approval views. **Never send passwords, tokens, or other secrets.** Process prompts do not authorize actions.
 
 ---
 

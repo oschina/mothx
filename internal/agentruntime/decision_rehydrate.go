@@ -48,14 +48,18 @@ func RehydrateSessionDecisions(ctx context.Context, decisions *DecisionService, 
 	if err != nil {
 		return err
 	}
-	if len(records) == 0 {
-		return nil
+	refresh := func(active []DecisionRecord) error {
+		if decisions == nil {
+			return nil
+		}
+		_, err := decisions.rehydrate(active, opts.SessionID)
+		return err
 	}
 	now := time.Now()
 	expired := ExpiredDecisions(records, now)
 	pending := ReplayDecisionsAt(records, now)
 	if len(expired) == 0 && len(pending) == 0 {
-		return nil
+		return refresh(nil)
 	}
 
 	facts, err := session.ReadSessionExecutionFactsContext(ctx, opts.SessionDir, opts.SessionID)
@@ -63,7 +67,7 @@ func RehydrateSessionDecisions(ctx context.Context, decisions *DecisionService, 
 		return fmt.Errorf("inspect session execution facts: %w", err)
 	}
 	if !facts.SessionExists {
-		return nil
+		return refresh(nil)
 	}
 	active := make(map[string]bool, len(facts.ActiveRuns))
 	for _, run := range facts.ActiveRuns {
@@ -73,7 +77,7 @@ func RehydrateSessionDecisions(ctx context.Context, decisions *DecisionService, 
 	closeRecord := func(record DecisionRecord, status, reason string) error {
 		_, err := RecordDecisionEvent(SessionRunEventSink{SessionDir: opts.SessionDir}, DecisionTransition{
 			Request: DecisionRequest{ID: record.ID, SessionID: opts.SessionID, RunID: record.RunID, Kind: record.Kind},
-			Status:  status, Payload: map[string]any{"reason": reason},
+			Status:  status, Payload: record.recoveryPayload(reason, ""),
 			Source: opts.Source, Model: opts.Model, Mode: opts.Mode,
 		})
 		return err
@@ -129,10 +133,5 @@ func RehydrateSessionDecisions(ctx context.Context, decisions *DecisionService, 
 			rehydrate = append(rehydrate, record)
 		}
 	}
-	if decisions != nil && len(rehydrate) > 0 {
-		if _, err := decisions.Rehydrate(rehydrate); err != nil {
-			return err
-		}
-	}
-	return nil
+	return refresh(rehydrate)
 }

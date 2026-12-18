@@ -186,7 +186,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 				})
 				_ = a.run.waitForApproval()
 				if target := a.activeRunAgent(); target != nil && target.AIReviewEnabled() {
-					if review := a.runtime.PrepareApprovalReview(target, event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
+					if review := a.runtime.PrepareApprovalReview(target.ApprovalOwner(a.agentMgr, event), event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
 						run := a.run
 						nextApproval.reviewing = true
 						reviewCmd = func() tea.Msg {

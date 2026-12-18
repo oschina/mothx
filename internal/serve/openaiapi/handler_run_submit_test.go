@@ -593,6 +593,29 @@ func TestSubmitRunBindsRequestedTeamForNewSession(t *testing.T) {
 	}
 }
 
+func TestSubmitRunPolicyRecordsReadOnlyPlan(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	sess, err := srv.getOrCreateSession("plan-snapshot", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"/plan inspect", "/plan end", "/plan execute stale"} {
+		data, err := marshalRunPolicySnapshot(srv, sess, submitRunRequest{Message: text}, "webui", "agent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var snapshot struct {
+			Planning       bool     `json:"planning"`
+			EffectiveTools []string `json:"effectiveTools"`
+			Reviewer       string   `json:"reviewer"`
+		}
+		if err := json.Unmarshal(data, &snapshot); err != nil || !snapshot.Planning || snapshot.Reviewer != "none" || (text == "/plan inspect") != (len(snapshot.EffectiveTools) > 0) {
+			t.Fatalf("%s: %s %v", text, data, err)
+		}
+	}
+}
+
 func TestSubmitRunPolicySnapshotIncludesProviderSelection(t *testing.T) {
 	snapshot, err := marshalRunPolicySnapshot(nil, nil, submitRunRequest{
 		Message:  "hello",

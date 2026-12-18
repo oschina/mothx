@@ -42,6 +42,19 @@ func TestApprovalReviewStatusTextLocalizesDecisionAndReason(t *testing.T) {
 	}
 }
 
+func TestJobInputApprovalProjection(t *testing.T) {
+	app := &App{translator: i18n.New(i18n.LanguageZH)}
+	app.currentApproval = pendingApproval{toolName: "bash", args: map[string]any{"command": "cat", "stdin": true}}
+	if len(app.approvalOptions()) != 2 || !strings.Contains(app.renderApprovalDialogDetails(80), "stdin: true") {
+		t.Fatal("input pipe must be visible and one-time only")
+	}
+	app.currentApproval = pendingApproval{toolName: "write_stdin", args: map[string]any{"command": "cat", "inputIndex": 1, "text": "hello\n", "eof": true}}
+	details := app.renderApprovalDialogDetails(80)
+	if len(app.approvalOptions()) != 2 || !strings.Contains(details, `"hello\n"`) || !strings.Contains(details, "eof: true") {
+		t.Fatalf("literal input and EOF not visible: %q", details)
+	}
+}
+
 func TestApprovalArgumentLabelsFollowTranslator(t *testing.T) {
 	args := map[string]any{
 		"command": "go test ./internal/tui/...",

@@ -109,7 +109,11 @@ func (a *App) takeOverApprovalReview(approvalID string) bool {
 	if approvalID == "" || a.run == nil || a.run.decisions == nil {
 		return false
 	}
-	return a.run.decisions.TakeOverApprovalReview(approvalID)
+	if err := a.run.decisions.TakeOverApprovalReviewWithStore(approvalID, a.run.sessionDir, agentruntime.SourceTUI); err != nil {
+		a.addCommandError(err.Error())
+		return false
+	}
+	return true
 }
 
 func (a *App) takeOverApprovalReviewIntoManual(pending pendingApproval) {
@@ -467,7 +471,7 @@ func (a *App) approvalOptions() []approvalOption {
 		{Action: approvalActionDeny, Title: a.translator.Text(i18n.MsgApprovalDeny), Description: a.translator.Text(i18n.MsgApprovalDenyDescription)},
 	}
 	command := a.currentApprovalCommand()
-	if a.currentApproval.toolName != "bash" || strings.TrimSpace(command) == "" {
+	if a.currentApproval.toolName != "bash" || a.currentApproval.args["stdin"] == true || strings.TrimSpace(command) == "" {
 		return opts
 	}
 	opts = append(opts,
@@ -577,6 +581,9 @@ func (a *App) renderApprovalDialogDetails(width int) string {
 
 func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) string {
 	var lines []string
+	if args["stdin"] == true {
+		lines = append(lines, "stdin: true")
+	}
 	if command := approvalCommand(args); command != "" {
 		lines = append(lines, statusStyle.Render(a.translator.Text(i18n.MsgCommandLabel)))
 		lines = append(lines, indentLines(renderutil.WrapPlainText(command, width-2), "  "))
@@ -680,6 +687,9 @@ func formatBashApprovalArgs(args map[string]any) string {
 
 func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any) string {
 	var lines []string
+	if args["stdin"] == true {
+		lines = append(lines, "stdin: true")
+	}
 	if directory, ok := args["workDir"].(string); ok && directory != "" {
 		lines = append(lines, tr.Text(i18n.MsgApprovalPathLabel, directory))
 	}
@@ -718,6 +728,10 @@ func formatWriteApprovalArgsWithTranslator(tr i18n.Translator, args map[string]a
 func formatGenericApprovalArgs(args map[string]any) string {
 	safeArgs := make(map[string]any, len(args))
 	for k, v := range args {
+		if k == "text" && args["inputIndex"] != nil {
+			safeArgs[k] = fmt.Sprintf("%q", v)
+			continue
+		}
 		if k == "content" {
 			text := fmt.Sprintf("%v", v)
 			safeArgs[k] = fmt.Sprintf("(%d bytes)", len(text))

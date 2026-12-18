@@ -80,6 +80,7 @@ func writeFileAtomic(path string, data []byte) error {
 // It can contain plain text and optional rich content blocks (e.g. images).
 type ToolResult struct {
 	PermissionDenied bool
+	Diagnostic       *sandbox.ExecutionDiagnostic
 	Text             string                  // Plain text result (always populated for display/logging)
 	Contents         []provider.ContentBlock // Rich content blocks (text + images) for the LLM
 	Diff             *FileDiff               // Optional structured file diff for UI/reporting
@@ -817,24 +818,25 @@ func (r *Registry) SetSandbox(sb sandbox.Sandbox) {
 // builtinToolOrder lists the built-in tools in registration order. Full and
 // filtered registration both derive from builtinToolFactories so adding a
 // built-in tool changes exactly one list (ModeTools keeps its own mode policy).
-var builtinToolOrder = []string{"read", "ls", "grep", "find", "plan", "write", "edit", "insert", "bash", "jobs", "kill", "skill_ref"}
+var builtinToolOrder = []string{"read", "ls", "grep", "find", "plan", "write", "edit", "insert", "bash", "jobs", "kill", "write_stdin", "skill_ref"}
 
 // builtinToolFactories maps canonical built-in names to constructors. bash,
 // jobs, and kill share one bash tool instance per registry.
 func (r *Registry) builtinToolFactories() map[string]func() Tool {
 	bashTool := NewBashToolWithJM(r, r.jobManager)
 	factories := map[string]func() Tool{
-		"read":   func() Tool { return NewReadTool(r) },
-		"ls":     func() Tool { return NewLsTool(r) },
-		"grep":   func() Tool { return NewGrepTool(r) },
-		"find":   func() Tool { return NewFindTool(r) },
-		"plan":   func() Tool { return NewPlanTool(r) },
-		"write":  func() Tool { return NewWriteTool(r) },
-		"edit":   func() Tool { return NewEditTool(r) },
-		"insert": func() Tool { return NewInsertTool(r) },
-		"bash":   func() Tool { return bashTool },
-		"jobs":   func() Tool { return NewJobsTool(r, bashTool) },
-		"kill":   func() Tool { return NewKillTool(r, bashTool) },
+		"read":        func() Tool { return NewReadTool(r) },
+		"ls":          func() Tool { return NewLsTool(r) },
+		"grep":        func() Tool { return NewGrepTool(r) },
+		"find":        func() Tool { return NewFindTool(r) },
+		"plan":        func() Tool { return NewPlanTool(r) },
+		"write":       func() Tool { return NewWriteTool(r) },
+		"edit":        func() Tool { return NewEditTool(r) },
+		"insert":      func() Tool { return NewInsertTool(r) },
+		"bash":        func() Tool { return bashTool },
+		"jobs":        func() Tool { return NewJobsTool(r, bashTool) },
+		"kill":        func() Tool { return NewKillTool(r, bashTool) },
+		"write_stdin": func() Tool { return &writeStdinTool{manager: r.jobManager} },
 	}
 	if r.skillsMgr != nil {
 		factories["skill_ref"] = func() Tool { return NewSkillRefTool(r.skillsMgr) }
@@ -872,6 +874,21 @@ func (r *Registry) RegisterFiltered(toolNames []string) {
 
 // ModeTools returns tool definitions appropriate for the given mode.
 func (r *Registry) ModeTools(mode string) []provider.ToolDefinition {
+	return r.RunTools(mode, r.GetSandbox())
+}
+
+func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.ToolDefinition {
+	_, hasJobs := r.Get("jobs")
+	_, hasBash := r.Get("bash")
+	_, hasInput := r.Get("write_stdin")
+	allowInput := mode == "agent" && hasJobs && hasBash && hasInput && jobInputAvailable(backend)
+	definition := func(tool Tool) provider.ToolDefinition {
+		def := ToolDefinition(tool)
+		if _, builtin := tool.(*BashTool); builtin {
+			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput)
+		}
+		return def
+	}
 	switch mode {
 	case "plan":
 		// Plan mode: read-only tools + any extras like question
@@ -889,14 +906,17 @@ func (r *Registry) ModeTools(mode string) []provider.ToolDefinition {
 		// Agent mode: all tools, including the interactive question tool.
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
-			defs = append(defs, ToolDefinition(t))
+			if t.Name() == "write_stdin" && !allowInput {
+				continue
+			}
+			defs = append(defs, definition(t))
 		}
 		return defs
 	case "os":
 		// OS mode has YOLO execution permissions but exposes only bash.
 		for _, t := range r.All() {
 			if t.Name() == "bash" {
-				return []provider.ToolDefinition{ToolDefinition(t)}
+				return []provider.ToolDefinition{definition(t)}
 			}
 		}
 		return nil
@@ -904,10 +924,10 @@ func (r *Registry) ModeTools(mode string) []provider.ToolDefinition {
 		// YOLO (and unattended modes): all tools except question (interactive only)
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
-			if t.Name() == "question" {
+			if t.Name() == "question" || t.Name() == "write_stdin" {
 				continue
 			}
-			defs = append(defs, ToolDefinition(t))
+			defs = append(defs, definition(t))
 		}
 		return defs
 	}

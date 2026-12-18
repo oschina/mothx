@@ -71,6 +71,36 @@ test('respondApproval posts the action, records resolution, and clears the modal
   assert.deepEqual(state.activeApprovalSet, [null]);
 });
 
+test('take_over keeps the same approval pending and records no resolution', async () => {
+  const { controller, state } = makeController({
+    postJSON: async (path, body) => {
+      state.posts.push([path, body]);
+      return { approvalId: 'approval-1', sessionId: 'approval-session', action: 'take_over', status: 'pending' };
+    }
+  });
+  state.view = {
+    ...emptySessionView(),
+    runtime: {
+      pendingApprovals: [
+        { approvalId: 'approval-1', sessionId: 'approval-session', reviewing: true, actions: ['take_over'] }
+      ]
+    }
+  };
+
+  await controller.respondApproval({ approvalId: 'approval-1', sessionId: 'approval-session' }, 'take_over');
+
+  assert.deepEqual(state.posts, [
+    ['/api/sessions/approval-session/approvals/approval-1', { action: 'take_over' }]
+  ]);
+  assert.equal(state.approvalSubmitting, false);
+  assert.equal(state.view.runtime.pendingApprovals.length, 1, 'the re-projected request stays pending');
+  assert.equal(state.view.runtime.pendingApprovals[0].approvalId, 'approval-1');
+  assert.equal(state.view.runEvents.some((event) => event.eventType === 'approval_resolved'), false, 'takeover is not a resolution');
+  assert.equal(state.showApprovalCenter, true, 'takeover keeps the approval card open');
+  assert.equal(state.selectedApprovalID, 'approval-1');
+  assert.deepEqual(state.activeApprovalSet, [], 'takeover must not clear the active approval');
+});
+
 test('respondApproval routes to the originating session and guards duplicates', async () => {
   const { controller, state } = makeController();
   state.sessionID = 'other-session';

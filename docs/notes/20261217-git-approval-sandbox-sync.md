@@ -1,10 +1,69 @@
 # Git 审批与沙盒重构记录
 
-更新时间：2026-12-18
+更新时间：2026-12-19
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
-## 2026-12-18 交接：跨目录与构建缓存
+## 2026-12-19 续记：本地 exec-server 协议与握手（P2 第一阶段）
+
+- **Runner**：新增 Linux 私有 stdio v1，单连接绑定 Run、工作区和固定上限，复用 SDK Task/Job。支持握手、幂等启动、标准流分页、按序写入和 EOF、状态、取消、释放。断连回收，去重记录不驱逐，断线后不能重投。协议和限制见 Runner 仓库 `examples/exec-server/README.md`。
+- **MothX**：仅 `doctor --json --exec-server /绝对路径/mothx-runner` 新增 `sandbox.exec_server` 检查。指定程序须可信且位于工作区外。只发 hello，不发送命令，不持久化设置。默认诊断、工具执行及审批不变，依赖仍为正式 SDK v0.0.2，Runner 新协议未发布。
+- **验收**：Linux bwrap 实测独立连接、严格模式只读、工作区替换、重复启动与写入、分页、退出、超时和断连回收。Runner 全量测试、核心三包竞态、build、vet、doctor 通过；selftest 17 通过、0 失败、7 跳过；Windows、macOS、FreeBSD amd64 交叉编译通过。MothX 以本次 Runner 二进制完成跨仓握手，定向竞态、sandbox/doctor/architecture/CLI 整包及相关 vet 通过；sandbox、doctor 完成 Windows 和 macOS amd64 交叉编译。 另验证 4096 条记录满额后保留原结果及查询、释放能力，响应阻塞时取消仍能回收。主仓 `GOFLAGS=-timeout=25m make test` 通过，根模块 59 个包竞态回归成功。
+- **下一步**：按[接入门槛](../proposal/sandbox-architecture-proposal.md#执行扩展路线图分阶段实施)补齐策略等价性和逐操作审批绑定，再让 Runtime 显式选择托管。尚未开放托管 bash、跨连接常驻、PTY 或 SSH。Windows、macOS 真机等远程环境。
+
+## 2026-12-19 续记：本地标准输入（P1）
+
+- **接口**：仅 Linux 本机标准沙盒、Agent 模式并且同时具备 `bash`、`jobs` 和 `write_stdin` 时开放。使用正式 Runner SDK v0.0.2 的 `Request.Stdin` 和独立 OS 管道，不依赖未发布 SDK。默认关闭；启动时显式请求 `stdin:true` 和 `yieldTimeMs`。不能与独立后台、单次 Git 或跨目录授权叠加。用法见[工具说明](../zh/tools.md#write_stdin---写入任务标准输入)。
+- **授权**：打开管道、写入及关闭分别审批。实际命令、工作目录、任务、输入序号、文本和 EOF 一起提交审核。AI 代审沿用原 DecisionService，手动接管不提供持久允许选项。执行前复核 Run、Agent、策略摘要、任务与原始参数，不接受恢复时复用批准。输入属于有副作用的独立工具，不改变 `jobs` 的读取语义。
+- **实测**：Linux bwrap 运行真实 `cat`；模拟审核模型拒绝、允许、重复写入、EOF 后检查宿主文件，最终只有获准文本。验证无隐式换行、跨 Run/Agent/策略拒绝、同序号并发只写一次、阻塞写取消、任务结束关闭、TUI/Web 单次选项及后台恢复不复用。工具、沙盒、Agent、Runtime、TUI、OpenAI API 和 ACP 七包定向竞态通过；相关六包 vet 通过。Windows、macOS 仅交叉编译，不代表已在这些平台开放输入。
+- **回归**：`GOFLAGS=-timeout=25m make test` 在 Linux 上通过，覆盖根模块 `go test -v -race ./...`；ACP 整包用时 668.816 秒，超过上次的默认 10 分钟。未修改仓库测试时限。审批上下文收紧后另跑七包定向竞态、架构及四个核心包整包测试，均通过。tools、sandbox、agent、agentruntime 测试包均完成 Windows、macOS amd64 交叉编译。
+- **余项**：服务级权限与诊断、PTY、可选本地 exec-server 和远端 SSH 托管尚未启用。继续等待 Windows、macOS 真实 SSH 环境。
+
+## 2026-12-19 续记：本地能力诊断和增量输出（P0/P1 首批）
+
+- **策略与结果**：本地后端的平台、写范围、拒绝项、进程树及输出能力进入策略和审批摘要。Runner 启动失败与普通非零退出分开；错误文本只记为权限信号，有实际违规归因才能报告沙盒违规。失败不自动取消沙盒、不重放。临时笔记内容已并入方案，原文件已删除。
+- **任务**：`bash.yieldTimeMs` 独立于执行超时，调用返回后能用 `jobs` 等待和增量读取，`kill` 可停止任务。每个任务两路合计保留最近 1 MiB，每页 16 KiB，游标过期报告丢失字节数。快速完成且单页可容纳时返回普通结果，不保留记录。只有本 Run 可以访问此类任务，结束即取消。普通 `async` 服务不变；跨目录后台任务仍有 Run 和时间限制；Git 单次写授权只允许同步执行。
+- **验证**：Linux 上模拟模型发起真实沙盒命令，跨工具轮次读到运行中输出，Run 结束后任务退出。覆盖隔离、取消、超时、过期游标、并发读和权限误判。Runner 构建、vet、全量测试和执行/策略/SDK 竞态测试通过，Linux selftest 17 通过、0 失败、7 跳过。Runner 完成 Windows、macOS、FreeBSD amd64 交叉构建；MothX 的 tools 和 sandbox 测试包完成 Windows、macOS amd64 交叉编译，非真机验收。
+- **MothX 回归**：tools、agent、agentruntime、sandbox、architecture、serve/openaiapi 六包常规测试通过；tools、sandbox、architecture 整包和 Agent/Runtime 相关定向竞态测试通过。`make test` 在 ACP 包累计 10 分钟后超时，当时 `TestACPStdioProcessSessionMetaProjectsAndFork` 执行约 5 秒，该例单独 `-race` 复测通过。不能视为全量竞态通过。
+- **首批结束时未完成**：Runner 新增 `doctor.sdkJobs` 仍在工作树，主仓继续使用正式 SDK v0.0.2。服务级权限与诊断、交互输入、PTY、本地 exec-server 和 SSH 托管尚未启用；Windows、macOS 真机待提供 SSH。
+
+## 2026-12-19 计划补充：执行目标与进程托管
+
+**审批边界已确认：允许 AI 代审沙盒内的单次增权，不允许 AI 批准取消沙盒。** 当前不开放 Agent 单次原生执行，不自动取消隔离或重放命令。将来是否提供仅人工确认的入口另议。
+
+已纳入[执行扩展路线图](../proposal/sandbox-architecture-proposal.md#执行扩展路线图分阶段实施)。先统一能力诊断和本地进程交互，再做可选本地 exec-server，随后复用协议支持远端按需启动或常驻托管。Runner 仓库已有远程验证工具 `hack/tasker`，不等于 MothX 已接入生产级远程 Job。Windows/macOS 真机仍等 SSH。
+
+## 2026-12-19 续记：启动校验、恢复与缓存清理
+
+- **Git**：授权摘要绑定工作区和元数据文件身份，已验证缺失变存在、同名目录替换及无效 `commondir` 不再沿用授权。Linux 在 bwrap 就绪后、放行原命令前复核策略。真实启动握手中替换 `.git` 后，原命令未执行。普通仓库屏蔽已有 `.git/modules` 和 `.git/worktrees`；不支持的工作区内嵌套 gitdir 拒绝执行。关联工作树共享 `config`、`packed-refs` 可读不可写，真实 Git 打包引用后暂存、提交通过。
+- **审批**：首个终态不可逆，重复 pending 不延长原期限或撤销接管。双进程测试验证另一进程可重放同 ID 的人工请求，但不能越过执行租约代答；持有者答复后再次刷新移除旧投影。孤儿 Run 恢复在原事务中把超时请求标为 `timed_out` 并保留接管审计。
+- **后台恢复**：Serve 的 Responses 恢复读取 Runtime 决策记录，核对调用、参数、策略摘要及决议身份。可确认的人工接管重新绑定到原 ID，保留原期限，不再启动 AI；已决 Git 与跨目录授权不自动复用。模拟审批覆盖匹配、摘要或参数变化、空调用 ID、错配决议、后续取消、人工接管、已过期和等待中超时。另用本地模拟上游验证 Responses 续跑，未连接真实模型。
+- **缓存**：`mothx doctor` 默认只读展示 Runner 任务数及字节数。显式 `--clean-sandbox-cache` 只回收带本版标记、目录身份匹配、标记满一小时且可独占加锁的残留。测试只使用临时目录，验证活跃子进程、陌生任务及被替换目录不会被误删，持有进程退出未清理后可回收。Linux 已实跑无外部依赖的离线 Go 编译及新 Run 冷缓存。
+
+**回归结果**：Linux 上 `internal/agent`、`internal/agentruntime`、`internal/sandbox`、`internal/serve/openaiapi`、`internal/doctor`、`cmd/mothx`、`internal/architecture` 七包完整测试联合复跑通过。首次联合运行中 OpenAI API 包失败，单独复跑和再次联合运行均通过，首次失败原因未定位。沙盒、诊断、架构整包及其余四包相关定向 `-race` 通过。
+
+**剩余验收：**
+
+1. SDK 仍是进程级 `ProtectGit`，启动前复核不等于运行中动态逐仓库保护。保留其他非标准布局和运行期间目录变化的验证项。
+2. 待测真实后台服务异常退出到重启的完整链路、外部委派、真实模型误拒率，以及有第三方依赖的离线构建与长时间磁盘占用。双进程观察与租约拒绝不代表已实现跨进程远程代答。
+3. Windows、macOS 仅做沙盒测试包交叉编译，不算真机验收。按用户安排，等待 SSH 后再测 Shell、权限、取消和缓存清理。
+
+## 2026-12-18 续记：Git 隔离、审批接管与规划快照
+
+- **普通仓库**：`git_access` 不继承配置和会话额外写根。关联工作树仅补回验证过的元数据路径。普通、关联和跨目录 Git 共用嵌套 `.git` 屏蔽。Linux bwrap 已验证同一 Run 内并发普通命令和后续命令不能写入受保护元数据；测试检查宿主文件，不把进程内临时掩码目录当作宿主写入。
+- **接管**：TUI `F2`、Web `take_over` 和 ACP `mothx/approval/takeover` 都由 `DecisionService` 仲裁。Native 按 `approvalTakeover` 能力显示入口。接管写入带 `manualTakeover` 的 pending 记录，保留 ID、原期限及请求投影。写入失败不撤销审核；成功后迟到的 AI 允许、拒绝和自动兜底都不能关闭人工请求。Native 不再把 AI 已决后的协议清理显示成取消。
+- **授权依据**：本地受管子代理从父任务取得用户请求与补充，以子代理自身的工具目标、工作目录和策略审查，子任务指令不能自行授权。后台恢复测试重新打开已落盘的会话，在模拟模型收到的材料中核对最近真实用户请求，排除旧请求、系统注入和工具结果。
+- **只读规划**：TUI、Web 和 ACP 提交快照与执行共用规划判断和只读工具过滤，记录版本并计入策略摘要。讨论中不显示可写根和审批者；前台退出、失效确认不开放工具。远端后台请求不能确认执行。非交互入口不声明接管能力。
+- **复测**：Linux 相关七个 Go 包的定向 `-race`、架构检查、ACP stdio 进程测试、Web 314 项单测、构建、端到端冒烟、Native 审批定向竞态测试和 `native-vet` 通过。`make -k test-all` 中 ACP 整包超过 10 分钟；单独 `go test -timeout 20m -count=1 ./internal/acp` 通过（非竞态）。Native 全量仍失败于既有 `TestEnglishComposerMenusHaveNoUntranslatedChinese`、`TestEnglishCapabilityFallbackNamesHaveNoUntranslatedChinese`。渠道 `done` 子用例单独竞态复跑 5 次通过，本次全量未复现，原超时原因未定。
+
+**当时剩余工作（最新状态见文首）：**
+
+1. 验收非标准 Git 布局和启动前后目录变化。`mothx-runner v0.0.2` 的 `ProtectGit` 仍按进程生效，预先枚举不等于动态逐仓库保护。
+2. 验收多进程断线重连与并发接管、真实后台服务恢复、外部委派和真实模型误拒率。当前并发测试在同一决策服务内竞争，模型为模拟实现。沙盒保留宿主网络。
+3. 验收离线依赖、新 Run 冷缓存、长任务磁盘占用和异常退出残留。不以放开宿主缓存或 Home 代替隔离。
+4. **按用户安排暂缓** Windows 和 macOS 真机验收，等提供 SSH 后再测。Windows 当前顺序为 `pwsh.exe` → `powershell.exe` → 内置 `busybox.exe` → `cmd.exe`，需核对 Shell、令牌权限、缓存清理和取消。既往交叉编译不算真机验收。
+
+## 2026-12-18 前次交接：跨目录与构建缓存
 
 **结论：主流程已接通，方案尚未全部验收。** 正常编译测试不应为写缓存打断用户，也不应因此开放整个 Home。确需越界时，Runtime 先检查硬限制，独立审核者再按用户原始意图核对具体目标和影响，Runner 只兑现这一次的权限。拒绝后检查已有副作用，继续可独立完成的工作，不自动重跑、不降级为 Yolo。
 
@@ -15,14 +74,7 @@
 
 - **原问题复测**：使用正式模块构建的 Runner CLI，在 Linux bwrap、`strict`、`enforcement: full` 下以只读项目和全新任务缓存执行上述六个包（`-p 5`）。六包全部通过，退出码 0，耗时 2 分 27 秒。`go env GOCACHE` 指向 `~/.cache/mothx-runner/tasks/<任务 ID>/cache/go-build`，没有给宿主 `~/.cache/go-build` 加写权限。沿用已有模块依赖，这不是全新依赖下载测试。
 
-- **根模块回归**：本轮 `make test` 已结束，只有 `internal/serve/channels` 的 `TestRunAgentForwardsRealSubAgentEventsWithChannelSessionID/done` 失败。未重跑，原因尚未确认；下次先复核该用例。
-
-**下次继续，按优先级：**
-
-1. 普通仓库 `git_access` 仍按进程关闭 `ProtectGit`，优先验证和收紧嵌套仓库、额外可写根的范围。跨目录 Git 的单仓库限制不代表此项完成。
-2. Windows 当前顺序是 `pwsh.exe` → `powershell.exe` → 内置 `busybox.exe` → `cmd.exe`，PowerShell 下可直接调用 `busybox.exe`。本轮只做 Windows/amd64 交叉编译；需要 Windows 真机验证 Shell、令牌权限、缓存清理和取消，macOS 也待实测。
-3. 区分编译缓存与依赖下载。新 Run 仍是冷缓存，缺少依赖或工具硬编码用户目录时仍可能失败。下一步测离线依赖、长任务磁盘占用和异常退出后的残留，不能以放开整个 `~/.cache`、`~/.cargo`、`~/.gradle` 代替隔离。
-4. 补后台恢复、子任务的授权来源、跨端接管和决议重放；用真实模型测普通开发误拒率和审批后仍无法执行的比例。沙盒保留宿主网络，文件隔离不代表防止所有外发。
+- **根模块回归**：前次 `make test` 只有 `internal/serve/channels` 的 `TestRunAgentForwardsRealSubAgentEventsWithChannelSessionID/done` 失败。复测结果见本文开头。
 
 ## 前期结论
 
@@ -105,8 +157,10 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 - [x] 跨目录 Git `path_access` 只以目标仓库作为可写工作区。`TestExternalCommandInSandbox` 在 Linux bwrap 用模拟代审验证真实暂存、提交、拒绝后台任务及 Run 取消。`TestExternalGitPolicyIsScopedToOneRepository` 检查嵌套仓库屏蔽、额外写根移除和下次执行恢复保护。这个范围不包含下项的普通仓库 `git_access`。
 - [x] `TestExternalWritablePathsInSandbox` 在 Linux bwrap 验证单条 Bash 命令从当前工作区向两个外部目录写入、外部 `workDir` 加额外目录、拒绝时整条命令未启动与后续命令不继承写权限。`additionalWritablePaths` 不与 Git 元数据授权合并。
 - [x] Linux 启动竞态：`mothx-runner` v0.0.1 的 `Start` 返回后立即停止任务，曾出现任务已结束但子进程仍延迟写文件。跨目录执行在 bwrap 内先用标准输入输出确认就绪，再按原始 argv 启动命令。`TestExternalCommandInSandbox` 对立即停止、超时、取消和 Run 自然结束检查实际延迟写入，而不只检查任务状态；修复后连续三轮通过。
-- [ ] SDK 的 `ProtectGit` 对整次进程生效。普通仓库授权期间，嵌套仓库和额外可写根还缺逐仓库隔离。需继续验收并发、取消、非标准 Git 布局、macOS 和 Windows。
-- [ ] 补齐后台恢复及子任务的可信意图、真实模型误判率、跨端接管与旧审计重放测试。当前模拟模型测试只验证决策协议。
+- [x] `TestProjectGitGrantIsolation` 验证普通仓库额外写根移除、已有嵌套仓库屏蔽、取消、同一 Run 并发及后续保护。
+- [x] `TestBackgroundApprovalReviewRecoversIntentFromHistory`、`TestSubAgentReviewUsesParentIntentAndChildWorkspace` 核对恢复和本地子任务审核材料。
+- [x] `TestTakeoverCompetesWithReviewCommit`、`TestTakeoverReplayKeepsDeadlineAndRequest`、`TestLegacyReviewReplayPreservesHumanDecision` 覆盖并发仲裁、写入失败、恢复与历史 `ask_user` 审计。`TestWebTakeoverRetainsPendingApproval`、`TestACPApprovalTakeoverWireAndReplay` 覆盖 Web 和 ACP 投影。
+- [x] `TestPlanVersionConfirmationSurvivesReload` 对比三个交互来源的策略与 Agent 工具，`TestSubmitRunPolicyRecordsReadOnlyPlan` 检查 Web 持久化快照的序列化结果。
 
 ## TUI 仍弹出人工审批框
 
@@ -114,7 +168,7 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 
 现在三条全局配置加载路径都从相同默认值开始合并。缺少 `approval` 或 `aiAutoReview` 时启用 AI，显式 `false` 仍由用户审批。旧版若省略了关闭值，升级后需重新关闭。`defaultMode` 独立解析，只有缺失或空值采用 Agent。微信和飞书保留强制 Yolo，定时任务和知识库索引沿用各自策略。
 
-现在 `/settings` →「默认值」始终提供「Agent AI 自动审批」，仅 Agent 模式生效。后台审核只显示工具名和 `F2` 提示。用户接管时，`DecisionService.TakeOverApprovalReview` 先取消审核并撤销已返回结果的提交资格，保留原请求等待人工决策。并发请求分别处理，审批和问题全部解决后才恢复运行。拒绝写入后保留输入草稿，写入失败显示实际错误。
+现在 `/settings` →「默认值」始终提供「Agent AI 自动审批」，仅 Agent 模式生效。后台审核只显示工具名和 `F2` 提示。用户接管时，`DecisionService.TakeOverApprovalReviewWithStore` 记录接管后取消审核并撤销已返回结果的提交资格，保留原请求等待人工决策。并发请求分别处理，审批和问题全部解决后才恢复运行。拒绝写入后保留输入草稿，写入失败显示实际错误。
 
 在 80 列终端直接启动 `bin/mothx`，不传 `-M`，使用独立临时目录、本地模拟模型和只设置了写入确认的旧审批配置。省略 `defaultMode` 与 `approval.aiAutoReview`，验证了自动允许、关闭开关后手动拒绝、AI 拒绝、返回无效结论、超时及 `F2` 接管后拒绝六种情况。只有自动允许时生成目标文件，只有关闭开关或主动接管时出现人工框。保存开关没有改变默认模式。审核中的 `y`、`n` 留在输入框，人工拒绝后草稿仍在。
 

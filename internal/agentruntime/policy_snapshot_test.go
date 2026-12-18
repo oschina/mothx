@@ -8,6 +8,39 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
+type capabilitySandbox struct {
+	reviewTestSandbox
+	capabilities sandbox.ExecutionCapabilities
+}
+
+func (backend capabilitySandbox) ExecutionCapabilities() *sandbox.ExecutionCapabilities {
+	return &backend.capabilities
+}
+
+func TestBuildPolicySnapshotCapabilities(t *testing.T) {
+	settings := config.DefaultSettings()
+	policy := PolicyForSource(SourceWebUI, settings.DefaultMode)
+	dir := t.TempDir()
+	snapshot := func(backend sandbox.Sandbox) PolicySnapshot {
+		t.Helper()
+		result, err := policy.BuildPolicySnapshot(PolicySnapshotOptions{WorkDir: dir, Settings: settings, Backend: backend})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if snapshot(reviewTestSandbox{}).Sandbox.Capabilities != nil {
+		t.Fatal("invented capabilities for unreported backend")
+	}
+	backend := capabilitySandbox{capabilities: sandbox.ExecutionCapabilities{Target: "local", Platform: "linux", ProcessTree: true}}
+	before := snapshot(backend)
+	backend.capabilities.ProcessTree = false
+	after := snapshot(backend)
+	if before.Sandbox.Capabilities == nil || !before.Sandbox.Capabilities.ProcessTree || before.Digest == after.Digest {
+		t.Fatalf("capabilities not frozen in policy: %+v -> %+v", before, after)
+	}
+}
+
 func TestBuildPolicySnapshotAgentDefaults(t *testing.T) {
 	dir := t.TempDir()
 	settings := config.DefaultSettings()

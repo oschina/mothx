@@ -226,6 +226,7 @@ type App struct {
 	thinkPersistScope  string
 	defaultModelDialog defaultModelDialogState
 	sessionsDialog     sessionsDialogState
+	sessionsDialogSeq  uint64       // invalidates in-flight session dialog loads
 	toolResults        []toolResult // Store tool results for expansion
 	toolGroupSeq       int          // monotonic id source for parallel tool-call groups
 	isThinking         bool
@@ -1067,6 +1068,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case updateNoticeMsg:
 		a.addCommandStatus(string(msg))
 		a.updateViewportContent()
+		return a, nil
+
+	case sessionsDialogLoadedMsg:
+		a.handleSessionsDialogLoaded(msg)
 		return a, nil
 
 	case noticeMsg:

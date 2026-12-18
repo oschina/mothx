@@ -5,6 +5,25 @@ import (
 	"time"
 )
 
+func TestReplayDecisionKeepsOriginalDeadlineAndTerminalState(t *testing.T) {
+	now := time.Now()
+	original := DecisionRecord{ID: "approval", SessionID: "session", RunID: "run", Kind: DecisionApproval, Status: DecisionStatusPending, ExpiresAt: now.Add(time.Minute)}
+	manual := original
+	manual.ManualTakeover = &ApprovalReviewAudit{ToolCallID: "call"}
+	manual.ExpiresAt = now.Add(time.Hour)
+	records := []DecisionRecord{original, manual, original}
+	request := ReplayDecisionsAt(records, now)[original.ID]
+	if request.ManualTakeover == nil || !request.ExpiresAt.Equal(original.ExpiresAt) {
+		t.Fatalf("lost manual takeover or deadline: %+v", request)
+	}
+	terminal := original
+	terminal.Status = DecisionStatusResolved
+	records = append(records, terminal, manual)
+	if len(ReplayDecisionsAt(records, now)) != 0 || len(ExpiredDecisions(records, now.Add(2*time.Hour))) != 0 {
+		t.Fatal("a late request revived a terminal decision")
+	}
+}
+
 func TestReplayDecisionsOmitsExpiredPending(t *testing.T) {
 	now := time.Now()
 	records := []DecisionRecord{

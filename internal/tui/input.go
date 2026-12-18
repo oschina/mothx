@@ -721,6 +721,7 @@ func (a *App) launchPromptRun(input string, echo bool) tea.Cmd {
 		a.run.model = a.model.ID
 	}
 	a.run.mode = a.mode
+	a.run.policyInput = agentruntime.PolicySubmission{Allow: a.allow, MultiAgent: a.multiAgent, Workflows: a.workflows}
 	a.run.workDir = a.currentCwd()
 	a.run.runtime = a.runtime
 	a.run.coordinator = a.runtime.SubmissionCoordinator()
@@ -933,6 +934,7 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 		run.model = a.model.ID
 	}
 	run.mode = msg.submission.mode
+	run.policyInput = agentruntime.PolicySubmission{Allow: a.allow, MultiAgent: a.multiAgent, Workflows: a.workflows}
 	run.workDir = a.currentCwd()
 	run.runtime = a.runtime
 	a.run = run

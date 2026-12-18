@@ -84,6 +84,37 @@ func TestDisplayProjectionServesListRowsWithoutEventStore(t *testing.T) {
 	}
 }
 
+// TestDisplayProjectionServesDirDetailedListWithoutEventStore keeps the TUI
+// directory list on the persisted projection instead of scanning each
+// session's EventStore bytes.
+func TestDisplayProjectionServesDirDetailedListWithoutEventStore(t *testing.T) {
+	sessionDir := t.TempDir()
+	t.Cleanup(func() { _ = CloseDatabases() })
+
+	const sessionID = "dir-list-display-projection"
+	manager := convergedEventStoreSessionForTest(t, sessionDir, sessionID)
+	if _, err := manager.AppendSessionTitle("Dir List Title", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AppendMessage(provider.NewUserMessage("later message")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveEventStore(sessionDir, sessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	details, err := ListForDirDetailed("/tmp/event-open-cost", sessionDir)
+	if err != nil {
+		t.Fatalf("list details: %v", err)
+	}
+	if len(details) != 1 {
+		t.Fatalf("details = %#v, want one session", details)
+	}
+	if details[0].Preview != "message-0" || details[0].Name != "Dir List Title" {
+		t.Fatalf("detail without EventStore = %#v, want the persisted projection", details[0])
+	}
+}
+
 // TestDisplayProjectionTracksLaterAppends ensures the projection advances with
 // committed batches once it exists, instead of freezing at the backfill value.
 func TestDisplayProjectionTracksLaterAppends(t *testing.T) {

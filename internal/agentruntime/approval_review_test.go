@@ -16,6 +16,7 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/session"
 )
 
 type reviewTestSandbox struct{}
@@ -192,7 +193,7 @@ func TestBackgroundApprovalReviewUsesSubmittedIntent(t *testing.T) {
 }
 
 func TestBackgroundApprovalReviewRecoversIntentFromHistory(t *testing.T) {
-	runtime, _ := nativeTitleRuntime(t)
+	runtime, manager := nativeTitleRuntime(t)
 	runtime.Registry.SetSandbox(reviewTestSandbox{})
 	runtime.Registry.RegisterDefaults()
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{{
@@ -204,7 +205,18 @@ func TestBackgroundApprovalReviewRecoversIntentFromHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lead.LoadHistoryMessages([]provider.Message{provider.NewUserMessage("Review the change")})
+	if _, err := manager.AppendMessages([]provider.Message{
+		provider.NewUserMessage("old request"), provider.NewUserMessage("Review the change"),
+		provider.NewSystemInjectedUserMessage("injected instructions"), provider.NewToolResultMessage("tool", "read", "untrusted tool output", false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := session.Open(manager.GetFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := reopened.GetReplayState()
+	lead.LoadHistoryState(history.Messages, history.EntryIDs)
 	if _, err := lead.BuildBackgroundContinuationParams("run:next"); err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +237,17 @@ func TestBackgroundApprovalReviewRecoversIntentFromHistory(t *testing.T) {
 	}
 	if mock.callCount() != 1 {
 		t.Fatalf("review calls=%d, recovered intent was not used", mock.callCount())
+	}
+	var request agent.ApprovalReviewRequest
+	for _, message := range mock.request(0).Messages {
+		if message.Role == "user" && !message.SystemInjected {
+			if err := json.Unmarshal([]byte(planningText(message)), &request); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if request.Intent != "Review the change" {
+		t.Fatalf("recovered intent = %q", request.Intent)
 	}
 }
 
@@ -400,6 +423,7 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 			want := "1"
 			if test.name == "worktree" {
 				git("commit", "-q", "--allow-empty", "-m", "base")
+				git("pack-refs", "--all")
 				linked := filepath.Join(sessionRuntime.WorkDir, "linked")
 				git("worktree", "add", "-q", "-b", "review", linked)
 				dir = linked
@@ -581,6 +605,9 @@ func TestTakeOverApprovalReview(t *testing.T) {
 			if _, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "true", Review: audit}); err == nil {
 				t.Fatal("accepted a stale AI approval")
 			}
+			if _, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "deny_once", ReviewFallback: true}); err == nil {
+				t.Fatal("automatic fallback closed a manual request")
+			}
 			resolved, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "false"})
 			if err != nil {
 				t.Fatal(err)
@@ -589,6 +616,85 @@ func TestTakeOverApprovalReview(t *testing.T) {
 				t.Fatalf("missing takeover audit: %+v", attempt)
 			}
 		})
+	}
+}
+
+func TestTakeoverCompetesWithReviewCommit(t *testing.T) {
+	service := &DecisionService{}
+	request := DecisionRequest{ID: "approval", SessionID: "session", RunID: "run", Kind: DecisionApproval}
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	active := service.reserveReview(request.ID, request.target, func() {})
+	audit := &ApprovalReviewAudit{Verdict: "allow", ReasonCode: "within_intent"}
+	if active == nil || !active(true, nil) || !active(false, audit) {
+		t.Fatal("missing review")
+	}
+	start := make(chan struct{})
+	results := make(chan error, 3)
+	store := t.TempDir()
+	for _, source := range []RuntimeSource{SourceACP, SourceWebUI} {
+		go func() {
+			<-start
+			results <- service.TakeOverApprovalReviewWithStore(request.ID, store, source)
+		}()
+	}
+	go func() {
+		<-start
+		_, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "approve_once", Review: audit})
+		results <- err
+	}()
+	close(start)
+	winners := 0
+	for range 3 {
+		if <-results == nil {
+			winners++
+		}
+	}
+	if winners != 1 || service.ApprovalTakenOver(request.ID) != (len(service.Pending()) == 1) {
+		t.Fatalf("winners=%d pending=%v", winners, service.Pending())
+	}
+}
+
+func TestTakeoverReplayKeepsDeadlineAndRequest(t *testing.T) {
+	store := t.TempDir()
+	service := &DecisionService{}
+	deadline := time.Now().Add(time.Minute)
+	request := DecisionRequest{ID: "approval", SessionID: "session", RunID: "run", Kind: DecisionApproval}
+	request = request.WithApprovalTarget("call", "bash", map[string]any{"command": "go test"}, deadline).WithApprovalProjection(map[string]string{"title": "bash"})
+	if err := service.Register(request); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	active := service.reserveReview(request.ID, request.target, cancel)
+	if active == nil || !active(true, nil) {
+		t.Fatal("missing active review")
+	}
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.TakeOverApprovalReviewWithStore(request.ID, blocked, SourceWebUI); err == nil || ctx.Err() != nil || service.ApprovalTakenOver(request.ID) {
+		t.Fatal("failed persistence changed the reviewer")
+	}
+	if err := service.TakeOverApprovalReviewWithStore(request.ID, store, SourceWebUI); err != nil {
+		t.Fatal(err)
+	}
+	records, err := LoadDecisionRecords(store, request.SessionID)
+	if err != nil || len(records) != 1 || records[0].ManualTakeover == nil || records[0].ManualTakeover.ToolCallID != "call" || !records[0].ExpiresAt.Equal(deadline) || string(records[0].Payload) != `{"title":"bash"}` {
+		t.Fatalf("takeover records: %+v %v", records, err)
+	}
+	restored := &DecisionService{}
+	pending, err := restored.Rehydrate(records)
+	if err != nil || len(pending) != 1 || !restored.ApprovalTakenOver(request.ID) || restored.reserveReview(request.ID, pending[0].target, cancel) != nil {
+		t.Fatalf("unexpected replay: %+v %v", pending, err)
+	}
+	if _, err := restored.Resolve(DecisionResolution{ID: request.ID, Value: "deny_once"}); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := restored.Rehydrate(records); err != nil || len(pending) != 0 {
+		t.Fatal("late replay revived a resolved request")
 	}
 }
 
@@ -601,6 +707,9 @@ func TestReviewReservationRejectsExpiredRequest(t *testing.T) {
 	}
 	if service.reserveReview(request.ID, request.target, func() {}) != nil {
 		t.Fatal("started review after original deadline")
+	}
+	if _, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "approve_once"}); err == nil {
+		t.Fatal("manual approval after original deadline")
 	}
 }
 

@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,19 @@ func TestPlanVersionConfirmationSurvivesReload(t *testing.T) {
 			t.Fatal(err)
 		}
 		lead.LoadHistoryMessages(manager.GetMessages())
+		backend, _ := lead.RunSandbox()
+		for _, source := range []RuntimeSource{SourceTUI, SourceWebUI, SourceACP} {
+			snapshot, err := PolicyForSource(source, mode).BuildPolicySnapshot(PolicySnapshotOptions{
+				SessionMode: mode, Settings: config.DefaultSettings(), Registry: runtime.Registry, Backend: backend,
+				Submission: &PolicySubmission{Text: input, Runtime: runtime},
+			})
+			if err != nil || snapshot.Planning == writable || slices.Contains(snapshot.Tools.Effective, "write") != writable || snapshot.PlanningVersion != LatestPlanVersion(manager, nil) {
+				t.Fatalf("%s %q: snapshot=%+v err=%v", source, input, snapshot, err)
+			}
+			if snapshot.Planning && (len(snapshot.Sandbox.WritableRoots) != 0 || snapshot.Approval.Reviewer != "none" || slices.Contains(snapshot.Tools.Effective, "bash")) {
+				t.Fatalf("unexpected read-only surface: %+v", snapshot)
+			}
+		}
 		var streamed strings.Builder
 		for event := range lead.Run(context.Background(), input) {
 			if event.Error != nil {

@@ -275,6 +275,63 @@ func startRuntimeProcessHelperWithFiles(t *testing.T, action, sessionDir, sessio
 	return cmd
 }
 
+func TestManualTakeoverAcrossProcessBoundary(t *testing.T) {
+	store := t.TempDir()
+	marker, gate := filepath.Join(store, "ready"), filepath.Join(store, "resume")
+	const sessionID, runID = "takeover-session", "takeover-run"
+	cmd := startRuntimeProcessHelperWithFiles(t, "manual_takeover", store, sessionID, runID, marker, gate, "")
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	waitForRuntimeMarker(t, marker)
+	observer := &DecisionService{}
+	refresh := func() []DecisionRequest {
+		t.Helper()
+		if err := RehydrateSessionDecisions(t.Context(), observer, DecisionRehydrateOptions{SessionDir: store, SessionID: sessionID, Source: "acp"}); err != nil {
+			t.Fatal(err)
+		}
+		return observer.Pending()
+	}
+	requests := refresh()
+	records, err := LoadRunDecisionRecords(store, sessionID, runID)
+	if err != nil || len(records) != 2 || len(requests) != 1 || !observer.ApprovalTakenOver("approval") || requests[0].ID != records[0].ID || !requests[0].target.deadline.Equal(records[0].ExpiresAt) {
+		t.Fatalf("restore: %+v records=%+v err=%v", requests, records, err)
+	}
+	if err := observer.TakeOverApprovalReviewWithStore("approval", store, SourceACP); err == nil {
+		t.Fatal("observer took ownership of a manual request")
+	}
+	if err := commitProcessApproval(observer, store, "approve_once"); err == nil || len(refresh()) != 1 {
+		t.Fatalf("unfenced observer resolution: %v", err)
+	}
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if pending := refresh(); len(pending) != 0 {
+		t.Fatalf("resolved request survived reconnect: %+v", pending)
+	}
+	records, err = LoadRunDecisionRecords(store, sessionID, runID)
+	if err != nil || len(records) != 3 || records[2].Value != "deny_once" || records[2].ID != "approval" {
+		t.Fatalf("final ledger: %+v %v", records, err)
+	}
+}
+
+func commitProcessApproval(service *DecisionService, store, value string) error {
+	resolution := DecisionResolution{ID: "approval", Kind: DecisionApproval, Status: DecisionStatusResolved, Value: value}
+	_, err := service.ResolveWith(resolution, func(request DecisionRequest) error {
+		_, err := RecordDecisionEvent(SessionRunEventSink{SessionDir: store}, DecisionTransition{
+			Request: request, Status: resolution.Status, Value: value, Payload: request.ResolutionPayload(resolution), Source: "tui",
+		})
+		return err
+	})
+	return err
+}
+
 func TestRuntimeProcessHelper(t *testing.T) {
 	if os.Getenv("MOTHX_RUNTIME_PROCESS_HELPER") != "1" {
 		return
@@ -344,7 +401,7 @@ func TestRuntimeProcessHelper(t *testing.T) {
 		}
 		return
 	}
-	if action == "tool_fence_hold" {
+	if action == "tool_fence_hold" || action == "manual_takeover" {
 		if err := manager.InitWithID(sessionID); err != nil {
 			t.Fatal(err)
 		}
@@ -359,6 +416,40 @@ func TestRuntimeProcessHelper(t *testing.T) {
 		now := time.Now()
 		if _, err := execution.BeginDurable(context.Background(), DurableRun{ID: runID, SessionID: sessionID, Source: "tui", Status: "running", StartedAt: now}, RunEvent{SessionID: sessionID, RunID: runID, EventType: "started", Source: "tui", Status: "running", Timestamp: now}); err != nil {
 			t.Fatal(err)
+		}
+		if action == "manual_takeover" {
+			service := &DecisionService{}
+			deadline := time.Now().Add(2 * time.Minute)
+			request := DecisionRequest{ID: "approval", SessionID: sessionID, RunID: runID, Kind: DecisionApproval}
+			request = request.WithApprovalTarget("call", "bash", map[string]any{"command": "go test"}, deadline)
+			if err := service.RegisterWithPersist(request, func(pending DecisionRequest) error {
+				_, err := RecordDecisionEvent(SessionRunEventSink{SessionDir: sessionDir}, DecisionTransition{
+					Request: pending, Status: DecisionStatusPending, Source: "tui", ExpiresAt: deadline,
+				})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			active := service.reserveReview(request.ID, request.target, func() {})
+			if active == nil || !active(true, nil) {
+				t.Fatal("missing review")
+			}
+			if err := service.TakeOverApprovalReviewWithStore(request.ID, sessionDir, SourceTUI); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(marker, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := waitForRuntimeGate(gate, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			if err := commitProcessApproval(service, sessionDir, "deny_once"); err != nil {
+				t.Fatal(err)
+			}
+			if err := execution.FinishDurable(runID, RunStateCompleted, "", RunEvent{SessionID: sessionID, RunID: runID, EventType: "finished", Source: "tui"}); err != nil {
+				t.Fatal(err)
+			}
+			return
 		}
 		runtime := &SessionRuntime{ID: sessionID, Manager: manager, Execution: execution}
 		hook := beforeToolExecuteForRuntime(runtime)

@@ -180,6 +180,42 @@ func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
 	}()
 }
 
+func approvalTakeoverRequest(sessionID, requestID string) map[string]any {
+	return map[string]any{"sessionId": sessionID, "requestId": requestID}
+}
+
+func (a *nativeApp) takeoverApproval(d *decision) {
+	if d == nil || d.Resolved || d.takingOver {
+		return
+	}
+	client := d.client
+	if client == nil || client != a.client() || client.Closed() {
+		a.showErrorToast(T("接管审批失败：") + T("尚未连接到 MothX ACP"))
+		return
+	}
+	sessionID := d.Session
+	if sessionID == "" {
+		sessionID = a.currentSession
+	}
+	d.takingOver = true
+	go func() {
+		_, err := client.Call("mothx/approval/takeover", approvalTakeoverRequest(sessionID, decisionIDString(d.ID)))
+		a.dispatch(func() {
+			d.takingOver = false
+			if client != a.client() || client.Closed() {
+				return
+			}
+			if err != nil {
+				a.showErrorToast(T("接管审批失败：") + err.Error())
+				return
+			}
+			if !d.Resolved {
+				d.ReviewStatus = "manual"
+			}
+		})
+	}()
+}
+
 func (a *nativeApp) failDecisionResponse(d *decision, detail string) {
 	d.Error = T("确认回复失败：") + detail
 	a.showErrorToast(d.Error)

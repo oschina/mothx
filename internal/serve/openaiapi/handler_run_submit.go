@@ -34,13 +34,14 @@ type submitRunRequest struct {
 	// ExpertID is an optional identity choice made with a new WebUI chat. The
 	// binding itself stays Runtime-owned and is applied only after the request
 	// has resolved the session's authoritative work directory.
-	ExpertID    string                       `json:"expertId,omitempty"`
-	Tools       []string                     `json:"tools"`
-	Skills      []string                     `json:"skills"`
-	Images      []string                     `json:"images"` // legacy image-only WebUI payload
-	Attachments []submitRunAttachmentRequest `json:"attachments"`
-	Transcript  bool                         `json:"transcript"`
-	WorkDir     string                       `json:"workDir"`
+	ExpertID         string                       `json:"expertId,omitempty"`
+	Tools            []string                     `json:"tools"`
+	Skills           []string                     `json:"skills"`
+	Images           []string                     `json:"images"` // legacy image-only WebUI payload
+	Attachments      []submitRunAttachmentRequest `json:"attachments"`
+	Transcript       bool                         `json:"transcript"`
+	WorkDir          string                       `json:"workDir"`
+	remoteBackground bool
 }
 
 // submitRunAttachmentRequest is a thin WebUI/API transport envelope. dataUrl
@@ -87,18 +88,22 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 	if snapshotBackend == nil && s != nil && s.sandboxMgr != nil {
 		snapshotBackend = s.sandboxMgr.GetActive()
 	}
+	submission := &agentruntime.PolicySubmission{Text: req.Message, Background: req.remoteBackground}
+	if sess != nil {
+		submission.Runtime, submission.Execution = sess.Runtime, sess.executionRuntime()
+		submission.MultiAgent, submission.Workflows = sess.MultiAgent, sess.Workflows
+		if s != nil {
+			submission.Allow = s.getAllow()
+		}
+	}
 	policySnapshot, snapshotErr := agentruntime.PolicyForSource(agentruntime.RuntimeSource(source), mode).BuildPolicySnapshot(agentruntime.PolicySnapshotOptions{
-		SessionMode: mode, WorkDir: workDir, Settings: settings, Registry: registry, Backend: snapshotBackend,
+		SessionMode: mode, WorkDir: workDir, Settings: settings, Registry: registry, Backend: snapshotBackend, Submission: submission,
 	})
 	if snapshotErr != nil {
 		return nil, snapshotErr
 	}
 	effectiveTools := append([]string(nil), policySnapshot.Tools.Effective...)
 	sandboxEnabled := policySnapshot.Sandbox.Level != sandbox.LevelNone.String()
-	planningVersion := ""
-	if sess != nil && sess.Manager != nil {
-		planningVersion = agentruntime.LatestPlanVersion(sess.Manager, sess.executionRuntime())
-	}
 	snapshot := map[string]any{
 		"source":          string(policySnapshot.Source),
 		"sourceMode":      mode,
@@ -106,7 +111,7 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 		"mode":            policySnapshot.Mode,
 		"modeReason":      policySnapshot.ModeReason,
 		"planning":        policySnapshot.Planning,
-		"planningVersion": planningVersion,
+		"planningVersion": policySnapshot.PlanningVersion,
 		"workDir":         workDir,
 		"tools":           requestedTools,
 		"effectiveTools":  effectiveTools,
@@ -794,6 +799,7 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// Freeze the durable policy after Runtime input normalization so the recorded
 	// request and effective tool set match Agent construction below.
+	req.remoteBackground = !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName)
 	policySnapshot, err = marshalRunPolicySnapshot(s, sess, req, runSource, mode)
 	if err != nil {
 		failSubmit(http.StatusInternalServerError, err, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)
@@ -883,7 +889,7 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 	// drain would abandon its fenced execution lease instead of terminalizing it.
 	// Shutdown waits here and then offers the session runtime a graceful cancel.
 	launched := false
-	if !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName) {
+	if req.remoteBackground {
 		launched = s.pool.LaunchBackground(handOffRelease, func() {
 			s.executeResponsesBackgroundRun(sess, durableCtx, runID, runtimeRelease, handOffRelease, currentModel, mode, msg, req.Transcript)
 		})

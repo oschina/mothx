@@ -62,6 +62,8 @@ type Options struct {
 	// "all" repairs every split session; any other value is treated as a session
 	// ID. An empty value performs no writes.
 	RepairSessionContent string
+	CleanSandboxCache    bool
+	ExecServer           string
 }
 
 // Run performs all doctor checks for cwd. An empty cwd means the process cwd.
@@ -101,7 +103,15 @@ func RunWithOptions(opts Options) Response {
 			repairs = RepairSessionContent(context.Background(), settings, opts.RepairSessionContent)
 		}
 	}
-	checks = append(checks, checkSandbox(cwd, settings)...)
+	checks = append(checks, checkSandbox(cwd, settings, opts.CleanSandboxCache)...)
+	if opts.ExecServer != "" {
+		check := Check{ID: "sandbox.exec_server", Title: "Local exec-server", Status: StatusOK,
+			Detail: "protocol=v1, platform=linux, backend=bwrap, mode=standard, network=not-isolated (handshake only)"}
+		if err := sandbox.ProbeExecServer(context.Background(), opts.ExecServer, cwd); err != nil {
+			check.Status, check.Detail = StatusError, err.Error()
+		}
+		checks = append(checks, check)
+	}
 	checks = append(checks, checkMCP(cwd)...)
 	checks = append(checks, checkSessions(settings))
 	checks = append(checks, checkSessionIntegrity(settings))
@@ -346,7 +356,7 @@ func checkEnvironmentOverrides() []Check {
 	return checks
 }
 
-func checkSandbox(cwd string, settings *config.Settings) []Check {
+func checkSandbox(cwd string, settings *config.Settings, clean bool) []Check {
 	var options sandbox.Options
 	if settings != nil {
 		options = settings.Sandbox.Options()
@@ -359,7 +369,19 @@ func checkSandbox(cwd string, settings *config.Settings) []Check {
 		check.Status = StatusOK
 		check.Detail = "mothx-runner / " + backend.Name()
 	}
-	return appendSandboxConfig([]Check{check}, settings)
+	report, err := manager.InspectCache(clean)
+	cache := Check{ID: "sandbox.cache", Status: StatusOK, Title: "Runner cache", Detail: fmt.Sprintf("tasks=%d, bytes=%d", report.Tasks, report.Bytes)}
+	if clean {
+		cache.Detail = fmt.Sprintf("before cleanup: %s, removed=%d", cache.Detail, report.Removed)
+	}
+	if err != nil {
+		cache.Status = StatusWarn
+		if clean {
+			cache.Status = StatusError
+		}
+		cache.Detail += ": " + err.Error()
+	}
+	return appendSandboxConfig([]Check{check, cache}, settings)
 }
 
 func appendSandboxConfig(checks []Check, settings *config.Settings) []Check {

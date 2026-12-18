@@ -2,6 +2,7 @@ package openaiapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
@@ -497,6 +499,92 @@ func TestExternalPathApprovalOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestWebTakeoverRetainsPendingApproval(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	sess, err := srv.getOrCreateSession("approval-takeover", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock := &blockingTitleProvider{models: []*provider.Model{{ID: "review"}}, called: make(chan struct{})}
+	lead, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{Mode: "agent", Provider: mock, Model: mock.models[0], Settings: config.DefaultSettings()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("test the project")); err != nil {
+		t.Fatal(err)
+	}
+	beginDurableApprovalTestRun(t, srv, sess, "run_takeover", lead)
+	events := make(chan agent.Event, 1)
+	result := make(chan bool, 1)
+	go func() {
+		result <- lead.RequestToolApproval(t.Context(), events, "call", "bash", map[string]any{"command": "go test"})
+	}()
+	var event agent.Event
+	select {
+	case event = <-events:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing approval event")
+	}
+	request := srv.registerSessionApproval(sess, lead, event)
+	if request == nil || !request.Reviewing {
+		t.Fatal("missing automatic review")
+	}
+	select {
+	case <-mock.called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("review did not start")
+	}
+	takeover := SessionApprovalResponse{Action: "take_over"}
+	response, err := srv.ResolveSessionApproval(sess.ID, event.ApprovalID, takeover)
+	if err != nil || response.Status != "pending" || response.ApprovalID != event.ApprovalID {
+		t.Fatalf("takeover: %+v %v", response, err)
+	}
+	srv.reviewSessionApproval(sess, *request, func() agentruntime.ApprovalReview { return agentruntime.ApprovalReview{} })
+	sess.approvalMu.Lock()
+	reviewing := sess.pendingApprovals[event.ApprovalID].Request.Reviewing
+	sess.approvalMu.Unlock()
+	if len(sess.Decisions.Pending()) != 1 || reviewing {
+		t.Fatal("late review closed the request")
+	}
+	if _, err := srv.ResolveSessionApproval(sess.ID, event.ApprovalID, takeover); err == nil {
+		t.Fatal("duplicate takeover succeeded")
+	}
+	resolution, err := srv.ResolveSessionApproval(sess.ID, event.ApprovalID, SessionApprovalResponse{Action: "deny_once"})
+	if err != nil || resolution.Attempt == nil || resolution.Attempt.ReasonCode != "manual_takeover" {
+		t.Fatalf("manual response: %+v %v", resolution, err)
+	}
+	select {
+	case approved := <-result:
+		if approved {
+			t.Fatal("manual denial approved the operation")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("manual denial did not reach agent")
+	}
+}
+
+func TestJobInputApprovalProjection(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	sess, err := srv.getOrCreateSession("approval-stdin", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []agent.Event{
+		{ApprovalTool: "bash", ApprovalArgs: map[string]any{"command": "cat", "stdin": true}},
+		{ApprovalTool: "write_stdin", ApprovalArgs: map[string]any{"command": "cat", "workDir": sess.WorkDir, "jobId": 5, "inputIndex": 1, "text": "hello\n", "eof": true}},
+	} {
+		request := srv.approvalRequestFromEvent(sess, "run", event)
+		if len(request.Actions) != 2 || request.Risk != "high" || !strings.Contains(request.Summary, "stdin") || !strings.Contains(request.Summary, "cat") {
+			t.Fatalf("bad input approval: %+v", request)
+		}
+		if event.ApprovalTool == "write_stdin" && (!strings.Contains(request.Summary, `"hello\n"`) || !strings.Contains(request.Summary, "EOF=true")) {
+			t.Fatalf("missing input: %q", request.Summary)
+		}
+	}
+}
+
 func TestGitApprovalOnlyAllowsOneTimeActions(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
@@ -552,28 +640,123 @@ func TestClearSessionApprovalsResolvesAndRemovesPending(t *testing.T) {
 }
 
 func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
-	srv := newTestServer(t)
-	defer srv.pool.Stop()
-	sess, err := srv.getOrCreateSession("approval-recovery", srv.cfg.GetWorkDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := SessionApprovalRequest{
-		ApprovalID: "approval-old", ToolCallID: "call-1", SessionID: sess.ID, RunID: "run-recovery",
-		Tool: map[string]any{"name": "bash", "args": map[string]any{"command": "echo recovered"}},
-	}
-	resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "approve_once", Status: "resolved"}
-	if err := srv.recordSessionApprovalResolution(sess, request, resolution); err != nil {
-		t.Fatalf("persist resolution: %v", err)
-	}
-	approved, found := srv.recoveredApprovalDecision(sess.ID, request.RunID, "call-1", "bash", map[string]any{"command": "echo recovered"})
-	if !found || !approved {
-		t.Fatalf("approved=%v found=%v, want persisted approval", approved, found)
-	}
-	if _, found := srv.recoveredApprovalDecision(sess.ID, request.RunID, "call-2", "bash", map[string]any{"command": "echo recovered"}); found {
-		t.Fatal("different tool call must not reuse a decision")
-	}
-	if _, found := srv.recoveredApprovalDecision(sess.ID, request.RunID, "call-1", "bash", map[string]any{"command": "echo changed"}); found {
-		t.Fatal("different arguments must not reuse a decision")
+	for _, scenario := range []string{"exact", "changed policy", "changed arguments", "missing call", "wrong resolution", "cancelled", "manual", "expired", "expires while waiting", "open stdin", "write_stdin"} {
+		t.Run(scenario, func(t *testing.T) {
+			srv := newTestServer(t)
+			defer srv.pool.Stop()
+			sess, err := srv.getOrCreateSession("approval-recovery", srv.cfg.GetWorkDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock := &blockingTitleProvider{models: []*provider.Model{{ID: "review"}}, called: make(chan struct{})}
+			lead, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{Mode: "agent", Provider: mock, Model: mock.models[0], Settings: config.DefaultSettings()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			const runID = "run-recovery"
+			beginDurableApprovalTestRun(t, srv, sess, runID, lead)
+			args := map[string]any{"command": "echo recovered"}
+			toolName := "bash"
+			if scenario == "open stdin" {
+				args["stdin"] = true
+			} else if scenario == "write_stdin" {
+				toolName = "write_stdin"
+				args = map[string]any{"command": "cat", "jobId": 1, "inputIndex": 1, "text": "hello"}
+			}
+			request := SessionApprovalRequest{
+				ApprovalID: "approval-old", ToolCallID: "call-1", SessionID: sess.ID, RunID: runID, PolicyDigest: lead.ApprovalPolicyDigest(),
+				Tool: map[string]any{"name": toolName, "args": args}, deadline: time.Now().Add(time.Minute),
+			}
+			if scenario == "changed policy" {
+				request.PolicyDigest = "previous"
+			}
+			if scenario == "expired" {
+				request.deadline = time.Now().Add(-time.Minute)
+			}
+			if scenario == "expires while waiting" {
+				request.deadline = time.Now().Add(time.Second)
+			}
+			source := agentruntime.DecisionRequest{ID: request.ApprovalID, SessionID: sess.ID, RunID: runID, Kind: agentruntime.DecisionApproval}
+			source = source.WithApprovalTarget(request.ToolCallID, toolName, args, request.deadline)
+			if err := srv.recordSessionApprovalRequest(sess, request); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "manual" || scenario == "expired" || scenario == "expires while waiting" {
+				store := srv.settings.GetSessionDir()
+				records, err := agentruntime.LoadRunDecisionRecords(store, sess.ID, runID)
+				if err != nil || len(records) != 1 {
+					t.Fatalf("records=%+v err=%v", records, err)
+				}
+				record := records[0]
+				record.ManualTakeover = source.ApprovalTakeoverAudit()
+				data, err := json.Marshal(agentruntime.DecisionEventEnvelope(record))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := (agentruntime.SessionRunEventSink{SessionDir: store}).Record(agentruntime.RunEvent{SessionID: sess.ID, RunID: runID, EventType: "decision_pending", Status: "pending", Data: data}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "approve_once", Status: "resolved"}
+				if scenario == "wrong resolution" {
+					resolution.ApprovalID = "other"
+				}
+				if err := srv.recordSessionApprovalResolution(sess, request, resolution); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "cancelled" {
+					request.ApprovalID = "later"
+					if err := srv.recordSessionApprovalRequest(sess, request); err != nil {
+						t.Fatal(err)
+					}
+					resolution.ApprovalID, resolution.Status = request.ApprovalID, "cancelled"
+					if err := srv.recordSessionApprovalResolution(sess, request, resolution); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			call := request.ToolCallID
+			if scenario == "missing call" {
+				call = ""
+			}
+			if scenario == "changed arguments" {
+				args = map[string]any{"command": "echo changed"}
+			}
+			events := make(chan agent.Event, 1)
+			result := make(chan bool, 1)
+			go func() { result <- lead.RequestToolApproval(t.Context(), events, call, toolName, args) }()
+			srv.recoverBackgroundApproval(t.Context(), sess, lead, runID, <-events)
+			if scenario == "manual" {
+				sess.approvalMu.Lock()
+				pending := sess.pendingApprovals[request.ApprovalID].Request
+				sess.approvalMu.Unlock()
+				if pending.ApprovalID != request.ApprovalID || pending.Reviewing || !pending.deadline.Equal(request.deadline) || !sess.Decisions.ApprovalTakenOver(request.ApprovalID) {
+					t.Fatalf("manual request: %+v", pending)
+				}
+				if _, err := srv.ResolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "approve_once"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case approved := <-result:
+				if approved != (scenario == "exact" || scenario == "manual") {
+					t.Fatalf("approved=%v", approved)
+				}
+			case <-mock.called:
+				t.Fatal("unexpected automatic review")
+			case <-time.After(3 * time.Second):
+				t.Fatal("blocked agent")
+			}
+			if scenario == "manual" || scenario == "expired" || scenario == "expires while waiting" {
+				records, err := agentruntime.LoadRunDecisionRecords(srv.settings.GetSessionDir(), sess.ID, runID)
+				status := agentruntime.DecisionStatusTimedOut
+				if scenario == "manual" {
+					status = agentruntime.DecisionStatusResolved
+				}
+				if err != nil || len(records) != 3 || records[2].ID != request.ApprovalID || records[2].Status != status {
+					t.Fatalf("terminal ledger: %+v %v", records, err)
+				}
+			}
+		})
 	}
 }

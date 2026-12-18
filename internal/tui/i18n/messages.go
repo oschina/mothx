@@ -185,6 +185,7 @@ const (
 	MsgStatsNoRows                        MessageID = "stats.no_rows"
 	MsgStatsFooter                        MessageID = "stats.footer"
 	MsgSessionsTitle                      MessageID = "sessions.title"
+	MsgSessionsLoading                    MessageID = "sessions.loading"
 	MsgSessionsNoSessions                 MessageID = "sessions.no_sessions"
 	MsgSessionsAlreadyCurrent             MessageID = "sessions.already_current"
 	MsgSessionsCannotSwitchRunning        MessageID = "sessions.cannot_switch_running"
@@ -851,6 +852,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgStatsNoRows:                      "  No data",
 		MsgStatsFooter:                      "Stats  Up/Down:scroll  PgUp/PgDn:page  Esc:close",
 		MsgSessionsTitle:                    "Sessions",
+		MsgSessionsLoading:                  "Loading sessions...",
 		MsgSessionsNoSessions:               "No sessions found for this project.",
 		MsgSessionsAlreadyCurrent:           "Already on this session.",
 		MsgSessionsCannotSwitchRunning:      "Cannot switch sessions while the agent is running.",
@@ -1415,6 +1417,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgStatsNoRows:                  "  暂无数据",
 		MsgStatsFooter:                  "统计  ↑↓：滚动  PgUp/PgDn：翻页  Esc：关闭",
 		MsgSessionsTitle:                "会话",
+		MsgSessionsLoading:              "正在加载会话...",
 		MsgSessionsNoSessions:           "当前项目暂无会话。",
 		MsgSessionsAlreadyCurrent:       "当前已经是此会话。",
 		MsgSessionsCannotSwitchRunning:  "Agent 运行时无法切换会话。",

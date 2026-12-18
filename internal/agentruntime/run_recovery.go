@@ -357,12 +357,24 @@ func recoverOrphanedRun(ctx context.Context, sessionDir string, run session.Sess
 	return RecoveryFailLocal, nil
 }
 
+func (record DecisionRecord) recoveryPayload(reason, code string) map[string]any {
+	payload := map[string]any{"reason": reason}
+	if code != "" {
+		payload["code"] = code
+	}
+	if record.ManualTakeover != nil {
+		payload["reviewAttempt"] = record.ManualTakeover
+	}
+	return payload
+}
+
 func recoveryDecisionResolutionEvents(ctx context.Context, sessionDir string, run session.SessionRun, reasonCode, reason string) ([]session.SessionRunEvent, error) {
 	records, err := LoadRunDecisionRecordsContext(ctx, sessionDir, run.SessionID, run.ID)
 	if err != nil {
 		return nil, err
 	}
-	pending := ReplayDecisions(records)
+	now := time.Now()
+	pending := openDecisions(records)
 	ids := make([]string, 0, len(pending))
 	for id := range pending {
 		ids = append(ids, id)
@@ -381,8 +393,12 @@ func recoveryDecisionResolutionEvents(ctx context.Context, sessionDir string, ru
 		case DecisionQuestion:
 			eventType = "question_resolved"
 		}
-		resolution := DecisionResolution{ID: id, Kind: requestRecord.Kind, Status: "cancelled", Value: value}
-		record, err := NewDecisionResolutionRecord(request, resolution, map[string]string{"reason": reason, "code": reasonCode})
+		status := DecisionStatusCancelled
+		if requestRecord.expiredAt(now) {
+			status = DecisionStatusTimedOut
+		}
+		resolution := DecisionResolution{ID: id, Kind: requestRecord.Kind, Status: status, Value: value}
+		record, err := NewDecisionResolutionRecord(request, resolution, requestRecord.recoveryPayload(reason, reasonCode))
 		if err != nil {
 			return nil, err
 		}
@@ -392,7 +408,7 @@ func recoveryDecisionResolutionEvents(ctx context.Context, sessionDir string, ru
 		}
 		result = append(result, session.SessionRunEvent{
 			ID: "recovery_decision_" + run.ID + "_" + id, SessionID: run.SessionID, RunID: run.ID,
-			EventType: eventType, Source: "agentruntime", Status: "cancelled", Model: run.Model, Mode: run.Mode,
+			EventType: eventType, Source: "agentruntime", Status: status, Model: run.Model, Mode: run.Mode,
 			Timestamp: time.Now(), Data: encoded,
 		})
 	}

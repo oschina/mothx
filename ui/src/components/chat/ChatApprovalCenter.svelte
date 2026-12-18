@@ -4,7 +4,7 @@
   import { t } from '../../lib/preferences.js';
   import { highlightedCodeToHTML } from '../../lib/markdown.js';
   import { approvalBashCommand, approvalBashWorkDir, approvalToolView } from '../../lib/approval-view.js';
-  import { approvalHistoryMessage } from '../../lib/approval.js';
+  import { approvalHistoryMessage, approvalOffersTakeover } from '../../lib/approval.js';
 
   export let open = false;
   export let selectedApproval = null;
@@ -107,6 +107,9 @@
             </div>
           {/if}
           <div class="approval-actions">
+            {#if approvalOffersTakeover(selectedApproval)}
+              <button class="ghost sm approval-takeover" disabled={submitting} on:click={() => onRespond(selectedApproval, 'take_over')}>{$t('chat.approval.takeOver')}</button>
+            {/if}
             <button class="primary" disabled={submitting} on:click={() => onRespond(selectedApproval, 'approve_once')}>{$t('chat.approval.approveOnce')}</button>
             <button class="ghost approval-deny" disabled={submitting} on:click={() => onRespond(selectedApproval, 'deny_once')}>{$t('chat.approval.deny')}</button>
             {#if selectedApproval.actions?.includes('remember_command')}<span class="approval-action-divider"></span><button class="ghost sm" disabled={submitting} on:click={() => onRespond(selectedApproval, 'remember_command')}>{$t('chat.approval.alwaysAllowCommand')}</button><button class="ghost sm" disabled={submitting} on:click={() => onRespond(selectedApproval, 'remember_prefix')}>{$t('chat.approval.alwaysAllowPrefix')}</button>{/if}

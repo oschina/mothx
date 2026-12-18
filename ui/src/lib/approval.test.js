@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import { language, t } from './preferences.js';
-import { approvalSessionID, shouldAdoptApprovalSession, approvalRequestOwnership, applyApprovalRequestToRuntime, approvalHistoryFromRunEvents, approvalHistoryMessage } from './approval.js';
+import { approvalSessionID, shouldAdoptApprovalSession, approvalRequestOwnership, applyApprovalRequestToRuntime, approvalHistoryFromRunEvents, approvalHistoryMessage, approvalOffersTakeover } from './approval.js';
 
 function translate(locale, key) {
   language.set(locale);
@@ -14,6 +14,14 @@ test('manual takeover replaces review status without adding a second approval', 
   const runtime = applyApprovalRequestToRuntime({}, 'session', request);
   const manual = applyApprovalRequestToRuntime(runtime, 'session', { ...request, reviewing: false });
   assert.deepEqual(manual.pendingApprovals, [{ ...request, reviewing: false }]);
+});
+
+test('manual takeover is offered only while reviewing with the take_over action', () => {
+  const request = { approvalId: 'one', sessionId: 'session', reviewing: true, actions: ['take_over'] };
+  assert.equal(approvalOffersTakeover(request), true);
+  assert.equal(approvalOffersTakeover({ ...request, reviewing: false }), false);
+  assert.equal(approvalOffersTakeover({ ...request, actions: [] }), false);
+  assert.equal(approvalOffersTakeover({ approvalId: 'one', reviewing: true }), false);
 });
 
 test('approval request establishes a newly streamed session before transcript chunks', () => {

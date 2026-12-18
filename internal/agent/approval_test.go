@@ -127,9 +127,9 @@ func TestApprovalReviewInputIncludesChangeSummaryAndPolicyDigest(t *testing.T) {
 	if !ok || request.PolicyDigest == "" || !strings.Contains(request.ChangeSummary, "Write content") {
 		t.Fatalf("review input = %+v ok=%v", request, ok)
 	}
-	digest := a.approvalPolicyDigest()
+	digest := a.ApprovalPolicyDigest()
 	a.config.Settings.Approval.BashWhitelist = []string{"go "}
-	if a.approvalPolicyDigest() == digest {
+	if a.ApprovalPolicyDigest() == digest {
 		t.Fatal("approval policy digest ignored a policy change")
 	}
 }
@@ -285,6 +285,27 @@ func TestNeedsApproval_YoloModeAllowsUnlessBlacklisted(t *testing.T) {
 	}
 	if !a.NeedsApproval("bash", map[string]any{"command": "rm -rf /"}) {
 		t.Fatal("blacklisted bash command should still require approval in yolo mode")
+	}
+}
+
+func TestBashJobApprovalBoundary(t *testing.T) {
+	osAgent := newApprovalTestAgent(t, "os", config.ApprovalSettings{})
+	if osAgent.bashDecision("bash", map[string]any{"command": "echo test", "yieldTimeMs": 0}).BlockReason == "" {
+		t.Fatal("yield allowed without jobs")
+	}
+	lead := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
+	lead.config.BashApproval = func(string, sandbox.Sandbox, []string) BashDecision {
+		return BashDecision{GitAccess: true}
+	}
+	for _, params := range []map[string]any{
+		{"command": "git add file &"}, {"command": "git add file", "async": true}, {"command": "git add file", "yieldTimeMs": 0},
+	} {
+		if lead.bashDecision("bash", params).BlockReason == "" {
+			t.Fatalf("allowed deferred Git grant: %+v", params)
+		}
+	}
+	if decision := lead.bashDecision("bash", map[string]any{"command": "git add file"}); !decision.GitAccess || decision.BlockReason != "" {
+		t.Fatalf("synchronous Git grant changed: %+v", decision)
 	}
 }
 

@@ -49,6 +49,7 @@ export function createChatApprovalsController(deps = {}) {
         `/api/sessions/${encodeURIComponent(targetSessionID)}/approvals/${encodeURIComponent(approval.approvalId)}`,
         { action }
       );
+      if (action === 'take_over') return;
       recordApprovalResolution(resolved, targetSessionID);
       applyViewReducer(targetSessionID, (view) => ({ view: reduceApprovalResolved(view, resolved) }));
       if (targetSessionID === sessionId) {

@@ -20,7 +20,7 @@ func NewKillTool(r *Registry, bashTool *BashTool) *KillTool {
 func (t *KillTool) Name() string { return "kill" }
 
 func (t *KillTool) Description() string {
-	return "Stop a running background job started with bash async=true."
+	return "Stop a running bash job started with async or yieldTimeMs."
 }
 
 func (t *KillTool) PromptSnippet() string {
@@ -45,24 +45,27 @@ func (t *KillTool) Parameters() json.RawMessage {
 }
 
 func (t *KillTool) Execute(ctx context.Context, params map[string]any) (ToolResult, error) {
-	jobID, ok := params["jobId"].(float64)
-	if !ok {
+	jobID, err := optionalPositiveInt(params, "jobId", 0)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if jobID == 0 {
 		return ToolResult{}, fmt.Errorf("jobId is required")
 	}
 
 	jm := t.bashTool.GetJobManager()
-	job := jm.GetJob(int(jobID))
-	if job == nil {
-		return ToolResult{}, fmt.Errorf("job %d not found", int(jobID))
+	job := jm.GetJob(jobID)
+	if !job.visible(ctx) {
+		return ToolResult{}, fmt.Errorf("job %d not found", jobID)
 	}
 
 	if job.IsDone() {
-		return NewTextToolResult(fmt.Sprintf("Job %d already finished.", int(jobID))), nil
+		return NewTextToolResult(fmt.Sprintf("Job %d already finished.", jobID)), nil
 	}
 
-	if err := jm.KillJob(int(jobID)); err != nil {
-		return ToolResult{}, fmt.Errorf("failed to kill job %d: %w", int(jobID), err)
+	if err := jm.KillJob(jobID); err != nil {
+		return ToolResult{}, fmt.Errorf("failed to kill job %d: %w", jobID, err)
 	}
 
-	return NewTextToolResult(fmt.Sprintf("Sent kill signal to job %d (PID: %d).", int(jobID), job.PID)), nil
+	return NewTextToolResult(fmt.Sprintf("Sent kill signal to job %d (PID: %d).", jobID, job.PID)), nil
 }

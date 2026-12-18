@@ -58,6 +58,23 @@ func TestDecodeDecisionEventDefaultsIdentityAndRejectsForeign(t *testing.T) {
 	}
 }
 
+func TestLegacyReviewReplayPreservesHumanDecision(t *testing.T) {
+	var records []DecisionRecord
+	for _, event := range []session.SessionRunEvent{
+		{EventType: "decision_pending", Data: json.RawMessage(`{"decision":{"id":"approval","kind":"approval","status":"pending","payload":{"review":{"verdict":"ask_user"}}}}`)},
+		{EventType: "decision_resolved", Data: json.RawMessage(`{"decision":{"id":"approval","kind":"approval","status":"resolved","value":"deny_once","payload":{"reviewAttempt":{"verdict":"ask_user"}}}}`)},
+	} {
+		record, ok := DecodeDecisionEvent(event)
+		if !ok || record.ManualTakeover != nil {
+			t.Fatalf("legacy review decoded as takeover: %+v", record)
+		}
+		records = append(records, record)
+	}
+	if records[1].Value != "deny_once" || len(ReplayDecisions(records)) != 0 {
+		t.Fatal("legacy audit changed the final decision")
+	}
+}
+
 func TestNewDecisionRecordShapeByStatus(t *testing.T) {
 	request := DecisionRequest{ID: "d-1", SessionID: "s-1", RunID: "r-1", Kind: DecisionApproval}
 	deadline := time.Now().Add(time.Minute)

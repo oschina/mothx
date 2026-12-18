@@ -12,43 +12,23 @@ import (
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
-	"github.com/oschina/mothx/internal/session"
 )
 
-// recoveredApprovalDecision returns a durable decision made before a process
-// stopped. Only a resolved decision is reusable; pending and cancelled
-// requests deliberately cause the recovered agent to ask again.
-func (s *Server) recoveredApprovalDecision(sessionID, runID, toolCallID, toolName string, args map[string]any) (bool, bool) {
-	if s == nil || s.settings == nil || sessionID == "" || runID == "" || toolName == "" {
-		return false, false
+func matchesRecoveredResolution(record agentruntime.DecisionRecord, request SessionApprovalRequest) bool {
+	var data struct {
+		Approval   SessionApprovalRequest
+		Resolution SessionApprovalResolution
 	}
-	events, err := session.ListSessionRunEvents(s.settings.GetSessionDir(), sessionID)
-	if err != nil {
-		provider.DebugLogf("recover approval for session %q run %q: list events: %v", sessionID, runID, err)
-		return false, false
+	if record.Status != agentruntime.DecisionStatusResolved || json.Unmarshal(record.Payload, &data) != nil {
+		return false
 	}
-	argsJSON, err := json.Marshal(args)
-	if err != nil {
-		return false, false
-	}
-	for i := len(events) - 1; i >= 0; i-- {
-		event := events[i]
-		if event.RunID != runID || event.EventType != "approval_resolved" {
-			continue
-		}
-		var data struct {
-			Approval   SessionApprovalRequest    `json:"approval"`
-			Resolution SessionApprovalResolution `json:"resolution"`
-		}
-		if json.Unmarshal(event.Data, &data) != nil || data.Resolution.Status != "resolved" {
-			continue
-		}
-		if !matchesRecoveredApproval(data.Approval, toolCallID, toolName, argsJSON) {
-			continue
-		}
-		return approvalGranted(data.Resolution.Action), true
-	}
-	return false, false
+	args, err := json.Marshal(request.Tool["args"])
+	name, _ := request.Tool["name"].(string)
+	return err == nil && request.PolicyDigest != "" && data.Approval.PolicyDigest == request.PolicyDigest &&
+		data.Approval.SessionID == request.SessionID && data.Approval.RunID == request.RunID && data.Approval.ApprovalID == record.ID &&
+		data.Resolution.ApprovalID == record.ID && data.Resolution.SessionID == request.SessionID &&
+		data.Resolution.Status == record.Status && data.Resolution.Action == record.Value &&
+		matchesRecoveredApproval(data.Approval, request.ToolCallID, name, args)
 }
 
 func approvalGranted(action string) bool {
@@ -60,7 +40,7 @@ func approvalGranted(action string) bool {
 }
 
 func matchesRecoveredApproval(request SessionApprovalRequest, toolCallID, toolName string, argsJSON []byte) bool {
-	if request.ToolCallID != "" && request.ToolCallID != toolCallID {
+	if toolCallID == "" || request.ToolCallID != toolCallID {
 		return false
 	}
 	storedName, _ := request.Tool["name"].(string)
@@ -308,17 +288,34 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 	reason := "requires confirmation in agent mode"
 	details := map[string]any{}
 	workDir := sess.WorkDir
+	if sess.AgentMgr != nil && ev.AgentID != "" {
+		owner, _ := sess.AgentMgr.Get(ev.AgentID)
+		if adapter, ok := owner.(*agent.AgentAdapter); ok {
+			workDir = adapter.WorkDir()
+		}
+	}
 	switch toolName {
 	case "bash":
 		command := approvalCommand(args)
 		summary = "Run bash: " + command
 		risk = "high"
 		details["command"] = command
-		details["workDir"] = sess.WorkDir
+		details["workDir"] = workDir
 		if directory, ok := args["workDir"].(string); ok {
 			workDir = directory
 			details["workDir"] = directory
 			summary = "Run bash in " + directory + ": " + command
+		}
+		if args["stdin"] == true {
+			summary += " (open stdin pipe)"
+			details["stdin"] = true
+		}
+	case "write_stdin":
+		risk = "high"
+		workDir, _ = args["workDir"].(string)
+		summary = fmt.Sprintf("Job %v stdin #%v: %q, EOF=%v — %s", args["jobId"], args["inputIndex"], args["text"], args["eof"], approvalCommand(args))
+		for _, key := range []string{"jobId", "inputIndex", "command", "workDir", "text", "eof"} {
+			details[key] = args[key]
 		}
 	case "path_access":
 		risk = "high"
@@ -347,10 +344,10 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 			reason = grant
 		}
 		details["command"] = approvalCommand(args)
-		details["workDir"] = sess.WorkDir
+		details["workDir"] = workDir
 	}
 	actions := []string{"approve_once", "deny_once"}
-	if toolName == "bash" && approvalCommand(args) != "" {
+	if toolName == "bash" && args["stdin"] != true && approvalCommand(args) != "" {
 		actions = append(actions, "remember_command", "remember_prefix")
 	}
 	if (toolName == "write" || toolName == "edit") && approvalPath(args) != "" {
@@ -399,6 +396,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		return nil
 	}
 	request := s.approvalRequestFromEvent(sess, runID, ev)
+	request.PolicyDigest = a.ApprovalOwner(sess.AgentMgr, ev).ApprovalPolicyDigest()
 	if mode := a.ExecutionMode(); mode != "" {
 		request.Mode = mode
 	}
@@ -438,7 +436,8 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		}
 	}
 	decision := agentruntime.DecisionRequest{ID: request.ApprovalID, RunID: runID, SessionID: sess.ID, Kind: agentruntime.DecisionApproval}
-	if err := sess.Decisions.Register(decision.WithApprovalTarget(ev.ToolCallID, ev.ApprovalTool, ev.ApprovalArgs, request.deadline)); err != nil {
+	decision = decision.WithApprovalTarget(ev.ToolCallID, ev.ApprovalTool, ev.ApprovalArgs, request.deadline).WithApprovalProjection(request)
+	if err := sess.Decisions.Register(decision); err != nil {
 		// Not registered: deny and drop the projection rather than leaving the
 		// agent waiting on an approval the decision service does not own.
 		provider.DebugLogf("register approval decision %q: %v", request.ApprovalID, err)
@@ -453,7 +452,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	})
 	sess.approvalMu.Unlock()
 
-	review := sess.Runtime.PrepareApprovalReview(a, request.ApprovalID, ev.ApprovalTool, ev.ApprovalArgs)
+	review := sess.Runtime.PrepareApprovalReview(a.ApprovalOwner(sess.AgentMgr, ev), request.ApprovalID, ev.ApprovalTool, ev.ApprovalArgs)
 	if review == nil && a.AIReviewEnabled() {
 		review = func() agentruntime.ApprovalReview { return agentruntime.ApprovalReview{} }
 	}
@@ -464,6 +463,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 			return nil
 		}
 		request.Reviewing = true
+		request.Actions = append(slices.Clone(request.Actions), "take_over")
 		sess.pendingApprovals[request.ApprovalID] = pendingSessionApproval{Request: request}
 		sess.approvalMu.Unlock()
 	}
@@ -489,12 +489,12 @@ func (s *Server) reviewSessionApproval(sess *APISession, request SessionApproval
 	}
 	sess.approvalMu.Lock()
 	pending, ok := sess.pendingApprovals[request.ApprovalID]
-	if !ok || pending.Request.RunID != request.RunID {
+	if !ok || pending.Request.RunID != request.RunID || !pending.Request.Reviewing {
 		sess.approvalMu.Unlock()
 		return
 	}
 	sess.approvalMu.Unlock()
-	if _, err := s.resolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "deny_once"}); err != nil {
+	if _, err := s.resolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "deny_once", reviewFallback: true}); err != nil {
 		provider.DebugLogf("unable to resolve automatic approval %q: %v", request.ApprovalID, err)
 	}
 }
@@ -503,7 +503,7 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 	if id == "" || approvalID == "" {
 		return nil, ErrSessionNotFound
 	}
-	if !approvalGranted(response.Action) && response.Action != "deny_once" {
+	if !approvalGranted(response.Action) && response.Action != "deny_once" && response.Action != "take_over" {
 		return nil, fmt.Errorf("%w: unsupported approval action", ErrInvalidCapability)
 	}
 	sess, err := s.pool.getExact(id)
@@ -520,6 +520,20 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 		(response.review != nil || !slices.Contains(pending.Request.Actions, response.Action)) {
 		sess.approvalMu.Unlock()
 		return nil, fmt.Errorf("%w: action not offered for this request", ErrInvalidCapability)
+	}
+	if response.Action == "take_over" {
+		if err := sess.Decisions.TakeOverApprovalReviewWithStore(approvalID, s.settings.GetSessionDir(), agentruntime.SourceWebUI); err != nil {
+			sess.approvalMu.Unlock()
+			return nil, err
+		}
+		pending.Request.Reviewing = false
+		pending.Request.Actions = slices.DeleteFunc(slices.Clone(pending.Request.Actions), func(action string) bool { return action == "take_over" })
+		sess.pendingApprovals[approvalID] = pending
+		sess.approvalMu.Unlock()
+		s.publishSessionStreamEvent(id, "approval_request", pending.Request)
+		s.getEventBroker().PublishApprovalEvent(id, pending.Request.RunID, "approval_request", pending.Request)
+		s.publishSessionRuntime(sess)
+		return &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, Action: response.Action, Status: "pending"}, nil
 	}
 	approved := approvalGranted(response.Action)
 	resolution := &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, Action: response.Action, Status: "resolved"}
@@ -538,7 +552,7 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 		return nil, err
 	}
 	if decisions != nil {
-		if _, err := decisions.ResolveWith(agentruntime.DecisionResolution{ID: approvalID, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: response.Action, Review: response.review}, func(request agentruntime.DecisionRequest) error {
+		if _, err := decisions.ResolveWith(agentruntime.DecisionResolution{ID: approvalID, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: response.Action, Review: response.review, ReviewFallback: response.reviewFallback}, func(request agentruntime.DecisionRequest) error {
 			if response.review == nil {
 				resolution.Attempt = request.ReviewAttempt()
 			}

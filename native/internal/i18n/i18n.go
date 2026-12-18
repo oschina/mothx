@@ -177,6 +177,7 @@ var nativeEnglishPrefixes = []nativeEnglishPrefix{
 	{"正在激活技能 ", "Activating skill "},
 	{"正在卸载技能 ", "Uninstalling skill "},
 	{"保存供应商失败：", "Failed to save provider: "},
+	{"接管审批失败：", "Approval takeover failed: "},
 	{"保存供应商密钥失败：", "Failed to save provider key: "},
 	{"连接测试失败：", "Connection test failed: "},
 	{"发现模型失败：", "Model discovery failed: "},

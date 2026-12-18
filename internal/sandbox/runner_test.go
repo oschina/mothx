@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/platform"
+	"github.com/startvibecoding/mothx-runner/runner"
 )
 
 func TestRunnerPolicy(t *testing.T) {
@@ -44,11 +45,42 @@ func TestRunnerPolicy(t *testing.T) {
 			if err != nil || policy.ProtectGit == grant || string(policy.Mode) != level.String() || policy.FailMode != "require" {
 				t.Fatalf("policy: %+v %v", policy, err)
 			}
-			if !slices.Contains(policy.CredentialMask, filepath.Join(backend.projectDir, "secret")) || !slices.Contains(policy.ExtraWritable, extra) {
+			if !slices.Contains(policy.CredentialMask, filepath.Join(backend.projectDir, "secret")) || slices.Contains(policy.ExtraWritable, extra) == grant {
 				t.Fatal("missing deny or write rule")
 			}
 			if runtime.GOOS == "linux" && (policy.EnvMode != "allowlist" || !slices.Contains(policy.EnvAllow, "EXAMPLE")) {
 				t.Fatal("missing environment allowlist")
+			}
+		}
+	}
+}
+
+func TestRunnerInputGrantBoundary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux stdin pipes")
+	}
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	manager := NewManager(t.TempDir())
+	for _, level := range []Level{LevelStandard, LevelStrict} {
+		backend := manager.sandboxes[level].(*runnerSandbox)
+		if err := backend.AvailabilityError(); err != nil {
+			t.Skip(err)
+		}
+		if backend.ExecutionCapabilities().StdinPipe != (level == LevelStandard) {
+			t.Fatalf("unexpected input capability for %v", level)
+		}
+		for _, opts := range []ExecOpts{{}, {ExternalRoot: true}, {ExternalGitScope: "git"}, {ExternalWritablePaths: []string{t.TempDir()}}} {
+			ctx := t.Context()
+			if level == LevelStandard && !opts.ExternalRoot && opts.ExternalGitScope == "" && len(opts.ExternalWritablePaths) == 0 {
+				ctx = ContextWithGitAccess(ctx, true)
+			}
+			opts.Stdin = strings.NewReader("input")
+			process, err := backend.StartCommand(ctx, "/bin/sh", "true", opts, nil, nil)
+			if process != nil {
+				_, _ = process.Wait()
+			}
+			if !errors.Is(err, ErrPolicyRejected) {
+				t.Fatalf("stdin with restricted policy %v: %v", level, err)
 			}
 		}
 	}
@@ -76,6 +108,76 @@ func TestExternalWritablePathsPolicy(t *testing.T) {
 	policy, err = backend.policy(t.Context(), ExecOpts{})
 	if err != nil || policy.ProtectGit || slices.Contains(policy.ExtraWritable, additional) {
 		t.Fatalf("one-time policy persisted: %+v err=%v", policy, err)
+	}
+}
+
+func TestProjectGitGrantIsolation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	project, configured, session := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, root := range []string{project, filepath.Join(project, "nested"), configured, session} {
+		if err := os.MkdirAll(filepath.Join(root, ".git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := NewManagerWithOptions(project, Options{ProtectGit: true, AllowedWrite: []string{configured}}).sandboxes[LevelStandard].(*runnerSandbox)
+	scope, err := backend.GitWriteScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, stop := context.WithCancel(t.Context())
+	defer stop()
+	runCtx := ContextWithRunTasks(parent, "git-isolation")
+	ctx := ContextWithGitScope(runCtx, scope)
+	opts := ExecOpts{WritablePaths: []string{session}}
+	policy, err := backend.policy(ctx, opts)
+	if err != nil || policy.ProtectGit || len(policy.ExtraWritable) != 0 || !slices.Contains(policy.CredentialMask, filepath.Join(backend.projectDir, "nested", ".git")) {
+		t.Fatalf("project Git policy: %+v err=%v", policy, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := backend.policy(cancelled, opts); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled grant: %v", err)
+	}
+	normal, err := backend.policy(t.Context(), opts)
+	if err != nil || !normal.ProtectGit || len(normal.ExtraWritable) != 2 {
+		t.Fatalf("normal policy: %+v err=%v", normal, err)
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+	if err := backend.AvailabilityError(); err != nil {
+		t.Skip(err)
+	}
+	run := func(parent context.Context, command string) {
+		t.Helper()
+		var output, diagnostic bytes.Buffer
+		process, err := backend.StartCommand(parent, "/bin/sh", command, opts, &output, &diagnostic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, err := process.Wait(); err != nil || code != 0 {
+			t.Fatalf("status %d: %v %s", code, err, diagnostic.String())
+		}
+	}
+	opts.Timeout = 10 * time.Second
+	var output, diagnostic bytes.Buffer
+	granted, err := backend.StartCommand(ctx, "/bin/sh", `touch nested/.git/other; touch "`+configured+`/.git/other"; touch "`+session+`/.git/other"; touch .git/approved && touch ready && while [ ! -f resume ]; do sleep 0.02; done`, opts, &output, &diagnostic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(runCtx, `while [ ! -f ready ]; do sleep 0.02; done; ! touch .git/concurrent && touch resume`)
+	if code, err := granted.Wait(); err != nil || code != 0 {
+		t.Fatalf("Git grant status %d: %v %s", code, err, diagnostic.String())
+	}
+	run(runCtx, `! touch .git/later`)
+	if _, err := os.Stat(filepath.Join(project, ".git", "approved")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(project, ".git", "concurrent"), filepath.Join(project, ".git", "later"), filepath.Join(project, "nested", ".git", "other"), filepath.Join(configured, ".git", "other"), filepath.Join(session, ".git", "other")} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected write to %s: %v", path, err)
+		}
 	}
 }
 
@@ -133,6 +235,150 @@ func TestGitGrantMustMatchScopeAndDenyRules(t *testing.T) {
 	}
 }
 
+func TestGitGrantRejectsReplacedTargets(t *testing.T) {
+	backend := NewManagerWithOptions(t.TempDir(), Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)
+	entry := filepath.Join(backend.projectDir, ".git")
+	for _, name := range []string{"missing", "existing"} {
+		scope, err := backend.GitWriteScope()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "existing" {
+			if err := os.Rename(entry, entry+"-original"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Mkdir(entry, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backend.policy(ContextWithGitScope(t.Context(), scope), ExecOpts{}); err == nil {
+			t.Fatalf("accepted replaced %s target", name)
+		}
+	}
+	for _, name := range []string{"modules", "worktrees", "private"} {
+		if err := os.Mkdir(filepath.Join(entry, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	masks, err := nestedGitMasks(t.Context(), backend.projectDir)
+	if err != nil || !slices.Contains(masks, filepath.Join(entry, "modules")) || !slices.Contains(masks, filepath.Join(entry, "worktrees")) {
+		t.Fatalf("unprotected nested metadata: %v %v", masks, err)
+	}
+	nested := filepath.Join(backend.projectDir, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, ".git"), []byte("gitdir: ../.git/private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nestedGitMasks(t.Context(), backend.projectDir); err == nil {
+		t.Fatal("unsupported nested gitdir was writable")
+	}
+}
+
+func TestGitGrantChangedDuringLaunch(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires bwrap")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	backend := NewManagerWithOptions(t.TempDir(), Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)
+	if err := backend.AvailabilityError(); err != nil {
+		t.Skip(err)
+	}
+	entry := filepath.Join(backend.projectDir, ".git")
+	if err := os.Mkdir(entry, 0700); err != nil {
+		t.Fatal(err)
+	}
+	scope, err := backend.GitWriteScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := ContextWithGitScope(t.Context(), scope)
+	policy, err := backend.policy(ctx, ExecOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, release, err := backend.newRunTask(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	job, err := startExternalLinuxCommand(ctx, task, runner.Request{Argv: []string{"/bin/sh", "-c", "touch executed"}}, func() error {
+		if err := os.Rename(entry, entry+"-old"); err != nil {
+			return err
+		}
+		if err := os.Mkdir(entry, 0700); err != nil {
+			return err
+		}
+		_, err := backend.policy(ctx, ExecOpts{})
+		return err
+	})
+	if job != nil {
+		job.Wait()
+	}
+	if err == nil || !strings.Contains(err.Error(), "scope changed") {
+		t.Fatalf("launch accepted a replaced target: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(backend.projectDir, "executed")); !os.IsNotExist(err) {
+		t.Fatalf("command executed: %v", err)
+	}
+}
+
+func TestLinkedGitSharedFilesReadOnly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	backend := NewManagerWithOptions(t.TempDir(), Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)
+	common := filepath.Join(t.TempDir(), ".git")
+	metadata := filepath.Join(common, "worktrees", "linked")
+	entry := filepath.Join(backend.projectDir, ".git")
+	for _, path := range []string{metadata, filepath.Join(common, "objects"), filepath.Join(common, "refs")} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, data := range map[string]string{
+		entry:                                "gitdir: " + metadata,
+		filepath.Join(metadata, "commondir"): "../..",
+		filepath.Join(metadata, "gitdir"):    entry,
+		filepath.Join(common, "config"):      "config",
+		filepath.Join(common, "packed-refs"): "packed-refs",
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope, err := backend.GitWriteScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := ContextWithGitScope(t.Context(), scope)
+	policy, err := backend.policy(ctx, ExecOpts{})
+	if err != nil || !policy.ProtectGit || strings.Contains(scope, "packed-refs") || strings.Contains(scope, "config") {
+		t.Fatalf("linked scope=%s policy=%+v err=%v", scope, policy, err)
+	}
+	if runtime.GOOS == "linux" {
+		if err := backend.AvailabilityError(); err != nil {
+			t.Skip(err)
+		}
+		var output bytes.Buffer
+		command := `for name in config packed-refs; do file="` + common + `/$name"; test "$(cat "$file")" = "$name" && ! test -w "$file" || exit 1; done`
+		process, err := backend.StartCommand(ctx, "/bin/sh", command, ExecOpts{}, nil, &output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, err := process.Wait(); code != 0 || err != nil {
+			t.Fatalf("shared metadata: %d %v %s", code, err, output.String())
+		}
+	}
+	if err := os.WriteFile(filepath.Join(metadata, "commondir"), []byte(".."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.policy(ctx, ExecOpts{}); err == nil {
+		t.Fatal("changed commondir accepted")
+	}
+}
+
 func TestRunnerRunCache(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires bwrap")
@@ -176,8 +422,15 @@ func TestRunnerRunCache(t *testing.T) {
 	if first() != cache || second() != cache {
 		t.Fatal("same-run commands lost their cache")
 	}
+	if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte("module offline.example/build\ngo 1.22\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "local.go"), []byte("package local\nconst Value = 42\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	start(ctx, ExecOpts{}, `GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -mod=readonly .`)()
 	extra := t.TempDir()
-	if start(ctx, ExecOpts{WritablePaths: []string{extra}}, printCache)() == cache || start(ContextWithRunTasks(ctx, "child"), ExecOpts{}, printCache)() == cache {
+	if start(ctx, ExecOpts{WritablePaths: []string{extra}}, printCache)() == cache || start(ContextWithRunTasks(ctx, "child"), ExecOpts{}, `test ! -e "$GOCACHE/probe" && `+printCache)() == cache {
 		t.Fatal("cache crossed policy or run boundary")
 	}
 	scope, err := backend.GitWriteScope()

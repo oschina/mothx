@@ -416,7 +416,7 @@ In Agent mode, executing bash commands goes through the following checks:
 
 1. Source restrictions, read-only tasks and hard sandbox limits take precedence. Approval cannot lift these limits.
 2. The Runtime parses each command segment, including quotes, common redirections, pipes, chains, environment assignments and transparent wrappers such as `env`, `command`, `timeout`, `xargs` and `nice`. Ordinary shell commands inside the sandbox, including file operations, builds, tests, scripts and searches, run directly; a command is not rejected merely because it is unfamiliar. `git status`, `git diff` and simple downloads such as `curl -fsSL https://example.org/file` also run directly. Blacklisted commands, destructive or privileged commands, uploads, pushes, publications and other risky operations require approval. URL checks cannot guarantee where DNS or redirects will lead.
-3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. Run unrelated commands separately.
+3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. That call does not inherit extra writable directories. Before launch, the sandbox masks existing nested `.git` paths in the workspace and adds only the verified metadata paths needed by a linked worktree. Run unrelated commands separately.
 4. Subshells, command substitution, backticks, heredocs and malformed quoting are not statically analyzed and keep the approval request. Project `bashCommands`/`bashPrefixes` and the global `bashWhitelist` can suppress approval only for a single non-hard-risk command; they never cover blacklisted or high-risk commands, compound command lines, or explicit write confirmation.
 
 ### AI Approval Review (`aiAutoReview`)
@@ -446,7 +446,9 @@ By default the independent AI reviewer checks the user's intent, target and effe
 
 ### Interactive Approval Dialog
 
-Choose the reviewer under `/settings` → **Defaults** → **Agent AI approval review**. You can keep typing during review. Press `F2` to take over the current request. The AI can no longer decide that request. Future requests still follow your setting.
+Choose the reviewer under `/settings` → **Defaults** → **Agent AI approval review**. You can keep typing during review. Press `F2` or take over in the Web UI or a supported Native client. You still need to answer by the original deadline. Late AI results are ignored, and future requests still follow your setting.
+
+When Serve recovers a background Responses tool request, a matching manual takeover keeps its original ID and deadline. A changed operation or policy cannot reuse the old approval. A previous Git or external path grant is never automatically replayed. Reconnecting from another process does not transfer ownership of the run.
 
 When the user is the approver (AI review is disabled, or the user takes over a pending request), the TUI displays a dialog with:
 
@@ -597,6 +599,14 @@ Error: Read-only file system
 1. Identify whether the failure involves a build cache, dependency download or project output. The sandbox points `XDG_CACHE_HOME`, `GOCACHE`, `npm_config_cache`, `PIP_CACHE_DIR` and similar variables at writable task storage. Ordinary commands with the same policy share caches within a run. External grants, Git grants and detached jobs use separate caches.
 2. If a tool still targets a read-only host directory, check explicit environment overrides and tool settings. Module stores, credentials and user configuration do not become writable. Use task caches or project output directories for reproducible files instead of disabling isolation.
 3. For user-requested writes outside the project, check for partial effects and request the smallest necessary scope through [cross-directory approval](#cross-directory-approval).
+
+`mothx doctor` reports the number of Runner tasks and their total size in bytes under `sandbox.cache`, including active tasks. It does not delete anything by default. After an abnormal exit, run `mothx doctor --clean-sandbox-cache` to remove abandoned MothX tasks. Cleanup requires a matching task directory and an ownership marker at least one hour old that can be locked exclusively. Locked, unmarked and older-version tasks are left alone. The report shows the pre-cleanup totals and the number removed.
+
+### Check a local exec-server (experimental)
+
+On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to opt in. This starts the specified program as your user. Only supply an absolute path to a trusted installation outside the workspace. It requires a Runner with exec-server v1 and a working bwrap backend. Default diagnostics neither search for nor start this program.
+
+`sandbox.exec_server` checks the handshake for the current workspace only. MothX uses temporary state and a minimal environment, sends one `hello`, then disconnects. Success does not establish full policy compatibility or network isolation, or switch `bash` to hosted execution. Failure does not trigger a retry or change targets.
 
 ## References
 

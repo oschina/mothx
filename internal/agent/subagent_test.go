@@ -348,6 +348,46 @@ func TestDefaultAgentCannotDelegateWithoutApprovalPolicy(t *testing.T) {
 	}
 }
 
+func TestSubAgentReviewUsesParentIntentAndChildWorkspace(t *testing.T) {
+	factory, manager := newTestFactoryAndManager(t)
+	factory.settings.Approval.AIAutoReview = true
+	parent, err := manager.Create(AgentOptions{ID: "main", WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := parent.(*AgentAdapter).inner
+	var caller *Agent
+	lead.config.ApprovalForAgent = func(_ context.Context, owner *Agent, _, _ string, _ map[string]any) bool {
+		caller = owner
+		return false
+	}
+	workDir := t.TempDir()
+	managed, err := manager.Create(AgentOptions{ParentID: parent.ID(), WorkDir: workDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := managed.(*AgentAdapter).inner
+	child.reviewIntent = "Publish the release"
+	child.pendingApprovals["request"] = pendingApproval{ctx: t.Context()}
+	owner := lead.ApprovalOwner(manager, Event{AgentID: managed.ID()})
+	if owner != child || lead.ApprovalOwner(manager, Event{AgentID: "missing"}) != nil {
+		t.Fatal("approval routed to the wrong agent")
+	}
+	args := map[string]any{"path": "app.go", "content": "package app"}
+	if _, _, _, _, ok := owner.ApprovalReviewInput("request", "write", args); ok {
+		t.Fatal("child instructions established user intent")
+	}
+	lead.reviewIntent = "Fix the tests"
+	lead.appendReviewIntent(provider.NewUserMessage("Keep changes local"))
+	_, _, _, request, ok := owner.ApprovalReviewInput("request", "write", args)
+	if !ok || request.Intent != "Fix the tests\nUser update: Keep changes local" || request.WorkDir != workDir || request.Operation != filepath.Join(workDir, "app.go") {
+		t.Fatalf("unexpected child approval material: %+v", request)
+	}
+	if child.resolveToolApproval(t.Context(), nil, "call", "write", args) || caller != child {
+		t.Fatal("inherited approval callback lost the acting agent")
+	}
+}
+
 func TestSubAgentSpawnInheritsYoloMode(t *testing.T) {
 	_, mgr := newTestFactoryAndManager(t)
 	parent, err := mgr.Create(AgentOptions{ID: "main", Mode: "yolo"})

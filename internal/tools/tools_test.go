@@ -354,7 +354,7 @@ func TestRegisterDefaults(t *testing.T) {
 	r := NewRegistry("/tmp", sb)
 	r.RegisterDefaults()
 
-	expectedTools := []string{"read", "write", "edit", "insert", "bash", "jobs", "kill", "grep", "find", "ls", "plan"}
+	expectedTools := []string{"read", "write", "edit", "insert", "bash", "jobs", "kill", "write_stdin", "grep", "find", "ls", "plan"}
 
 	for _, name := range expectedTools {
 		_, ok := r.Get(name)
@@ -1674,8 +1674,8 @@ func TestDefinitions(t *testing.T) {
 
 	defs := r.Definitions()
 
-	if len(defs) != 11 {
-		t.Errorf("expected 11 definitions, got %d", len(defs))
+	if len(defs) != 12 {
+		t.Errorf("expected 12 definitions, got %d", len(defs))
 	}
 }
 
@@ -1686,8 +1686,8 @@ func TestAll(t *testing.T) {
 
 	all := r.All()
 
-	if len(all) != 11 {
-		t.Errorf("expected 11 tools, got %d", len(all))
+	if len(all) != 12 {
+		t.Errorf("expected 12 tools, got %d", len(all))
 	}
 }
 

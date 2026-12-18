@@ -46,13 +46,13 @@ func (s *server) enableSessionMailboxWake(rt *sessionRuntime) {
 			build.MultiAgent = s.multiAgent
 			build.Workflows = s.workflows
 			build.Allow = s.allow
-			build.ApprovalHandler = func(toolCallID, toolName string, args map[string]any) bool {
+			build.ApprovalForAgent = func(callCtx context.Context, owner *agent.Agent, toolCallID, toolName string, args map[string]any) bool {
 				runID := s.sessionRunID(rt.id)
 				if runID == "" || rt.execution == nil || rt.execution.WaitForApproval(runID) != nil {
 					return false
 				}
 				defer func() { _ = rt.execution.Resume(runID) }()
-				return s.requestPermissionContext(s.mailboxWakeContext(rt), rt.id, toolCallID, toolName, args)
+				return s.requestAgentPermission(callCtx, rt.id, toolCallID, toolName, args, owner)
 			}
 		},
 		OnFinished: func(run agentruntime.MailboxWakeRun, state agentruntime.RunState, err error) {

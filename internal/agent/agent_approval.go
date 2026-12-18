@@ -66,6 +66,17 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		tool, _ = args["operation"].(string)
 	}
 	switch tool {
+	case "write_stdin":
+		command, _ := args["command"].(string)
+		text, _ := args["text"].(string)
+		if sanitizeReviewOperation(command, 2048) == "" || sensitiveReviewText.MatchString(text) || reviewSecretText.MatchString(text) {
+			return ""
+		}
+		data, err := json.Marshal(args)
+		if err != nil {
+			return ""
+		}
+		return sanitizeReviewOperation(string(data), 8192)
 	case "bash", "git_access":
 		command, _ := bashCommandArg(args)
 		return sanitizeReviewOperation(command, 2048)
@@ -165,10 +176,10 @@ func reviewContentPreview(label, content string, limit int) string {
 	return summary
 }
 
-// approvalPolicyDigest is the per-Agent approval permission summary used to
+// ApprovalPolicyDigest is the per-Agent approval permission summary used to
 // invalidate a pending request when the effective mode, sandbox, filesystem
 // roots, approval settings or project allow rules change while it waits.
-func (a *Agent) approvalPolicyDigest() string {
+func (a *Agent) ApprovalPolicyDigest() string {
 	if a == nil {
 		return ""
 	}
@@ -180,7 +191,7 @@ func (a *Agent) approvalPolicyDigest() string {
 		values = append(values, a.registry.GetWorkDir(), a.registry.GetAdditionalDirectories())
 	}
 	if backend := a.approvalSandbox(); backend != nil {
-		values = append(values, backend.Name(), backend.Level().String())
+		values = append(values, backend.Name(), backend.Level().String(), sandbox.Capabilities(backend))
 		if protected, ok := backend.(interface{ GitWriteProtected() bool }); ok {
 			values = append(values, protected.GitWriteProtected())
 		}
@@ -241,6 +252,19 @@ func (a *Agent) ApprovalResponder(manager *AgentManager, event Event) func(bool)
 	return func(approved bool) { deliver(event.ApprovalID, approved) }
 }
 
+func (a *Agent) ApprovalOwner(manager *AgentManager, event Event) *Agent {
+	if a == nil || event.AgentID == "" || event.AgentID == a.ID() {
+		return a
+	}
+	if manager != nil {
+		target, _ := manager.Get(event.AgentID)
+		if adapter, ok := target.(*AgentAdapter); ok && adapter.inner.reviewParent == a {
+			return adapter.inner
+		}
+	}
+	return nil
+}
+
 func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
 	a.approvalMu.Lock()
 	ctx := a.pendingApprovals[id].ctx
@@ -255,17 +279,27 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	if operation == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
-	a.mu.RLock()
-	intent := a.reviewIntent
-	a.mu.RUnlock()
+	authority := a
+	if a.ParentID() != "" {
+		authority = a.reviewParent
+		if authority == nil || !authority.AIReviewEnabled() {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+	}
+	authority.mu.RLock()
+	intent := authority.reviewIntent
+	authority.mu.RUnlock()
 	if intent == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
-	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PolicyDigest: a.approvalPolicyDigest()}
+	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PolicyDigest: a.ApprovalPolicyDigest()}
 	if request.PolicyDigest == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request.Async, _ = args["async"].(bool)
+	if tool == "bash" && args["stdin"] == true {
+		request.Grant = "Open a run-bound stdin pipe. Each subsequent input and EOF needs separate approval."
+	}
 	if tool == "write" || tool == "edit" || tool == "insert" || tool == "delete" {
 		request.ChangeSummary = approvalReviewChangeSummary(tool, args)
 	}
@@ -281,7 +315,7 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	}
 	if a.registry != nil {
 		workDir := a.registry.GetWorkDir()
-		if directory, ok := args["workDir"].(string); ok && (tool == "bash" || tool == "path_access") {
+		if directory, ok := args["workDir"].(string); ok && (tool == "bash" || tool == "path_access" || tool == "write_stdin") {
 			workDir = directory
 		}
 		request.WorkDir = sanitizeReviewOperation(workDir, 1024)
@@ -320,6 +354,9 @@ type BashDecision struct {
 type BashApprovalPolicy func(string, sandbox.Sandbox, []string) BashDecision
 
 func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approval BashDecision, grant *tools.ExternalPath, args, request map[string]any) error {
+	if _, yield := args["yieldTimeMs"]; yield {
+		return fmt.Errorf("yieldTimeMs cannot be combined with temporary grants")
+	}
 	command, async := tools.BashInvocation(args)
 	if _, supported := backend.(sandbox.CommandStarter); !supported || command == "" {
 		return fmt.Errorf("external commands require a sandbox runner and a non-empty command")
@@ -460,11 +497,11 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 		return nil, nil, fmt.Errorf("cannot bind external access to tool arguments")
 	}
 	request["argsHash"] = grant.ArgsHash
-	digest := a.approvalPolicyDigest()
+	digest := a.ApprovalPolicyDigest()
 	if digest == "" || !a.resolveToolApproval(ctx, ch, call.ID, "path_access", request) {
 		return nil, nil, fmt.Errorf("one-time external %s denied for %s", call.Name, grant.Path)
 	}
-	if ctx.Err() != nil || digest != a.approvalPolicyDigest() {
+	if ctx.Err() != nil || digest != a.ApprovalPolicyDigest() {
 		return nil, nil, fmt.Errorf("external access approval is no longer valid")
 	}
 	if err := a.validateExternalTargets(grant); err != nil {
@@ -488,8 +525,43 @@ func (a *Agent) sandboxed() bool {
 	return backend != nil && backend.Level() != sandbox.LevelNone
 }
 
+func isJobInputCall(name string, params map[string]any) bool {
+	return name == "write_stdin" || name == "bash" && params["stdin"] == true
+}
+
+func (a *Agent) prepareJobInput(ctx context.Context, name string, params map[string]any, digest string) (context.Context, map[string]any, error) {
+	if a.config.Mode != "agent" || digest == "" || a.config.SandboxError != nil || a.config.RunSandbox == nil || !a.isToolRegisteredForRun("write_stdin") {
+		return ctx, nil, fmt.Errorf("stdin requires a sandboxed Agent run with write_stdin")
+	}
+	if sandbox.RunScopeFromContext(ctx) == nil || ctx.Done() == nil || ctx.Err() != nil {
+		return ctx, nil, fmt.Errorf("stdin requires a live sandboxed Agent run with write_stdin")
+	}
+	if name == "write_stdin" {
+		prepared, request, err := a.registry.JobManager().PrepareJobInput(ctx, params, string(a.ID()), digest)
+		if err != nil {
+			return ctx, nil, err
+		}
+		if text, ok := params["text"].(string); ok && (sensitiveReviewText.MatchString(text) || reviewSecretText.MatchString(text)) {
+			return ctx, nil, fmt.Errorf("do not send credentials or token-like input to a job")
+		}
+		return prepared, request, nil
+	}
+	_, async := tools.BashInvocation(params)
+	if _, yield := params["yieldTimeMs"]; !yield || async || !a.isToolRegisteredForRun("jobs") {
+		return ctx, nil, fmt.Errorf("stdin requires yieldTimeMs and cannot be combined with async")
+	}
+	return tools.ContextWithJobInput(ctx, string(a.ID()), digest), maps.Clone(params), nil
+}
+
 func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision {
-	if toolName != "bash" || a.config.Mode != "agent" || a.config.BashApproval == nil {
+	if toolName != "bash" {
+		return BashDecision{}
+	}
+	_, yield := args["yieldTimeMs"]
+	if yield && !a.isToolRegisteredForRun("jobs") {
+		return BashDecision{BlockReason: "yieldTimeMs requires the jobs tool in this run"}
+	}
+	if a.config.Mode != "agent" || a.config.BashApproval == nil {
 		return BashDecision{}
 	}
 	command, _ := bashCommandArg(args)
@@ -497,7 +569,13 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 	if a.config.Settings != nil {
 		blacklist = a.config.Settings.Approval.BashBlacklist
 	}
-	return a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+	decision := a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+	if decision.GitAccess && decision.BlockReason == "" {
+		if _, async := tools.BashInvocation(args); async || yield {
+			decision.BlockReason = "one-time Git metadata access requires a synchronous command without yieldTimeMs"
+		}
+	}
+	return decision
 }
 
 // NeedsApproval checks if a tool call needs user approval based on the current mode.
@@ -506,6 +584,9 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 }
 
 func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
+	if isJobInputCall(toolName, args) {
+		return true
+	}
 	if (toolName == "write" || toolName == "edit" || toolName == "insert") && a.config.Mode == "agent" {
 		return a.config.Settings != nil &&
 			a.config.Settings.Approval.ConfirmBeforeWrite != nil &&

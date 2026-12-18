@@ -6,22 +6,27 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 // BackgroundJob represents a running background process.
 type BackgroundJob struct {
-	ID        int
-	Command   string
-	PID       int
-	StartTime time.Time
-	cmd       *exec.Cmd
-	cancel    context.CancelFunc
-	done      bool
-	exitCode  int
-	stdout    []byte
-	stderr    []byte
-	err       error
-	mu        sync.Mutex
+	ID         int
+	Command    string
+	PID        int
+	StartTime  time.Time
+	cmd        *exec.Cmd
+	cancel     context.CancelFunc
+	done       bool
+	exitCode   int
+	output     *jobOutput
+	input      *jobInput
+	scope      *sandbox.RunScope
+	finished   chan struct{}
+	diagnostic *sandbox.ExecutionDiagnostic
+	err        error
+	mu         sync.Mutex
 }
 
 // JobManager manages background processes.
@@ -41,10 +46,10 @@ func NewJobManager() *JobManager {
 
 // AddJob adds a new background job.
 func (jm *JobManager) AddJob(cmd *exec.Cmd, command string, cancel context.CancelFunc) *BackgroundJob {
-	return jm.addJob(cmd, cmd.Process.Pid, command, cancel)
+	return jm.addJob(cmd, cmd.Process.Pid, command, cancel, newJobOutput(jobOutputLimit), nil, nil)
 }
 
-func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel context.CancelFunc) *BackgroundJob {
+func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel context.CancelFunc, output *jobOutput, scope *sandbox.RunScope, input *jobInput) *BackgroundJob {
 	jm.mu.Lock()
 	defer jm.mu.Unlock()
 
@@ -58,9 +63,17 @@ func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel cont
 		StartTime: time.Now(),
 		cmd:       cmd,
 		cancel:    cancel,
+		output:    output,
+		input:     input,
+		scope:     scope,
+		finished:  make(chan struct{}),
 	}
 	jm.jobs[job.ID] = job
 	return job
+}
+
+func (job *BackgroundJob) visible(ctx context.Context) bool {
+	return job != nil && (job.scope == nil || job.scope == sandbox.RunScopeFromContext(ctx))
 }
 
 // GetJob returns a job by ID.
@@ -98,6 +111,7 @@ func (jm *JobManager) KillJob(id int) error {
 	}
 
 	// Cancel the context to stop the process
+	job.input.close()
 	if job.cancel != nil {
 		job.cancel()
 	}
@@ -121,18 +135,25 @@ func (job *BackgroundJob) MarkDone(stdout, stderr []byte, err error) {
 	if job.cmd != nil && job.cmd.ProcessState != nil {
 		code = job.cmd.ProcessState.ExitCode()
 	}
-	job.markDone(stdout, stderr, code, err)
+	_, _ = job.output.writer(false).Write(stdout)
+	_, _ = job.output.writer(true).Write(stderr)
+	job.markDone(code, err, nil)
 }
 
-func (job *BackgroundJob) markDone(stdout, stderr []byte, code int, err error) {
+func (job *BackgroundJob) markDone(code int, err error, diagnostic *sandbox.ExecutionDiagnostic) {
 	job.mu.Lock()
 	defer job.mu.Unlock()
+	if job.done {
+		return
+	}
 	job.done = true
+	job.input.close()
 	job.cancel = nil
-	job.stdout = stdout
-	job.stderr = stderr
+	job.diagnostic = diagnostic
 	job.err = err
 	job.exitCode = code
+	job.output.finish()
+	close(job.finished)
 }
 
 // IsDone returns whether the job is finished.

@@ -188,21 +188,22 @@ type SessionQuestionResolution struct {
 }
 
 type SessionApprovalRequest struct {
-	deadline   time.Time
-	Reviewing  bool           `json:"reviewing,omitempty"`
-	ApprovalID string         `json:"approvalId"`
-	ToolCallID string         `json:"toolCallId,omitempty"`
-	SessionID  string         `json:"sessionId"`
-	RunID      string         `json:"runId,omitempty"`
-	Timestamp  string         `json:"timestamp,omitempty"`
-	AgentID    string         `json:"agentId,omitempty"`
-	Mode       string         `json:"mode,omitempty"`
-	Risk       string         `json:"risk,omitempty"`
-	Summary    string         `json:"summary,omitempty"`
-	Reason     string         `json:"reason,omitempty"`
-	Tool       map[string]any `json:"tool,omitempty"`
-	Context    map[string]any `json:"context,omitempty"`
-	Actions    []string       `json:"actions,omitempty"`
+	deadline     time.Time
+	PolicyDigest string         `json:"policyDigest,omitempty"`
+	Reviewing    bool           `json:"reviewing,omitempty"`
+	ApprovalID   string         `json:"approvalId"`
+	ToolCallID   string         `json:"toolCallId,omitempty"`
+	SessionID    string         `json:"sessionId"`
+	RunID        string         `json:"runId,omitempty"`
+	Timestamp    string         `json:"timestamp,omitempty"`
+	AgentID      string         `json:"agentId,omitempty"`
+	Mode         string         `json:"mode,omitempty"`
+	Risk         string         `json:"risk,omitempty"`
+	Summary      string         `json:"summary,omitempty"`
+	Reason       string         `json:"reason,omitempty"`
+	Tool         map[string]any `json:"tool,omitempty"`
+	Context      map[string]any `json:"context,omitempty"`
+	Actions      []string       `json:"actions,omitempty"`
 }
 
 // RequestMessage represents a message in the OpenAI request.

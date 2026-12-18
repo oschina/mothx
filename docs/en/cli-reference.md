@@ -314,12 +314,13 @@ mothx speedtest --concurrency 4 --runs 2
 Diagnose your MothX environment: OS info, config files, providers, models, sandbox, MCP, and more.
 
 ```
-mothx doctor [--json]
+mothx doctor [--json] [--exec-server /absolute/path/to/mothx-runner]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--json` | `false` | Print one machine-readable JSON diagnosis (`{ ok, version, summary, checks }`) and nothing else on stdout |
+| `--exec-server` | off | Linux only: start a trusted Runner outside the workspace to check its local v1 handshake. Does not submit a job or enable hosting. |
 
 The command checks your installation, configuration, provider connectivity, and sandbox availability.
 

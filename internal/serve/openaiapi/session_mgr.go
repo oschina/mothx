@@ -83,8 +83,9 @@ type pendingSessionQuestion struct {
 
 // SessionApprovalResponse is a WebUI decision for one pending approval.
 type SessionApprovalResponse struct {
-	Action string `json:"action"`
-	review *agentruntime.ApprovalReviewAudit
+	Action         string `json:"action"`
+	review         *agentruntime.ApprovalReviewAudit
+	reviewFallback bool
 }
 
 // SessionApprovalResolution is the server-confirmed terminal approval state.

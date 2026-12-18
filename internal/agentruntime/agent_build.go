@@ -39,6 +39,7 @@ type AgentBuildOptions struct {
 	MultiAgent             bool
 	Workflows              bool
 	ApprovalHandler        func(string, string, map[string]any) bool
+	ApprovalForAgent       func(context.Context, *agent.Agent, string, string, map[string]any) bool
 	ApprovalDecisionLookup func(string, string, map[string]any) (bool, bool)
 	MaxIterations          int
 	ContextPressure        float64
@@ -317,8 +318,9 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		}
 	}
 	loop := agent.AgentLoopConfig{
-		BashApproval: sandboxBashApproval,
-		RunSandbox:   backend, SandboxError: sandboxErr,
+		ApprovalForAgent: opts.ApprovalForAgent,
+		BashApproval:     sandboxBashApproval,
+		RunSandbox:       backend, SandboxError: sandboxErr,
 		Config: agent.Config{
 			ID: opts.ID, ParentID: opts.ParentID, Provider: opts.Provider, Vendor: opts.ProviderName, Model: opts.Model, Mode: mode,
 			ThinkingLevel: opts.ThinkingLevel, MaxTokens: maxTokens, MaxTokensUserSet: opts.MaxTokensUserSet,

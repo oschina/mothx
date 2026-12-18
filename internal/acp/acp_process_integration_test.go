@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,11 @@ func TestACPStdioProcessInitializeLoadResumeClose(t *testing.T) {
 	}
 	reader := bufio.NewReader(stdout)
 	sendACPRequest(t, stdin, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": 1}})
-	assertACPResponseID(t, reader, 1)
+	initialize := assertACPResponseID(t, reader, 1)["result"].(map[string]any)
+	meta := initialize["_meta"].(map[string]any)[mothxExtensionNamespace].(map[string]any)
+	if features, ok := meta["features"].([]any); !ok || !slices.Contains(features, any("approvalTakeover")) {
+		t.Fatal("approval takeover capability missing")
+	}
 	sendACPRequest(t, stdin, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/load", "params": map[string]any{"sessionId": mgr.GetHeader().ID, "cwd": workDir}})
 	assertACPResponseID(t, reader, 2)
 	sendACPRequest(t, stdin, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "session/resume", "params": map[string]any{"sessionId": mgr.GetHeader().ID, "cwd": workDir}})

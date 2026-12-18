@@ -274,7 +274,7 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 		switch event.Type {
 		case agent.EventToolApprovalRequest:
 			if a.AIReviewEnabled() {
-				approved, err := runtime.ReviewUnattendedApproval(runCtx, a, runID, event)
+				approved, err := runtime.ReviewUnattendedApproval(runCtx, a.ApprovalOwner(agentMgr, event), runID, event)
 				if err != nil {
 					return fmt.Errorf("record print mode approval: %w", err)
 				}

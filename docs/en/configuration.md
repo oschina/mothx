@@ -1147,7 +1147,9 @@ Any blacklisted or high-risk step, or a compound command whose scope is unclear,
 
 AI review covers every approval request in Agent mode: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval.
 
-The TUI shows a status line during background review. Press `F2` to cancel that review and open the manual approval dialog. Web UI and ACP clients can answer the pending request directly. When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
+During AI review, press `F2` in the TUI or choose **Take over approval** in the Web UI or Native. Taking over stops only this review. It neither approves nor denies the operation: you still need to answer the original request by its original deadline. Native shows the button only when the ACP server advertises `approvalTakeover`. Web UI and ACP clients can also answer the pending request directly.
+
+When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 
 #### Example Configurations
 

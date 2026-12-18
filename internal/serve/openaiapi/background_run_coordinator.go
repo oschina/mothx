@@ -456,7 +456,11 @@ func (s *Server) executeResponsesBackgroundToolsWithProgress(ctx context.Context
 		var output *provider.Message
 		interrupted := false
 		for ev := range stream {
-			s.publishResponsesBackgroundToolEvent(sess, backgroundAgent, runID, ev)
+			if recoverReadOnly && ev.Type == agent.EventToolApprovalRequest {
+				s.recoverBackgroundApproval(ctx, sess, backgroundAgent, runID, ev)
+			} else {
+				s.publishResponsesBackgroundToolEvent(sess, backgroundAgent, runID, ev)
+			}
 			if ev.Type == agent.EventToolExecutionStart {
 				sendProgress(fmt.Sprintf("Tool %s running", ev.ToolName))
 			}
@@ -777,9 +781,6 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 	backgroundOpts.ConversationTurnID = responseRun.LocalTurnID
 	backgroundOpts.ConversationTurn = responseRun.LocalTurnID != ""
 	backgroundOpts.RuntimeOwnsTurnEnd = backgroundOpts.ConversationTurn
-	backgroundOpts.ApprovalDecisionLookup = func(toolCallID, toolName string, args map[string]any) (bool, bool) {
-		return s.recoveredApprovalDecision(sess.ID, localRun.ID, toolCallID, toolName, args)
-	}
 	backgroundOpts.ProviderName = s.providerName
 	backgroundOpts.Provider = s.provider
 	backgroundOpts.Model = model

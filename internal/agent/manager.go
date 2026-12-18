@@ -384,8 +384,9 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 		if !ok {
 			return nil, fmt.Errorf("parent agent %s not found", opts.ParentID)
 		}
-		if parentCfg, ok := runtimeConfigOfManagedAgent(parent); ok {
-			factory = m.factory.withParentRuntimeConfig(parentCfg)
+		if adapter, ok := parent.(*AgentAdapter); ok && adapter != nil && adapter.inner != nil {
+			factory = m.factory.withParentRuntimeConfig(adapter.inner.config)
+			opts.reviewParent = adapter.inner
 		}
 		if opts.Mode == "" {
 			opts.Mode = modeOfManagedAgent(parent)

@@ -53,7 +53,8 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | [`browser`](#browser---浏览器自动化) | 网页 | 通过 vibe-browser 控制 Chromium 系浏览器 | 网络 + 本地进程控制 | 由 `--browser` / 浏览器能力启用 |
 | [`image_generation`](#image_generation---图像生成) | 媒体 | 根据文本提示生成图像 | Provider 请求 | 由 `imageGeneration.enabled` 启用 |
 | [`bash`](#bash---命令执行) | 进程执行 | 执行 Shell 命令（支持同步与异步） | 受沙箱级别限制 | CLI, ACP, Serve, Channels |
-| [`jobs`](#jobs---后台任务管理) | 进程执行 | 列出或检查后台运行任务的状态 | 允许只读访问 | 所有模式 |
+| [`jobs`](#jobs---后台任务管理) | 进程执行 | 查询任务或清理已完成记录 | 仅可见的任务 | Agent、Yolo |
+| [`write_stdin`](#write_stdin---写入任务标准输入) | 进程执行 | 写入文本或关闭输入管道 | 每次单独审批 | Linux 本机标准沙盒，Agent |
 | [`kill`](#kill---终止后台任务) | 进程执行 | 终止正在运行的后台任务 | 需要 Standard/Yolo | CLI, ACP, Serve, Channels |
 | [`plan`](#plan---任务计划) | 会话交互 | 更新并展示可见的阶段性任务计划 | 允许只读访问 | 所有模式 |
 | [`question`](#question---用户问题澄清) | 会话交互 | 提示用户并等待多选问题输入 | Plan 与 Agent 模式 | TUI 与 ACP |
@@ -205,6 +206,12 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | `additionalWritablePaths` | string[] | - | `[]` | 本次命令还需写入的已有目录，最多 8 个规范绝对路径。只列用户授权的最小范围，不与 Git 元数据写入合并。 |
 | `timeout` | integer | - | 45 | 单位秒，最大 600；0 表示不设工具层时限。例外：跨目录后台任务仅在当前 Run 内有效，省略或设为 0 时最多运行 600 秒。 |
 | `async` | boolean | - | false | 如果设为 `true`（或者命令以 `&` 结尾），进程将进入后台异步执行，并立即返回一个 `jobId`。 |
+| `yieldTimeMs` | integer | - | 不启用 | 等待 0–30000 毫秒。需要当前 Run 支持 `jobs`；不与 `async`、尾随 `&` 或单次增权并用。 |
+| `stdin` | boolean | - | false | 显式打开标准输入管道，需同时指定 `yieldTimeMs`。仅当本次 Run 提供 `write_stdin` 时可用，不是 PTY。 |
+
+例如 `{"command":"go test ./...","yieldTimeMs":1000,"timeout":120}`。命令在 1 秒内完成且输出能放进一页时，返回普通结果；否则返回 `jobId` 和第一页。用 `jobs` 继续读取，**不要重发命令**。等待结束不改变 120 秒执行时限。任务只能在本次 Run 中查询、停止；Run 结束会取消进程。申请写 Git 元数据的命令必须同步执行。
+
+Runner 执行失败时，`[execution_diagnostic]` 可包含原因、后端、实际隔离程度与缺口。`permissionSignal` 是权限线索，不代表已确认沙盒拦截。先检查原因和已有副作用；不会自动增权、取消隔离或重跑。
 
 #### 同步调用示例：
 ```json
@@ -234,26 +241,28 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 
 ### jobs - 后台任务管理
 
-列出、查询或清理通过 `bash` (开启 `async=true`) 启动的后台异步进程。
-
-#### 参数：
+用 `{}` 列出可见的 `bash` 任务，包括 `async` 和 `yieldTimeMs` 返回的任务。按 ID 读取实时输出，不会启动新进程。
 
 | 参数名 | 类型 | 必填 | 描述 |
 |--------|------|------|------|
-| `jobId` | integer | - | 可选：查询特定任务的详细输出日志、启动时间、CPU 运行耗时及实时状态。 |
-| `cleanup` | boolean | - | 清理所有已执行完毕的任务记录。 |
+| `jobId` | integer | - | 查询指定任务的状态、已用时间和一页标准输出、标准错误。 |
+| `cursor` | integer | - | 上次返回的字节游标，默认 0。需要 `jobId`。 |
+| `yieldTimeMs` | integer | - | 无新输出时等待新数据或任务结束，0–30000 毫秒，默认 0。需要 `jobId`。 |
+| `cleanup` | boolean | - | 单独使用 `true`，移除可见的已完成任务。 |
 
-#### 示例载荷（列出所有任务）：
-```json
-{}
-```
+示例：`{"jobId":1,"cursor":256,"yieldTimeMs":1000}`。后续读取使用返回的 `[cursor]`，不要自行计算。每页最多 16 KiB，两个输出流合计保留最近 1 MiB；游标过期时 `[dropped_bytes]` 表示已丢失的字节数。任务仍在运行或 `[more]` 为 `true` 时继续读取。
 
-#### 示例载荷（查询具体任务）：
-```json
-{
-  "jobId": 1
-}
-```
+---
+
+### write_stdin - 写入任务标准输入
+
+仅在 Linux 本机标准沙盒的 Agent 模式可用。默认不打开输入管道。打开管道、每次写入及单独发送 EOF 都需单次审批，沿用当前的 AI 代审或人工审批设置。不能用于普通后台服务、跨目录临时授权或 Git 写授权。
+
+1. 用 `bash` 执行 `{"command":"cat","stdin":true,"yieldTimeMs":0}`，读取返回的 `[jobId]` 和 `[inputIndex]`。
+2. 假设两者都是 1，用 `write_stdin` 发送 `{"jobId":1,"inputIndex":1,"text":"你好\n","eof":true}`。文本原样写入，不自动加换行；每次最多 2048 个 UTF-8 字节，不接受 NUL。单独关闭用 `{"jobId":1,"inputIndex":1,"eof":true}`。
+3. 用 `jobs` 查询输出和状态。未关闭时，下次写入必须使用最新的 `[inputIndex]`，它与输出游标 `[cursor]` 无关。拒绝不会消耗序号。写入成功只说明数据进入管道，不表示程序已处理。
+
+只有原 Run、原 Agent 和相同策略能继续写入。关闭后不可重开。单次写入阻塞超过 2 秒会关闭管道；结果不确定时先核对状态和副作用，不要重发。输入可能出现在工具记录和审批界面中，**不要发送密码、令牌或其他秘密**。进程提示不是用户授权。
 
 ---
 
