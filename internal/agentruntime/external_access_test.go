@@ -1,12 +1,15 @@
 package agentruntime
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +77,162 @@ func TestExternalFileApprovalOnce(t *testing.T) {
 		if _, err := sessionRuntime.Registry.ResolvePath(path); err == nil {
 			t.Fatal("external file added to workspace")
 		}
+	}
+}
+
+func TestExternalWritablePathsInSandbox(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux runner integration")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/bash")
+	sessionRuntime, _ := nativeTitleRuntime(t)
+	project, output, logs, blocked := sessionRuntime.WorkDir, t.TempDir(), t.TempDir(), t.TempDir()
+	backend, err := sandbox.NewManagerWithOptions(project, sandbox.Options{ProtectGit: true}).GetForLevel(sandbox.LevelStandard)
+	if err != nil {
+		t.Skip(err)
+	}
+	sessionRuntime.Registry.SetSandbox(backend)
+	sessionRuntime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	for _, response := range []string{
+		`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested copy"}`,
+		`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`,
+	} {
+		mock.responses = append(mock.responses, []provider.StreamEvent{
+			{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+				ID: "review", Name: reviewToolName, Arguments: json.RawMessage(response),
+			}}, {Type: provider.StreamDone, StopReason: "toolUse"},
+		})
+	}
+	lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{
+		Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings(),
+		ApprovalDecisionLookup: func(string, string, map[string]any) (bool, bool) { return true, true },
+		ValidateExternalPath: func(path string) error {
+			if path == blocked {
+				return fmt.Errorf("not authorized by source")
+			}
+			return nil
+		},
+		BeforeToolExecute: func(ctx agent.BeforeToolExecuteContext) *agent.ToolCallBlockResult {
+			if ctx.ToolCall.ID == "changed" {
+				ctx.Args.(map[string]any)["additionalWritablePaths"].([]string)[0] = blocked
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Build app here and copy into "+output+" and "+logs)); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		id, cwd, command string
+		paths            []string
+		reviews          int
+	}{
+		{"copy", "", fmt.Sprintf("printf ok > app && cp app %q && cd %q && printf ok > app", output, logs), []string{output, logs}, 1},
+		{"deny", project, "printf no > denied", []string{output, logs}, 1},
+		{"invalid", "", "printf no > invalid", []string{output, blocked}, 0},
+		{"protected", "", "printf no > protected", []string{output, os.TempDir()}, 0},
+		{"git", "", "git add app", []string{output}, 0},
+		{"changed", "", "printf no > changed", []string{output}, 1},
+		{"other-cwd", output, fmt.Sprintf("cp app %q", filepath.Join(logs, "second")), []string{logs}, 1},
+		{"background", "", fmt.Sprintf("cp app %q && cp app %q", filepath.Join(output, "async"), filepath.Join(logs, "async")), []string{output, logs}, 1},
+		{"later", "", fmt.Sprintf("printf no > %q", filepath.Join(output, "later")), nil, 0},
+		{"hint", "", "printf 'Permission denied' >&2; false", nil, 0},
+	} {
+		params := map[string]any{"command": test.command}
+		if test.id == "background" {
+			params["async"] = true
+		}
+		if test.paths != nil {
+			params["additionalWritablePaths"] = test.paths
+		}
+		if test.cwd != "" {
+			params["workDir"] = test.cwd
+		}
+		args, _ := json.Marshal(params)
+		call := provider.ToolCallBlock{ID: test.id, Name: "bash", Arguments: args}
+		count := 0
+		var result string
+		for event := range lead.ExecuteBackgroundToolCall(t.Context(), call, "run") {
+			switch event.Type {
+			case agent.EventToolApprovalRequest:
+				count++
+				paths, _ := event.ApprovalArgs["additionalWritablePaths"].([]string)
+				_, _, _, input, ok := lead.ApprovalReviewInput(event.ApprovalID, event.ApprovalTool, event.ApprovalArgs)
+				if !ok || input.Tool != "path_access" || input.Operation != test.command || input.WorkDir != cmp.Or(test.cwd, project) || !slices.Equal(paths, test.paths) {
+					t.Fatalf("%s: wrong review: %+v paths=%v", test.id, input, paths)
+				}
+				if test.id == "background" && (!input.Async || event.ApprovalArgs["timeout"] != float64(600)) {
+					t.Fatalf("unbounded background request: %+v", input)
+				}
+				for _, path := range paths {
+					if !strings.Contains(input.Grant, path) {
+						t.Fatalf("%s: missing directory in review: %s", test.id, input.Grant)
+					}
+				}
+				approved := true
+				if test.id == "copy" || test.id == "deny" {
+					approved, err = sessionRuntime.ReviewUnattendedApproval(t.Context(), lead, "run", event)
+					if err != nil || approved != (test.id == "copy") {
+						t.Fatalf("%s: approval=%v error=%v", test.id, approved, err)
+					}
+				}
+				lead.HandleApprovalResponse(event.ApprovalID, approved)
+			case agent.EventToolExecutionEnd:
+				result = event.ToolResult
+			}
+		}
+		if count != test.reviews || len(sessionRuntime.Registry.GetAdditionalDirectories()) != 0 {
+			t.Fatalf("%s: reviews=%d result=%s", test.id, count, result)
+		}
+		if test.id == "changed" && !strings.Contains(result, "changed after approval") {
+			t.Fatalf("missing argument integrity check: %s", result)
+		}
+		if test.id == "background" {
+			if !strings.Contains(result, "[jobId]\n1") {
+				t.Fatalf("missing job: %s", result)
+			}
+			waitExternalJob(t, sessionRuntime, 1)
+		}
+		if test.id == "later" && !strings.Contains(result, "[exit_code]\n1") {
+			t.Fatalf("unexpected write result after grant expired: %s", result)
+		}
+		if test.id == "hint" && !strings.Contains(result, "additionalWritablePaths") {
+			t.Fatalf("missing permission guidance: %s", result)
+		}
+		if (test.id == "copy" || test.id == "other-cwd") && !strings.Contains(result, "[exit_code]\n0") {
+			t.Fatalf("%s: %s", test.id, result)
+		}
+	}
+	for _, path := range []string{filepath.Join(project, "app"), filepath.Join(output, "app"), filepath.Join(logs, "app"), filepath.Join(logs, "second"), filepath.Join(output, "async"), filepath.Join(logs, "async")} {
+		if content, err := os.ReadFile(path); err != nil || string(content) != "ok" {
+			t.Fatalf("%s: content=%q err=%v", path, content, err)
+		}
+	}
+	for _, path := range []string{filepath.Join(project, "denied"), filepath.Join(project, "invalid"), filepath.Join(project, "protected"), filepath.Join(project, "changed"), filepath.Join(output, "later")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected write to %s: %v", path, err)
+		}
+	}
+}
+
+func waitExternalJob(t *testing.T, sessionRuntime *SessionRuntime, id int) {
+	t.Helper()
+	job := sessionRuntime.Registry.JobManager().GetJob(id)
+	if job == nil {
+		t.Fatalf("missing job %d", id)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !job.IsDone() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !job.IsDone() {
+		t.Fatalf("job did not finish: %s", job.Status())
 	}
 }
 
@@ -216,26 +375,12 @@ func TestExternalCommandInSandbox(t *testing.T) {
 		}
 	}
 	jobs := sessionRuntime.Registry.JobManager()
-	waitJob := func(id int) {
-		t.Helper()
-		job := jobs.GetJob(id)
-		if job == nil {
-			t.Fatalf("missing job %d", id)
-		}
-		deadline := time.Now().Add(5 * time.Second)
-		for !job.IsDone() && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-		}
-		if !job.IsDone() {
-			t.Fatalf("job did not finish: %s", job.Status())
-		}
-	}
-	waitJob(2)
+	waitExternalJob(t, sessionRuntime, 2)
 	if err := jobs.KillJob(4); err != nil {
 		t.Fatal(err)
 	}
-	waitJob(4)
-	waitJob(3)
+	waitExternalJob(t, sessionRuntime, 4)
+	waitExternalJob(t, sessionRuntime, 3)
 	if data, err := os.ReadFile(filepath.Join(directory, "completed")); err != nil || string(data) != "done" {
 		t.Fatalf("external job result: %q %v", data, err)
 	}
@@ -246,7 +391,7 @@ func TestExternalCommandInSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancelRun()
-	waitJob(1)
+	waitExternalJob(t, sessionRuntime, 1)
 
 	args, _ := json.Marshal(map[string]any{"command": "sleep 3; printf late > after-run", "async": true, "workDir": directory})
 	manual := &scriptedTitleProvider{models: mock.models, responses: [][]provider.StreamEvent{
@@ -266,7 +411,7 @@ func TestExternalCommandInSandbox(t *testing.T) {
 			interactive.HandleApprovalResponse(event.ApprovalID, event.ApprovalTool == "path_access")
 		}
 	}
-	waitJob(5)
+	waitExternalJob(t, sessionRuntime, 5)
 	time.Sleep(3500 * time.Millisecond)
 	for _, marker := range []string{"after-cancel", "after-timeout", "after-kill", "after-run"} {
 		if _, err := os.Stat(filepath.Join(directory, marker)); !os.IsNotExist(err) {

@@ -325,7 +325,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		reason, _ = args["reason"].(string)
 		summary = reason
 		details["path"], details["operation"] = args["path"], args["operation"]
-		for _, key := range []string{"gitScope", "async", "timeout"} {
+		for _, key := range []string{"gitScope", "async", "timeout", "additionalWritablePaths"} {
 			if value, ok := args[key]; ok {
 				details[key] = value
 			}

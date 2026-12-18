@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -228,6 +229,22 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 	} else if opts.ExternalGitScope != "" {
 		return runner.Policy{}, fmt.Errorf("external Git scope requires a matching directory grant")
 	}
+	if len(opts.ExternalWritablePaths) != 0 {
+		if gitAccess || opts.ExternalGitScope != "" || len(opts.ExternalWritablePaths) > MaxExternalWritablePaths {
+			return runner.Policy{}, fmt.Errorf("invalid multi-directory command scope")
+		}
+		for _, path := range opts.ExternalWritablePaths {
+			resolved, err := canonicalSandboxPath(path)
+			if err != nil || resolved != path {
+				return runner.Policy{}, fmt.Errorf("additional writable directory changed after approval")
+			}
+			if err := backend.CheckExternalAccess(path, true, true); err != nil {
+				return runner.Policy{}, err
+			}
+		}
+		policy.ProtectGit = true
+		policy.ExtraWritable = append(policy.ExtraWritable, opts.ExternalWritablePaths...)
+	}
 	if gitAccess {
 		paths, scope, err := backend.gitGrant(backend.projectDir)
 		if err != nil {
@@ -258,6 +275,78 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 	return policy, nil
 }
 
+type runTasksKey struct{}
+
+type runTasks struct {
+	mu      sync.Mutex
+	users   sync.WaitGroup
+	runID   string
+	ctx     context.Context
+	entries []runTask
+}
+
+type runTask struct {
+	backend *runnerSandbox
+	policy  runner.Policy
+	task    *runner.Task
+}
+
+func ContextWithRunTasks(ctx context.Context, runID string) context.Context {
+	if current, ok := ctx.Value(runTasksKey{}).(*runTasks); ok && runID != "" && current.runID == runID {
+		return ctx
+	}
+	return context.WithValue(ctx, runTasksKey{}, &runTasks{runID: runID, ctx: ctx})
+}
+
+func (backend *runnerSandbox) acquireTask(ctx context.Context, policy runner.Policy, opts ExecOpts) (*runner.Task, func() error, error) {
+	run, ok := ctx.Value(runTasksKey{}).(*runTasks)
+	if !ok || run.ctx.Done() == nil || opts.ExternalRoot || len(opts.ExternalWritablePaths) != 0 || GitAccessFromContext(ctx) {
+		task, err := backend.engine.Task("mothx-"+rand.Text(), policy)
+		if err != nil {
+			return nil, nil, err
+		}
+		return task, func() error { return task.Close(true) }, nil
+	}
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	if err := run.ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	for _, entry := range run.entries {
+		if entry.backend == backend && reflect.DeepEqual(entry.policy, policy) {
+			return run.acquire(entry.task)
+		}
+	}
+	task, err := backend.engine.Task("mothx-"+rand.Text(), policy)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(run.entries) == 0 {
+		context.AfterFunc(run.ctx, run.close)
+	}
+	run.entries = append(run.entries, runTask{backend: backend, policy: policy, task: task})
+	return run.acquire(task)
+}
+
+func (run *runTasks) acquire(task *runner.Task) (*runner.Task, func() error, error) {
+	run.users.Add(1)
+	return task, func() error {
+		run.users.Done()
+		return nil
+	}, nil
+}
+
+func (run *runTasks) close() {
+	run.mu.Lock()
+	entries := run.entries
+	run.entries = nil
+	run.mu.Unlock()
+	run.users.Wait()
+	for _, entry := range entries {
+		_ = entry.task.Close(true)
+	}
+}
+
 func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error) {
 	if err := backend.AvailabilityError(); err != nil {
 		return nil, err
@@ -266,15 +355,9 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 	if err != nil {
 		return nil, err
 	}
-	task, err := backend.engine.Task("mothx-"+rand.Text(), policy)
+	task, release, err := backend.acquireTask(ctx, policy, opts)
 	if err != nil {
 		return nil, err
-	}
-	if opts.WorkDir != "" && opts.WorkDir != policy.WorkspaceRoots[0] {
-		if err := task.SetCwd(opts.WorkDir); err != nil {
-			_ = task.Close(true)
-			return nil, err
-		}
 	}
 	request := runner.Request{
 		WorkDir: opts.WorkDir,
@@ -290,16 +373,16 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 		request.Argv = append([]string{shell}, platform.ShellArgs(shell, command)...)
 	}
 	var job *runner.Job
-	if runtime.GOOS == "linux" && opts.ExternalRoot {
+	if runtime.GOOS == "linux" && (opts.ExternalRoot || len(opts.ExternalWritablePaths) != 0) {
 		job, err = startExternalLinuxCommand(ctx, task, request)
 	} else {
 		job, err = task.Start(ctx, request)
 	}
 	if err != nil {
-		_ = task.Close(true)
+		_ = release()
 		return nil, err
 	}
-	return &runnerProcess{task, job}, nil
+	return &runnerProcess{sync.OnceValue(release), job}, nil
 }
 
 type launchOutput struct {
@@ -397,13 +480,17 @@ func (backend *runnerSandbox) maskedPaths() ([]string, error) {
 }
 
 type runnerProcess struct {
-	task *runner.Task
+	release func() error
 	*runner.Job
+}
+
+func (process *runnerProcess) PermissionDenied() bool {
+	return process.Job.Wait().Denied
 }
 
 func (process *runnerProcess) Wait() (int, error) {
 	result := process.Job.Wait()
-	err := process.task.Close(true)
+	err := process.release()
 	if result.Reason != runner.TermExited || result.LauncherFailed {
 		return result.ExitCode, fmt.Errorf("mothx-runner: %s (exit %d, signal %d): %s", result.Reason, result.ExitCode, result.Signal, result.LaunchError)
 	}

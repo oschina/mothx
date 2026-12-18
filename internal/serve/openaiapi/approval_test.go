@@ -473,7 +473,7 @@ func TestExternalPathApprovalOnlyOnce(t *testing.T) {
 	request := server.approvalRequestFromEvent(&APISession{WorkDir: t.TempDir()}, "run", agent.Event{
 		ApprovalTool: "path_access", ApprovalArgs: map[string]any{
 			"command": "go test ./...", "workDir": directory, "path": directory, "reason": "Write once in " + directory,
-			"async": true, "timeout": 30,
+			"async": true, "timeout": 30, "additionalWritablePaths": []string{"output", "logs"},
 		},
 	})
 	if !strings.Contains(request.Summary, directory) || !strings.Contains(request.Summary, "go test ./...") || request.Context["workDir"] != directory || strings.Join(request.Actions, ",") != "approve_once,deny_once" {
@@ -482,6 +482,9 @@ func TestExternalPathApprovalOnlyOnce(t *testing.T) {
 	details := request.Tool["details"].(map[string]any)
 	if details["async"] != true || details["timeout"] != 30 {
 		t.Fatalf("missing background limits: %+v", details)
+	}
+	if paths, ok := details["additionalWritablePaths"].([]string); !ok || strings.Join(paths, ",") != "output,logs" {
+		t.Fatalf("missing external directories: %+v", details)
 	}
 	request = server.approvalRequestFromEvent(&APISession{WorkDir: t.TempDir()}, "run", agent.Event{
 		ApprovalTool: "path_access", ApprovalArgs: map[string]any{

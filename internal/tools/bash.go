@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -115,6 +116,12 @@ func (t *BashTool) Parameters() json.RawMessage {
 				"type": "string",
 				"description": "Existing working directory. In Agent mode, use an absolute path for another project explicitly requested by the user. External write access requires one-time approval for this command."
 			},
+			"additionalWritablePaths": {
+				"type": "array",
+				"items": {"type": "string"},
+				"maxItems": 8,
+				"description": "Agent only: smallest existing absolute directories needed for user-requested writes outside the working project, e.g. copy build output. Reviewed together for this command only. No Git metadata writes."
+			},
 			"timeout": {
 				"type": "integer",
 				"description": "Seconds (default 45, max 600). 0 disables the tool deadline except for external jobs, limited to the current run and 600s."
@@ -132,6 +139,42 @@ type runSandboxKey struct{}
 
 func ContextWithRunSandbox(ctx context.Context, backend sandbox.Sandbox) context.Context {
 	return context.WithValue(ctx, runSandboxKey{}, backend)
+}
+
+func BashWritablePaths(params map[string]any) ([]string, error) {
+	raw, present := params["additionalWritablePaths"]
+	if !present {
+		return nil, nil
+	}
+	var paths []any
+	switch values := raw.(type) {
+	case []any:
+		paths = values
+	case []string:
+		for _, path := range values {
+			paths = append(paths, path)
+		}
+	default:
+		return nil, fmt.Errorf("additionalWritablePaths must be an array of directories")
+	}
+	if len(paths) > sandbox.MaxExternalWritablePaths {
+		return nil, fmt.Errorf("additionalWritablePaths accepts at most %d directories", sandbox.MaxExternalWritablePaths)
+	}
+	var unique []string
+	for _, value := range paths {
+		path, ok := value.(string)
+		if !ok {
+			return nil, fmt.Errorf("additionalWritablePaths entries must be strings")
+		}
+		path = strings.TrimRight(filepath.FromSlash(path), string(filepath.Separator))
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\r\n\x00") {
+			return nil, fmt.Errorf("additionalWritablePaths requires clean absolute directory paths")
+		}
+		if !slices.Contains(unique, path) {
+			unique = append(unique, path)
+		}
+	}
+	return unique, nil
 }
 
 func BashInvocation(params map[string]any) (string, bool) {
@@ -158,6 +201,13 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("command is required")
 	}
 	grant, external := ctx.Value(externalPathKey{}).(ExternalPath)
+	paths, err := BashWritablePaths(params)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if !slices.Equal(paths, grant.AdditionalWritablePaths) {
+		return ToolResult{}, fmt.Errorf("additionalWritablePaths requires a matching one-time sandbox approval")
+	}
 
 	timeout := t.defaultTimeout(params)
 
@@ -217,6 +267,13 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 				cancel()
 				return ToolResult{}, err
 			}
+			if grant.WorkspaceCwd {
+				resolved, err := t.registry.ResolvePath(directory)
+				if err != nil || resolved != directory {
+					cancel()
+					return ToolResult{}, fmt.Errorf("working directory no longer belongs to the approved workspace")
+				}
+			}
 			workDir = grant.Path
 		} else {
 			resolved, err := t.registry.ResolveToolPath(ctx, directory, false)
@@ -249,9 +306,12 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			opts.WritablePaths = additionalDirs
 		}
 		if external {
-			opts.ExternalRoot = true
+			opts.ExternalRoot = !grant.WorkspaceCwd
 			opts.ExternalGitScope = grant.GitScope
-			opts.WritablePaths = nil
+			opts.ExternalWritablePaths = paths
+			if opts.ExternalRoot {
+				opts.WritablePaths = nil
+			}
 		}
 		if usesRunner {
 			for _, entry := range nonInteractiveEnv(nil) {
@@ -344,7 +404,11 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 		return backgroundResult(runtimeForShell(shell), command, job.ID), nil
 	}
 	code, err := process.Wait()
-	return formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
+	result, err := formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
+	if diagnostic, ok := process.(interface{ PermissionDenied() bool }); ok && err == nil && code != 0 {
+		result.PermissionDenied = diagnostic.PermissionDenied()
+	}
+	return result, err
 }
 
 func backgroundResult(runtimeLabel, command string, jobID int) ToolResult {

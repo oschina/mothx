@@ -134,6 +134,17 @@ func TestApprovalReviewInputIncludesChangeSummaryAndPolicyDigest(t *testing.T) {
 	}
 }
 
+func TestExternalWritablePathsOverrideBashWhitelist(t *testing.T) {
+	lead := newApprovalTestAgent(t, "agent", config.ApprovalSettings{BashWhitelist: []string{"go "}})
+	args := map[string]any{"command": "go test ./...", "additionalWritablePaths": []any{t.TempDir()}}
+	if !lead.NeedsApproval("bash", args) {
+		t.Fatal("whitelist approved additional directories")
+	}
+	if _, _, err := lead.prepareToolPath(t.Context(), nil, provider.ToolCallBlock{Name: "bash"}, args, BashDecision{}); err == nil {
+		t.Fatal("accepted external grant without eligible run")
+	}
+}
+
 func TestNeedsApproval_UnknownExternalToolsRequireApproval(t *testing.T) {
 	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
 	if !a.NeedsApproval("mcp_demo_write", map[string]any{"value": "x"}) {

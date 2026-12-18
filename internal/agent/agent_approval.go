@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -324,7 +325,13 @@ func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approv
 		return fmt.Errorf("external commands require a sandbox runner and a non-empty command")
 	}
 	request["reason"] = "Allow this command once with write access to external directory " + grant.Path
+	if grant.WorkspaceCwd {
+		request["reason"] = "Allow this command once in the current workspace at " + grant.Path
+	}
 	if approval.GitAccess || approval.LocalGit {
+		if len(grant.AdditionalWritablePaths) != 0 {
+			return fmt.Errorf("run Git metadata changes separately from multi-directory writes")
+		}
 		scoper, supported := backend.(interface{ ExternalGitWriteScope(string) (string, error) })
 		if !supported || !approval.LocalGit || async {
 			return fmt.Errorf("use synchronous git add or git commit directly at the external repository root")
@@ -347,17 +354,43 @@ func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approv
 		seconds := tools.ExternalJobTimeout(args).Seconds()
 		args["timeout"], args["async"] = seconds, true
 		request["timeout"], request["async"] = seconds, true
-		request["reason"] = fmt.Sprintf("Allow one background job with write access to %s until run end or %.0fs, whichever comes first", grant.Path, seconds)
+		request["reason"] = fmt.Sprintf("%s as a background job until run end or %.0fs, whichever comes first", request["reason"], seconds)
+	}
+	if len(grant.AdditionalWritablePaths) != 0 {
+		paths := grant.AdditionalWritablePaths
+		request["additionalWritablePaths"] = slices.Clone(paths)
+		request["reason"] = fmt.Sprintf("%s; additional writable directories for this command only: %q", request["reason"], paths)
+		args["additionalWritablePaths"] = slices.Clone(paths)
 	}
 	request["workDir"], request["command"] = grant.Path, command
-	return grant.BindDirectory()
+	return nil
+}
+
+func (a *Agent) validateExternalTargets(grant tools.ExternalPath) error {
+	if !grant.WorkspaceCwd {
+		if err := a.config.ValidateExternalPath(grant.Path); err != nil {
+			return err
+		}
+	}
+	for _, path := range grant.AdditionalWritablePaths {
+		if err := a.config.ValidateExternalPath(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provider.ToolCallBlock, args map[string]any, approval BashDecision) (map[string]any, *tools.ExternalPath, error) {
 	key := "path"
+	grant := tools.ExternalPath{Write: call.Name != "read", Directory: call.Name == "bash"}
 	switch call.Name {
 	case "bash":
 		key = "workDir"
+		paths, err := tools.BashWritablePaths(args)
+		if err != nil {
+			return nil, nil, err
+		}
+		grant.AdditionalWritablePaths = paths
 	case "read", "write", "edit", "insert":
 		if a.config.RunSandbox == nil || !a.sandboxed() {
 			return args, nil, nil
@@ -366,31 +399,44 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 		return args, nil, nil
 	}
 	path, _ := args[key].(string)
+	if len(grant.AdditionalWritablePaths) != 0 {
+		if _, present := args[key]; !present {
+			path = a.registry.GetWorkDir()
+		}
+		if path == "" {
+			return nil, nil, fmt.Errorf("additionalWritablePaths requires a valid working directory")
+		}
+	}
 	if path == "" {
 		return args, nil, nil
 	}
-	grant := tools.ExternalPath{Write: call.Name != "read", Directory: call.Name == "bash"}
 	backend := a.config.RunSandbox
 	if backend != nil {
 		ctx = tools.ContextWithRunSandbox(ctx, backend)
 	}
 	resolved, err := a.registry.ResolveToolPath(ctx, path, grant.Write && !grant.Directory)
-	if err == nil && (!grant.Directory || !approval.GitAccess || resolved == a.registry.GetWorkDir()) {
+	if err == nil && len(grant.AdditionalWritablePaths) == 0 && (!grant.Directory || !approval.GitAccess || resolved == a.registry.GetWorkDir()) {
 		args = maps.Clone(args)
 		args[key] = resolved
 		return args, nil, nil
 	}
+	if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, fmt.Errorf("this run does not allow external directory grants")
+	}
 	if err != nil {
 		var outside *tools.OutsideWorkspaceError
-		if !errors.As(err, &outside) || a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
+		if !errors.As(err, &outside) {
 			return nil, nil, err
 		}
 		resolved = outside.Path
-	} else if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
-		return nil, nil, fmt.Errorf("Git metadata access is limited to the session working directory")
+	} else if len(grant.AdditionalWritablePaths) != 0 {
+		grant.WorkspaceCwd = true
 	}
 	grant.Path = resolved
-	if err := a.config.ValidateExternalPath(grant.Path); err != nil {
+	if err := a.validateExternalTargets(grant); err != nil {
 		return nil, nil, err
 	}
 	args = maps.Clone(args)
@@ -406,7 +452,7 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 	} else if grant.Write {
 		request["changeSummary"] = approvalReviewChangeSummary(call.Name, args)
 	}
-	if err := grant.Validate(backend); err != nil {
+	if err := grant.Bind(backend); err != nil {
 		return nil, nil, err
 	}
 	grant.ArgsHash = tools.ExternalArgsHash(args)
@@ -421,7 +467,7 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 	if ctx.Err() != nil || digest != a.approvalPolicyDigest() {
 		return nil, nil, fmt.Errorf("external access approval is no longer valid")
 	}
-	if err := a.config.ValidateExternalPath(grant.Path); err != nil {
+	if err := a.validateExternalTargets(grant); err != nil {
 		return nil, nil, err
 	}
 	return args, &grant, nil
@@ -470,6 +516,9 @@ func (a *Agent) needsApproval(toolName string, args map[string]any, approval Bas
 	}
 	if toolName != "bash" {
 		return false
+	}
+	if paths, err := tools.BashWritablePaths(args); a.config.Mode == "agent" && (err != nil || len(paths) != 0) {
+		return true
 	}
 	if a.isBashBlacklisted(args) {
 		return true

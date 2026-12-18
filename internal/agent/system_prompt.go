@@ -201,7 +201,7 @@ Best practices:
 - Runtime handles approvals. After a denial, continue with permitted work.
 `)
 		if options.ExternalPathReview {
-			sb.WriteString("For another project explicitly requested by the user, use absolute file paths or bash workDir. Each operation needs separate review. External jobs end with the run (max 600s); check jobs before finishing. Use synchronous git add or git commit at the repository root.\n")
+			sb.WriteString("For another project explicitly requested by the user, use absolute file paths or bash workDir. To write across projects in one command, declare only necessary existing absolute directories in additionalWritablePaths; cd alone grants nothing. After permission errors check partial effects before retrying. Each operation needs separate review. External jobs end with the run (max 600s); check jobs before finishing. Run git add or git commit separately and synchronously at the repository root.\n")
 		}
 
 	case "yolo":

@@ -79,11 +79,12 @@ func writeFileAtomic(path string, data []byte) error {
 // ToolResult represents the result of a tool execution.
 // It can contain plain text and optional rich content blocks (e.g. images).
 type ToolResult struct {
-	Text     string                  // Plain text result (always populated for display/logging)
-	Contents []provider.ContentBlock // Rich content blocks (text + images) for the LLM
-	Diff     *FileDiff               // Optional structured file diff for UI/reporting
-	Plan     *TaskPlan               // Optional structured task plan for UI/reporting
-	Insert   *InsertResult           // Optional structured result for the insert tool
+	PermissionDenied bool
+	Text             string                  // Plain text result (always populated for display/logging)
+	Contents         []provider.ContentBlock // Rich content blocks (text + images) for the LLM
+	Diff             *FileDiff               // Optional structured file diff for UI/reporting
+	Plan             *TaskPlan               // Optional structured task plan for UI/reporting
+	Insert           *InsertResult           // Optional structured result for the insert tool
 }
 
 // InsertResult describes a structural insertion independently of its human-readable text.
@@ -562,14 +563,15 @@ func (r *Registry) WorkspaceView(workDir string, sb sandbox.Sandbox, additional 
 type externalPathKey struct{}
 
 type ExternalPath struct {
-	Path      string
-	Write     bool
-	Directory bool
-	ArgsHash  string
-	Async     bool
-	GitScope  string
-	rootInfo  os.FileInfo
-	gitInfo   os.FileInfo
+	Path                    string
+	Write                   bool
+	Directory               bool
+	ArgsHash                string
+	Async                   bool
+	GitScope                string
+	WorkspaceCwd            bool
+	AdditionalWritablePaths []string
+	directories             map[string]os.FileInfo
 }
 
 func externalDirectoryInfo(path string) (os.FileInfo, error) {
@@ -589,20 +591,11 @@ func externalDirectoryInfo(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func (grant *ExternalPath) BindDirectory() error {
-	root, err := externalDirectoryInfo(grant.Path)
-	if err != nil {
-		return err
+func (grant *ExternalPath) Bind(backend sandbox.Sandbox) error {
+	if grant.Directory {
+		grant.directories = make(map[string]os.FileInfo)
 	}
-	grant.rootInfo = root
-	if grant.GitScope != "" {
-		metadata, err := externalDirectoryInfo(filepath.Join(grant.Path, ".git"))
-		if err != nil {
-			return err
-		}
-		grant.gitInfo = metadata
-	}
-	return nil
+	return grant.check(backend, true)
 }
 
 func ExternalArgsHash(args map[string]any) string {
@@ -618,26 +611,54 @@ func ContextWithExternalPath(ctx context.Context, grant ExternalPath) context.Co
 }
 
 func (grant ExternalPath) Validate(backend sandbox.Sandbox) error {
+	return grant.check(backend, false)
+}
+
+func (grant ExternalPath) check(backend sandbox.Sandbox, bind bool) error {
 	policy, ok := backend.(interface {
 		CheckExternalAccess(string, bool, bool) error
 	})
 	if !ok {
 		return fmt.Errorf("sandbox cannot validate external access")
 	}
-	resolved, err := canonicalizePath(grant.Path)
-	if err != nil || resolved != grant.Path {
-		return fmt.Errorf("external path changed; request access to its canonical target")
+	if grant.WorkspaceCwd && len(grant.AdditionalWritablePaths) == 0 || grant.GitScope != "" && len(grant.AdditionalWritablePaths) != 0 {
+		return fmt.Errorf("invalid external directory grant")
 	}
-	if grant.Directory {
-		originalRoot, originalGit := grant.rootInfo, grant.gitInfo
-		if err := grant.BindDirectory(); err != nil {
+	check := func(path string, external bool) error {
+		resolved, err := canonicalizePath(path)
+		if err != nil || resolved != path {
+			return fmt.Errorf("external path changed; request access to its canonical target")
+		}
+		if external {
+			if err := policy.CheckExternalAccess(path, grant.Write, grant.Directory); err != nil {
+				return err
+			}
+		}
+		if grant.Directory {
+			info, err := externalDirectoryInfo(path)
+			if err != nil {
+				return err
+			}
+			if bind {
+				grant.directories[path] = info
+			} else if !os.SameFile(grant.directories[path], info) {
+				return fmt.Errorf("directory changed during approval: %s", path)
+			}
+		}
+		return nil
+	}
+	if err := check(grant.Path, !grant.WorkspaceCwd); err != nil {
+		return err
+	}
+	for _, path := range grant.AdditionalWritablePaths {
+		if err := check(path, true); err != nil {
 			return err
 		}
-		if !os.SameFile(originalRoot, grant.rootInfo) || grant.GitScope != "" && !os.SameFile(originalGit, grant.gitInfo) {
-			return fmt.Errorf("external working directory or Git metadata changed during approval")
-		}
 	}
-	return policy.CheckExternalAccess(grant.Path, grant.Write, grant.Directory)
+	if grant.GitScope != "" {
+		return check(filepath.Join(grant.Path, ".git"), false)
+	}
+	return nil
 }
 
 func (r *Registry) ResolveToolPath(ctx context.Context, path string, write bool) (string, error) {

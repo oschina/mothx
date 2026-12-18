@@ -1,10 +1,30 @@
 # Git 审批与沙盒重构记录
 
-更新时间：2026-12-17
+更新时间：2026-12-18
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
-## 本轮结论
+## 2026-12-18 交接：跨目录与构建缓存
+
+**结论：主流程已接通，方案尚未全部验收。** 正常编译测试不应为写缓存打断用户，也不应因此开放整个 Home。确需越界时，Runtime 先检查硬限制，独立审核者再按用户原始意图核对具体目标和影响，Runner 只兑现这一次的权限。拒绝后检查已有副作用，继续可独立完成的工作，不自动重跑、不降级为 Yolo。
+
+- **发布**：`mothx-runner v0.0.2`（`9feb9ef`）已推送 GitHub、Gitee，两个远端标签一致。MothX 的 `sandbox` 分支在 `aedb8d29` 基础上接入正式版本，无本地 `replace`；Go 校验库哈希、`go mod verify` 和 CLI `version` 均已核对。
+- **跨目录**：文件工具按单文件申请；在另一项目执行用 `bash.workDir`，同一命令写多个项目用 `additionalWritablePaths`（最多 8 个已有目录）。审批同时展示命令、工作目录、额外目录和后台时限。默认 AI 代审，可关闭或接管。`cd` 不扩权，不写入长期规则，不与 Git 元数据审批合并。外部工作目录不继承原项目写权限。
+- **构建缓存**：Runner 为隔离任务设置 `XDG_CACHE_HOME` 和 Go、Node、Python、C/C++、Zig、NuGet HTTP 等缓存变量；单次 `WorkDir` 不改任务默认目录。MothX 在相同 Run、后端、策略下复用普通命令的任务，结束或取消后等待使用者释放再清理。临时 Git 授权、外部命令和脱离 Run 的后台命令各自独立。未开放宿主通用缓存、依赖仓库、用户配置或凭据，显式环境覆盖仍受原有文件权限约束。
+- **验证**：Runner `make check race cross` 通过；Linux `selftest` 17 通过、7 跳过、0 失败。只读沙盒实跑 `go test ./internal/env`、`npm cache verify` 和 Python 写入 `PIP_CACHE_DIR`。MothX 在可写缓存环境跑 `go test ./internal/agentruntime ./internal/sandbox ./internal/tools ./internal/serve/openaiapi ./internal/agent ./internal/architecture` 全部通过。Linux 真实 bwrap 下 `TestRunnerRunCache`、`TestRunnerCommands`、`TestExternalWritablePathsInSandbox`、`TestExternalCommandInSandbox` 等定向竞态测试通过；AI 允许与拒绝使用模拟模型。
+
+- **原问题复测**：使用正式模块构建的 Runner CLI，在 Linux bwrap、`strict`、`enforcement: full` 下以只读项目和全新任务缓存执行上述六个包（`-p 5`）。六包全部通过，退出码 0，耗时 2 分 27 秒。`go env GOCACHE` 指向 `~/.cache/mothx-runner/tasks/<任务 ID>/cache/go-build`，没有给宿主 `~/.cache/go-build` 加写权限。沿用已有模块依赖，这不是全新依赖下载测试。
+
+- **根模块回归**：本轮 `make test` 已结束，只有 `internal/serve/channels` 的 `TestRunAgentForwardsRealSubAgentEventsWithChannelSessionID/done` 失败。未重跑，原因尚未确认；下次先复核该用例。
+
+**下次继续，按优先级：**
+
+1. 普通仓库 `git_access` 仍按进程关闭 `ProtectGit`，优先验证和收紧嵌套仓库、额外可写根的范围。跨目录 Git 的单仓库限制不代表此项完成。
+2. Windows 当前顺序是 `pwsh.exe` → `powershell.exe` → 内置 `busybox.exe` → `cmd.exe`，PowerShell 下可直接调用 `busybox.exe`。本轮只做 Windows/amd64 交叉编译；需要 Windows 真机验证 Shell、令牌权限、缓存清理和取消，macOS 也待实测。
+3. 区分编译缓存与依赖下载。新 Run 仍是冷缓存，缺少依赖或工具硬编码用户目录时仍可能失败。下一步测离线依赖、长任务磁盘占用和异常退出后的残留，不能以放开整个 `~/.cache`、`~/.cargo`、`~/.gradle` 代替隔离。
+4. 补后台恢复、子任务的授权来源、跨端接管和决议重放；用真实模型测普通开发误拒率和审批后仍无法执行的比例。沙盒保留宿主网络，文件隔离不代表防止所有外发。
+
+## 前期结论
 
 Linux bwrap 下普通仓库的单条、复合、多行提交和真实关联工作树的暂存加提交均通过。`-P` 可以无人值守地完成允许、拒绝和无效回复处理。关闭代审后，没有人工通道的 CLI 仍明确报错。
 
@@ -82,7 +102,8 @@ fatal: Unable to create '/home/free/src/opensac/.git/index.lock': Read-only file
 - [x] `TestRunPrintAIApproval` 使用模拟模型和真实决策记录验证允许、拒绝、旧 `ask_user` 无效及硬限制先行。`TestAIReviewGlobalMigration` 覆盖新安装、旧配置和显式关闭。
 - [x] `TestBackgroundApprovalReviewUsesSubmittedIntent` 验证后台任务使用本次提交的意图，没有意图时不调用模型。`TestRequestToolApprovalIDsAreUniqueAcrossAgents` 验证主任务与子任务分别收到自己的决议。`TestWorktreeStartCommandRejectsInvalidSandbox` 验证工作树启动命令不会因无效策略而直接在宿主执行。
 - [x] `TestApprovalReviewReservation` 和 TUI 的 `TestManualApprovalDiscardsLateReview` 覆盖主动接管和迟到回复。设置选项和中英文用户手册已更新。
-- [x] 跨目录 `path_access` 只以目标目录作为可写工作区。`TestExternalCommandInSandbox` 在 Linux bwrap 用模拟代审验证真实暂存、提交、拒绝后台任务及 Run 取消。`TestExternalGitPolicyIsScopedToOneRepository` 检查嵌套仓库屏蔽、额外写根移除和下次执行恢复保护。这个范围仅覆盖跨目录命令，不包含下项的普通仓库 `git_access`。
+- [x] 跨目录 Git `path_access` 只以目标仓库作为可写工作区。`TestExternalCommandInSandbox` 在 Linux bwrap 用模拟代审验证真实暂存、提交、拒绝后台任务及 Run 取消。`TestExternalGitPolicyIsScopedToOneRepository` 检查嵌套仓库屏蔽、额外写根移除和下次执行恢复保护。这个范围不包含下项的普通仓库 `git_access`。
+- [x] `TestExternalWritablePathsInSandbox` 在 Linux bwrap 验证单条 Bash 命令从当前工作区向两个外部目录写入、外部 `workDir` 加额外目录、拒绝时整条命令未启动与后续命令不继承写权限。`additionalWritablePaths` 不与 Git 元数据授权合并。
 - [x] Linux 启动竞态：`mothx-runner` v0.0.1 的 `Start` 返回后立即停止任务，曾出现任务已结束但子进程仍延迟写文件。跨目录执行在 bwrap 内先用标准输入输出确认就绪，再按原始 argv 启动命令。`TestExternalCommandInSandbox` 对立即停止、超时、取消和 Run 自然结束检查实际延迟写入，而不只检查任务状态；修复后连续三轮通过。
 - [ ] SDK 的 `ProtectGit` 对整次进程生效。普通仓库授权期间，嵌套仓库和额外可写根还缺逐仓库隔离。需继续验收并发、取消、非标准 Git 布局、macOS 和 Windows。
 - [ ] 补齐后台恢复及子任务的可信意图、真实模型误判率、跨端接管与旧审计重放测试。当前模拟模型测试只验证决策协议。

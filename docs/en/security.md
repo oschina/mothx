@@ -431,9 +431,13 @@ The reviewer receives the tool name, operation (command or target path), a bound
 
 ### Cross-directory approval
 
-In Agent mode with the standard sandbox, ask, for example: “Update the version in `/work/lib/version.go` and run `go test ./...` in `/work/lib`.” The lead can request single-file access for `read`, `write`, `edit` or `insert`, or specify an existing directory in `bash.workDir`. Each `path_access` decision covers one file operation or one command. It does not change session roots, save an allow rule or transfer to a child agent. Request separate operations for separate directories.
+In Agent mode with the standard sandbox, ask, for example: “Update the version in `/work/lib/version.go` and run `go test ./...` in `/work/lib`.” The lead can request single-file access for `read`, `write`, `edit` or `insert`. Each `path_access` decision covers one file operation or one command. It does not change session roots, save an allow rule or transfer to a child agent.
 
-An external command uses only the target directory tree as its writable workspace. It does not inherit write grants for the original project, other workspace roots or `sandbox.allowedWrite` entries.
+To write across projects, ask, for example: “Build here and copy the binary into `/work/B/bin` and `/work/C/bin`.” The agent lists the necessary existing directories in `bash.additionalWritablePaths` (up to 8 canonical absolute paths). One review covers the entire command, working directory and all requested directories. If any target is invalid or the request is denied, the command does not start. This grant does not unlock Git metadata.
+
+- **Run inside the workspace**: Omit `workDir` or choose a workspace directory. The command retains its usual writable roots and gains the approved directory trees for this invocation only.
+- **Run in an external project**: Set `workDir` to the external directory. Only that directory tree and explicitly approved additional directories are writable workspace roots. The command does not inherit write grants for the original project, other workspace roots or `sandbox.allowedWrite` entries.
+- **Permission errors**: Neither `cd` nor mentioning a path in shell text grants access. Check for partial effects before requesting directories for unfinished steps. The runtime does not automatically replay the command.
 
 - **Background jobs**: Use `async=true` or a trailing `&`. The review shows the time limit. Use the returned `jobId` with `jobs` to check progress or `kill` to stop the job. Jobs stop when the current run ends, is cancelled or reaches the job deadline. The default and maximum are 600 seconds. A shorter positive integer `timeout` is respected; 0 does not remove the cap.
 - **Local Git**: When the user explicitly asks to stage or commit in the target repository, run `git add` or `git commit` synchronously at a repository root with its own `.git` directory. In shells that support it, combine them as `git add version.go && git commit -m 'Update version'`. One review covers both the command and the specified Git metadata. This grant does not cover pushing, mixing in other commands, background Git writes, `git -C` or linked worktrees.
@@ -590,9 +594,9 @@ Error: Read-only file system
 
 **Solution:**
 
-1. Use Agent mode (standard)
-2. Or use YOLO mode (none)
-3. Check file permissions
+1. Identify whether the failure involves a build cache, dependency download or project output. The sandbox points `XDG_CACHE_HOME`, `GOCACHE`, `npm_config_cache`, `PIP_CACHE_DIR` and similar variables at writable task storage. Ordinary commands with the same policy share caches within a run. External grants, Git grants and detached jobs use separate caches.
+2. If a tool still targets a read-only host directory, check explicit environment overrides and tool settings. Module stores, credentials and user configuration do not become writable. Use task caches or project output directories for reproducible files instead of disabling isolation.
+3. For user-requested writes outside the project, check for partial effects and request the smallest necessary scope through [cross-directory approval](#cross-directory-approval).
 
 ## References
 

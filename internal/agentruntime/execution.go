@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -187,6 +188,7 @@ func (r *ExecutionRuntime) Begin(parent context.Context, runID string) (context.
 		return nil, fmt.Errorf("execution already active: %s", r.runID)
 	}
 	ctx, cancel := context.WithCancel(parent)
+	ctx = sandbox.ContextWithRunTasks(ctx, runID)
 	r.done = make(chan struct{})
 	r.runID = runID
 	r.startedAt = time.Now()

@@ -20,6 +20,56 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func TestExternalWritablePathsRequireGrant(t *testing.T) {
+	directory := t.TempDir()
+	for _, raw := range []any{nil, directory, []any{directory, true}, []any{"relative"}, []string{directory + "/../other"}, make([]any, sandbox.MaxExternalWritablePaths+1)} {
+		if _, err := BashWritablePaths(map[string]any{"additionalWritablePaths": raw}); err == nil {
+			t.Errorf("accepted invalid directory list: %v", raw)
+		}
+	}
+	params := map[string]any{"command": "echo hello", "additionalWritablePaths": []any{directory, directory + "/"}}
+	paths, err := BashWritablePaths(params)
+	if err != nil || len(paths) != 1 || paths[0] != directory {
+		t.Fatalf("paths=%v err=%v", paths, err)
+	}
+	tool := NewBashTool(NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	if _, err := tool.Execute(t.Context(), params); err == nil {
+		t.Fatal("direct execution accepted unapproved writable paths")
+	}
+}
+
+func TestExternalGrantRechecksAdditionalPaths(t *testing.T) {
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(parent, "output")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	backend := sandbox.NewManagerWithOptions(project, sandbox.Options{}).FilePolicy(sandbox.LevelStandard)
+	grant := ExternalPath{Path: project, Directory: true, WorkspaceCwd: true, Write: true, AdditionalWritablePaths: []string{directory}}
+	if err := grant.Bind(backend); err != nil {
+		t.Fatal(err)
+	}
+	if err := grant.Validate(backend); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(directory, directory+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := grant.Validate(backend); err == nil {
+		t.Fatal("accepted replaced additional path")
+	}
+}
+
 func TestExternalGrantRechecksTarget(t *testing.T) {
 	root := t.TempDir()
 	directory, err := filepath.EvalSymlinks(t.TempDir())
@@ -63,7 +113,7 @@ func TestExternalGrantRejectsReplacedDirectories(t *testing.T) {
 		if err := os.MkdirAll(target, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := grant.BindDirectory(); err != nil {
+		if err := grant.Bind(backend); err != nil {
 			t.Fatal(err)
 		}
 		if err := grant.Validate(backend); err != nil {

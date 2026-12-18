@@ -4,6 +4,8 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -49,6 +51,31 @@ func TestRunnerPolicy(t *testing.T) {
 				t.Fatal("missing environment allowlist")
 			}
 		}
+	}
+}
+
+func TestExternalWritablePathsPolicy(t *testing.T) {
+	project, configured, session := t.TempDir(), t.TempDir(), t.TempDir()
+	additional, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := NewManagerWithOptions(project, Options{AllowedWrite: []string{configured}})
+	backend := manager.sandboxes[LevelStandard].(*runnerSandbox)
+	opts := ExecOpts{WorkDir: project, WritablePaths: []string{session}, ExternalWritablePaths: []string{additional}}
+	policy, err := backend.policy(t.Context(), opts)
+	if err != nil || !policy.ProtectGit || !slices.Equal(policy.WorkspaceRoots, []string{backend.projectDir}) || !slices.Equal(policy.ExtraWritable, []string{backend.options.AllowedWrite[0], session, additional}) {
+		t.Fatalf("unexpected multi-directory policy: %+v err=%v", policy, err)
+	}
+	if _, err := backend.policy(ContextWithGitScope(t.Context(), "grant"), opts); err == nil {
+		t.Fatal("accepted combined Git and directory grants")
+	}
+	if _, err := manager.sandboxes[LevelStrict].(*runnerSandbox).policy(t.Context(), opts); err == nil {
+		t.Fatal("read-only sandbox accepted writable paths")
+	}
+	policy, err = backend.policy(t.Context(), ExecOpts{})
+	if err != nil || policy.ProtectGit || slices.Contains(policy.ExtraWritable, additional) {
+		t.Fatalf("one-time policy persisted: %+v err=%v", policy, err)
 	}
 }
 
@@ -103,6 +130,78 @@ func TestGitGrantMustMatchScopeAndDenyRules(t *testing.T) {
 		if _, err := backend.GitWriteScope(); err == nil {
 			t.Fatalf("Git grant bypassed %q", denied)
 		}
+	}
+}
+
+func TestRunnerRunCache(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires bwrap")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	project := t.TempDir()
+	sub := filepath.Join(project, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	backend := NewManagerWithOptions(project, Options{ProtectGit: true}).sandboxes[LevelStandard].(*runnerSandbox)
+	if err := backend.AvailabilityError(); err != nil {
+		t.Skip(err)
+	}
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx := ContextWithRunTasks(parent, "first")
+	start := func(ctx context.Context, opts ExecOpts, command string) func() string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		process, err := backend.StartCommand(ctx, "/bin/sh", command, opts, &stdout, &stderr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() string {
+			t.Helper()
+			if code, err := process.Wait(); err != nil || code != 0 {
+				t.Fatalf("%s: %d %v %s", command, code, err, stderr.String())
+			}
+			return stdout.String()
+		}
+	}
+	const printCache = `printf %s "$XDG_CACHE_HOME"`
+	cache := start(ctx, ExecOpts{WorkDir: sub}, `test "$(basename "$PWD")" = sub && mkdir -p "$GOCACHE" "$npm_config_cache" "$PIP_CACHE_DIR" && touch "$GOCACHE/probe" && `+printCache)()
+	if cache == "" || pathContains(project, cache) {
+		t.Fatalf("unexpected cache %q", cache)
+	}
+	first := start(ctx, ExecOpts{}, `test -d sub && test -f "$GOCACHE/probe" && `+printCache)
+	second := start(ContextWithRunTasks(ctx, "first"), ExecOpts{WorkDir: project}, printCache)
+	if first() != cache || second() != cache {
+		t.Fatal("same-run commands lost their cache")
+	}
+	extra := t.TempDir()
+	if start(ctx, ExecOpts{WritablePaths: []string{extra}}, printCache)() == cache || start(ContextWithRunTasks(ctx, "child"), ExecOpts{}, printCache)() == cache {
+		t.Fatal("cache crossed policy or run boundary")
+	}
+	scope, err := backend.GitWriteScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, oneShot := range []string{
+		start(ctx, ExecOpts{ExternalWritablePaths: []string{extra}}, printCache)(),
+		start(ContextWithGitScope(ctx, scope), ExecOpts{}, printCache)(),
+	} {
+		if _, err := os.Stat(oneShot); oneShot == "" || oneShot == cache || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("one-shot command retained cache %q: %v", oneShot, err)
+		}
+	}
+	cancel()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(cache); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cache survived cancellation: %s", cache)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

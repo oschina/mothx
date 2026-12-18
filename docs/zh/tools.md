@@ -202,6 +202,7 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 |--------|------|------|--------|------|
 | `command` | string | ✓ | - | 要执行的完整 Shell 命令。 |
 | `workDir` | string | - | 当前工作目录 | 已存在的目录。用户明确要求操作另一项目时，用绝对路径申请本次命令的目录写权限，见[跨目录审批](security.md#跨目录审批)。 |
+| `additionalWritablePaths` | string[] | - | `[]` | 本次命令还需写入的已有目录，最多 8 个规范绝对路径。只列用户授权的最小范围，不与 Git 元数据写入合并。 |
 | `timeout` | integer | - | 45 | 单位秒，最大 600；0 表示不设工具层时限。例外：跨目录后台任务仅在当前 Run 内有效，省略或设为 0 时最多运行 600 秒。 |
 | `async` | boolean | - | false | 如果设为 `true`（或者命令以 `&` 结尾），进程将进入后台异步执行，并立即返回一个 `jobId`。 |
 
@@ -210,6 +211,14 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 {
   "command": "go test -v ./internal/provider/...",
   "timeout": 60
+}
+```
+
+#### 跨目录复制示例（在当前项目执行）：
+```json
+{
+  "command": "make build && cp dist/app /work/B/bin/ && cp dist/app /work/C/bin/",
+  "additionalWritablePaths": ["/work/B/bin", "/work/C/bin"]
 }
 ```
 

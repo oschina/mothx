@@ -1650,6 +1650,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	// reject the next request with a 400 error.
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
+	runCtx = sandbox.ContextWithRunTasks(runCtx, a.config.RunID)
 	plan := a.planning(a.GetMessages(), false)
 	if plan.Confirmed && !submitted {
 		plan = PlanningTurn{ReadOnly: true, Prompt: "\n\nA replay cannot confirm execution. Ask for fresh confirmation."}
@@ -3228,6 +3229,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		err = fmt.Errorf("external operation changed after approval")
 	} else {
 		result, err = tool.Execute(toolCtx, params)
+	}
+	if result.PermissionDenied && tc.Name == "bash" && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
+		result.Text += "\n[permission_hint]\nCheck partial effects first. If the user requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
 	resultContent := result.Text
