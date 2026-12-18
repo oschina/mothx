@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agent-mode Bash approval parses ordinary shell forms (quotes, redirects, pipes, assignments, keywords and wrappers such as `env`/`timeout`/`xargs`) and runs non-risky sandboxed commands directly instead of treating every unfamiliar command as approval-worthy. Risky commands, writes to dangerous devices and unparseable shell constructs still require approval, and `/dev/null` redirects no longer trigger the high-risk guard.
+
 - The TUI and Web approval history explain AI review decisions in the selected language. Native translates known ACP startup errors and fixes.
 
 - ACP stays available when individual runs fail to recover. It retries recovery in the background and no longer reports these failures as invalid configuration.

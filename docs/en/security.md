@@ -415,9 +415,9 @@ MothX uses a multi-layer approval system for Agent mode. Routine operations run 
 In Agent mode, executing bash commands goes through the following checks:
 
 1. Source restrictions, read-only tasks and hard sandbox limits take precedence. Approval cannot lift these limits.
-2. The Runtime checks each command segment it can parse. `git status`, `git diff` and simple downloads such as `curl -fsSL https://example.org/file` normally run directly. Blacklisted commands, uploads, pushes and other risky operations require approval. URL checks cannot guarantee where DNS or redirects will lead.
+2. The Runtime parses each command segment, including quotes, common redirections, pipes, chains, environment assignments and transparent wrappers such as `env`, `command`, `timeout`, `xargs` and `nice`. Ordinary shell commands inside the sandbox, including file operations, builds, tests, scripts and searches, run directly; a command is not rejected merely because it is unfamiliar. `git status`, `git diff` and simple downloads such as `curl -fsSL https://example.org/file` also run directly. Blacklisted commands, destructive or privileged commands, uploads, pushes, publications and other risky operations require approval. URL checks cannot guarantee where DNS or redirects will lead.
 3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. Run unrelated commands separately.
-4. For commands without a definitive classification, the Runtime checks project `bashCommands` and `bashPrefixes` and the global `bashWhitelist`. If none match, the selected reviewer decides.
+4. Subshells, command substitution, backticks, heredocs and malformed quoting are not statically analyzed and keep the approval request. Outside the sandbox, project `bashCommands` and `bashPrefixes` and the global `bashWhitelist` decide; if none match, the selected reviewer decides.
 
 ### AI Approval Review (`aiAutoReview`)
 
@@ -490,10 +490,12 @@ The additional whitelist defaults to empty. The Runtime recognizes routine devel
 │  ├─ Matches blacklist → Require approval                     │
 │  └─ Otherwise continue                                       │
 │                                                              │
-│  In Agent mode:                                              │
-│  ├─ Risk or extra permission → Selected reviewer             │
-│  ├─ Routine within existing permissions → Run directly       │
-│  ├─ Other simple command matches allow rule → Run directly   │
+│  In Agent mode (sandboxed):                                  │
+│  ├─ Risk, extra permission or unparseable shell → Reviewer   │
+│  └─ Ordinary command within sandbox → Run directly           │
+│                                                              │
+│  In Agent mode (no sandbox):                                 │
+│  ├─ Matches allow rule or whitelist → Run directly           │
 │  └─ Otherwise → Selected reviewer                            │
 │                                                              │
 └─────────────────────────────────────────────────────────────┘

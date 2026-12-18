@@ -26,6 +26,44 @@ func TestClassifyBashCommandHighRiskVariants(t *testing.T) {
 	}
 }
 
+func TestSandboxBashApprovalRoutineShellForms(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, command := range []string{
+		`echo "rm -rf /"`, `printf '%s\n' ok`, `ls *.go`, `echo $HOME`, `cat file | grep x`,
+		`[[ -f file ]]`, `if true; then echo ok; fi`, `for f in *.go; do gofmt -w $f; done`,
+		`command ls`, `time go test ./...`, `xargs echo`, `F=1 env ls`, `{ echo ok; }`,
+		`git --no-pager diff --stat`, `git branch -a`, `git tag`, `git tag --list 'v*'`, `git remote -v`, `git stash list`, `git show-ref`,
+		`sed -i 's/foo/bar/g' file`, `make -j4 test`, `go mod tidy`, `go get example.com/pkg`,
+	} {
+		if decision := sandboxBashApproval(command, backend, nil); decision.Required || !decision.Decided {
+			t.Errorf("routine shell rejected: %q decision=%+v", command, decision)
+		}
+	}
+	for _, command := range []string{
+		`env -S 'rm -rf /'`, `sed -i 's/a/b/e' file`, `for f in *.go; do rm $f; done`, `{ rm file; }`,
+		`echo hi > $OUT`, `cat > /dev/sda`, `ls $(pwd)`, `(ls)`, `cat <<EOF`,
+		`command rm file`, `nice -n 5 rm file`, `xargs -I {} rm {}`, `flock -c 'rm file' /tmp/lock`,
+		`git branch new-work`, `git tag v1.0`, `git stash drop`,
+	} {
+		if decision := sandboxBashApproval(command, backend, nil); !decision.Required || !decision.Decided {
+			t.Errorf("risky shell accepted: %q decision=%+v", command, decision)
+		}
+	}
+}
+
+func TestContainsHighRiskBashIgnoresDevNull(t *testing.T) {
+	for _, command := range []string{
+		`go test ./... 2>/dev/null`, `echo ok > /dev/null`, `cat 2>&1 | tail -20`,
+	} {
+		if containsHighRiskBash(command) {
+			t.Errorf("ordinary redirect flagged high risk: %q", command)
+		}
+	}
+	if !containsHighRiskBash(`cat > /dev/sda`) {
+		t.Fatal("block device redirect must remain high risk")
+	}
+}
+
 func TestResolvedExecutionPolicyUsesPersistedChannelIdentity(t *testing.T) {
 	manager, err := CreateSession(CreateSessionOptions{
 		WorkDir: t.TempDir(), SessionDir: t.TempDir(), ChannelType: "wechat", ChannelID: "user-1",
