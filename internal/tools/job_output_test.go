@@ -13,6 +13,29 @@ import (
 	"github.com/oschina/mothx/internal/sandbox"
 )
 
+func TestHostedJobOutputGap(t *testing.T) {
+	output := newJobOutput(16)
+	writer := output.writer(false).(jobWriter)
+	_, _ = writer.Write([]byte("head"))
+	writer.DropBytes(50)
+	_, _ = writer.Write([]byte("tail"))
+	page, err := output.read(t.Context(), 4, 16, 0)
+	if err != nil || page.Dropped != 50 || page.Next != 58 || string(page.Stdout) != "tail" {
+		t.Fatalf("gap: %+v %v", page, err)
+	}
+}
+
+func TestHostedJobOwner(t *testing.T) {
+	ctx := sandbox.ContextWithRunTasks(t.Context(), "run")
+	if sandbox.RunScopeFromContext(ctx) == nil {
+		t.Skip("requires run-scoped tasks")
+	}
+	job := NewJobManager().addOwnedJob(nil, 0, "cat", nil, newJobOutput(8), sandbox.RunScopeFromContext(ctx), nil, inputOwner{"lead", "policy"}, "local exec-server")
+	if job.visible(ctx) || job.visible(sandbox.ContextWithHostedAction(ctx, "child", "policy", "read")) || job.visible(sandbox.ContextWithHostedAction(ctx, "lead", "other", "kill")) || !job.visible(sandbox.ContextWithHostedAction(ctx, "lead", "policy", "read")) {
+		t.Fatal("wrong hosted job visibility")
+	}
+}
+
 func TestJobOutputCursor(t *testing.T) {
 	output := newJobOutput(6)
 	stdout, stderr := output.writer(false), output.writer(true)

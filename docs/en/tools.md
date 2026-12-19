@@ -195,6 +195,10 @@ Text-match parameters (`match`, `match_mode`, `occurrence`) are rejected on purp
 
 ### bash - Command Execution
 
+With [on-demand SSH execution](security.md#on-demand-ssh-execution-experimental), commands start at the fixed remote workspace root. Only `command`, `timeout` and `yieldTimeMs` are accepted. Use `jobs` to read output or `kill` to stop a job. Remote stdin, persistent shells and file synchronization are unavailable. File tools still operate on the local workspace.
+
+With [local hosting](security.md#enable-local-hosting-experimental), only synchronous commands and `yieldTimeMs` jobs inside the current workspace are supported, with a timeout of 1–600 seconds. Use `jobs`, `kill` and `write_stdin` by job ID; host PIDs are not exposed. Hosted calls do not offer `async` or `additionalWritablePaths` and cannot end in `&`.
+
 Runs synchronous or background shell commands. On Windows, `mothx-runner` probes PowerShell 7 (`pwsh.exe`), then Windows PowerShell (`powershell.exe`), falling back to embedded `busybox.exe sh` on supported architectures. From PowerShell, use `busybox.exe ls` or `& $env:MOTHX_BUSYBOX ls`. A failed command is not retried under another shell.
 
 #### Parameters:

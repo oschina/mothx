@@ -248,7 +248,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	var sandboxErr error
 	for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep"} {
 		if _, ok := registry.Get(name); ok {
-			backend, sandboxErr = resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
+			backend, sandboxErr = r.resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
 			break
 		}
 	}

@@ -53,11 +53,12 @@ type SessionRuntime struct {
 	// Runtime owns it so TUI, ACP, and Serve share one source of truth and so
 	// resource refreshes (expert binding, browser toggles, session rebinds)
 	// cannot silently drop or duplicate active skill context.
-	ActiveSkills map[string]bool
-	RuleContent  string
-	LastUsed     time.Time
-	Execution    *ExecutionRuntime
-	Decisions    *DecisionService
+	ActiveSkills  map[string]bool
+	RuleContent   string
+	LastUsed      time.Time
+	Execution     *ExecutionRuntime
+	Decisions     *DecisionService
+	execResidence *sandbox.ExecResidence
 	// mcpFailures records configured MCP servers that failed to connect on a
 	// tolerant/deferred connection, for the entry point's warning surface.
 	mcpFailures []string
@@ -295,6 +296,8 @@ func (r *SessionRuntime) Close() {
 		return
 	}
 	r.closed = true
+	residence := r.execResidence
+	r.execResidence = nil
 	clients := r.MCPClients
 	r.MCPClients = nil
 	submissions := r.Submissions
@@ -302,6 +305,9 @@ func (r *SessionRuntime) Close() {
 	r.mu.Unlock()
 	r.cancelMailboxWake()
 	r.cancelTitleGeneration()
+	if residence != nil {
+		residence.Close()
+	}
 	releaseSubmissionCoordinator(submissions)
 	mcp.CloseClients(clients)
 }
@@ -458,6 +464,10 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 		return fmt.Errorf("agent runtime is closed")
 	}
 	previousID := r.ID
+	var oldResidence *sandbox.ExecResidence
+	if r.execResidence != nil && (previousID != header.ID || r.WorkDir != header.Cwd || r.Manager == nil || r.Manager.GetSessionDir() != manager.GetSessionDir()) {
+		oldResidence, r.execResidence = r.execResidence, nil
+	}
 	// The submission queue is scoped to one session identity. Re-binding a
 	// different session must retire the old FIFO instead of admitting its queued
 	// items against the newly bound manager; otherwise an old-session prompt
@@ -489,6 +499,9 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 	}
 	r.publishPreparedExpertResourcesLocked(prepared)
 	r.mu.Unlock()
+	if oldResidence != nil {
+		oldResidence.Close()
+	}
 	// Retiring the old coordinator cancels submissions queued for the previous
 	// session. Close is called outside r.mu because it may wait for an adapter
 	// runner that reads Runtime state.
@@ -1230,6 +1243,8 @@ func (r *SessionRuntime) UnbindSession() error {
 	// the adapter that owned any active loop remains responsible for its own
 	// terminal transition (resetAgent/Shutdown).
 	staleSubmissions := r.Submissions
+	residence := r.execResidence
+	r.execResidence = nil
 	r.Submissions = nil
 	r.Execution = nil
 	r.Decisions = nil
@@ -1242,6 +1257,9 @@ func (r *SessionRuntime) UnbindSession() error {
 	r.Manager = nil
 	r.LastUsed = time.Now()
 	r.mu.Unlock()
+	if residence != nil {
+		residence.Close()
+	}
 	if staleSubmissions != nil {
 		releaseSubmissionCoordinator(staleSubmissions)
 	}

@@ -121,7 +121,11 @@ func formatJobDetail(job *BackgroundJob, page jobPage) ToolResult {
 	if page.Dropped != 0 {
 		fmt.Fprintf(&result, "[dropped_bytes]\n%d\n", page.Dropped)
 	}
-	fmt.Fprintf(&result, "Job ID:    %d\nCommand:   %s\nPID:       %d\nStarted:   %s\nElapsed:   %s\nStatus:    ", job.ID, job.Command, job.PID, job.StartTime.Format("2006-01-02 15:04:05"), time.Since(job.StartTime).Round(time.Second))
+	process := fmt.Sprintf("PID:       %d", job.PID)
+	if job.owner.agentID != "" {
+		process = "Host:      " + job.processLabel()
+	}
+	fmt.Fprintf(&result, "Job ID:    %d\nCommand:   %s\n%s\nStarted:   %s\nElapsed:   %s\nStatus:    ", job.ID, job.Command, process, job.StartTime.Format("2006-01-02 15:04:05"), time.Since(job.StartTime).Round(time.Second))
 	if !page.Done {
 		result.WriteString("running\n")
 		if index := job.input.nextIndex(); index > 0 {

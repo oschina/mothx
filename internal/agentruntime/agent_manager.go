@@ -144,7 +144,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 					enabled = enabled || manager != nil && manager.FallbackError() != nil
 					manager, current = nil, nil
 				}
-				return resolveRunSandbox(mode, directory, &options, manager, current, enabled)
+				return runtime.resolveRunSandbox(mode, directory, &options, manager, current, enabled)
 			},
 			ResolveMode: func(manager *session.Manager, requestedMode string) (string, error) {
 				if manager == nil {

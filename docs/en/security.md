@@ -608,6 +608,48 @@ On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to
 
 `sandbox.exec_server` checks the handshake for the current workspace only. MothX uses temporary state and a minimal environment, sends one `hello`, then disconnects. Success does not establish full policy compatibility or network isolation, or switch `bash` to hosted execution. Failure does not trigger a retry or change targets.
 
+### Enable local hosting (experimental)
+
+The in-process Runner SDK remains the default. On Linux in Agent mode, select a trusted Runner supporting `exec-server --bound` in the **host terminal launching MothX**:
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner mothx
+```
+
+Use an absolute path outside the workspace, not writable by group or others. Do not source the path from project scripts. Project settings, tool arguments and `env.json` cannot select the executable. Hosting requires bwrap, a standard sandbox with Git protection, one workspace and sh, bash or zsh in `/bin` or `/usr/bin`. The basic doctor handshake does not establish bound-profile compatibility.
+
+With only this variable set, each Agent in a run starts its own child on demand. A private pipe binds the workspace, credential masks, environment allowlist and approval policy. Jobs on one connection share a task cache, not a shell. Each input and EOF still requires review. Network access is not isolated. Extra write roots, temporary Git or external command grants, detached services, reattachment and SSH are unsupported in this local hosting mode. A policy mismatch or disconnect does not trigger SDK or native fallback or command replay. Check for partial effects if delivery is uncertain. Unset the host variable and restart MothX to restore the default execution path.
+
+#### Reuse the Runner process within a session
+
+To avoid starting a new Runner for every run, use a version supporting `exec-server --resident` under the same prerequisites:
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
+```
+
+The first hosted command starts the service. It belongs to one session and does not listen on a port or filesystem path. Each Run/Agent still has its own connection, task, cache and approvals. Jobs cannot be accessed from another connection. Commands and shells do not survive their run. Switching, detaching or closing the session stops the service.
+
+A service accepts up to 8 concurrent connections and 4096 distinct Run/Agent identities over its lifetime. Reaching a limit, an incompatible configuration or service exit never causes automatic restart, replay or fallback. Before changing the Runner or workspace policy, check for partial effects, then close the session and start with the new configuration. Unset `MOTHX_EXEC_SERVER_RESIDENT` rather than setting it to `0` to disable reuse. Unset both variables to restore the default SDK.
+
+### On-demand SSH execution (experimental)
+
+Requires Agent mode and Linux on both ends. The remote administrator must deploy a compatible Runner with bwrap for a trusted, dedicated non-root account and configure a fixed OpenSSH subsystem, for example:
+
+```text
+Subsystem mothx-exec-v1 /opt/mothx/bin/mothx-runner exec-server --ssh-target build@lab.example --workspace /srv/app
+```
+
+Defining a subsystem does not restrict other uses of that SSH account. Administrators must independently restrict login, forwarding and account privileges, and control the program, environment and paths. The username must match the actual account. Use an existing canonical absolute directory with no root .git entry or an ordinary .git directory. Linked worktrees are unsupported. Verify the host key and arrange noninteractive authentication on the client before use.
+
+```sh
+MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app mothx
+```
+
+Leave both local hosting variables unset. MothX uses /usr/bin/ssh on the default port with strict host key checking and a fixed subsystem. It does not use SSH configuration aliases, forward an agent or send the local command environment. Use lowercase user@host and a path containing only letters, digits, slashes, dots, underscores and hyphens. Both ends must agree on the exact target and directory. Each Run/Agent gets a separate service with standard confinement, Git protection and default sensitive system path masks. Network access is not isolated. Custom denied paths and additional write roots are incompatible.
+
+Only commands run remotely. File tools remain local and **files are not synchronized**. Every command requires a one-time review; neither local allow rules nor recovered approvals grant permission. Disconnection or incompatibility never triggers replay or local fallback. Check remote side effects before taking further action if the result is uncertain. Only simulated transport has been tested so far, not a live SSH deployment.
+
 ## References
 
 - [bubblewrap GitHub](https://github.com/containers/bubblewrap)

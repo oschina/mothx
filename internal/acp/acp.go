@@ -6182,6 +6182,8 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 	title := toolName
 	if toolName == "path_access" {
 		title, _ = args["reason"].(string)
+	} else if scope, ok := args["sshScope"].(string); ok && toolName == "bash" {
+		title = scope + ": " + toolTitle(toolName, args)
 	}
 	permissionRequest := requestPermissionRequest{
 		SessionID: sessionID,

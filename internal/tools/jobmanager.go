@@ -23,6 +23,8 @@ type BackgroundJob struct {
 	output     *jobOutput
 	input      *jobInput
 	scope      *sandbox.RunScope
+	owner      inputOwner
+	hostLabel  string
 	finished   chan struct{}
 	diagnostic *sandbox.ExecutionDiagnostic
 	err        error
@@ -50,6 +52,10 @@ func (jm *JobManager) AddJob(cmd *exec.Cmd, command string, cancel context.Cance
 }
 
 func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel context.CancelFunc, output *jobOutput, scope *sandbox.RunScope, input *jobInput) *BackgroundJob {
+	return jm.addOwnedJob(cmd, pid, command, cancel, output, scope, input, inputOwner{}, "")
+}
+
+func (jm *JobManager) addOwnedJob(cmd *exec.Cmd, pid int, command string, cancel context.CancelFunc, output *jobOutput, scope *sandbox.RunScope, input *jobInput, owner inputOwner, hostLabel string) *BackgroundJob {
 	jm.mu.Lock()
 	defer jm.mu.Unlock()
 
@@ -66,6 +72,8 @@ func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel cont
 		output:    output,
 		input:     input,
 		scope:     scope,
+		owner:     owner,
+		hostLabel: hostLabel,
 		finished:  make(chan struct{}),
 	}
 	jm.jobs[job.ID] = job
@@ -73,7 +81,15 @@ func (jm *JobManager) addJob(cmd *exec.Cmd, pid int, command string, cancel cont
 }
 
 func (job *BackgroundJob) visible(ctx context.Context) bool {
-	return job != nil && (job.scope == nil || job.scope == sandbox.RunScopeFromContext(ctx))
+	agentID, policy := sandbox.HostedOwner(ctx)
+	if agentID != "" && (job == nil || job.owner.agentID == "") {
+		return false
+	}
+	return job.visibleTo(ctx, inputOwner{agentID, policy})
+}
+
+func (job *BackgroundJob) visibleTo(ctx context.Context, owner inputOwner) bool {
+	return job != nil && (job.owner.agentID == "" || job.owner == owner) && (job.scope == nil || job.scope == sandbox.RunScopeFromContext(ctx))
 }
 
 // GetJob returns a job by ID.
@@ -163,6 +179,13 @@ func (job *BackgroundJob) IsDone() bool {
 	return job.done
 }
 
+func (job *BackgroundJob) processLabel() string {
+	if job.owner.agentID != "" {
+		return job.hostLabel
+	}
+	return fmt.Sprintf("PID: %d", job.PID)
+}
+
 // Status returns a string representation of the job status.
 func (job *BackgroundJob) Status() string {
 	job.mu.Lock()
@@ -174,9 +197,9 @@ func (job *BackgroundJob) Status() string {
 		if job.exitCode != 0 {
 			status = fmt.Sprintf("exited with code %d", job.exitCode)
 		}
-		return fmt.Sprintf("[%d] %s (PID: %d, %s, elapsed: %s)", job.ID, status, job.PID, job.Command, elapsed)
+		return fmt.Sprintf("[%d] %s (%s, %s, elapsed: %s)", job.ID, status, job.processLabel(), job.Command, elapsed)
 	}
-	return fmt.Sprintf("[%d] running (PID: %d, %s, elapsed: %s)", job.ID, job.PID, job.Command, elapsed)
+	return fmt.Sprintf("[%d] running (%s, %s, elapsed: %s)", job.ID, job.processLabel(), job.Command, elapsed)
 }
 
 const staleJobTTL = 30 * time.Minute

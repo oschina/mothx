@@ -52,6 +52,7 @@ func ParseLevel(s string) (Level, error) {
 
 // ExecOpts contains options for executing a command in a sandbox.
 type ExecOpts struct {
+	HostedInput           bool
 	Stdin                 io.Reader
 	ExternalRoot          bool
 	ExternalGitScope      string
@@ -104,14 +105,17 @@ type Process interface {
 }
 
 type ExecutionCapabilities struct {
-	Target       string `json:"target"`
-	Platform     string `json:"platform"`
-	WriteScope   bool   `json:"writeScope"`
-	DenyEntries  bool   `json:"denyEntries"`
-	DenyExec     bool   `json:"denyExec"`
-	ProcessTree  bool   `json:"processTree"`
-	StreamOutput bool   `json:"streamOutput"`
-	StdinPipe    bool   `json:"stdinPipe"`
+	SSH          *SSHTarget `json:"ssh,omitempty"`
+	Hosting      string     `json:"hosting,omitempty"`
+	HostIdentity string     `json:"hostIdentity,omitempty"`
+	Target       string     `json:"target"`
+	Platform     string     `json:"platform"`
+	WriteScope   bool       `json:"writeScope"`
+	DenyEntries  bool       `json:"denyEntries"`
+	DenyExec     bool       `json:"denyExec"`
+	ProcessTree  bool       `json:"processTree"`
+	StreamOutput bool       `json:"streamOutput"`
+	StdinPipe    bool       `json:"stdinPipe"`
 }
 
 func Capabilities(backend Sandbox) *ExecutionCapabilities {
@@ -134,6 +138,64 @@ type ExecutionDiagnostic struct {
 }
 
 type RunScope struct{ id string }
+
+type hostedActionKey struct{}
+
+type hostedAction struct {
+	agentID, policy, callID string
+}
+
+func ContextWithHostedAction(ctx context.Context, agentID, policy, callID string) context.Context {
+	return context.WithValue(ctx, hostedActionKey{}, hostedAction{agentID, policy, callID})
+}
+
+type HostedInput interface {
+	WriteInput(context.Context, int, string, bool) (int, error)
+}
+
+func HostedOwner(ctx context.Context) (string, string) {
+	action, _ := ctx.Value(hostedActionKey{}).(hostedAction)
+	return action.agentID, action.policy
+}
+
+type SSHTarget struct {
+	Name      string `json:"name"`
+	Workspace string `json:"workspace"`
+}
+
+func (target SSHTarget) Description() string {
+	return "SSH " + target.Name + " | " + target.Workspace + " | standard, workspace writes, Git protected, network not isolated"
+}
+
+func RemoteTarget(backend Sandbox) *SSHTarget {
+	if provider, ok := backend.(interface{ remoteTarget() *SSHTarget }); ok {
+		return provider.remoteTarget()
+	}
+	return nil
+}
+
+func (manager *Manager) SSHBackend(target SSHTarget) (Sandbox, error) {
+	if local, ok := manager.sandboxes[LevelStandard].(interface {
+		sshBackend(SSHTarget) (Sandbox, error)
+	}); ok && manager.initErr == nil {
+		return local.sshBackend(target)
+	}
+	return nil, errors.New("SSH requires a Linux sandbox policy")
+}
+
+func Hosted(backend Sandbox) bool {
+	_, ok := backend.(interface{ hosted() })
+	return ok
+}
+
+func WithExecServer(backend Sandbox, path string, residence *ExecResidence) (Sandbox, error) {
+	if local, ok := backend.(interface {
+		withExecServer(string, *ExecResidence) (Sandbox, error)
+	}); ok {
+		return local.withExecServer(path, residence)
+	}
+	return nil, errors.New("exec-server requires the Linux Runner backend")
+}
 
 type CommandStarter interface {
 	StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error)

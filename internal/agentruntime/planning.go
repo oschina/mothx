@@ -109,7 +109,7 @@ func (opts *PolicySnapshotOptions) submissionPlan(mode string) (agent.PlanningTu
 		manager, enabled := runtime.SandboxMgr, runtime.SandboxEnabled
 		runtime.mu.RUnlock()
 		if opts.Registry != nil && opts.Settings != nil {
-			opts.Backend, opts.SandboxErr = resolveRunSandbox(mode, opts.Registry.GetWorkDir(), opts.Settings, manager, opts.Registry.GetSandbox(), enabled)
+			opts.Backend, opts.SandboxErr = runtime.resolveRunSandbox(mode, opts.Registry.GetWorkDir(), opts.Settings, manager, opts.Registry.GetSandbox(), enabled)
 		}
 	}
 	previous := latestPlanMessage(cfg.Session, submission.Execution)

@@ -44,6 +44,10 @@ func TestApprovalReviewStatusTextLocalizesDecisionAndReason(t *testing.T) {
 
 func TestJobInputApprovalProjection(t *testing.T) {
 	app := &App{translator: i18n.New(i18n.LanguageZH)}
+	app.currentApproval = pendingApproval{toolName: "bash", args: map[string]any{"command": "pwd", "sshTarget": "build@lab", "sshScope": "SSH build@lab | /srv/app"}}
+	if len(app.approvalOptions()) != 2 || !strings.Contains(app.renderApprovalDialogDetails(80), "SSH build@lab | /srv/app") {
+		t.Fatal("SSH approval must show the target and be one-time only")
+	}
 	app.currentApproval = pendingApproval{toolName: "bash", args: map[string]any{"command": "cat", "stdin": true}}
 	if len(app.approvalOptions()) != 2 || !strings.Contains(app.renderApprovalDialogDetails(80), "stdin: true") {
 		t.Fatal("input pipe must be visible and one-time only")

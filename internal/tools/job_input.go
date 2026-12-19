@@ -22,6 +22,7 @@ type jobInput struct {
 	owner   inputOwner
 	workDir string
 	pipe    *os.File
+	host    sandbox.HostedInput
 	mu      sync.Mutex
 	index   int
 	busy    bool
@@ -47,7 +48,9 @@ func (input *jobInput) close() {
 	defer input.mu.Unlock()
 	if input.index != 0 {
 		input.index = 0
-		_ = input.pipe.Close()
+		if input.pipe != nil {
+			_ = input.pipe.Close()
+		}
 	}
 }
 
@@ -100,7 +103,7 @@ func (manager *JobManager) inputAction(ctx context.Context, params map[string]an
 		return inputAction{}, fmt.Errorf("provide up to 2048 bytes of UTF-8 text without NUL, or eof=true")
 	}
 	job := manager.GetJob(id)
-	if !job.visible(ctx) || job.scope == nil || job.input == nil || job.input.owner != owner || job.IsDone() {
+	if !job.visibleTo(ctx, owner) || job.scope == nil || job.input == nil || job.input.owner != owner || job.IsDone() {
 		return inputAction{}, fmt.Errorf("job %d is not available for input in this run and policy", id)
 	}
 	if job.input.nextIndex() != index {
@@ -172,7 +175,9 @@ func (tool *writeStdinTool) Execute(ctx context.Context, params map[string]any) 
 	stop := context.AfterFunc(ctx, input.close)
 	defer stop()
 	written := 0
-	if action.text != "" {
+	if input.host != nil {
+		written, err = input.host.WriteInput(ctx, action.index, action.text, action.eof)
+	} else if action.text != "" {
 		err = input.pipe.SetWriteDeadline(time.Now().Add(2 * time.Second))
 		if err == nil {
 			written, err = input.pipe.WriteString(action.text)

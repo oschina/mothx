@@ -67,5 +67,5 @@ func (t *KillTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("failed to kill job %d: %w", jobID, err)
 	}
 
-	return NewTextToolResult(fmt.Sprintf("Sent kill signal to job %d (PID: %d).", jobID, job.PID)), nil
+	return NewTextToolResult(fmt.Sprintf("Sent kill signal to job %d (%s).", jobID, job.processLabel())), nil
 }

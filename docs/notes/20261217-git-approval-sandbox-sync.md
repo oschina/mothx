@@ -4,6 +4,31 @@
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
+## 2026-12-19 续记：按需 SSH（P3 第一阶段）
+
+- **启用范围**：Linux Agent 标准沙盒显式设置 `MOTHX_SSH_TARGET` 和 `MOTHX_SSH_WORKSPACE`，与本地托管互斥。远端管理员固定非 root 专用账户、目标和工作区，部署 Runner 子系统 `mothx-exec-v1`。两仓工作树版本未发布，主仓仍使用正式 SDK v0.0.2。见[启用说明](../zh/security.md#ssh-按需执行实验性)及 Runner 设计 §8.2.4。
+- **执行与审批**：每个 Run/Agent 独立连接，使用系统 SSH 客户端和严格主机密钥校验。远端固定 bwrap、Git 保护、敏感路径掩码和命令环境；网络未隔离。每条命令绑定目标和远端目录，由人工或 AI 单次审批，不继承本地白名单或历史批准。支持同步、yield、jobs 和 kill，不传本地命令环境、不开放 stdin。文件工具仍在本地，不自动同步。配置错误、连接中断或结果不确定时不重投、不回退本机或取消沙盒。
+- **联调**：模拟 SSH 传输，启动真实 Linux Runner 和 bwrap；覆盖账户及目录约束、Git 身份、命令环境、取消和断线、旧版拒绝、错误配置不回退、审批后目标变化、TUI/ACP/Web 审批与恢复。未连接真实 SSH 主机。
+- **验收**：Runner 全量、核心包竞态、vet 和 Windows/macOS/FreeBSD amd64 交叉构建通过。主仓七包跨仓定向竞态、vet、架构检查、Windows/macOS amd64 测试包交叉编译和 `make native-vet` 通过。`make native-test` 的 `TestEnglishComposerMenusHaveNoUntranslatedChinese` 单跑仍失败：仅给 sandbox 选项时未展示 Capabilities，未修改 Native。
+- **主仓回归**：Linux `GOFLAGS=-timeout=25m make test` 根模块 59 包竞态通过。SSH 初始化改为独立检查文件策略、补充 AI 代审目标要求和错误配置用例后，另跑七包定向竞态、架构检查及 sandbox、agentruntime 的 vet，均通过。
+- **下一步**：先确定远端常驻的账户与连接身份、工作区和策略上限、租期与断线清理，再接入可选常驻服务。真实 SSH、Windows 与 macOS 验收等用户提供环境。
+
+## 2026-12-19 续记：本机会话常驻（P2 第三阶段）
+
+- **选择方式**：Linux Agent 标准沙盒在第二阶段的可信程序绝对路径之外，再显式设置 `MOTHX_EXEC_SERVER_RESIDENT=1`。需要两仓本轮工作树版本，未发布；主仓仍依赖正式 SDK v0.0.2。只指定程序时仍按 Run/Agent 启动子进程，两个变量都不设时继续用进程内 SDK。详见[启用说明](../zh/security.md#启用本地托管实验性)。
+- **隔离与生命周期**：Runner 设计 §8.2.3。共享 Runtime 按需启动一个子进程，只用继承的匿名控制连接传递独立流端点，不监听本地路径或网络端口。每个 Run/Agent 仍有独立实例、绑定、任务、输入、缓存和审批；同一会话重绑保留进程，切换、解绑、关闭或控制连接断开时回收。不共享 Shell，不保留脱离 Run 的命令，不重连、不重投、不放宽隔离。服务最多 8 条并发连接、4096 个身份，满额不驱逐旧记录。
+- **Runner 验收**：Linux bwrap 验证非法控制消息、重复身份、跨连接句柄拒绝、策略上限、并发上限、控制端关闭回收活动与等待绑定的连接。常驻定向竞态连续 10 轮通过。全量测试、执行/策略/SDK 竞态、build、vet、doctor 通过，selftest 17 通过、0 失败、7 跳过，Windows、macOS、FreeBSD amd64 交叉构建通过。
+- **主仓验收**：Linux `GOFLAGS=-timeout=25m make test` 根模块 59 包竞态通过。会话切换与服务可用性检查补齐后另跑跨仓定向竞态，验证两种托管模式的审批、输入、结束回收、跨 Run 服务复用、任务及缓存隔离、旧连接拒绝、故障不重启。CLI、ACP、Runtime、TUI、Serve、OpenAI API 六包定向竞态，架构检查、四个核心包 vet 和 Windows/macOS amd64 测试包交叉编译通过。
+- **下一步**：P3 先设计预配置 SSH 目标、独立远端策略上限和目标感知审批，再接按需启动与模拟传输验证；不将开发验证工具当产品端点。远端常驻、文件同步与 PTY 尚未接入，真实 Windows/macOS 等远程环境。
+
+## 2026-12-19 续记：本地 exec-server 执行接入（P2 第二阶段）
+
+- **启用范围**：默认仍用正式 SDK `v0.0.2`，无依赖替换。仅 Linux Agent 模式标准沙盒、单工作区、Git 保护和可用的 bwrap；在宿主终端设置 `MOTHX_EXEC_SERVER` 为工作区外可信程序的绝对路径。需要本次 Runner 工作树构建的 `exec-server --bound`，尚未发布。普通 doctor 探测不能替代绑定校验。详见[安全说明](../zh/security.md#启用本地托管实验性)。
+- **执行与审批**：共享 Runtime 选择后端。每个 Run 的每个 Agent 按需复用一条私有连接，固定工作区、命令环境、Shell、掩码、Git 保护和缓存边界。托管目标进入策略与审批摘要，执行栅栏后复核参数并使用核对过的环境。需要审批的命令不复用缺少目标绑定的旧批准。沿用原人工及 AI 代审；打开输入、每次写入和 EOF 单独审批。支持同步、yield、jobs 和 kill，不开放额外写根、临时 Git 写入、独立后台或无沙盒重试。断连不重连、不切换目标、不重投。
+- **联调**：Linux 真实 bwrap 验证工作区和环境限制、Git/敏感路径、同 Agent 缓存复用及跨 Agent 隔离、增量输出、非零退出、主动停止、Run 结束回收、断连与旧版拒绝。模拟审批验证输入允许/拒绝、审批后参数或环境变化均不执行。Runner 全量、核心三包竞态、build、vet、doctor 通过，selftest 17 通过、0 失败、7 跳过，Windows、macOS、FreeBSD amd64 交叉构建通过。
+- **主仓回归**：Linux `GOFLAGS=-timeout=25m make test` 通过，根模块 59 个包竞态回归成功。审批环境快照、回执校验和工具参数收紧后，另跑 agent、tools、sandbox 三包整包竞态，使用 `MOTHX_TEST_EXEC_SERVER` 指向本次构建的二进制重跑跨仓定向竞态，均通过。四个核心包 vet、架构检查及 Windows、macOS amd64 测试包交叉编译通过。
+- **下一步**：P2 常驻服务先明确本机连接身份、工作区和策略上限、租期与清理，再实现跨连接的服务复用；服务常驻不等于允许进程脱离 Run。P3 先接 SSH 按需启动，之后再接远程常驻。PTY、Windows 与 macOS 真机验收仍待后续。
+
 ## 2026-12-19 续记：本地 exec-server 协议与握手（P2 第一阶段）
 
 - **Runner**：新增 Linux 私有 stdio v1，单连接绑定 Run、工作区和固定上限，复用 SDK Task/Job。支持握手、幂等启动、标准流分页、按序写入和 EOF、状态、取消、释放。断连回收，去重记录不驱逐，断线后不能重投。协议和限制见 Runner 仓库 `examples/exec-server/README.md`。

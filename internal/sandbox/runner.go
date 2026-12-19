@@ -4,6 +4,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -377,15 +378,20 @@ type runTasks struct {
 }
 
 type runTask struct {
-	backend *runnerSandbox
-	policy  runner.Policy
-	task    *runner.Task
-	close   func() error
+	hostAgent string
+	host      io.Closer
+	backend   *runnerSandbox
+	policy    runner.Policy
+	task      *runner.Task
+	close     func() error
 }
 
 func ContextWithRunTasks(ctx context.Context, runID string) context.Context {
 	if current, ok := ctx.Value(runTasksKey{}).(*runTasks); ok && runID != "" && current.scope.id == runID {
 		return ctx
+	}
+	if runID == "" {
+		runID = rand.Text()
 	}
 	return context.WithValue(ctx, runTasksKey{}, &runTasks{scope: &RunScope{id: runID}, ctx: ctx})
 }
@@ -408,7 +414,7 @@ func (backend *runnerSandbox) acquireTask(ctx context.Context, policy runner.Pol
 		return nil, nil, err
 	}
 	for _, entry := range run.entries {
-		if entry.backend == backend && reflect.DeepEqual(entry.policy, policy) {
+		if entry.task != nil && entry.backend == backend && reflect.DeepEqual(entry.policy, policy) {
 			return run.acquire(entry.task)
 		}
 	}
@@ -605,7 +611,10 @@ func (process *runnerProcess) PermissionDenied() bool {
 }
 
 func (process *runnerProcess) Diagnostic() ExecutionDiagnostic {
-	result := process.Job.Wait()
+	return runnerDiagnostic(process.ctx, process.Job.Wait())
+}
+
+func runnerDiagnostic(ctx context.Context, result *runner.Result) ExecutionDiagnostic {
 	diagnostic := ExecutionDiagnostic{
 		Reason: string(result.Reason), Backend: result.Backend, Enforcement: string(result.Enforcement),
 		Gaps: cloneStrings(result.EnforcementGaps),
@@ -613,7 +622,7 @@ func (process *runnerProcess) Diagnostic() ExecutionDiagnostic {
 	switch {
 	case result.LauncherFailed:
 		diagnostic.Reason = string(runner.TermLaunchFailed)
-	case result.Reason == runner.TermCanceled && process.ctx.Err() == context.DeadlineExceeded:
+	case result.Reason == runner.TermCanceled && ctx.Err() == context.DeadlineExceeded:
 		diagnostic.Reason = string(runner.TermTimeout)
 	case result.Reason == runner.TermExited && result.ExitCode != 0:
 		diagnostic.Reason = "nonzero-exit"
@@ -628,7 +637,10 @@ func (process *runnerProcess) Diagnostic() ExecutionDiagnostic {
 
 func (process *runnerProcess) Wait() (int, error) {
 	result := process.Job.Wait()
-	err := process.release()
+	return runnerExit(result, process.release())
+}
+
+func runnerExit(result *runner.Result, err error) (int, error) {
 	if result.Reason != runner.TermExited || result.LauncherFailed {
 		return result.ExitCode, fmt.Errorf("mothx-runner: %s (exit %d, signal %d): %s", result.Reason, result.ExitCode, result.Signal, result.LaunchError)
 	}

@@ -885,7 +885,14 @@ func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.Too
 	definition := func(tool Tool) provider.ToolDefinition {
 		def := ToolDefinition(tool)
 		if _, builtin := tool.(*BashTool); builtin {
-			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput)
+			hosted := sandbox.Hosted(backend)
+			remote := sandbox.RemoteTarget(backend)
+			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput, hosted, remote != nil)
+			if remote != nil {
+				def.Description = remote.Description() + ". Only shell commands run remotely. File tools remain local; no synchronization. One-time review required. No stdin, extra roots or detached services."
+			} else if hosted {
+				def.Description = "Execute a command on the local exec-server in this workspace only. No detached services, temporary grants or Git metadata writes."
+			}
 		}
 		return def
 	}

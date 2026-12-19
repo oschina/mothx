@@ -137,6 +137,15 @@ func TestACPDecisionTimeoutFallsBackToDefaultsAndHonorsConfiguration(t *testing.
 	}
 }
 
+func TestACPSSHPermission(t *testing.T) {
+	output := &syncedBuffer{}
+	server := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}
+	args := map[string]any{"sshScope": "SSH build@lab | /srv/app", "command": "pwd", "workDir": "/srv/app"}
+	if server.requestPermissionContext(t.Context(), "test", "call", "bash", args) || !strings.Contains(output.String(), "SSH build@lab | /srv/app: bash: pwd") {
+		t.Fatalf("unexpected SSH approval: %s", output.String())
+	}
+}
+
 func TestACPExternalPathPermission(t *testing.T) {
 	output := &syncedBuffer{}
 	server := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}

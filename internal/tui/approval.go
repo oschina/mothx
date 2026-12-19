@@ -471,7 +471,7 @@ func (a *App) approvalOptions() []approvalOption {
 		{Action: approvalActionDeny, Title: a.translator.Text(i18n.MsgApprovalDeny), Description: a.translator.Text(i18n.MsgApprovalDenyDescription)},
 	}
 	command := a.currentApprovalCommand()
-	if a.currentApproval.toolName != "bash" || a.currentApproval.args["stdin"] == true || strings.TrimSpace(command) == "" {
+	if a.currentApproval.toolName != "bash" || a.currentApproval.args["stdin"] == true || a.currentApproval.args["sshTarget"] != nil || strings.TrimSpace(command) == "" {
 		return opts
 	}
 	opts = append(opts,
@@ -581,6 +581,9 @@ func (a *App) renderApprovalDialogDetails(width int) string {
 
 func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) string {
 	var lines []string
+	if scope, ok := args["sshScope"].(string); ok {
+		lines = append(lines, renderutil.WrapPlainText(scope, width))
+	}
 	if args["stdin"] == true {
 		lines = append(lines, "stdin: true")
 	}
@@ -687,6 +690,9 @@ func formatBashApprovalArgs(args map[string]any) string {
 
 func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any) string {
 	var lines []string
+	if scope, ok := args["sshScope"].(string); ok {
+		lines = append(lines, scope)
+	}
 	if args["stdin"] == true {
 		lines = append(lines, "stdin: true")
 	}

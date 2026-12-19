@@ -236,6 +236,223 @@ func waitExternalJob(t *testing.T, sessionRuntime *SessionRuntime, id int) {
 	}
 }
 
+func TestExecHostAgent(t *testing.T) {
+	binary := os.Getenv("MOTHX_TEST_EXEC_SERVER")
+	if binary == "" {
+		t.Skip("set MOTHX_TEST_EXEC_SERVER to a trusted local Runner")
+	}
+	t.Setenv("MOTHX_EXEC_SERVER", binary)
+	for _, hosting := range []string{"exec-server", "exec-server-resident"} {
+		t.Run(hosting, func(t *testing.T) {
+			resident := ""
+			if hosting == "exec-server-resident" {
+				resident = "1"
+			}
+			t.Setenv("MOTHX_EXEC_SERVER_RESIDENT", resident)
+			checkHostedAgent(t, hosting)
+		})
+	}
+}
+
+func checkHostedAgent(t *testing.T, hosting string) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	settings := config.DefaultSettings()
+	workspace := t.TempDir()
+	manager := sandbox.NewManagerWithOptions(workspace, settings.Sandbox.Options())
+	sessionRuntime := &SessionRuntime{WorkDir: workspace}
+	t.Cleanup(sessionRuntime.Close)
+	backend, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false)
+	if err != nil || !sandbox.Hosted(backend) {
+		t.Fatalf("missing exec-server: %v", err)
+	}
+	view, err := PolicyForSource(SourceCLI, ModeAgent).BuildPolicySnapshot(PolicySnapshotOptions{Settings: settings, Backend: backend, WorkDir: workspace})
+	if err != nil || view.Sandbox.Capabilities == nil || view.Sandbox.Capabilities.Hosting != hosting || view.Sandbox.Capabilities.HostIdentity == "" {
+		t.Fatalf("missing hosted policy: %+v %v", view.Sandbox, err)
+	}
+	settings.Sandbox.DeniedPaths = append(settings.Sandbox.DeniedPaths, "private")
+	if _, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false); err == nil {
+		t.Fatal("stale sandbox manager was accepted")
+	}
+	t.Run("approval", TestAgentJobInputApproval)
+	t.Run("fence", execHostApprovalFence)
+	t.Run("lifecycle", TestAgentYieldJobLifecycle)
+}
+
+func execHostApprovalFence(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/bash")
+	sessionRuntime, _ := nativeTitleRuntime(t)
+	sessionRuntime.Registry.RegisterDefaults()
+	settings := config.DefaultSettings()
+	settings.Approval.BashBlacklist = []string{"printf ", "sleep "}
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	lead, err := sessionRuntime.BuildAgent(AgentBuildOptions{
+		Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings,
+		ApprovalDecisionLookup: func(string, string, map[string]any) (bool, bool) {
+			t.Error("consulted approval without target binding")
+			return true, true
+		},
+		BeforeToolExecute: func(ctx agent.BeforeToolExecuteContext) *agent.ToolCallBlockResult {
+			switch ctx.ToolCall.ID {
+			case "args":
+				ctx.Args.(map[string]any)["command"] = "touch unexpected"
+			case "env":
+				if err := os.WriteFile(config.GlobalEnvPath(), []byte(`{"vars":{"TEST":"changed"}}`), 0600); err != nil {
+					t.Error(err)
+				}
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Run the test and stop the job")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := sandbox.ContextWithRunTasks(t.Context(), "run")
+	for _, step := range []struct {
+		id, tool, args, want string
+		blocked              bool
+	}{
+		{"args", "bash", `{"command":"printf ok"}`, "authorization is no longer valid", true},
+		{"env", "bash", `{"command":"printf ok > unexpected"}`, "authorization is no longer valid", true},
+		{"start", "bash", `{"command":"sleep 20","yieldTimeMs":0}`, "[jobId]\n1", false},
+		{"stop", "kill", `{"jobId":1}`, "local exec-server", false},
+	} {
+		call := provider.ToolCallBlock{ID: step.id, Name: step.tool, Arguments: json.RawMessage(step.args)}
+		approvals, finished := 0, false
+		for event := range lead.ExecuteBackgroundToolCall(ctx, call, "run") {
+			switch event.Type {
+			case agent.EventToolApprovalRequest:
+				approvals++
+				lead.HandleApprovalResponse(event.ApprovalID, true)
+			case agent.EventToolExecutionEnd:
+				finished = true
+				if (event.ToolError != nil) != step.blocked || !strings.Contains(event.ToolResult, step.want) {
+					t.Fatalf("%s: %q %v", step.id, event.ToolResult, event.ToolError)
+				}
+			}
+		}
+		if !finished || (approvals == 1) != (step.tool == "bash") {
+			t.Fatalf("%s: approvals=%d finished=%t", step.id, approvals, finished)
+		}
+	}
+	waitExternalJob(t, sessionRuntime, 1)
+	if _, err := os.Stat(filepath.Join(sessionRuntime.WorkDir, "unexpected")); !os.IsNotExist(err) {
+		t.Fatal("changed operation executed")
+	}
+}
+
+func TestExecHostResidentSessionBinding(t *testing.T) {
+	binary := os.Getenv("MOTHX_TEST_EXEC_SERVER")
+	if binary == "" {
+		t.Skip("set MOTHX_TEST_EXEC_SERVER to a trusted local Runner")
+	}
+	t.Setenv("MOTHX_EXEC_SERVER", binary)
+	t.Setenv("MOTHX_EXEC_SERVER_RESIDENT", "1")
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	state := t.TempDir()
+	t.Setenv("TMPDIR", state)
+	current, first := nativeTitleRuntime(t)
+	workDir := current.WorkDir
+	second, err := CreateSession(CreateSessionOptions{WorkDir: workDir, SessionDir: first.GetSessionDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	resolve := func() sandbox.CommandStarter {
+		t.Helper()
+		backend, err := current.resolveRunSandbox(ModeAgent, workDir, config.DefaultSettings(), nil, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return backend.(sandbox.CommandStarter)
+	}
+	execute := func(host sandbox.CommandStarter, id string, retired bool) {
+		t.Helper()
+		parent, stop := context.WithCancel(ctx)
+		defer stop()
+		action := sandbox.ContextWithHostedAction(sandbox.ContextWithRunTasks(parent, id), "agent", "policy", "call")
+		process, err := host.StartCommand(action, "/bin/sh", "true", sandbox.ExecOpts{WorkDir: workDir, Timeout: 5 * time.Second}, nil, nil)
+		if retired {
+			if process != nil || err == nil {
+				t.Fatalf("retired host accepted %s", id)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, err := process.Wait(); err != nil || code != 0 {
+			t.Fatalf("%s: exit %d: %v", id, code, err)
+		}
+	}
+	checkStopped := func() {
+		t.Helper()
+		entries, err := os.ReadDir(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "mothx-exec-") {
+				t.Fatalf("resident server storage survived detach: %s", entry.Name())
+			}
+		}
+	}
+	original := resolve()
+	execute(original, "first", false)
+	if err := current.BindSession(first, SourceCLI); err != nil {
+		t.Fatal(err)
+	}
+	execute(original, "same", false)
+	if err := current.BindSession(second, SourceCLI); err != nil {
+		t.Fatal(err)
+	}
+	checkStopped()
+	execute(original, "old", true)
+	rebound := resolve()
+	execute(rebound, "first", false)
+	if err := current.UnbindSession(); err != nil {
+		t.Fatal(err)
+	}
+	checkStopped()
+	execute(rebound, "unbound", true)
+	if err := current.BindSession(first, SourceCLI); err != nil {
+		t.Fatal(err)
+	}
+	last := resolve()
+	execute(last, "first", false)
+	if err := current.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkStopped()
+	execute(last, "closed", true)
+}
+
+func TestExecHostNoFallback(t *testing.T) {
+	t.Setenv("MOTHX_EXEC_SERVER_RESIDENT", "")
+	t.Setenv("MOTHX_EXEC_SERVER", "relative-runner")
+	settings := config.DefaultSettings()
+	for _, mode := range []string{ModeAgent, ModeYolo, ModeOS} {
+		backend, err := new(SessionRuntime).resolveRunSandbox(mode, t.TempDir(), settings, nil, nil, false)
+		if err == nil || backend == nil || backend.IsAvailable() || backend.Level() == sandbox.LevelNone {
+			t.Fatalf("%s: fallback %v %v", mode, backend, err)
+		}
+	}
+	t.Setenv("MOTHX_EXEC_SERVER", "")
+	for _, value := range []string{"1", "true", "0"} {
+		t.Setenv("MOTHX_EXEC_SERVER_RESIDENT", value)
+		backend, err := new(SessionRuntime).resolveRunSandbox(ModeAgent, t.TempDir(), settings, nil, nil, false)
+		if err == nil || backend.IsAvailable() || backend.Level() == sandbox.LevelNone {
+			t.Fatalf("resident=%q without a binary: %v %v", value, backend, err)
+		}
+	}
+}
+
 func TestAgentJobInputApproval(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux runner integration")
@@ -264,6 +481,17 @@ func TestAgentJobInputApproval(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("MOTHX_EXEC_SERVER") != "" {
+		host, err := lead.RunSandbox()
+		if err != nil || !sandbox.Hosted(host) {
+			t.Fatalf("missing hosted Agent: %v", err)
+		}
+		for _, definition := range sessionRuntime.Registry.RunTools(ModeAgent, host) {
+			if definition.Name == "bash" && (strings.Contains(string(definition.Parameters), "\"async\"") || strings.Contains(string(definition.Parameters), "additionalWritablePaths") || !strings.Contains(string(definition.Parameters), "stdin")) {
+				t.Fatalf("hosted schema: %s", definition.Parameters)
+			}
+		}
 	}
 	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Use cat to write only hello to result, then close input")); err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,8 @@ func (lb *limitedBuffer) Write(p []byte) (n int, err error) {
 	}
 	return lb.buf.Write(p)
 }
+
+func (lb *limitedBuffer) DropBytes(count int64) { lb.dropped += int(count) }
 
 func (lb *limitedBuffer) Bytes() []byte {
 	if lb.dropped > 0 {
@@ -105,10 +108,10 @@ func (t *BashTool) PromptGuidelines() []string {
 }
 
 func (t *BashTool) Parameters() json.RawMessage {
-	return bashParameters(true, false)
+	return bashParameters(true, false, false, false)
 }
 
-func bashParameters(withJobs, withInput bool) json.RawMessage {
+func bashParameters(withJobs, withInput, hosted, remote bool) json.RawMessage {
 	var yieldOption string
 	if withJobs {
 		yieldOption = `			"yieldTimeMs": {
@@ -124,14 +127,7 @@ func bashParameters(withJobs, withInput bool) json.RawMessage {
 			},
 `
 	}
-	return json.RawMessage(`{
-		"type": "object",
-		"properties": {
-			"command": {
-				"type": "string",
-				"description": "The shell command to execute"
-			},
-			"workDir": {
+	options := `			"workDir": {
 				"type": "string",
 				"description": "Existing working directory. In Agent mode, use an absolute path for another project explicitly requested by the user. External write access requires one-time approval for this command."
 			},
@@ -145,10 +141,29 @@ func bashParameters(withJobs, withInput bool) json.RawMessage {
 				"type": "integer",
 				"description": "Seconds (default 45, max 600). 0 disables the tool deadline except for external jobs, limited to the current run and 600s."
 			},
-` + yieldOption + `			"async": {
+			"async": {
 				"type": "boolean",
 				"description": "Run command in background (for long-running services like servers). Returns immediately with a job ID. Use 'jobs' tool to check status."
-			}
+			}`
+	if hosted {
+		options = `			"workDir": {
+				"type": "string", "description": "An existing directory inside this workspace."
+			},
+			"timeout": {
+				"type": "integer", "minimum": 1, "maximum": 600, "default": 45
+			}`
+	}
+	if remote {
+		options = `"timeout":{"type":"integer","minimum":1,"maximum":600,"default":45}`
+	}
+	return json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"command": {
+				"type": "string",
+				"description": "The shell command to execute"
+			},
+` + yieldOption + options + `
 		},
 		"required": ["command"]
 	}`)
@@ -298,10 +313,20 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		}
 	}
 
-	envVars := t.executionEnvVars()
 	sb, ok := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
 	if !ok {
 		sb = t.registry.GetSandbox()
+	}
+	var envVars map[string]string
+	if sandbox.Hosted(sb) {
+		environment, _ := ctx.Value(hostedCommandEnvKey{}).(*HostedCommandEnv)
+		if environment == nil || async || external {
+			cancel()
+			return commandStartError(sandbox.ErrPolicyRejected)
+		}
+		shell, envVars = environment.Shell, environment.Vars
+	} else {
+		envVars = t.registry.commandEnvVars(config.LoadEnv())
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
 	if launch.inputOwner.agentID != "" && !jobInputAvailable(sb) {
@@ -309,6 +334,13 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("sandbox does not support run-bound stdin")
 	}
 	workDir := t.registry.GetWorkDir()
+	if remote := sandbox.RemoteTarget(sb); remote != nil {
+		if _, supplied := params["workDir"]; supplied {
+			cancel()
+			return commandStartError(sandbox.ErrPolicyRejected)
+		}
+		workDir = remote.Workspace
+	}
 	if external && params["workDir"] == nil {
 		cancel()
 		return ToolResult{}, fmt.Errorf("external command requires workDir")
@@ -376,12 +408,8 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 			}
 		}
 		if usesRunner {
-			for _, entry := range nonInteractiveEnv(nil) {
-				key, value, _ := strings.Cut(entry, "=")
-				_, configured := opts.EnvVars[key]
-				if _, inherited := os.LookupEnv(key); !configured && !inherited {
-					opts.EnvVars[key] = value
-				}
+			if !sandbox.Hosted(sb) {
+				applyNonInteractiveDefaults(opts.EnvVars)
 			}
 			if sandbox.GitAccessFromContext(ctx) {
 				cmdCtx = sandbox.ContextWithGitScope(cmdCtx, sandbox.GitScope(ctx))
@@ -414,14 +442,52 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	return t.runCommand(cmd, command, workDir, launch, cancel, runtimeForShell(shell), cleanup)
 }
 
-func (t *BashTool) executionEnvVars() map[string]string {
-	vars := t.registry.EnvVars()
+type hostedCommandEnvKey struct{}
+
+type HostedCommandEnv struct {
+	Shell string
+	Vars  map[string]string
+}
+
+func (env *HostedCommandEnv) Bind(ctx context.Context) context.Context {
+	return context.WithValue(ctx, hostedCommandEnvKey{}, env)
+}
+
+func (registry *Registry) HostedCommandEnv(backend sandbox.Sandbox) (*HostedCommandEnv, error) {
+	if registry == nil || !sandbox.Hosted(backend) {
+		return nil, sandbox.ErrPolicyRejected
+	}
+	if sandbox.RemoteTarget(backend) != nil {
+		if !backend.IsAvailable() {
+			return nil, sandbox.ErrBackendUnavailable
+		}
+		return &HostedCommandEnv{Shell: sandbox.CommandShell(backend)}, nil
+	}
+	env, err := config.LoadEnvWithError()
+	if err != nil {
+		return nil, err
+	}
+	vars := registry.commandEnvVars(env)
+	applyNonInteractiveDefaults(vars)
+	return &HostedCommandEnv{Shell: sandbox.CommandShell(backend), Vars: vars}, nil
+}
+
+func applyNonInteractiveDefaults(vars map[string]string) {
+	for _, entry := range nonInteractiveEnv(nil) {
+		key, value, _ := strings.Cut(entry, "=")
+		_, configured := vars[key]
+		if _, inherited := os.LookupEnv(key); !configured && !inherited {
+			vars[key] = value
+		}
+	}
+}
+
+func (registry *Registry) commandEnvVars(env *config.EnvConfig) map[string]string {
+	vars := registry.EnvVars()
 	if vars == nil {
 		vars = make(map[string]string)
 	}
-	for key, value := range config.LoadEnv().List() {
-		vars[key] = value
-	}
+	maps.Copy(vars, env.List())
 	return vars
 }
 
@@ -450,11 +516,25 @@ func (t *BashTool) configureCommand(cmd *exec.Cmd) {
 }
 
 func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.CommandStarter, shell, command string, opts sandbox.ExecOpts, launch jobLaunch, cancel context.CancelFunc) (ToolResult, error) {
+	runtimeLabel := runtimeForShell(shell)
+	backend, _ := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
+	hostLabel := "local exec-server"
+	if remote := sandbox.RemoteTarget(backend); remote != nil {
+		hostLabel = remote.Description()
+		runtimeLabel = hostLabel + " /bin/sh"
+	}
 	if launch.async || launch.yield {
 		output := newJobOutput(jobOutputLimit)
 		var input *jobInput
 		var stdin *os.File
-		if launch.inputOwner.agentID != "" {
+		agentID, policy := sandbox.HostedOwner(ctx)
+		if launch.inputOwner.agentID != "" && agentID != "" {
+			if launch.inputOwner != (inputOwner{agentID, policy}) {
+				cancel()
+				return commandStartError(sandbox.ErrPolicyRejected)
+			}
+			opts.HostedInput = true
+		} else if launch.inputOwner.agentID != "" {
 			reader, writer, err := os.Pipe()
 			if err != nil {
 				cancel()
@@ -472,13 +552,22 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 			cancel()
 			return commandStartError(err)
 		}
-		job := t.jobManager.addJob(nil, process.PID(), command, cancel, output, launch.scope, input)
+		if opts.HostedInput {
+			remote, ok := process.(sandbox.HostedInput)
+			if !ok {
+				cancel()
+				_, _ = process.Wait()
+				return commandStartError(sandbox.ErrPolicyRejected)
+			}
+			input = &jobInput{owner: launch.inputOwner, workDir: opts.WorkDir, host: remote, index: 1}
+		}
+		job := t.jobManager.addOwnedJob(nil, process.PID(), command, cancel, output, launch.scope, input, inputOwner{agentID, policy}, hostLabel)
 		go func() {
 			defer cancel()
 			code, err := process.Wait()
 			job.markDone(code, err, processDiagnostic(process))
 		}()
-		return launch.result(t.jobManager, job, runtimeForShell(shell), opts.WorkDir)
+		return launch.result(t.jobManager, job, runtimeLabel, opts.WorkDir)
 	}
 	stdout, stderr := newLimitedBuffer(1<<20), newLimitedBuffer(1<<20)
 	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, stderr)
@@ -487,7 +576,7 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 		return commandStartError(err)
 	}
 	code, err := process.Wait()
-	result, err := formatCommandResult(command, opts.WorkDir, runtimeForShell(shell), stdout, stderr, code, err)
+	result, err := formatCommandResult(command, opts.WorkDir, runtimeLabel, stdout, stderr, code, err)
 	return withDiagnostic(result, err, processDiagnostic(process))
 }
 

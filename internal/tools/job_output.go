@@ -22,6 +22,7 @@ type jobOutput struct {
 	data    []jobByte
 	limit   int64
 	written int64
+	gapEnd  int64
 	done    bool
 	wake    chan struct{}
 }
@@ -43,6 +44,15 @@ func newJobOutput(limit int) *jobOutput {
 
 func (output *jobOutput) writer(stderr bool) io.Writer {
 	return jobWriter{output, stderr}
+}
+
+func (writer jobWriter) DropBytes(count int64) {
+	output := writer.output
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	output.written += count
+	output.gapEnd = output.written
+	output.notifyLocked()
 }
 
 func (writer jobWriter) Write(chunk []byte) (int, error) {
@@ -135,7 +145,7 @@ func (output *jobOutput) read(ctx context.Context, cursor int64, maxBytes int, w
 	if err := ctx.Err(); err != nil {
 		return jobPage{}, err
 	}
-	start := max(cursor, output.written-output.limit)
+	start := max(cursor, output.written-output.limit, output.gapEnd)
 	end := output.pageEndLocked(start, start+min(output.written-start, int64(maxBytes)))
 	page := jobPage{Next: end, Dropped: start - cursor, Done: output.done, More: end < output.written}
 	for pos := start; pos < end; pos++ {

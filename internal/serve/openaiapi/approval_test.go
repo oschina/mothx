@@ -571,6 +571,10 @@ func TestJobInputApprovalProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	remote := srv.approvalRequestFromEvent(sess, "run", agent.Event{ApprovalTool: "bash", ApprovalArgs: map[string]any{"command": "pwd", "sshTarget": "build@lab", "workDir": "/srv/app", "sshScope": "SSH build@lab | /srv/app"}})
+	if len(remote.Actions) != 2 || !strings.Contains(remote.Summary, "SSH build@lab | /srv/app") || remote.Context["workDir"] != "/srv/app" {
+		t.Fatalf("unexpected SSH approval: %+v", remote)
+	}
 	for _, event := range []agent.Event{
 		{ApprovalTool: "bash", ApprovalArgs: map[string]any{"command": "cat", "stdin": true}},
 		{ApprovalTool: "write_stdin", ApprovalArgs: map[string]any{"command": "cat", "workDir": sess.WorkDir, "jobId": 5, "inputIndex": 1, "text": "hello\n", "eof": true}},
@@ -640,7 +644,7 @@ func TestClearSessionApprovalsResolvesAndRemovesPending(t *testing.T) {
 }
 
 func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
-	for _, scenario := range []string{"exact", "changed policy", "changed arguments", "missing call", "wrong resolution", "cancelled", "manual", "expired", "expires while waiting", "open stdin", "write_stdin"} {
+	for _, scenario := range []string{"exact", "changed policy", "changed arguments", "missing call", "wrong resolution", "cancelled", "manual", "expired", "expires while waiting", "open stdin", "write_stdin", "ssh"} {
 		t.Run(scenario, func(t *testing.T) {
 			srv := newTestServer(t)
 			defer srv.pool.Stop()
@@ -659,6 +663,9 @@ func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
 			toolName := "bash"
 			if scenario == "open stdin" {
 				args["stdin"] = true
+			} else if scenario == "ssh" {
+				args["sshTarget"] = "build@lab"
+				args["workDir"] = "/srv/app"
 			} else if scenario == "write_stdin" {
 				toolName = "write_stdin"
 				args = map[string]any{"command": "cat", "jobId": 1, "inputIndex": 1, "text": "hello"}

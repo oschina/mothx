@@ -310,6 +310,10 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 			summary += " (open stdin pipe)"
 			details["stdin"] = true
 		}
+		if scope, ok := args["sshScope"].(string); ok {
+			summary = scope + ": " + command
+			details["sshScope"], details["sshTarget"] = scope, args["sshTarget"]
+		}
 	case "write_stdin":
 		risk = "high"
 		workDir, _ = args["workDir"].(string)
@@ -347,7 +351,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		details["workDir"] = workDir
 	}
 	actions := []string{"approve_once", "deny_once"}
-	if toolName == "bash" && args["stdin"] != true && approvalCommand(args) != "" {
+	if toolName == "bash" && args["stdin"] != true && args["sshTarget"] == nil && approvalCommand(args) != "" {
 		actions = append(actions, "remember_command", "remember_prefix")
 	}
 	if (toolName == "write" || toolName == "edit") && approvalPath(args) != "" {

@@ -180,9 +180,15 @@ func reviewContentPreview(label, content string, limit int) string {
 // invalidate a pending request when the effective mode, sandbox, filesystem
 // roots, approval settings or project allow rules change while it waits.
 func (a *Agent) ApprovalPolicyDigest() string {
+	digest, _ := a.approvalPolicy()
+	return digest
+}
+
+func (a *Agent) approvalPolicy() (string, *tools.HostedCommandEnv) {
 	if a == nil {
-		return ""
+		return "", nil
 	}
+	var environment *tools.HostedCommandEnv
 	values := []any{a.config.Mode, a.config.Allow.Snapshot()}
 	if a.config.Settings != nil {
 		values = append(values, a.config.Settings.Approval, a.config.Settings.Sandbox, a.config.Settings.DefaultMode)
@@ -192,15 +198,23 @@ func (a *Agent) ApprovalPolicyDigest() string {
 	}
 	if backend := a.approvalSandbox(); backend != nil {
 		values = append(values, backend.Name(), backend.Level().String(), sandbox.Capabilities(backend))
+		if sandbox.Hosted(backend) {
+			var err error
+			environment, err = a.registry.HostedCommandEnv(backend)
+			if err != nil {
+				return "", nil
+			}
+			values = append(values, environment)
+		}
 		if protected, ok := backend.(interface{ GitWriteProtected() bool }); ok {
 			values = append(values, protected.GitWriteProtected())
 		}
 	}
 	data, err := json.Marshal(values)
 	if err != nil {
-		return ""
+		return "", nil
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
+	return fmt.Sprintf("%x", sha256.Sum256(data)), environment
 }
 
 func reviewUserIntent(messages []provider.Message) string {
@@ -332,6 +346,12 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	}
 	if backend := a.approvalSandbox(); backend != nil {
 		request.Sandbox = backend.Level().String()
+		if remote := sandbox.RemoteTarget(backend); remote != nil && tool == "bash" {
+			request.Sandbox = remote.Description()
+			request.Grant = "One SSH command only. Local file edits are not synchronized."
+		} else if sandbox.Hosted(backend) && remote == nil {
+			request.Sandbox += " (local " + sandbox.Capabilities(backend).Hosting + ")"
+		}
 	}
 	return ctx, a.config.Provider, a.config.Model, request, true
 }
@@ -457,6 +477,9 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 		args[key] = resolved
 		return args, nil, nil
 	}
+	if grant.Directory && sandbox.Hosted(backend) {
+		return nil, nil, fmt.Errorf("local exec-server cannot grant external command access")
+	}
 	if a.config.ValidateExternalPath == nil || ctx.Value(planningContextKey{}) == true {
 		if err != nil {
 			return nil, nil, err
@@ -558,6 +581,24 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 		return BashDecision{}
 	}
 	_, yield := args["yieldTimeMs"]
+	if sandbox.Hosted(a.config.RunSandbox) {
+		if !a.config.RunSandbox.IsAvailable() {
+			return BashDecision{BlockReason: "exec-server unavailable; check previous effects and do not retry"}
+		}
+		_, async := tools.BashInvocation(args)
+		if async || args["additionalWritablePaths"] != nil || len(a.registry.GetAdditionalDirectories()) != 0 {
+			return BashDecision{BlockReason: "exec-server requires a single workspace and run-bound commands"}
+		}
+		if sandbox.RemoteTarget(a.config.RunSandbox) != nil {
+			for key := range args {
+				switch key {
+				case "command", "timeout", "yieldTimeMs":
+				default:
+					return BashDecision{BlockReason: "SSH uses a fixed target and workspace; only command, timeout and yieldTimeMs are supported"}
+				}
+			}
+		}
+	}
 	if yield && !a.isToolRegisteredForRun("jobs") {
 		return BashDecision{BlockReason: "yieldTimeMs requires the jobs tool in this run"}
 	}
@@ -570,6 +611,9 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 		blacklist = a.config.Settings.Approval.BashBlacklist
 	}
 	decision := a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+	if decision.GitAccess && sandbox.Hosted(a.config.RunSandbox) {
+		decision.BlockReason = "exec-server does not support temporary Git access"
+	}
 	if decision.GitAccess && decision.BlockReason == "" {
 		if _, async := tools.BashInvocation(args); async || yield {
 			decision.BlockReason = "one-time Git metadata access requires a synchronous command without yieldTimeMs"
@@ -584,6 +628,9 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 }
 
 func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
+	if toolName == "bash" && sandbox.RemoteTarget(a.config.RunSandbox) != nil {
+		return true
+	}
 	if isJobInputCall(toolName, args) {
 		return true
 	}

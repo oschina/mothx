@@ -195,6 +195,10 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 
 ### bash - 命令执行
 
+启用 [SSH 按需执行](security.md#ssh-按需执行实验性) 后，命令固定从远端工作区根目录启动。仅接受 `command`、`timeout` 和 `yieldTimeMs`，可用 `jobs` 读取输出、`kill` 停止任务。没有远端输入管道、持久 Shell 或文件同步。文件工具仍操作本地工作区。
+
+启用[本地托管](security.md#启用本地托管实验性)后，仅支持当前工作区内的同步命令和 `yieldTimeMs` 任务，时限为 1–600 秒。仍用 `jobs`、`kill`、`write_stdin`，按任务 ID 操作，不暴露宿主 PID。托管时不提供 `async` 或 `additionalWritablePaths`，不能使用尾随 `&`。
+
 执行同步或后台 Shell 命令。Windows 沙盒由 `mothx-runner` 优先探测 PowerShell 7（`pwsh.exe`）、Windows PowerShell（`powershell.exe`），均不可用时回退到内置 `busybox.exe sh`（支持的架构）。在 PowerShell 内可直接用 `busybox.exe ls`，也可用 `& $env:MOTHX_BUSYBOX ls`。命令本身失败不会换 Shell 重跑。
 
 #### 参数：

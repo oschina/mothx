@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -3116,6 +3117,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		}
 	}
 	var inputDigest, inputHash string
+	hosted := sandbox.Hosted(a.config.RunSandbox) && (tc.Name == "bash" || tc.Name == "write_stdin" || tc.Name == "jobs" || tc.Name == "kill")
+	if hosted {
+		inputDigest, inputHash = a.ApprovalPolicyDigest(), tools.ExternalArgsHash(params)
+	}
 	executionCtx := ctx
 	if external == nil && !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
 		policyDigest := a.ApprovalPolicyDigest()
@@ -3128,6 +3133,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: inputErr.Error(), ToolError: inputErr})
 				return toolResult(inputErr.Error(), nil, true)
 			}
+		}
+		if remote := sandbox.RemoteTarget(a.config.RunSandbox); remote != nil && tc.Name == "bash" {
+			request = maps.Clone(params)
+			request["sshTarget"], request["workDir"], request["sshScope"] = remote.Name, remote.Workspace, remote.Description()
 		}
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, request)
 		if approved && a.ApprovalPolicyDigest() != policyDigest {
@@ -3236,14 +3245,25 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	var result tools.ToolResult
+	var currentDigest string
+	if inputDigest != "" {
+		var environment *tools.HostedCommandEnv
+		currentDigest, environment = a.approvalPolicy()
+		if hosted && environment != nil {
+			toolCtx = sandbox.ContextWithHostedAction(toolCtx, string(a.ID()), inputDigest, tc.ID)
+			toolCtx = environment.Bind(toolCtx)
+		}
+	}
 	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
 		err = fmt.Errorf("external operation changed after approval")
-	} else if inputDigest != "" && (inputDigest != a.ApprovalPolicyDigest() || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
-		err = fmt.Errorf("job input authorization is no longer valid")
+	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
+		err = fmt.Errorf("local exec-server requires a bound operation")
+	} else if inputDigest != "" && (inputDigest != currentDigest || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
+		err = fmt.Errorf("job authorization is no longer valid")
 	} else {
 		result, err = tool.Execute(toolCtx, params)
 	}
-	if result.PermissionDenied && tc.Name == "bash" && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
+	if result.PermissionDenied && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
 		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. Only for user-requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
@@ -3328,7 +3348,8 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // (and therefore the run loop) can reach its terminal event instead of parking
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
-	if toolName != "path_access" && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
+	hostedCommand := toolName == "bash" && sandbox.Hosted(a.config.RunSandbox)
+	if !hostedCommand && toolName != "path_access" && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}

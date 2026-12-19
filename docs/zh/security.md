@@ -608,6 +608,48 @@ Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx
 
 `sandbox.exec_server` 只检查当前工作区的握手。MothX 使用临时状态目录和精简环境，只发送一次 `hello`，然后关闭连接。成功不代表完整策略兼容或网络隔离，也不会将 `bash` 切到托管执行。失败不切换目标、不重试。
 
+### 启用本地托管（实验性）
+
+默认仍在进程内使用 Runner SDK。仅在 Linux 的 Agent 模式下，可在**启动 MothX 的宿主终端**中显式指定支持 `exec-server --bound` 的可信 Runner：
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner mothx
+```
+
+Runner 程序必须在工作区外，不能对组或其他用户开放写权限。不要从项目脚本加载路径。项目设置、工具参数和 `env.json` 不能选择程序。要求 bwrap、标准沙盒、Git 保护、单工作区，以及 `/bin` 或 `/usr/bin` 下的 sh、bash 或 zsh。基础 doctor 握手通过并不保证支持绑定配置。
+
+只设置这个变量时，每个 Run 的每个 Agent 按需启动一个子进程，在私有管道中绑定工作区、凭据掩码、环境白名单和审批策略。同一连接共享任务缓存，不共享 Shell。标准输入及 EOF 保留逐次审批。网络未隔离。此本地托管模式不支持额外写根、临时 Git 或跨目录命令授权、独立后台服务、跨连接续跑或 SSH。配置不匹配或连接中断时拒绝继续托管，不切换到 SDK 或原生执行，也不重投命令。结果不确定时先检查已有副作用。要恢复默认路径，移除宿主变量并重新启动 MothX。
+
+#### 在同一会话内复用 Runner 进程
+
+要减少反复启动 Runner 的开销，可在上述条件下改用支持 `exec-server --resident` 的版本：
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
+```
+
+首条托管命令启动服务。服务只属于当前会话，不监听端口或文件路径。每个 Run/Agent 仍使用独立的连接、任务、缓存与审批，不能访问其他连接的任务。Run 结束后不保留命令或 Shell。切换、解绑或关闭会话会停止服务。
+
+同一服务最多同时接收 8 条连接，累计接收 4096 个不同的 Run/Agent 身份。达到限制、配置不兼容或服务退出时不会自动重启、重投或切换到其他执行方式。若要变更 Runner 或工作区策略，请先检查已有副作用，再关闭会话并用新配置启动。关闭常驻模式请取消设置 `MOTHX_EXEC_SERVER_RESIDENT`，不要设为 `0`；恢复默认 SDK 需同时取消两个变量。
+
+### SSH 按需执行（实验性）
+
+仅适用于 Linux 宿主、Linux 远端和 Agent 模式。远端管理员需要为受信任的非 root 专用账户部署新版 Runner 和 bwrap，配置固定的 OpenSSH 子系统。例如：
+
+```text
+Subsystem mothx-exec-v1 /opt/mothx/bin/mothx-runner exec-server --ssh-target build@lab.example --workspace /srv/app
+```
+
+子系统定义本身不会限制 SSH 账户的其他用途。管理员应独立限制登录、转发与账户权限，确保程序、环境和路径由管理员控制。目标中的用户名必须与实际账户一致，目录必须已存在且为规范绝对路径。仅支持没有根级 .git 或 .git 为普通目录的工作区。不支持链接工作树。请先在宿主确认主机密钥，并准备好非交互认证。
+
+```sh
+MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app mothx
+```
+
+不要同时设置本地托管变量。宿主使用 /usr/bin/ssh、默认端口、严格主机密钥检查和固定子系统，不读取 SSH 配置别名、不转发本机代理、不传递本机命令环境。目标必须是小写的 user@host，路径限字母、数字、斜线、点、下划线和连字符。两端名称和目录必须完全匹配。服务按 Run 和 Agent 启动，远端策略固定为标准沙盒、Git 保护和默认系统敏感路径掩码，网络未隔离。自定义拒绝路径和额外写根不兼容。
+
+仅命令远程执行，文件工具仍在本机，**不自动同步文件**。每条命令单次审批，不继承本地白名单或恢复时的旧批准。断线或服务不兼容时不重投、不回退本机。结果不确定时先人工检查远端副作用。当前仅通过模拟传输验证，尚未验收真实 SSH。
+
 ## 参考资料
 
 - [bubblewrap GitHub](https://github.com/containers/bubblewrap)

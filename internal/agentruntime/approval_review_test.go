@@ -826,7 +826,7 @@ func TestRunSandboxModeDefaults(t *testing.T) {
 	dir := t.TempDir()
 	settings := config.DefaultSettings()
 	for _, mode := range []string{ModeYolo, ModeOS, ModeAgent} {
-		backend, err := resolveRunSandbox(mode, dir, settings, nil, nil, false)
+		backend, err := new(SessionRuntime).resolveRunSandbox(mode, dir, settings, nil, nil, false)
 		if mode == ModeAgent {
 			if err == nil && backend.Level() == sandbox.LevelNone {
 				t.Fatal("agent silently fell back to direct execution")
@@ -838,7 +838,7 @@ func TestRunSandboxModeDefaults(t *testing.T) {
 	settings.Sandbox.Enabled = true
 	settings.Sandbox.Level = "strict"
 	for _, mode := range []string{ModeAgent, ModeYolo, ModeOS} {
-		backend, err := resolveRunSandbox(mode, dir, settings, nil, nil, false)
+		backend, err := new(SessionRuntime).resolveRunSandbox(mode, dir, settings, nil, nil, false)
 		if err == nil && backend.Level() != sandbox.LevelStrict {
 			t.Fatalf("%s lost strict sandbox", mode)
 		}
