@@ -167,11 +167,67 @@ func TestBashJobInvalidOptions(t *testing.T) {
 	}
 }
 
+func TestServiceSignal(test *testing.T) {
+	for _, sample := range []struct {
+		reason, stderr, service, signal string
+	}{
+		{"nonzero-exit", "Cannot connect to the Docker daemon at unix:///private/docker.sock. Is the docker daemon running?", "docker", "unreachable"},
+		{"nonzero-exit", "permission denied while trying to connect to the Docker API at unix:///private/docker.sock", "docker", "access-denied"},
+		{"nonzero-exit", "Cannot connect to Podman.\nError: dial unix /private/podman.sock: connect: permission denied", "podman", "access-denied"},
+		{"nonzero-exit", "Error: dial unix /private/podman.sock: connect: connection refused", "podman", "unreachable"},
+		{"nonzero-exit", "dial unix /private/docker.sock: connect: no such file or directory", "docker", "unreachable"},
+		{"nonzero-exit", "docker build: open Dockerfile: permission denied", "", ""},
+		{"nonzero-exit", "permission denied: /private/podman.sock", "", ""},
+		{"nonzero-exit", "Cannot connect to database", "", ""},
+		{"timeout", "Cannot connect to Podman", "", ""},
+		{"sandbox-violation", "Cannot connect to Podman", "", ""},
+		{"exited", "Cannot connect to Podman", "", ""},
+	} {
+		diagnostic := &sandbox.ExecutionDiagnostic{Reason: sample.reason}
+		addServiceSignal(diagnostic, []byte(sample.stderr))
+		encoded, err := json.Marshal(diagnostic)
+		if err != nil || strings.Contains(string(encoded), "/private") || diagnostic.Reason != sample.reason || diagnostic.Service != sample.service || diagnostic.ServiceSignal != sample.signal || diagnostic.RetrySafe || diagnostic.PermissionSignal {
+			test.Errorf("%s: %s (%v)", sample.stderr, encoded, err)
+		}
+	}
+}
+
+func TestJobServiceSignal(test *testing.T) {
+	output := newJobOutput(jobOutputLimit)
+	job := NewJobManager().addJob(nil, 0, "example", nil, output, nil, nil)
+	io.WriteString(output.writer(false), "Cannot connect to Podman\n"+strings.Repeat("x", jobPageSize))
+	io.WriteString(output.writer(true), "dial unix /private/docker.sock: connect: ")
+	io.WriteString(output.writer(true), "permission denied")
+	job.markDone(1, nil, &sandbox.ExecutionDiagnostic{Reason: "nonzero-exit", PermissionSignal: true})
+	for _, cursor := range []int64{0, jobPageSize} {
+		page, err := output.read(test.Context(), cursor, jobPageSize, 0)
+		if err != nil {
+			test.Fatal(err)
+		}
+		result := formatJobDetail(job, page)
+		if result.Diagnostic == nil || result.Diagnostic.Service != "docker" || result.Diagnostic.ServiceSignal != "access-denied" || !result.PermissionDenied || !strings.Contains(result.Text, "[service_hint]") {
+			test.Fatalf("cursor %d: %+v", cursor, result.Diagnostic)
+		}
+	}
+}
+
+func TestCommandReleaseDiagnostic(test *testing.T) {
+	diagnostic := &sandbox.ExecutionDiagnostic{Reason: "exited", ReleaseUnconfirmed: true}
+	result, err := withDiagnostic(NewTextToolResult("output"), nil, diagnostic)
+	if err != nil || !strings.Contains(result.Text, `"releaseUnconfirmed":true`) || !strings.HasPrefix(result.Text, "output") {
+		test.Fatalf("lost cleanup warning: %q %v", result.Text, err)
+	}
+}
+
 func TestCommandDiagnosticReasons(t *testing.T) {
 	for cause, reason := range map[error]string{
+		fmt.Errorf("lost start receipt: %w", sandbox.ErrDeliveryUnknown): "delivery-unknown",
 		sandbox.ErrPolicyRejected: "policy-rejected", sandbox.ErrBackendUnavailable: "backend-unavailable", context.Canceled: "canceled", context.DeadlineExceeded: "timeout", errors.New("permission denied"): "launch-failed",
 	} {
 		result, err := commandStartError(cause)
+		if reason == "delivery-unknown" && (result.Diagnostic == nil || result.Diagnostic.Backend != "exec-server") {
+			t.Fatalf("missing hosted backend: %+v", result.Diagnostic)
+		}
 		if !errors.Is(err, cause) || !strings.Contains(err.Error(), reason) || result.Diagnostic == nil || result.Diagnostic.Reason != reason || result.Diagnostic.RetrySafe || result.PermissionDenied {
 			t.Fatalf("diagnostic: %+v %v", result, err)
 		}

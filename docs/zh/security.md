@@ -431,6 +431,8 @@ MothX 使用多层审批系统保障 Agent 模式安全。常规操作直接执�
 
 ### 跨目录审批
 
+目录授权不能代替 Docker 或 Podman 服务授权。非 Windows 平台在审批前和执行前检查申请的外部工作目录及额外写目录；如果直属的 `docker.sock` 或 `podman.sock` 是 Unix 套接字（包括指向套接字的符号链接），整次申请会被拒绝。此检查不递归扫描，不覆盖其他名称、网络端点或执行期间新建的套接字，不保证服务隔离。不要把管理通道当作只读查询授权给 Agent。
+
 在标准沙盒的 Agent 模式下，可以直接说：“修改 `/work/lib/version.go` 的版本号，然后在 `/work/lib` 运行 `go test ./...`。”主 Agent 可以为 `read`、`write`、`edit`、`insert` 申请单文件访问。每次 `path_access` 审批只覆盖一个文件操作或一条命令，不改变会话根目录、不保存允许规则，也不传给子 Agent。
 
 如果需要同时写入多个项目，可以说：“在当前项目构建，把产物复制到 `/work/B/bin` 和 `/work/C/bin`。”Agent 用 `bash.additionalWritablePaths` 列出需要写入的已有目录（最多 8 个规范绝对路径），将完整命令、工作目录和全部新增目录交给同一次审批。任一目录不合规或整次申请被拒绝，命令都不会启动。该授权不解锁 Git 元数据。
@@ -602,9 +604,23 @@ mothx --no-sandbox
 
 `mothx doctor` 的 `sandbox.cache` 显示 Runner 任务总数和占用字节数，包含活跃任务，默认不删除。异常退出后可运行 `mothx doctor --clean-sandbox-cache` 清理残留。仅处理目录身份匹配、归属标记已满一小时且能取得独占锁的 MothX 任务。仍在持锁、没有标记或旧版本创建的任务会保留。报告显示清理前的统计和本次删除数量。
 
+### 查看服务能力
+
+运行 `mothx doctor --json`，在 `checks` 中查找 `id` 为 `sandbox.services` 的条目。`services.diagnostics` 中的 `docker` 和 `podman` 表示能识别这两类命令的常见连接报错。`services.queries: []` 表示没有启用专用服务查询。`status: "skip"` 表示没有连接服务，不表示服务已经启动或不可用。
+
+这项检查不读取容器清单，也不授予套接字访问权限。`--probe-hosting` 只验证托管通道。即使握手通过，仍不能据此判断 Docker 或 Podman 是否可用。
+
+独立的 `service_readiness` 就绪查询目前仅在内存测试中可用，没有用户配置开关。它需要针对固定目标和服务的单次审批，只返回目标别名和状态；不会列出容器、读取日志或向命令开放管理套接字。普通命令审批、白名单和目录权限都不能启用它。
+
+### 诊断当前托管配置
+
+运行 `mothx doctor --json`，查看 `sandbox.hosting`。默认只检查当前目录在 Agent 模式下的配置，显示进程内 SDK、本地或 SSH 托管及是否常驻。不会启动托管程序或连接 SSH。`configuration only` 表示未验证握手。`sandbox` 仍是独立的本机后端检查，不代表远端 bwrap 的状态。
+
+确认宿主环境变量指向可信程序或目标后，可运行 `mothx doctor --json --probe-hosting`。这会启动指定的本地程序或连接配置的 SSH 子系统，用独立临时连接验证绑定、工作区、常驻标识和沙盒能力，再关闭连接。不会发送工作区命令、转发命令环境变量值或复用已有会话。握手通过不代表具体命令获批或网络隔离。失败时查看该项的 `detail` 与 `fix`，不会重试或改用其他目标。此选项与 `--exec-server` 互斥。
+
 ### 检查本地 exec-server（实验性）
 
-Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner`。该选项会以当前用户身份启动指定程序，请只传入工作区外可信安装的绝对路径。需要支持 exec-server v1 的 Runner 和可用的 bwrap。默认诊断不查找或启动此程序。
+Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner`。该选项会以当前用户身份启动指定程序，请只传入工作区外可信安装的绝对路径。程序不能允许同组或其他用户写入。需要支持 exec-server v1 的 Runner 和可用的 bwrap。
 
 `sandbox.exec_server` 只检查当前工作区的握手。MothX 使用临时状态目录和精简环境，只发送一次 `hello`，然后关闭连接。成功不代表完整策略兼容或网络隔离，也不会将 `bash` 切到托管执行。失败不切换目标、不重试。
 
@@ -632,6 +648,20 @@ MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
 
 同一服务最多同时接收 8 条连接，累计接收 4096 个不同的 Run/Agent 身份。达到限制、配置不兼容或服务退出时不会自动重启、重投或切换到其他执行方式。若要变更 Runner 或工作区策略，请先检查已有副作用，再关闭会话并用新配置启动。关闭常驻模式请取消设置 `MOTHX_EXEC_SERVER_RESIDENT`，不要设为 `0`；恢复默认 SDK 需同时取消两个变量。
 
+#### 本地 PTY 逐行交互（实验性）
+
+仅支持 Linux Agent 本地标准沙盒，需要本轮支持 PTY 绑定的 Runner 和可用的 bwrap。先在启动 MothX 的宿主终端设置：
+
+```sh
+export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner
+export MOTHX_EXEC_SERVER_PTY=1
+mothx doctor --json --probe-hosting
+```
+
+检查 `sandbox.hosting` 中的 `pty=line` 和握手结果。握手验证协议，实际分配发生在命令启动时。可配合本地常驻模式，不能和 SSH 混用。移除 PTY 变量并重启即可关闭。旧版 Runner 或终端分配失败时不改用普通管道重试。
+
+每条显式申请的命令独占 80×24 伪终端，标准输出和错误合并。初始关闭回显，但程序可以重新开启。不要发送密码、令牌等敏感内容。仅支持逐行输入，不保证控制终端、作业控制或全屏程序可用。打开终端和每次输入分别审批。终端随任务结束或 Run 取消关闭。
+
 ### SSH 按需执行（实验性）
 
 仅适用于 Linux 宿主、Linux 远端和 Agent 模式。远端管理员需要为受信任的非 root 专用账户部署新版 Runner 和 bwrap，配置固定的 OpenSSH 子系统。例如：
@@ -649,6 +679,22 @@ MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app mothx
 不要同时设置本地托管变量。宿主使用 /usr/bin/ssh、默认端口、严格主机密钥检查和固定子系统，不读取 SSH 配置别名、不转发本机代理、不传递本机命令环境。目标必须是小写的 user@host，路径限字母、数字、斜线、点、下划线和连字符。两端名称和目录必须完全匹配。服务按 Run 和 Agent 启动，远端策略固定为标准沙盒、Git 保护和默认系统敏感路径掩码，网络未隔离。自定义拒绝路径和额外写根不兼容。
 
 仅命令远程执行，文件工具仍在本机，**不自动同步文件**。每条命令单次审批，不继承本地白名单或恢复时的旧批准。断线或服务不兼容时不重投、不回退本机。结果不确定时先人工检查远端副作用。当前仅通过模拟传输验证，尚未验收真实 SSH。
+
+### SSH 会话常驻（实验性）
+
+沿用上述账户和沙盒要求。管理员另行配置固定子系统：
+
+```text
+Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx-runner exec-server --resident --ssh-target build@lab.example --workspace /srv/app
+```
+
+在宿主启用：
+
+```sh
+MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app MOTHX_SSH_RESIDENT=1 mothx
+```
+
+首次命令才启动远端服务。同一会话复用私有 SSH 连接，最多同时 8 个 Run/Agent 通道、累计 4096 个身份。每个通道独立审批、任务、缓存和输出，工作区文件仍共享。通道关闭回收所属任务；切换或关闭会话时关闭连接。宿主每 15 秒发心跳，远端连续 60 秒未收到完整帧则结束服务并取消所有任务。网络故障时回收可能延迟，硬崩溃不保证清理。不自动重连或切换到按需模式，不支持脱离会话运行。取消常驻请移除 `MOTHX_SSH_RESIDENT` 并重启。
 
 ## 参考资料
 

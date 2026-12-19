@@ -165,6 +165,9 @@ func (job *BackgroundJob) markDone(code int, err error, diagnostic *sandbox.Exec
 	job.done = true
 	job.input.close()
 	job.cancel = nil
+	if diagnostic != nil && diagnostic.Reason == "nonzero-exit" {
+		addServiceSignal(diagnostic, job.output.stderrTail())
+	}
 	job.diagnostic = diagnostic
 	job.err = err
 	job.exitCode = code

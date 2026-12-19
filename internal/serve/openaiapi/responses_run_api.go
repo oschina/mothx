@@ -186,16 +186,12 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 	// already-terminal run and must not trigger orphan-run recovery; the stop
 	// endpoint owns run reconciliation.
 	guard, err := session.AcquireMutation(s.settings.GetSessionDir(), sessionID)
-	if err != nil {
+	reconcileOnly := errors.Is(err, session.ErrRuntimeLeaseBusy) || errors.Is(err, session.ErrSessionRunActive)
+	if err != nil && !reconcileOnly {
 		writeError(w, http.StatusConflict, "response run is still active", "conflict_error")
 		return
 	}
-	released := false
-	defer func() {
-		if !released {
-			guard.Release()
-		}
-	}()
+	defer guard.Release()
 	parentRun, err := s.responsesBackgroundParentRun(sessionID, run.LocalTurnID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
@@ -231,7 +227,13 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 		writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
 	}
-	recoveryRecords, newlyRequested, err := session.RequestToolExecutionRecoveryRecords(s.settings.GetSessionDir(), sessionID, run.LocalTurnID, request.ToolCallIDs)
+	var recoveryRecords []session.ToolExecutionRecord
+	var newlyRequested int64
+	if reconcileOnly {
+		recoveryRecords, err = session.ConfirmedToolRecoveries(r.Context(), s.settings.GetSessionDir(), sessionID, run.LocalTurnID, request.ToolCallIDs)
+	} else {
+		recoveryRecords, newlyRequested, err = session.RequestToolExecutionRecoveryRecords(s.settings.GetSessionDir(), sessionID, run.LocalTurnID, request.ToolCallIDs)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
@@ -242,7 +244,6 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 	}
 	recoveryMessage := responsesRecoveryAgentMessage(*parentRun, *run, recoveryRecords, archivedCalls)
 	recoveryKey := responsesRecoverySubmissionKey(sessionID, localRunID, recoveryRecords)
-	released = true
 	guard.Release()
 
 	// A terminal Run is immutable. Recovery is represented by a new user
@@ -271,7 +272,7 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 	recoveryRequest.Header.Set("Idempotency-Key", recoveryKey)
 
 	captured := newBufferedHTTPResponse()
-	s.HandleSubmitRun(captured, recoveryRequest)
+	s.handleSubmitRun(captured, recoveryRequest, reconcileOnly)
 	if captured.statusCode < http.StatusOK || captured.statusCode >= http.StatusMultipleChoices {
 		captured.copyTo(w)
 		return

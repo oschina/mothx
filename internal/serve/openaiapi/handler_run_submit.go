@@ -299,6 +299,10 @@ func (s *Server) executionAdmissionError(sessionID string, admissionErr error) (
 // HandleSubmitRun creates a background run for a session and returns immediately.
 // POST /api/sessions/{sessionID}/runs
 func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
+	s.handleSubmitRun(w, r, false)
+}
+
+func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconcileOnly bool) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -391,7 +395,7 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// Slash commands execute synchronously with TUI parity and never create a
 	// durable Run; the client renders the result as a chat message.
-	if !isRetry && len(req.Images) == 0 && len(req.Attachments) == 0 {
+	if !reconcileOnly && !isRetry && len(req.Images) == 0 && len(req.Attachments) == 0 {
 		if result := s.handleCommand(sess, req.Message); result != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"sessionId": sess.ID,
@@ -432,6 +436,10 @@ func (s *Server) HandleSubmitRun(w http.ResponseWriter, r *http.Request) {
 			"intentId": existing.IntentID, "attempt": existing.Attempt,
 			"idempotent": true,
 		})
+		return
+	}
+	if reconcileOnly {
+		writeError(w, http.StatusConflict, "response run is still active", "conflict_error")
 		return
 	}
 	// A composer may select a team before its first message. Apply that
@@ -1339,11 +1347,12 @@ func (s *Server) generateSessionTitleOnce(ctx context.Context, sess *APISession,
 		log.Printf("[serve] session title generation returned empty title: session=%s provider=%s model=%s", sess.ID, provider.Name(), model.ID)
 		return
 	}
-	if title, _, err := session.LatestSessionTitle(s.settings.GetSessionDir(), sess.ID); err != nil || strings.TrimSpace(title) != "" {
+	written, err := agentruntime.PersistGeneratedSessionTitle(ctx, sess.Manager, name)
+	if err != nil {
+		log.Printf("[serve] persist session title failed: session=%s title=%q: %v", sess.ID, name, err)
 		return
 	}
-	if _, err := sess.Manager.AppendSessionTitle(name, "auto"); err != nil {
-		log.Printf("[serve] persist session title failed: session=%s title=%q: %v", sess.ID, name, err)
+	if !written {
 		return
 	}
 	log.Printf("[serve] session title generated: session=%s title=%q", sess.ID, name)

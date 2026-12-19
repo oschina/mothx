@@ -52,6 +52,10 @@ func TestJobInputApprovalProjection(t *testing.T) {
 	if len(app.approvalOptions()) != 2 || !strings.Contains(app.renderApprovalDialogDetails(80), "stdin: true") {
 		t.Fatal("input pipe must be visible and one-time only")
 	}
+	app.currentApproval = pendingApproval{toolName: "bash", args: map[string]any{"command": "cat", "stdin": true, "pty": true}}
+	if len(app.approvalOptions()) != 2 || !strings.Contains(app.renderApprovalDialogDetails(80), "PTY") {
+		t.Fatal("PTY must be visible and one-time only")
+	}
 	app.currentApproval = pendingApproval{toolName: "write_stdin", args: map[string]any{"command": "cat", "inputIndex": 1, "text": "hello\n", "eof": true}}
 	details := app.renderApprovalDialogDetails(80)
 	if len(app.approvalOptions()) != 2 || !strings.Contains(details, `"hello\n"`) || !strings.Contains(details, "eof: true") {

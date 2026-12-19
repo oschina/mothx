@@ -461,13 +461,27 @@ func inspectEventStore(ctx context.Context, sessionDir, sessionID string, projec
 	}
 	// Reconciliation is observational: it must never repair or materialise the
 	// store, because it runs on session load without holding the writer lease.
-	var physical []EventBatch
-	var scanErr error
+	scan := store.Inspect
 	if projection {
-		physical, scanErr = store.inspectProjection()
-	} else {
-		physical, scanErr = store.Inspect()
+		scan = store.inspectProjection
 	}
+	return inspectEventStoreSnapshots(ctx, sessionDir, sessionID, scan)
+}
+
+func inspectEventStoreSnapshots(ctx context.Context, sessionDir, sessionID string, scan func() ([]EventBatch, error)) (EventStoreInspection, error) {
+	physical, scanErr := scan()
+	inspection, err := checkEventStoreSnapshot(ctx, sessionDir, sessionID, physical, scanErr)
+	if err != nil || inspection.State != EventStoreInconsistent {
+		return inspection, err
+	}
+	if err := ctx.Err(); err != nil {
+		return EventStoreInspection{}, err
+	}
+	physical, scanErr = scan()
+	return checkEventStoreSnapshot(ctx, sessionDir, sessionID, physical, scanErr)
+}
+
+func checkEventStoreSnapshot(ctx context.Context, sessionDir, sessionID string, physical []EventBatch, scanErr error) (EventStoreInspection, error) {
 	inspection := EventStoreInspection{Batches: physical}
 	database, err := OpenRootDB(sessionDir)
 	if err != nil {

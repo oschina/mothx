@@ -257,8 +257,18 @@ func TestACPStdioProcessInitializeDoctorWithoutSession(t *testing.T) {
 	if doctorResult["version"] != version {
 		t.Fatalf("doctor version = %#v, want %q", doctorResult["version"], version)
 	}
-	if _, ok := doctorResult["checks"].([]any); !ok {
-		t.Fatalf("doctor result = %#v, want checks", doctorResult)
+	checks, _ := doctorResult["checks"].([]any)
+	foundServices := false
+	for _, item := range checks {
+		check, _ := item.(map[string]any)
+		if check["id"] == "sandbox.services" {
+			services, _ := check["services"].(map[string]any)
+			queries, ok := services["queries"].([]any)
+			foundServices = check["status"] == "skip" && ok && len(queries) == 0
+		}
+	}
+	if !foundServices {
+		t.Fatal("doctor did not report disabled service queries")
 	}
 
 	if err := stdin.Close(); err != nil {

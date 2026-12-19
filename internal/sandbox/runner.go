@@ -61,6 +61,7 @@ func (backend *runnerSandbox) ExecutionCapabilities() *ExecutionCapabilities {
 		return nil
 	}
 	capabilities := backend.capabilities
+	capabilities.Services = RunnerServiceCapabilities()
 	return &capabilities
 }
 

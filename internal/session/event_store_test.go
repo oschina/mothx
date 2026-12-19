@@ -610,6 +610,62 @@ func TestRebuildEventProjectionAfterSegmentRotation(t *testing.T) {
 	}
 }
 
+func TestInspectEventStoreConcurrentAppend(test *testing.T) {
+	for _, state := range []string{EventIntentAppended, EventIntentCommitted} {
+		test.Run(state, func(test *testing.T) {
+			dir := test.TempDir()
+			const sessionID = "concurrent-append"
+			manager := New(test.TempDir(), dir)
+			if err := manager.InitWithID(sessionID); err != nil {
+				test.Fatal(err)
+			}
+			store, err := NewEventStore(dir, sessionID)
+			if err != nil {
+				test.Fatal(err)
+			}
+			guard, err := AcquireMutation(dir, sessionID)
+			if err != nil {
+				test.Fatal(err)
+			}
+			defer guard.Release()
+			binding := guard.Binding()
+			spec := EventIntentSpec{
+				ID: "concurrent-batch", SessionID: sessionID, SeqFrom: eventStoreSeqBase, SeqTo: eventStoreSeqBase,
+				OwnerInstanceID: binding.OwnerInstanceID, LeaseEpoch: binding.Epoch, LeaseTokenHash: binding.TokenHash,
+			}
+			event, err := EventRecordFromEntry(MessageEntry{EntryBase: EntryBase{Type: EntryMessage, ID: "message", Timestamp: time.Now().UTC()}, Message: provider.NewUserMessage("hello")}, sessionID, "", "")
+			if err != nil {
+				test.Fatal(err)
+			}
+			scans := 0
+			inspection, err := inspectEventStoreSnapshots(test.Context(), dir, sessionID, func() ([]EventBatch, error) {
+				batches, err := store.Inspect()
+				scans++
+				if scans == 1 && err == nil {
+					batch, appendErr := AppendPreparedEventBatch(test.Context(), dir, spec, []EventRecord{event})
+					if appendErr != nil {
+						test.Fatal(appendErr)
+					}
+					if state == EventIntentCommitted {
+						spec.Digest = batch.Digest
+						if err := CommitEventIntent(test.Context(), dir, spec, &batch, nil); err != nil {
+							test.Fatal(err)
+						}
+					}
+				}
+				return batches, err
+			})
+			wantState, wantVisible := EventStoreReconciling, 0
+			if state == EventIntentCommitted {
+				wantState, wantVisible = EventStoreHealthy, 1
+			}
+			if err != nil || scans != 2 || inspection.State != wantState || len(committedEventBatches(inspection)) != wantVisible {
+				test.Fatalf("scans=%d state=%s reason=%s err=%v", scans, inspection.State, inspection.Reason, err)
+			}
+		})
+	}
+}
+
 func TestInspectEventStoreAcceptsCommittedBatch(t *testing.T) {
 	sessionDir := t.TempDir()
 	manager := New("/tmp/event-store", sessionDir)

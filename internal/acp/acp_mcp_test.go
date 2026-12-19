@@ -240,6 +240,7 @@ func TestHandleDoctorUsesServerCWDWhenRequestOmitsIt(t *testing.T) {
 }
 
 func TestInitializeAndDoctorUseConfiguredRunVersion(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
 	var out bytes.Buffer
 	s := &server{w: &out, version: "0.3.1"}
 	s.handleInitialize(rpcRequest{ID: json.RawMessage("1")})
@@ -260,9 +261,12 @@ func TestDoctorMatchesSharedDoctorResponse(t *testing.T) {
 	configDir := t.TempDir()
 	cwd := t.TempDir()
 	t.Setenv("MOTHX_DIR", configDir)
+	for _, key := range []string{"MOTHX_EXEC_SERVER", "MOTHX_EXEC_SERVER_RESIDENT", "MOTHX_SSH_TARGET", "MOTHX_SSH_WORKSPACE", "MOTHX_SSH_RESIDENT"} {
+		t.Setenv(key, "")
+	}
 	var out bytes.Buffer
 	s := &server{w: &out, cwd: cwd, version: "0.3.1"}
-	s.handleDoctor(rpcRequest{ID: json.RawMessage("1"), Params: json.RawMessage(`{}`)})
+	s.handleDoctor(rpcRequest{ID: json.RawMessage("1"), Params: json.RawMessage(`{"probeHosting":true}`)})
 
 	var wire struct {
 		Result struct {

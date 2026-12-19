@@ -7,6 +7,7 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 // beforeToolExecuteForRuntime is installed by SessionRuntime for every Agent
@@ -23,6 +24,9 @@ func beforeToolExecuteForRuntime(runtime *SessionRuntime) func(agent.BeforeToolE
 		runtimeID := runtime.ID
 		runtime.mu.RUnlock()
 		if execution == nil || manager == nil || strings.TrimSpace(toolCtx.RunID) == "" {
+			if toolCtx.ToolCall.Name == tools.ReadinessToolName {
+				return blockToolExecutionFence("service readiness requires an active run")
+			}
 			return nil
 		}
 		if toolCtx.ExecutionContext != nil {

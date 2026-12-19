@@ -228,6 +228,7 @@ type AgentLoopConfig struct {
 	PlanningRequest      PlanningResolver
 	BashApproval         BashApprovalPolicy
 	ValidateExternalPath func(string) error
+	Readiness            *tools.ReadinessTool
 	isolated             *isolatedTurnPolicy
 	RunSandbox           sandbox.Sandbox
 	SandboxError         error
@@ -526,6 +527,7 @@ type Agent struct {
 
 	// Approval mechanism for agent mode
 	pendingApprovals map[string]pendingApproval
+	readinessCalls   map[string]struct{}
 	approvalMu       sync.Mutex
 	approvalCounter  int64
 
@@ -559,6 +561,9 @@ func (a *Agent) SetConversationTurn(turnID, intentID, runID string) {
 	a.mu.Lock()
 	a.config.ConversationTurnID = turnID
 	a.config.IntentID = intentID
+	if a.config.RunID != runID {
+		a.readinessCalls = nil
+	}
 	a.config.RunID = runID
 	a.config.RuntimeOwnsTurnEnd = true
 	a.config.RuntimeOwnsUserEntry = true
@@ -652,7 +657,7 @@ func (a *Agent) buildFrozenPrompt() {
 		a.toolAliases = nil
 		return
 	}
-	toolDefs := a.registry.RunTools(a.config.Mode, a.config.RunSandbox)
+	toolDefs := a.registry.RunToolsWithReadiness(a.config.Mode, a.config.RunSandbox, a.config.Readiness)
 	hostedTools, hasHostedTools := nativeWebToolDefinitions(a.config.Settings, a.config.Provider)
 	aliasToCanonical := make(map[string]string)
 	canonicalToAlias := make(map[string]string)
@@ -3122,9 +3127,20 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		inputDigest, inputHash = a.ApprovalPolicyDigest(), tools.ExternalArgsHash(params)
 	}
 	executionCtx := ctx
+	var readiness *readinessApproval
 	if external == nil && !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
 		policyDigest := a.ApprovalPolicyDigest()
 		request := params
+		if tc.Name == tools.ReadinessToolName {
+			readiness = a.prepareReadiness(ctx, tc.ID, localTurnID, params, policyDigest, allowReadOnlyRecovery)
+			if readiness == nil {
+				reason := "service readiness unavailable for this request"
+				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+				return toolResult(reason, nil, true)
+			}
+			tool = a.config.Readiness
+			request = readiness.request()
+		}
 		if isJobInputCall(tc.Name, params) {
 			inputDigest, inputHash = policyDigest, tools.ExternalArgsHash(params)
 			var inputErr error
@@ -3139,7 +3155,12 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			request["sshTarget"], request["workDir"], request["sshScope"] = remote.Name, remote.Workspace, remote.Description()
 		}
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, request)
-		if approved && a.ApprovalPolicyDigest() != policyDigest {
+		if approved && readiness != nil && (!maps.Equal(request, readiness.request()) || !readiness.valid(ctx, a, params)) {
+			reason := "service readiness request changed or cancelled"
+			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+			return toolResult(reason, nil, true)
+		}
+		if approved && readiness == nil && a.ApprovalPolicyDigest() != policyDigest {
 			reason := "Approval policy changed while waiting for confirmation; retry the operation"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 			return toolResult(reason, nil, true)
@@ -3258,12 +3279,17 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		err = fmt.Errorf("external operation changed after approval")
 	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
 		err = fmt.Errorf("local exec-server requires a bound operation")
+	} else if readiness != nil && (claimed == nil || !readiness.valid(toolCtx, a, params)) {
+		err = fmt.Errorf("service readiness authorization is no longer valid")
 	} else if inputDigest != "" && (inputDigest != currentDigest || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
 		err = fmt.Errorf("job authorization is no longer valid")
 	} else {
+		if readiness != nil {
+			toolCtx = a.config.Readiness.ApprovedContext(toolCtx, readiness.service)
+		}
 		result, err = tool.Execute(toolCtx, params)
 	}
-	if result.PermissionDenied && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
+	if result.PermissionDenied && (result.Diagnostic == nil || result.Diagnostic.ServiceSignal == "") && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
 		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. Only for user-requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
@@ -3349,7 +3375,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
 	hostedCommand := toolName == "bash" && sandbox.Hosted(a.config.RunSandbox)
-	if !hostedCommand && toolName != "path_access" && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
+	if !hostedCommand && toolName != "path_access" && toolName != tools.ReadinessToolName && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}
@@ -3404,6 +3430,13 @@ func (a *Agent) claimToolExecutionWithRecovery(localTurnID string, tc provider.T
 	argsHashBytes := sha256.Sum256(normalizedArgs)
 	argsHash := fmt.Sprintf("%x", argsHashBytes[:])
 	keyInput := header.ID + "\x00" + localTurnID + "\x00" + tc.ID + "\x00" + tc.Name + "\x00" + argsHash
+	if tc.Name == tools.ReadinessToolName {
+		binding, err := json.Marshal([]string{header.ID, a.config.RunID, tc.ID, tc.Name})
+		if err != nil {
+			return nil, nil, err
+		}
+		keyInput = string(binding)
+	}
 	keyHash := sha256.Sum256([]byte(keyInput))
 	record := session.ToolExecutionRecord{
 		SessionID:      header.ID,
@@ -3424,6 +3457,9 @@ func (a *Agent) claimToolExecutionWithRecovery(localTurnID string, tc provider.T
 	}
 	if created {
 		return stored, nil, nil
+	}
+	if tc.Name == tools.ReadinessToolName {
+		return nil, nil, fmt.Errorf("service readiness call already claimed; not repeated")
 	}
 	if stored.ExecutionState == "completed" {
 		content, isError := parseToolExecutionResultSummary(stored.ResultSummary)

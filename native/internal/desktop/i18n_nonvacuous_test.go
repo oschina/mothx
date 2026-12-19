@@ -472,7 +472,10 @@ func TestEnglishCapabilityFallbackNamesHaveNoUntranslatedChinese(t *testing.T) {
 	}
 	assertNoChineseUI(t, "capability fallback labels", tt.Texts())
 	texts := strings.Join(tt.Texts(), "|")
-	for _, want := range []string{"Sandbox", "Browser", "Web search"} {
+	if strings.Contains(texts, "Sandbox") {
+		t.Fatalf("legacy sandbox toggle exposed in capabilities menu %q", texts)
+	}
+	for _, want := range []string{"Browser", "Web search"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("localized capability %q missing from menu %q", want, texts)
 		}

@@ -137,6 +137,15 @@ func TestACPDecisionTimeoutFallsBackToDefaultsAndHonorsConfiguration(t *testing.
 	}
 }
 
+func TestPTYPermission(test *testing.T) {
+	output := &syncedBuffer{}
+	server := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}
+	args := map[string]any{"pty": true, "stdin": true, "command": "cat"}
+	if server.requestPermissionContext(test.Context(), "test", "call", "bash", args) || !strings.Contains(output.String(), "PTY (merged output, possible echo)") {
+		test.Fatalf("unexpected PTY approval: %s", output.String())
+	}
+}
+
 func TestACPSSHPermission(t *testing.T) {
 	output := &syncedBuffer{}
 	server := &server{w: output, pending: make(map[string]chan json.RawMessage), sessions: make(map[string]*sessionRuntime), permissionTimeout: 40 * time.Millisecond}

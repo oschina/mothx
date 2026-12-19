@@ -15,6 +15,7 @@ import (
 )
 
 func TestSSHTargetNoFallback(t *testing.T) {
+	t.Setenv("MOTHX_SSH_RESIDENT", "")
 	const target, workspace = "build@lab.invalid", "/srv/remote"
 	for _, test := range []struct {
 		name, host, dir, local, resident string
@@ -46,6 +47,12 @@ func TestSSHTargetNoFallback(t *testing.T) {
 }
 
 func TestSSHTargetApproval(t *testing.T) {
+	t.Run("on-demand", func(test *testing.T) { testSSHTargetApproval(test, "") })
+	t.Run("resident", func(test *testing.T) { testSSHTargetApproval(test, "1") })
+}
+
+func testSSHTargetApproval(t *testing.T, resident string) {
+	t.Setenv("MOTHX_SSH_RESIDENT", resident)
 	if _, err := os.Stat("/usr/bin/ssh"); err != nil {
 		t.Skip(err)
 	}
@@ -74,6 +81,12 @@ func TestSSHTargetApproval(t *testing.T) {
 	snapshot, err := PolicyForSource(SourceCLI, ModeAgent).BuildPolicySnapshot(PolicySnapshotOptions{Backend: backend, Registry: current.Registry, Settings: settings, WorkDir: current.WorkDir})
 	if err != nil || snapshot.Sandbox.Capabilities.SSH.Workspace != "/srv/remote" || slices.Contains(snapshot.Tools.Effective, "write_stdin") {
 		t.Fatalf("unexpected SSH policy: %+v %v", snapshot.Sandbox, err)
+	}
+	if services := snapshot.Sandbox.Capabilities.Services; services == nil || !slices.Equal(services.Diagnostics, []string{"docker", "podman"}) || services.Queries == nil || len(services.Queries) != 0 {
+		t.Fatalf("unexpected SSH service capabilities: %+v", services)
+	}
+	if snapshot.Sandbox.Capabilities.SSH.Resident != (resident == "1") || (snapshot.Sandbox.Capabilities.Hosting == "exec-server-resident") != (resident == "1") {
+		t.Fatal("missing SSH hosting mode")
 	}
 	for _, tool := range current.Registry.RunTools(ModeAgent, backend) {
 		if tool.Name == "bash" && (!strings.Contains(tool.Description, "build@lab.invalid") || strings.Contains(string(tool.Parameters), "workDir")) {
@@ -105,8 +118,15 @@ func TestSSHTargetApproval(t *testing.T) {
 				if !eligible || review.WorkDir != "/srv/remote" || !strings.Contains(review.Sandbox, "build@lab.invalid") || event.ApprovalArgs["sshTarget"] != "build@lab.invalid" {
 					t.Fatalf("incomplete SSH review: %+v", review)
 				}
+				if strings.Contains(review.Sandbox, "session resident") != (resident == "1") {
+					t.Fatalf("incorrect resident label: %q", review.Sandbox)
+				}
 				if step.id == "change" {
-					t.Setenv("MOTHX_SSH_TARGET", "other@lab.invalid")
+					if resident != "" {
+						t.Setenv("MOTHX_SSH_RESIDENT", "")
+					} else {
+						t.Setenv("MOTHX_SSH_TARGET", "other@lab.invalid")
+					}
 				}
 				lead.HandleApprovalResponse(event.ApprovalID, step.id == "change")
 			case agent.EventToolExecutionEnd:

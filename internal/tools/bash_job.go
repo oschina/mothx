@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oschina/mothx/internal/sandbox"
@@ -17,6 +18,7 @@ type jobLaunch struct {
 	wait       time.Duration
 	scope      *sandbox.RunScope
 	inputOwner inputOwner
+	pty        bool
 }
 
 func jobWait(params map[string]any) (time.Duration, error) {
@@ -61,9 +63,36 @@ func processDiagnostic(process sandbox.Process) *sandbox.ExecutionDiagnostic {
 	return nil
 }
 
+func addServiceSignal(diagnostic *sandbox.ExecutionDiagnostic, stderr []byte) {
+	if diagnostic == nil || diagnostic.Reason != "nonzero-exit" {
+		return
+	}
+	tail := stderr[max(0, len(stderr)-jobPageSize):]
+	for line := range strings.SplitSeq(strings.ToLower(string(tail)), "\n") {
+		service := ""
+		switch {
+		case strings.Contains(line, "connect to the docker daemon"), strings.Contains(line, "connect to the docker api"), strings.Contains(line, "dial unix ") && strings.Contains(line, "/docker.sock:"):
+			service = sandbox.ServiceDocker
+		case strings.Contains(line, "connect to podman"), strings.Contains(line, "dial unix ") && strings.Contains(line, "/podman.sock:"):
+			service = sandbox.ServicePodman
+		default:
+			continue
+		}
+		switch {
+		case strings.Contains(line, "permission denied"), strings.Contains(line, "operation not permitted"), strings.Contains(line, "access is denied"):
+			diagnostic.Service, diagnostic.ServiceSignal = service, "access-denied"
+			return
+		case strings.Contains(line, "connection refused"), strings.Contains(line, "no such file or directory"), strings.Contains(line, "cannot connect"), strings.Contains(line, "unable to connect"), strings.Contains(line, "failed to connect"):
+			diagnostic.Service, diagnostic.ServiceSignal = service, "unreachable"
+		}
+	}
+}
+
 func commandStartError(err error) (ToolResult, error) {
 	reason := "launch-failed"
 	switch {
+	case errors.Is(err, sandbox.ErrDeliveryUnknown):
+		return withDiagnostic(ToolResult{}, err, &sandbox.ExecutionDiagnostic{Reason: "delivery-unknown", Backend: "exec-server"})
 	case errors.Is(err, context.Canceled):
 		reason = "canceled"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -82,12 +111,15 @@ func withDiagnostic(result ToolResult, err error, diagnostic *sandbox.ExecutionD
 	}
 	result.Diagnostic = diagnostic
 	result.PermissionDenied = diagnostic.PermissionSignal
-	if diagnostic.Reason != "exited" || err != nil {
+	if diagnostic.Reason != "exited" || diagnostic.ReleaseUnconfirmed || err != nil {
 		encoded, _ := json.Marshal(diagnostic)
 		if err != nil {
 			err = fmt.Errorf("%w\n[execution_diagnostic]\n%s", err, encoded)
 		} else {
 			result.Text += "\n[execution_diagnostic]\n" + string(encoded)
+			if diagnostic.ServiceSignal != "" {
+				result.Text += "\n[service_hint]\nCheck the service endpoint, availability and access on the execution target. This signal does not prove a sandbox denial. Do not request directory access to a management socket or retry automatically."
+			}
 		}
 	}
 	return result, err

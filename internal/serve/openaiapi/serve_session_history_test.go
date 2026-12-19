@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
 )
 
@@ -104,7 +105,8 @@ func TestServeRunSubmitRetainsHistoryAcrossTurns(t *testing.T) {
 	srv.model = p.models[0]
 
 	sessionID := "webui-two-turn-session"
-	if _, err := srv.getOrCreateSession(sessionID, srv.cfg.GetWorkDir()); err != nil {
+	sess, err := srv.getOrCreateSession(sessionID, srv.cfg.GetWorkDir())
+	if err != nil {
 		t.Fatalf("getOrCreateSession: %v", err)
 	}
 
@@ -117,6 +119,21 @@ func TestServeRunSubmitRetainsHistoryAcrossTurns(t *testing.T) {
 			w := httptest.NewRecorder()
 			srv.HandleSubmitRun(w, req)
 			if w.Code == http.StatusAccepted {
+				var accepted struct {
+					RunID string `json:"runId"`
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &accepted); err != nil || accepted.RunID == "" {
+					t.Fatalf("invalid submit response: %s", w.Body.String())
+				}
+				select {
+				case <-sess.executionRuntime().Completion(accepted.RunID):
+				case <-time.After(10 * time.Second):
+					t.Fatalf("run %s did not complete", accepted.RunID)
+				}
+				run, err := agentruntime.GetDurableRun(t.Context(), srv.settings.GetSessionDir(), accepted.RunID)
+				if err != nil || run == nil || run.Status != "completed" {
+					t.Fatalf("run %s did not succeed: %+v, err=%v", accepted.RunID, run, err)
+				}
 				return
 			}
 			// The previous turn's background run may still hold the short-lived
@@ -133,40 +150,23 @@ func TestServeRunSubmitRetainsHistoryAcrossTurns(t *testing.T) {
 		}
 	}
 
-	waitTurnDone := func(wantCalls int) {
-		deadline := time.Now().Add(10 * time.Second)
-		for time.Now().Before(deadline) {
-			if len(p.recordedCalls()) >= wantCalls {
-				if snap, err := srv.GetSessionRuntime(sessionID); err == nil && snap.ActiveRun == nil {
-					return
-				}
-			}
-			time.Sleep(20 * time.Millisecond)
+	const first = "My favorite fruit is mango"
+	const second = "What fruit did I just mention?"
+	submit(first)
+	submit(second)
+	for _, call := range p.recordedCalls() {
+		messages := call.Messages
+		if len(messages) == 0 || !strings.Contains(messageText(messages[len(messages)-1]), second) {
+			continue
 		}
-		t.Fatalf("turn did not complete in time (calls=%d)", len(p.recordedCalls()))
-	}
-
-	submit("My favorite fruit is mango")
-	waitTurnDone(1)
-	submit("What fruit did I just mention?")
-	waitTurnDone(2)
-
-	calls := p.recordedCalls()
-	last := calls[len(calls)-1].Messages
-	found := false
-	for _, m := range last {
-		if strings.Contains(m.Content, "My favorite fruit is mango") {
-			found = true
-		}
-		for _, c := range m.Contents {
-			if c.Type == "text" && strings.Contains(c.Text, "My favorite fruit is mango") {
-				found = true
+		for _, msg := range messages[:len(messages)-1] {
+			if msg.Role == "user" && strings.Contains(messageText(msg), first) {
+				return
 			}
 		}
+		t.Fatalf("second WebUI turn lost first turn history: %#v", messages)
 	}
-	if !found {
-		t.Fatalf("SECOND WebUI run-submit turn did not carry first turn's history — context lost.\nmessages: %#v", last)
-	}
+	t.Fatal("missing second WebUI provider request")
 }
 
 // TestDeferredWebUISessionProjectsEmptyInsteadOfNotFound verifies that a

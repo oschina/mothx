@@ -6184,6 +6184,8 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 		title, _ = args["reason"].(string)
 	} else if scope, ok := args["sshScope"].(string); ok && toolName == "bash" {
 		title = scope + ": " + toolTitle(toolName, args)
+	} else if args["pty"] == true && (toolName == "bash" || toolName == "write_stdin") {
+		title = "PTY (merged output, possible echo): " + toolTitle(toolName, args)
 	}
 	permissionRequest := requestPermissionRequest{
 		SessionID: sessionID,

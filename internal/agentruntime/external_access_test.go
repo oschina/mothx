@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +90,12 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 	t.Setenv("SHELL", "/bin/bash")
 	sessionRuntime, _ := nativeTitleRuntime(t)
 	project, output, logs, blocked := sessionRuntime.WorkDir, t.TempDir(), t.TempDir(), t.TempDir()
+	serviceDir := t.TempDir()
+	listener, err := net.Listen("unix", filepath.Join(serviceDir, "docker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
 	backend, err := sandbox.NewManagerWithOptions(project, sandbox.Options{ProtectGit: true}).GetForLevel(sandbox.LevelStandard)
 	if err != nil {
 		t.Skip(err)
@@ -137,12 +144,14 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 		{"deny", project, "printf no > denied", []string{output, logs}, 1},
 		{"invalid", "", "printf no > invalid", []string{output, blocked}, 0},
 		{"protected", "", "printf no > protected", []string{output, os.TempDir()}, 0},
+		{"service", "", "printf no > service", []string{output, serviceDir}, 0},
 		{"git", "", "git add app", []string{output}, 0},
 		{"changed", "", "printf no > changed", []string{output}, 1},
 		{"other-cwd", output, fmt.Sprintf("cp app %q", filepath.Join(logs, "second")), []string{logs}, 1},
 		{"background", "", fmt.Sprintf("cp app %q && cp app %q", filepath.Join(output, "async"), filepath.Join(logs, "async")), []string{output, logs}, 1},
 		{"later", "", fmt.Sprintf("printf no > %q", filepath.Join(output, "later")), nil, 0},
 		{"hint", "", "printf 'Permission denied' >&2; false", nil, 0},
+		{"service-hint", "", "printf 'permission denied while trying to connect to the Docker daemon socket' >&2; false", nil, 0},
 	} {
 		params := map[string]any{"command": test.command}
 		if test.id == "background" {
@@ -193,6 +202,9 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 		if test.id == "changed" && !strings.Contains(result, "changed after approval") {
 			t.Fatalf("missing argument integrity check: %s", result)
 		}
+		if test.id == "service" && !strings.Contains(result, "service socket") {
+			t.Fatalf("missing service socket rejection: %s", result)
+		}
 		if test.id == "background" {
 			if !strings.Contains(result, "[jobId]\n1") {
 				t.Fatalf("missing job: %s", result)
@@ -205,6 +217,9 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 		if test.id == "hint" && !strings.Contains(result, "additionalWritablePaths") {
 			t.Fatalf("missing permission guidance: %s", result)
 		}
+		if test.id == "service-hint" && (!strings.Contains(result, "[service_hint]") || strings.Contains(result, "additionalWritablePaths") || strings.Contains(result, "[permission_hint]")) {
+			t.Fatalf("unexpected service guidance: %s", result)
+		}
 		if (test.id == "copy" || test.id == "other-cwd") && !strings.Contains(result, "[exit_code]\n0") {
 			t.Fatalf("%s: %s", test.id, result)
 		}
@@ -214,7 +229,7 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 			t.Fatalf("%s: content=%q err=%v", path, content, err)
 		}
 	}
-	for _, path := range []string{filepath.Join(project, "denied"), filepath.Join(project, "invalid"), filepath.Join(project, "protected"), filepath.Join(project, "changed"), filepath.Join(output, "later")} {
+	for _, path := range []string{filepath.Join(project, "denied"), filepath.Join(project, "invalid"), filepath.Join(project, "protected"), filepath.Join(project, "service"), filepath.Join(project, "changed"), filepath.Join(output, "later")} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("unexpected write to %s: %v", path, err)
 		}
@@ -268,6 +283,9 @@ func checkHostedAgent(t *testing.T, hosting string) {
 	view, err := PolicyForSource(SourceCLI, ModeAgent).BuildPolicySnapshot(PolicySnapshotOptions{Settings: settings, Backend: backend, WorkDir: workspace})
 	if err != nil || view.Sandbox.Capabilities == nil || view.Sandbox.Capabilities.Hosting != hosting || view.Sandbox.Capabilities.HostIdentity == "" {
 		t.Fatalf("missing hosted policy: %+v %v", view.Sandbox, err)
+	}
+	if services := view.Sandbox.Capabilities.Services; services == nil || !slices.Equal(services.Diagnostics, []string{"docker", "podman"}) || services.Queries == nil || len(services.Queries) != 0 {
+		t.Fatalf("unexpected hosted service capabilities: %+v", services)
 	}
 	settings.Sandbox.DeniedPaths = append(settings.Sandbox.DeniedPaths, "private")
 	if _, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false); err == nil {

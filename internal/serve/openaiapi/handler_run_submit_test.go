@@ -338,6 +338,35 @@ func TestSessionTitleGenerationIsSerializedPerSession(t *testing.T) {
 	}
 }
 
+func TestSessionTitleDoesNotBorrowRunAdmission(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	recorder := newHistoryRecordingProvider()
+	srv.provider = recorder
+	srv.model = recorder.models[0]
+	dir := srv.settings.GetSessionDir()
+	sess, err := srv.getOrCreateSession("title-admission", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Manager.AppendMessage(provider.NewUserMessage("First turn")); err != nil {
+		t.Fatal(err)
+	}
+	guard, err := agentruntime.AcquireExecutionAdmission(t.Context(), dir, sess.ID, agentruntime.ExecutionAdmissionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.generateSessionTitle(t.Context(), sess, srv.model)
+	guard.Release()
+	if name, _, err := session.LatestSessionTitle(dir, sess.ID); err != nil || name != "" {
+		t.Fatalf("automatic title during admission = %q, err = %v", name, err)
+	}
+	srv.generateSessionTitle(t.Context(), sess, srv.model)
+	if name, _, err := session.LatestSessionTitle(dir, sess.ID); err != nil || name != "ok" {
+		t.Fatalf("automatic title after admission release = %q, err = %v", name, err)
+	}
+}
+
 func TestSessionTitleTaskIsDrainable(t *testing.T) {
 	srv := newTestServer(t)
 	srv.cfg.DefaultMode = "yolo"

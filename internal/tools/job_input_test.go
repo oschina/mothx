@@ -82,6 +82,25 @@ func TestJobInputBinding(t *testing.T) {
 	}
 }
 
+func TestJobInputLostDelivery(test *testing.T) {
+	ctx, tool, reader, job := inputTestJob(test)
+	params := map[string]any{"jobId": 1, "inputIndex": 1, "text": "once"}
+	approved, _, err := tool.manager.PrepareJobInput(ctx, params, "agent", "policy")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		test.Fatal(err)
+	}
+	result, err := tool.Execute(approved, params)
+	if err == nil || !strings.Contains(err.Error(), "delivery-unknown") || result.Diagnostic == nil || result.Diagnostic.RetrySafe || result.PermissionDenied {
+		test.Fatalf("unexpected input diagnostic: %+v %v", result.Diagnostic, err)
+	}
+	if _, err := tool.Execute(approved, params); err == nil || job.input.nextIndex() != 0 {
+		test.Fatal("allowed another write after losing input")
+	}
+}
+
 func TestJobInputBlockedCancellation(t *testing.T) {
 	ctx, tool, _, job := inputTestJob(t)
 	if err := job.input.pipe.SetWriteDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {

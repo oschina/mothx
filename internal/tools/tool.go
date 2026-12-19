@@ -878,6 +878,10 @@ func (r *Registry) ModeTools(mode string) []provider.ToolDefinition {
 }
 
 func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.ToolDefinition {
+	return r.RunToolsWithReadiness(mode, backend, nil)
+}
+
+func (r *Registry) RunToolsWithReadiness(mode string, backend sandbox.Sandbox, readiness *ReadinessTool) []provider.ToolDefinition {
 	_, hasJobs := r.Get("jobs")
 	_, hasBash := r.Get("bash")
 	_, hasInput := r.Get("write_stdin")
@@ -887,7 +891,7 @@ func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.Too
 		if _, builtin := tool.(*BashTool); builtin {
 			hosted := sandbox.Hosted(backend)
 			remote := sandbox.RemoteTarget(backend)
-			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput, hosted, remote != nil)
+			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput, hosted, remote != nil, allowInput && JobPTYAvailable(backend))
 			if remote != nil {
 				def.Description = remote.Description() + ". Only shell commands run remotely. File tools remain local; no synchronization. One-time review required. No stdin, extra roots or detached services."
 			} else if hosted {
@@ -913,6 +917,12 @@ func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.Too
 		// Agent mode: all tools, including the interactive question tool.
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
+			if t.Name() == ReadinessToolName {
+				if readiness != nil {
+					defs = append(defs, ToolDefinition(readiness))
+				}
+				continue
+			}
 			if t.Name() == "write_stdin" && !allowInput {
 				continue
 			}
@@ -931,7 +941,7 @@ func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.Too
 		// YOLO (and unattended modes): all tools except question (interactive only)
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
-			if t.Name() == "question" || t.Name() == "write_stdin" {
+			if t.Name() == "question" || t.Name() == "write_stdin" || t.Name() == ReadinessToolName {
 				continue
 			}
 			defs = append(defs, definition(t))

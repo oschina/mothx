@@ -246,7 +246,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	var backend sandbox.Sandbox
 	var sandboxErr error
-	for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep"} {
+	for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep", tools.ReadinessToolName} {
 		if _, ok := registry.Get(name); ok {
 			backend, sandboxErr = r.resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
 			break
@@ -346,6 +346,9 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		ForcedMode:          policy.ForcedMode(),
 	}
 	if lead && !opts.MinimalContext && !opts.SyntheticContinuation && policySnapshot.supportsExternalReview() {
+		if manager != nil {
+			loop.Readiness = policySnapshot.Tools.Readiness
+		}
 		loop.ValidateExternalPath = opts.ValidateExternalPath
 		if loop.ValidateExternalPath == nil && (policy.Source == SourceCLI || policy.Source == SourceTUI) {
 			loop.ValidateExternalPath = func(string) error { return nil }

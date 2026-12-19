@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -148,24 +149,51 @@ func (r *SessionRuntime) GenerateSessionTitle(ctx context.Context, opts SessionT
 		return "", fmt.Errorf("title subagent did not set a title")
 	}
 
-	// The subagent is detached from the completed Run, so another adapter or
-	// process may have titled the session meanwhile. Re-read the durable
-	// projection immediately before the write and never overwrite it.
-	if existing, err := currentSessionTitle(manager); err != nil {
-		return "", err
-	} else if existing != "" {
-		return "", nil
-	}
 	if err := r.ensureOpen(); err != nil {
 		return "", err
 	}
-	if _, err := manager.AppendSessionTitle(name, "auto"); err != nil {
-		return "", fmt.Errorf("persist session title: %w", err)
+	written, err := PersistGeneratedSessionTitle(generationCtx, manager, name)
+	if err != nil || !written {
+		return "", err
 	}
 	if opts.OnTitle != nil {
 		opts.OnTitle(name)
 	}
 	return name, nil
+}
+
+// PersistGeneratedSessionTitle reserves an idle session only for the final
+// check and write. Detached work must neither borrow a Run's lease nor start
+// orphan recovery. A later completed Run can try again if the session is busy.
+func PersistGeneratedSessionTitle(ctx context.Context, manager *session.Manager, name string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if manager == nil {
+		return false, fmt.Errorf("session manager is unavailable")
+	}
+	header := manager.GetHeader()
+	if header == nil || header.ID == "" {
+		return false, fmt.Errorf("session ID is unavailable")
+	}
+	guard, err := session.AcquireMutation(manager.GetSessionDir(), header.ID)
+	if errors.Is(err, session.ErrRuntimeLeaseBusy) || errors.Is(err, session.ErrSessionRunActive) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reserve session for title: %w", err)
+	}
+	defer guard.Release()
+	if existing, err := currentSessionTitle(manager); err != nil || existing != "" {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if _, err := manager.AppendSessionTitle(name, "auto"); err != nil {
+		return false, fmt.Errorf("persist session title: %w", err)
+	}
+	return true, nil
 }
 
 type sessionTitleAgentInput struct {

@@ -1,6 +1,7 @@
 package agentruntime
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/oschina/mothx/internal/config"
@@ -38,6 +39,27 @@ func TestBuildPolicySnapshotCapabilities(t *testing.T) {
 	after := snapshot(backend)
 	if before.Sandbox.Capabilities == nil || !before.Sandbox.Capabilities.ProcessTree || before.Digest == after.Digest {
 		t.Fatalf("capabilities not frozen in policy: %+v -> %+v", before, after)
+	}
+}
+
+func TestServiceCapabilitiesSnapshot(test *testing.T) {
+	settings := config.DefaultSettings()
+	policy := PolicyForSource(SourceCLI, ModeAgent)
+	backend := capabilitySandbox{capabilities: sandbox.ExecutionCapabilities{Target: "local", Platform: "linux", Services: sandbox.RunnerServiceCapabilities()}}
+	opts := PolicySnapshotOptions{Settings: settings, Backend: backend, WorkDir: test.TempDir()}
+	before, err := policy.BuildPolicySnapshot(opts)
+	if err != nil {
+		test.Fatal(err)
+	}
+	backend.capabilities.Services.Diagnostics[0] = "changed"
+	backend.capabilities.Services.Queries = []string{"test-only"}
+	services := before.Sandbox.Capabilities.Services
+	if services == nil || !slices.Equal(services.Diagnostics, []string{"docker", "podman"}) || services.Queries == nil || len(services.Queries) != 0 || policySnapshotDigest(before) != before.Digest {
+		test.Fatalf("service capabilities not frozen: %+v", services)
+	}
+	after, err := policy.BuildPolicySnapshot(opts)
+	if err != nil || after.Digest == before.Digest {
+		test.Fatalf("policy does not bind service capabilities: %v", err)
 	}
 }
 

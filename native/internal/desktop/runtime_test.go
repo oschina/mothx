@@ -173,11 +173,12 @@ func TestRuntimePaneProjectsConnectionDoctorAndLogs(t *testing.T) {
 		Checks: []doctorCheckView{
 			{ID: "provider", Title: "Provider", Status: "ok", Detail: "configured"},
 			{ID: "sandbox", Title: "Sandbox", Status: "warning", Detail: "not mounted", Fix: "install bwrap"},
+			{ID: "sandbox.services", Title: "Runner service capabilities", Status: "skip", Detail: "stderr diagnostics: docker, podman; no service queries enabled; no service contacted"},
 		},
 	}
 	a.runtime.DoctorStatus = "诊断完成"
 	tt := ui.NewTester(a.view, 1180, 1000)
-	for _, want := range []string{"连接", "重启连接", "诊断", "运行诊断", "Provider · 正常", "configured", "Sandbox · 警告", "修复：install bwrap", "ACP 日志", "warning: test stderr"} {
+	for _, want := range []string{"连接", "重启连接", "诊断", "运行诊断", "Provider · 正常", "configured", "Sandbox · 警告", "修复：install bwrap", "Runner service capabilities", "no service queries enabled", "ACP 日志", "warning: test stderr"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("runtime pane missing %q: %q", want, tt.Texts())
 		}

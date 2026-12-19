@@ -518,6 +518,37 @@ func mustJSON(value any) json.RawMessage {
 	return encoded
 }
 
+func ConfirmedToolRecoveries(ctx context.Context, sessionDir, sessionID, localTurnID string, providerCallIDs []string) ([]ToolExecutionRecord, error) {
+	if sessionDir == "" || sessionID == "" || localTurnID == "" || len(providerCallIDs) == 0 {
+		return nil, nil
+	}
+	missing := make(map[string]bool, len(providerCallIDs))
+	for _, id := range providerCallIDs {
+		if strings.TrimSpace(id) == "" {
+			return nil, nil
+		}
+		missing[id] = true
+	}
+	db, err := OpenRootDB(sessionDir)
+	if err != nil {
+		return nil, err
+	}
+	records, err := dao.NewResponseDAO(db.Bun()).ListRequestedToolRecoveries(ctx, db.Bun(), sessionID, localTurnID, providerCallIDs)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]ToolExecutionRecord, 0, len(records))
+	for index := range records {
+		record := toolExecutionFromRecord(&records[index])
+		delete(missing, record.ProviderCallID)
+		result = append(result, record)
+	}
+	if len(missing) != 0 {
+		return nil, nil
+	}
+	return result, nil
+}
+
 // RequestToolExecutionRecovery marks selected interrupted tool calls for an
 // explicit user-confirmed retry. It never changes completed records and does
 // not itself execute any tool.

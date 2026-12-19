@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/oschina/mothx/internal/sandbox"
@@ -23,6 +24,7 @@ type jobInput struct {
 	workDir string
 	pipe    *os.File
 	host    sandbox.HostedInput
+	pty     bool
 	mu      sync.Mutex
 	index   int
 	busy    bool
@@ -76,6 +78,13 @@ func jobInputAvailable(backend sandbox.Sandbox) bool {
 	return caps != nil && caps.Target == "local" && caps.StdinPipe && caps.StreamOutput
 }
 
+func JobPTYAvailable(backend sandbox.Sandbox) bool {
+	if !sandbox.Hosted(backend) || !jobInputAvailable(backend) {
+		return false
+	}
+	return sandbox.Capabilities(backend).PTY
+}
+
 func (manager *JobManager) inputAction(ctx context.Context, params map[string]any, owner inputOwner) (inputAction, error) {
 	if err := ctx.Err(); err != nil {
 		return inputAction{}, err
@@ -106,6 +115,12 @@ func (manager *JobManager) inputAction(ctx context.Context, params map[string]an
 	if !job.visibleTo(ctx, owner) || job.scope == nil || job.input == nil || job.input.owner != owner || job.IsDone() {
 		return inputAction{}, fmt.Errorf("job %d is not available for input in this run and policy", id)
 	}
+	if job.input.pty {
+		line, terminated := strings.CutSuffix(text, "\n")
+		if eof || !terminated || strings.IndexFunc(line, func(char rune) bool { return !unicode.IsPrint(char) }) >= 0 {
+			return inputAction{}, fmt.Errorf("PTY input requires one printable line ending in LF, without EOF or control keys")
+		}
+	}
 	if job.input.nextIndex() != index {
 		return inputAction{}, fmt.Errorf("input closed, busy or stale inputIndex; check jobs before continuing")
 	}
@@ -120,6 +135,9 @@ func (manager *JobManager) PrepareJobInput(ctx context.Context, params map[strin
 	request := map[string]any{
 		"agentId": agentID, "command": action.job.Command, "workDir": action.job.input.workDir,
 		"jobId": action.job.ID, "inputIndex": action.index, "text": action.text, "eof": action.eof,
+	}
+	if action.job.input.pty {
+		request["pty"] = true
 	}
 	return context.WithValue(ctx, inputActionKey{}, action), request, nil
 }
@@ -193,7 +211,12 @@ func (tool *writeStdinTool) Execute(ctx context.Context, params map[string]any) 
 	input.busy = false
 	input.mu.Unlock()
 	if err != nil {
-		return ToolResult{}, fmt.Errorf("job %d stdin closed after %d bytes; delivery uncertain, do not retry: %w", action.job.ID, written, err)
+		backend := ""
+		if input.host != nil {
+			backend = "exec-server"
+		}
+		failure := fmt.Errorf("job %d stdin closed after %d bytes; delivery uncertain, do not retry: %w", action.job.ID, written, err)
+		return withDiagnostic(ToolResult{}, failure, &sandbox.ExecutionDiagnostic{Reason: "delivery-unknown", Backend: backend})
 	}
 	return NewTextToolResult(fmt.Sprintf("Job %d: wrote %d bytes to stdin, eof=%t. Read output with jobs.", action.job.ID, written, action.eof)), nil
 }

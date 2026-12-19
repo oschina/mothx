@@ -195,7 +195,7 @@ Text-match parameters (`match`, `match_mode`, `occurrence`) are rejected on purp
 
 ### bash - Command Execution
 
-With [on-demand SSH execution](security.md#on-demand-ssh-execution-experimental), commands start at the fixed remote workspace root. Only `command`, `timeout` and `yieldTimeMs` are accepted. Use `jobs` to read output or `kill` to stop a job. Remote stdin, persistent shells and file synchronization are unavailable. File tools still operate on the local workspace.
+With [on-demand SSH execution](security.md#on-demand-ssh-execution-experimental) or [session-resident SSH](security.md#session-resident-ssh-experimental), commands start at the fixed remote workspace root. Only `command`, `timeout` and `yieldTimeMs` are accepted. Use `jobs` to read output or `kill` to stop a job. Remote stdin, persistent shells and file synchronization are unavailable. File tools still operate on the local workspace.
 
 With [local hosting](security.md#enable-local-hosting-experimental), only synchronous commands and `yieldTimeMs` jobs inside the current workspace are supported, with a timeout of 1–600 seconds. Use `jobs`, `kill` and `write_stdin` by job ID; host PIDs are not exposed. Hosted calls do not offer `async` or `additionalWritablePaths` and cannot end in `&`.
 
@@ -211,11 +211,18 @@ Runs synchronous or background shell commands. On Windows, `mothx-runner` probes
 | `timeout` | integer | - | 45 | Seconds (max 600); 0 disables the tool deadline. Exception: external background jobs are limited to the current run and at most 600 seconds even if omitted or set to 0. |
 | `async` | boolean | - | false | If `true` (or if command ends with `&`), the process starts in the background and returns a `jobId` immediately. |
 | `yieldTimeMs` | integer | - | Off | Wait 0–30000 ms. Requires `jobs` in the current run. Incompatible with `async`, trailing `&`, or temporary grants. |
-| `stdin` | boolean | - | false | Explicitly open an input pipe. Requires `yieldTimeMs` and `write_stdin` in this run. This is not a PTY. |
+| `stdin` | boolean | - | false | Explicitly open input, using a pipe by default. Requires `yieldTimeMs` and `write_stdin` in this run. |
+| `pty` | boolean | - | false | Available only with [local PTY](security.md#local-line-oriented-pty-experimental) enabled. Requires `stdin:true` and `yieldTimeMs`. Merged output, possible echo. |
 
 For example, `{"command":"go test ./...","yieldTimeMs":1000,"timeout":120}` returns a normal result if the command finishes within one second and the output fits on one page. Otherwise it returns a `jobId` and the first page. Continue with `jobs`; **do not resubmit the command**. The 120-second execution deadline still applies. Only this run can read or stop the job, and ending the run cancels it. Commands requesting Git metadata writes must run synchronously.
 
 For runner failures, `[execution_diagnostic]` can include the reason, backend, actual enforcement, and gaps. A `permissionSignal` is a clue, not proof that the sandbox blocked the command. Check the cause and any partial effects first. No automatic escalation, removal of isolation, or retry occurs.
+
+For `nonzero-exit` results, Bash and `jobs` recognize common Docker and Podman connection errors in a bounded sample of stderr. `service` names the service and `serviceSignal` reports `access-denied` or `unreachable`. These are text clues, not a service probe or authorization. Check service availability, endpoint configuration and existing access on the **execution target**. Do not request write access to a directory containing a management socket. Merged PTY output is excluded.
+
+A failed hosting handshake reports `backend-unavailable` before the command is sent. If delivery of a hosted command or stdin cannot be confirmed, the diagnostic reports `delivery-unknown` with `retrySafe` set to `false`. The command may have run or the process may have read the input. Check the target workspace and service state before taking further action. Do not resend. A failed write closes the job’s input channel.
+
+If the server confirmed the exit status but did not acknowledge job cleanup, the result keeps the exit code and enforcement details and reports `releaseUnconfirmed: true`. Do not rerun the command because of this warning.
 
 #### Example Payload (Synchronous):
 ```json
@@ -259,6 +266,8 @@ Example: `{"jobId":1,"cursor":256,"yieldTimeMs":1000}`. Pass the returned `[curs
 ---
 
 ### write_stdin - Write to Job Stdin
+
+**PTY example**: call `bash` with `{"command":"read -r line && echo \"$line\"","stdin":true,"pty":true,"yieldTimeMs":0}`. Use the returned identifiers in `write_stdin`, for example `{"jobId":1,"inputIndex":1,"text":"hello\n"}`. Send exactly one printable UTF-8 line ending in LF, at most 2048 bytes including LF. No EOF, control keys or resizing. Use `jobs` for merged output and `kill` to stop. The EOF examples below apply only to pipes.
 
 Available only in Agent mode with the local Linux standard sandbox. Stdin is closed by default. Opening a pipe, each write, and sending EOF alone require individual approvals under the current AI or manual review policy. Detached services and temporary external or Git write grants cannot use this feature.
 

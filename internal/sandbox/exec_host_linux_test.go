@@ -1,9 +1,12 @@
 package sandbox
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,39 @@ import (
 
 	"github.com/startvibecoding/mothx-runner/runner"
 )
+
+func TestPTYHandshake(test *testing.T) {
+	host := &execHost{runnerSandbox: &runnerSandbox{filePolicy: filePolicy{projectDir: "/work"}}, pty: true}
+	hello := execHello{Instance: "instance", RunID: "run", Workspace: "/work", Target: "local", Platform: "linux", Backend: "bwrap", Mode: "standard", Scope: "command", ProtectGit: true, FailMode: "require", Network: "not-isolated", StdinPipe: true, SeparateStderr: true, Binding: "binding"}
+	if host.accepts(hello, "run", "binding") {
+		test.Fatal("accepted missing PTY capability")
+	}
+	enabled := false
+	hello.PTY = &enabled
+	if host.accepts(hello, "run", "binding") {
+		test.Fatal("accepted pipe-only server")
+	}
+	enabled = true
+	if !host.accepts(hello, "run", "binding") {
+		test.Fatal("rejected negotiated PTY")
+	}
+	host.pty = false
+	if host.accepts(hello, "run", "binding") {
+		test.Fatal("accepted unsolicited PTY capability")
+	}
+}
+
+func TestPTYOutputPages(test *testing.T) {
+	data := []byte("A中文\x1b[31m\r\u009b\n\t\xff\xe4")
+	for split := range len(data) + 1 {
+		process := new(execProcess)
+		first := process.terminalOutput(append([]byte(nil), data[:split]...), false)
+		last := process.terminalOutput(append([]byte(nil), data[split:]...), true)
+		if got := string(first) + string(last); got != "A中文?[31m???\n\t??" || len(got) != len(data) {
+			test.Fatalf("split %d: %q", split, got)
+		}
+	}
+}
 
 func TestExecHostPolicy(t *testing.T) {
 	root := t.TempDir()
@@ -34,6 +70,56 @@ func TestExecHostPolicy(t *testing.T) {
 		if hostPolicySupported(changed, root) {
 			t.Fatal("accepted an unsupported policy")
 		}
+	}
+}
+
+func TestExecLostReleaseReceipt(test *testing.T) {
+	for code, reason := range map[int]string{0: "exited", 9: "nonzero-exit"} {
+		process := &execProcess{
+			ctx: test.Context(), done: make(chan struct{}), err: errExecUnknown,
+			result: runner.Result{Reason: runner.TermExited, ExitCode: code, Backend: "bwrap", Enforcement: runner.EnforcementFull},
+		}
+		close(process.done)
+		if actual, err := process.Wait(); actual != code || err != nil {
+			test.Fatalf("confirmed exit %d changed to %d: %v", code, actual, err)
+		}
+		diagnostic := process.Diagnostic()
+		if !diagnostic.ReleaseUnconfirmed || diagnostic.Reason != reason || diagnostic.Backend != "bwrap" || diagnostic.RetrySafe {
+			test.Fatalf("exit %d: %+v", code, diagnostic)
+		}
+	}
+}
+
+func TestExecLostStartReceipt(test *testing.T) {
+	requests, input, err := os.Pipe()
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer requests.Close()
+	defer input.Close()
+	output, replies, err := os.Pipe()
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer output.Close()
+	if err := replies.Close(); err != nil {
+		test.Fatal(err)
+	}
+	client := &execClient{input: input, output: output, reader: bufio.NewReader(output), stop: input.Close}
+	err = client.call(test.Context(), execMessage{Op: "start", Command: "echo once"}, &struct{}{})
+	if !errors.Is(err, ErrDeliveryUnknown) || errors.Is(err, ErrBackendUnavailable) {
+		test.Fatalf("lost start receipt: %v", err)
+	}
+	if err := requests.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		test.Fatal(err)
+	}
+	decoder := json.NewDecoder(requests)
+	var sent execMessage
+	if err := decoder.Decode(&sent); err != nil || sent.Op != "start" || sent.Command != "echo once" {
+		test.Fatalf("start request: %+v %v", sent, err)
+	}
+	if err := decoder.Decode(&sent); !errors.Is(err, io.EOF) {
+		test.Fatalf("expected disconnect without resend, got %v", err)
 	}
 }
 
@@ -70,6 +156,9 @@ if read -r extra; then printf 'unexpected\n' >> "$log"; fi
 		process, err := bound.(CommandStarter).StartCommand(ctx, "/bin/bash", "touch unexpected", ExecOpts{WorkDir: root, Timeout: time.Second * 5}, nil, nil)
 		if process != nil || err == nil {
 			t.Fatal("accepted an unbound handshake")
+		}
+		if call == "first" && (!errors.Is(err, ErrBackendUnavailable) || errors.Is(err, ErrDeliveryUnknown)) {
+			t.Fatalf("handshake failed before start: %v", err)
 		}
 	}
 	if log, err := os.ReadFile(filepath.Join(directory, "requests")); err != nil || string(log) != "hello\n" {

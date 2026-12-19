@@ -108,6 +108,17 @@ func (policy filePolicy) CheckExternalAccess(path string, write, directory bool)
 	if directory && !info.IsDir() || !directory && !info.Mode().IsRegular() {
 		return fmt.Errorf("external path has the wrong file type")
 	}
+	if directory && write && runtime.GOOS != "windows" {
+		for _, name := range []string{"docker.sock", "podman.sock"} {
+			endpoint, err := os.Stat(filepath.Join(path, name))
+			if err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("cannot verify service socket %s: %w", name, err)
+			}
+			if err == nil && endpoint.Mode()&os.ModeSocket != 0 {
+				return fmt.Errorf("external directory grants cannot authorize a service socket (%s)", name)
+			}
+		}
+	}
 	return nil
 }
 

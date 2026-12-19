@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	database "github.com/oschina/mothx/internal/db"
 	"github.com/oschina/mothx/internal/mcp"
@@ -34,11 +35,12 @@ const (
 )
 
 type Check struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
-	Title  string `json:"title"`
-	Detail string `json:"detail,omitempty"`
-	Fix    string `json:"fix,omitempty"`
+	Services *sandbox.ServiceCapabilities `json:"services,omitempty"`
+	ID       string                       `json:"id"`
+	Status   string                       `json:"status"`
+	Title    string                       `json:"title"`
+	Detail   string                       `json:"detail,omitempty"`
+	Fix      string                       `json:"fix,omitempty"`
 }
 
 type Response struct {
@@ -64,6 +66,7 @@ type Options struct {
 	RepairSessionContent string
 	CleanSandboxCache    bool
 	ExecServer           string
+	ProbeHosting         bool
 }
 
 // Run performs all doctor checks for cwd. An empty cwd means the process cwd.
@@ -104,6 +107,16 @@ func RunWithOptions(opts Options) Response {
 		}
 	}
 	checks = append(checks, checkSandbox(cwd, settings, opts.CleanSandboxCache)...)
+	hostingSettings := settings
+	if settingsErr != nil {
+		hostingSettings = nil
+	}
+	checks = append(checks, checkHosting(cwd, hostingSettings, opts.ProbeHosting))
+	services := sandbox.RunnerServiceCapabilities()
+	checks = append(checks, Check{
+		ID: "sandbox.services", Title: "Runner service capabilities", Status: StatusSkip, Services: services,
+		Detail: "stderr diagnostics: " + strings.Join(services.Diagnostics, ", ") + "; no service queries enabled; no service contacted",
+	})
 	if opts.ExecServer != "" {
 		check := Check{ID: "sandbox.exec_server", Title: "Local exec-server", Status: StatusOK,
 			Detail: "protocol=v1, platform=linux, backend=bwrap, mode=standard, network=not-isolated (handshake only)"}
@@ -354,6 +367,35 @@ func checkEnvironmentOverrides() []Check {
 		}
 	}
 	return checks
+}
+
+func checkHosting(cwd string, settings *config.Settings, probe bool) Check {
+	check := Check{ID: "sandbox.hosting", Title: "Agent command hosting", Status: StatusOK}
+	result, err := agentruntime.InspectHosting(context.Background(), cwd, settings, probe)
+	if result.Target == "" {
+		check.Detail = "in-process SDK (default)"
+	} else {
+		check.Detail = fmt.Sprintf("target=%s, resident=%t", result.Target, result.Resident)
+		if result.PTY {
+			check.Detail += ", pty=line"
+		}
+	}
+	switch {
+	case err != nil:
+		check.Status = StatusError
+		check.Detail += ": " + err.Error()
+		check.Fix = "Check MOTHX_EXEC_SERVER, the trusted Runner installation and local bwrap support"
+		if result.Target == "ssh" {
+			check.Fix = "Check MOTHX_SSH_TARGET, MOTHX_SSH_WORKSPACE, known host key, noninteractive authentication, SSH subsystem and remote bwrap"
+		} else if result.Target == "" {
+			check.Fix = "Configure local or SSH hosting before using --probe-hosting"
+		}
+	case result.Verified:
+		check.Detail += ", bound v1 handshake verified, linux/bwrap, standard, network=not-isolated (no command sent)"
+	case result.Target != "":
+		check.Detail += ", configuration only; run doctor --probe-hosting to verify the handshake"
+	}
+	return check
 }
 
 func checkSandbox(cwd string, settings *config.Settings, clean bool) []Check {

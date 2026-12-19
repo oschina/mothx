@@ -8,6 +8,7 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 func (s *Server) recoverBackgroundApproval(ctx context.Context, sess *APISession, lead *agent.Agent, runID string, event agent.Event) {
@@ -16,7 +17,7 @@ func (s *Server) recoverBackgroundApproval(ctx context.Context, sess *APISession
 		respond(false)
 		return
 	}
-	if event.ApprovalTool == "write_stdin" || event.ApprovalTool == "bash" && (event.ApprovalArgs["stdin"] == true || event.ApprovalArgs["sshTarget"] != nil) {
+	if event.ApprovalTool == tools.ReadinessToolName || event.ApprovalTool == "write_stdin" || event.ApprovalTool == "bash" && (event.ApprovalArgs["stdin"] == true || event.ApprovalArgs["sshTarget"] != nil) {
 		respond(false)
 		return
 	}

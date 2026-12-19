@@ -53,6 +53,7 @@ func ParseLevel(s string) (Level, error) {
 // ExecOpts contains options for executing a command in a sandbox.
 type ExecOpts struct {
 	HostedInput           bool
+	PTY                   bool
 	Stdin                 io.Reader
 	ExternalRoot          bool
 	ExternalGitScope      string
@@ -104,37 +105,72 @@ type Process interface {
 	Wait() (int, error)
 }
 
+const (
+	ServiceDocker = "docker"
+	ServicePodman = "podman"
+)
+
+type ServiceCapabilities struct {
+	Diagnostics []string `json:"diagnostics"`
+	Queries     []string `json:"queries"`
+}
+
+func RunnerServiceCapabilities() *ServiceCapabilities {
+	return &ServiceCapabilities{Diagnostics: []string{ServiceDocker, ServicePodman}, Queries: []string{}}
+}
+
 type ExecutionCapabilities struct {
-	SSH          *SSHTarget `json:"ssh,omitempty"`
-	Hosting      string     `json:"hosting,omitempty"`
-	HostIdentity string     `json:"hostIdentity,omitempty"`
-	Target       string     `json:"target"`
-	Platform     string     `json:"platform"`
-	WriteScope   bool       `json:"writeScope"`
-	DenyEntries  bool       `json:"denyEntries"`
-	DenyExec     bool       `json:"denyExec"`
-	ProcessTree  bool       `json:"processTree"`
-	StreamOutput bool       `json:"streamOutput"`
-	StdinPipe    bool       `json:"stdinPipe"`
+	Services     *ServiceCapabilities `json:"services,omitempty"`
+	SSH          *SSHTarget           `json:"ssh,omitempty"`
+	Hosting      string               `json:"hosting,omitempty"`
+	HostIdentity string               `json:"hostIdentity,omitempty"`
+	Target       string               `json:"target"`
+	Platform     string               `json:"platform"`
+	WriteScope   bool                 `json:"writeScope"`
+	DenyEntries  bool                 `json:"denyEntries"`
+	DenyExec     bool                 `json:"denyExec"`
+	ProcessTree  bool                 `json:"processTree"`
+	StreamOutput bool                 `json:"streamOutput"`
+	StdinPipe    bool                 `json:"stdinPipe"`
+	PTY          bool                 `json:"pty,omitempty"`
 }
 
 func Capabilities(backend Sandbox) *ExecutionCapabilities {
 	if provider, ok := backend.(interface{ ExecutionCapabilities() *ExecutionCapabilities }); ok {
-		return provider.ExecutionCapabilities()
+		reported := provider.ExecutionCapabilities()
+		if reported == nil {
+			return nil
+		}
+		caps := *reported
+		if reported.SSH != nil {
+			target := *reported.SSH
+			caps.SSH = &target
+		}
+		if reported.Services != nil {
+			caps.Services = &ServiceCapabilities{
+				Diagnostics: cloneStrings(reported.Services.Diagnostics),
+				Queries:     cloneStrings(reported.Services.Queries),
+			}
+		}
+		return &caps
 	}
 	return nil
 }
 
 var ErrPolicyRejected = errors.New("sandbox policy rejected command")
 var ErrBackendUnavailable = errors.New("sandbox backend unavailable")
+var ErrDeliveryUnknown = errors.New("side effects unknown, do not retry")
 
 type ExecutionDiagnostic struct {
-	Reason           string   `json:"reason"`
-	Backend          string   `json:"backend,omitempty"`
-	Enforcement      string   `json:"enforcement,omitempty"`
-	Gaps             []string `json:"gaps,omitempty"`
-	PermissionSignal bool     `json:"permissionSignal,omitempty"`
-	RetrySafe        bool     `json:"retrySafe"`
+	Reason             string   `json:"reason"`
+	Backend            string   `json:"backend,omitempty"`
+	Enforcement        string   `json:"enforcement,omitempty"`
+	Gaps               []string `json:"gaps,omitempty"`
+	PermissionSignal   bool     `json:"permissionSignal,omitempty"`
+	Service            string   `json:"service,omitempty"`
+	ServiceSignal      string   `json:"serviceSignal,omitempty"`
+	RetrySafe          bool     `json:"retrySafe"`
+	ReleaseUnconfirmed bool     `json:"releaseUnconfirmed,omitempty"`
 }
 
 type RunScope struct{ id string }
@@ -161,10 +197,15 @@ func HostedOwner(ctx context.Context) (string, string) {
 type SSHTarget struct {
 	Name      string `json:"name"`
 	Workspace string `json:"workspace"`
+	Resident  bool   `json:"resident,omitempty"`
 }
 
 func (target SSHTarget) Description() string {
-	return "SSH " + target.Name + " | " + target.Workspace + " | standard, workspace writes, Git protected, network not isolated"
+	label := "SSH "
+	if target.Resident {
+		label = "SSH (session resident) "
+	}
+	return label + target.Name + " | " + target.Workspace + " | standard, workspace writes, Git protected, network not isolated"
 }
 
 func RemoteTarget(backend Sandbox) *SSHTarget {
@@ -174,11 +215,12 @@ func RemoteTarget(backend Sandbox) *SSHTarget {
 	return nil
 }
 
-func (manager *Manager) SSHBackend(target SSHTarget) (Sandbox, error) {
+func (manager *Manager) SSHBackend(target SSHTarget, residence *ExecResidence) (Sandbox, error) {
 	if local, ok := manager.sandboxes[LevelStandard].(interface {
-		sshBackend(SSHTarget) (Sandbox, error)
+		sshBackend(SSHTarget, *ExecResidence) (Sandbox, error)
 	}); ok && manager.initErr == nil {
-		return local.sshBackend(target)
+		target.Resident = residence != nil
+		return local.sshBackend(target, residence)
 	}
 	return nil, errors.New("SSH requires a Linux sandbox policy")
 }
@@ -189,10 +231,14 @@ func Hosted(backend Sandbox) bool {
 }
 
 func WithExecServer(backend Sandbox, path string, residence *ExecResidence) (Sandbox, error) {
+	return WithConfiguredExecServer(backend, path, residence, false)
+}
+
+func WithConfiguredExecServer(backend Sandbox, path string, residence *ExecResidence, pty bool) (Sandbox, error) {
 	if local, ok := backend.(interface {
-		withExecServer(string, *ExecResidence) (Sandbox, error)
+		withExecServer(string, *ExecResidence, bool) (Sandbox, error)
 	}); ok {
-		return local.withExecServer(path, residence)
+		return local.withExecServer(path, residence, pty)
 	}
 	return nil, errors.New("exec-server requires the Linux Runner backend")
 }

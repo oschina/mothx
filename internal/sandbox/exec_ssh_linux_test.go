@@ -15,6 +15,11 @@ import (
 )
 
 func TestSSHTransport(t *testing.T) {
+	t.Run("on-demand", func(test *testing.T) { testSSHTransport(test, nil) })
+	t.Run("resident", func(test *testing.T) { testSSHTransport(test, new(ExecResidence)) })
+}
+
+func testSSHTransport(t *testing.T, residence *ExecResidence) {
 	binary := os.Getenv("MOTHX_TEST_EXEC_SERVER")
 	if binary == "" {
 		t.Skip("set MOTHX_TEST_EXEC_SERVER to a trusted local Runner")
@@ -29,18 +34,25 @@ func TestSSHTransport(t *testing.T) {
 	if err != nil || account.Uid == "0" {
 		t.Skip("requires a non-root account")
 	}
-	target := SSHTarget{Name: account.Username + "@lab.invalid", Workspace: remote}
+	target := SSHTarget{Name: account.Username + "@lab.invalid", Workspace: remote, Resident: residence != nil}
+	flags := ""
+	t.Setenv("MOTHX_SSH_RESIDENT", "")
+	if residence != nil {
+		defer residence.Close()
+		t.Setenv("MOTHX_SSH_RESIDENT", "1")
+		flags = " --resident"
+	}
 	t.Setenv("MOTHX_SSH_TARGET", target.Name)
 	t.Setenv("MOTHX_SSH_WORKSPACE", remote)
 	manager := NewManagerWithOptions(local, Options{ProtectGit: true, DeniedPaths: platform.DeniedPaths()})
-	backend, err := manager.SSHBackend(target)
+	backend, err := manager.SSHBackend(target, residence)
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := backend.(*execHost)
 	stub := filepath.Join(directory, "ssh")
 	log := filepath.Join(directory, "calls")
-	script := "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexec '" + binary + "' exec-server --ssh-target '" + target.Name + "' --workspace '" + remote + "'\n"
+	script := "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexec '" + binary + "' exec-server" + flags + " --ssh-target '" + target.Name + "' --workspace '" + remote + "'\n"
 	if err := os.WriteFile(stub, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +66,26 @@ func TestSSHTransport(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+	probe := *host
+	if residence != nil {
+		probe.residence = new(ExecResidence)
+		defer probe.residence.Close()
+	}
+	if err := ProbeHosting(ctx, &probe); err != nil {
+		t.Fatal(err)
+	}
+	if probe.residence != nil {
+		probe.residence.Close()
+	}
+	if entries, err := os.ReadDir(remote); err != nil || len(entries) != 1 || entries[0].Name() != ".git" {
+		t.Fatalf("probe modified workspace: %v %v", entries, err)
+	}
+	if args, err := os.ReadFile(log); err != nil || string(args) != strings.Join(target.arguments(), " ")+"\n" {
+		t.Fatalf("unexpected probe: %q %v", args, err)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
 	run := ContextWithRunTasks(ctx, "run")
 	action := func(call string) context.Context { return ContextWithHostedAction(run, "agent", "policy", call) }
 	opts := ExecOpts{WorkDir: remote, Timeout: 8 * time.Second}
@@ -88,10 +120,41 @@ func TestSSHTransport(t *testing.T) {
 	if _, err := sleeping.Wait(); err == nil || sleeping.(*execProcess).Diagnostic().Reason != "canceled" {
 		t.Fatalf("cancel: %v", err)
 	}
+	if residence != nil {
+		first := process.(*execProcess).client
+		second := ContextWithHostedAction(ContextWithRunTasks(ctx, "second"), "agent", "policy", "start")
+		active, err := host.StartCommand(second, "/bin/sh", "sleep 30", opts, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := active.(*execProcess).client
+		if first.instance == next.instance || first.remote != next.remote || first.channel == next.channel {
+			t.Fatal("expected independent channels on a single connection")
+		}
+		if err := first.Close(); err != nil {
+			t.Fatal(err)
+		}
+		duplicate := ContextWithHostedAction(ContextWithRunTasks(ctx, "run"), "agent", "policy", "again")
+		if _, err := host.StartCommand(duplicate, "/bin/sh", "touch unexpected", opts, nil, nil); !errors.Is(err, ErrPolicyRejected) {
+			t.Fatalf("duplicate lease: %v", err)
+		}
+		check := ContextWithHostedAction(second, "agent", "policy", "check")
+		other, err := host.StartCommand(check, "/bin/sh", "true", opts, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, err := other.Wait(); code != 0 || err != nil {
+			t.Fatalf("sibling failed: %d %v", code, err)
+		}
+		residence.Close()
+		if _, err := active.Wait(); !errors.Is(err, errExecUnknown) || host.IsAvailable() || residence.service.err != nil {
+			t.Fatalf("session close: %v service=%v", err, residence.service.err)
+		}
+	}
 	if err := process.(*execProcess).client.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.StartCommand(action("late"), "/bin/sh", "touch unexpected", opts, nil, nil); !errors.Is(err, errExecUnknown) {
+	if _, err := host.StartCommand(action("late"), "/bin/sh", "touch unexpected", opts, nil, nil); !errors.Is(err, errExecUnknown) && !(target.Resident && errors.Is(err, ErrPolicyRejected)) {
 		t.Fatalf("disconnect: %v", err)
 	}
 	args, err := os.ReadFile(log)

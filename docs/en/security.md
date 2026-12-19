@@ -431,6 +431,8 @@ The reviewer receives the tool name, operation (command or target path), a bound
 
 ### Cross-directory approval
 
+A directory grant cannot authorize Docker or Podman management access. On non-Windows systems, MothX checks the requested external working directory and each additional writable directory before review and again before execution. A direct child named `docker.sock` or `podman.sock` that is a Unix socket (including a symlink to one) blocks the entire request. This check is not recursive and does not cover other names, network endpoints or sockets created during execution. It does not guarantee service isolation. Never treat a management channel as a read-only query permission.
+
 In Agent mode with the standard sandbox, ask, for example: “Update the version in `/work/lib/version.go` and run `go test ./...` in `/work/lib`.” The lead can request single-file access for `read`, `write`, `edit` or `insert`. Each `path_access` decision covers one file operation or one command. It does not change session roots, save an allow rule or transfer to a child agent.
 
 To write across projects, ask, for example: “Build here and copy the binary into `/work/B/bin` and `/work/C/bin`.” The agent lists the necessary existing directories in `bash.additionalWritablePaths` (up to 8 canonical absolute paths). One review covers the entire command, working directory and all requested directories. If any target is invalid or the request is denied, the command does not start. This grant does not unlock Git metadata.
@@ -602,9 +604,23 @@ Error: Read-only file system
 
 `mothx doctor` reports the number of Runner tasks and their total size in bytes under `sandbox.cache`, including active tasks. It does not delete anything by default. After an abnormal exit, run `mothx doctor --clean-sandbox-cache` to remove abandoned MothX tasks. Cleanup requires a matching task directory and an ownership marker at least one hour old that can be locked exclusively. Locked, unmarked and older-version tasks are left alone. The report shows the pre-cleanup totals and the number removed.
 
+### Check service capabilities
+
+Run `mothx doctor --json` and find the `sandbox.services` entry in `checks`. The `docker` and `podman` entries in `services.diagnostics` mean MothX recognizes common connection errors from those tools. `services.queries: []` means no dedicated service queries are enabled. The `skip` status means the check did not contact a service, not that a service is running or unavailable.
+
+This check does not list containers or grant socket access. `--probe-hosting` verifies the hosting channel only. A successful handshake does not establish whether Docker or Podman is reachable.
+
+The separate `service_readiness` query is available only in in-memory tests. There is no user setting to enable it. It requires one-time approval for a fixed target and service and returns only a target alias and status. It cannot list containers, read logs, or expose a management socket to commands. Command approvals, allowlists, and directory grants cannot enable it.
+
+### Diagnose configured hosting
+
+Run `mothx doctor --json` and look for `sandbox.hosting`. By default this checks the Agent-mode configuration for the current directory and reports the in-process SDK, local or SSH hosting and whether the service is resident. It does not start a hosted service or connect over SSH. `configuration only` means the handshake has not been verified. The separate `sandbox` check reports the local backend, not remote bwrap availability.
+
+After confirming that your host environment selects a trusted executable or target, run `mothx doctor --json --probe-hosting`. This starts the configured local executable or connects to the configured SSH subsystem. It verifies the binding, workspace, resident mode and sandbox capabilities on a fresh connection, then disconnects. It sends no workspace command or command environment values and does not reuse an existing session. A successful handshake does not authorize a command or imply network isolation. On failure, check `detail` and `fix`. There is no retry or fallback. This option cannot be combined with `--exec-server`.
+
 ### Check a local exec-server (experimental)
 
-On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to opt in. This starts the specified program as your user. Only supply an absolute path to a trusted installation outside the workspace. It requires a Runner with exec-server v1 and a working bwrap backend. Default diagnostics neither search for nor start this program.
+On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to opt in. This starts the specified program as your user. Only supply an absolute path to a trusted installation outside the workspace. The executable must not be group or world writable. It requires a Runner with exec-server v1 and a working bwrap backend.
 
 `sandbox.exec_server` checks the handshake for the current workspace only. MothX uses temporary state and a minimal environment, sends one `hello`, then disconnects. Success does not establish full policy compatibility or network isolation, or switch `bash` to hosted execution. Failure does not trigger a retry or change targets.
 
@@ -632,6 +648,20 @@ The first hosted command starts the service. It belongs to one session and does 
 
 A service accepts up to 8 concurrent connections and 4096 distinct Run/Agent identities over its lifetime. Reaching a limit, an incompatible configuration or service exit never causes automatic restart, replay or fallback. Before changing the Runner or workspace policy, check for partial effects, then close the session and start with the new configuration. Unset `MOTHX_EXEC_SERVER_RESIDENT` rather than setting it to `0` to disable reuse. Unset both variables to restore the default SDK.
 
+#### Local line-oriented PTY (experimental)
+
+Requires Linux Agent mode, standard local confinement, a Runner supporting the PTY binding and working bwrap. In the host terminal launching MothX:
+
+```sh
+export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner
+export MOTHX_EXEC_SERVER_PTY=1
+mothx doctor --json --probe-hosting
+```
+
+Look for `pty=line` and a verified handshake in `sandbox.hosting`. The handshake checks the protocol; allocation happens at command start. Local resident mode is optional. SSH is incompatible. Unset the PTY variable and restart to disable it. Neither incompatibility nor allocation failure triggers a retry with pipes.
+
+Each explicit request gets a fresh 80×24 pseudo-terminal with merged stdout and stderr. Echo starts off but programs can re-enable it. Never send passwords or tokens. Only line input is supported. Do not rely on a controlling terminal, job control or full-screen applications. Opening and every write require separate reviews. The terminal closes on job completion or run cancellation.
+
 ### On-demand SSH execution (experimental)
 
 Requires Agent mode and Linux on both ends. The remote administrator must deploy a compatible Runner with bwrap for a trusted, dedicated non-root account and configure a fixed OpenSSH subsystem, for example:
@@ -649,6 +679,22 @@ MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app mothx
 Leave both local hosting variables unset. MothX uses /usr/bin/ssh on the default port with strict host key checking and a fixed subsystem. It does not use SSH configuration aliases, forward an agent or send the local command environment. Use lowercase user@host and a path containing only letters, digits, slashes, dots, underscores and hyphens. Both ends must agree on the exact target and directory. Each Run/Agent gets a separate service with standard confinement, Git protection and default sensitive system path masks. Network access is not isolated. Custom denied paths and additional write roots are incompatible.
 
 Only commands run remotely. File tools remain local and **files are not synchronized**. Every command requires a one-time review; neither local allow rules nor recovered approvals grant permission. Disconnection or incompatibility never triggers replay or local fallback. Check remote side effects before taking further action if the result is uncertain. Only simulated transport has been tested so far, not a live SSH deployment.
+
+### Session-resident SSH (experimental)
+
+The same account and sandbox requirements apply. Register a separate fixed subsystem:
+
+```text
+Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx-runner exec-server --resident --ssh-target build@lab.example --workspace /srv/app
+```
+
+On the client:
+
+```sh
+MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app MOTHX_SSH_RESIDENT=1 mothx
+```
+
+The first command starts a service on a private SSH connection for this session. Up to 8 Run/Agent channels may be active, with 4096 identities over the service lifetime. Channels share workspace files but not approvals, tasks, caches or output. Closing a channel cancels its jobs. Switching or closing a session closes the connection. The client sends a heartbeat every 15 seconds. After 60 seconds without a complete frame the server cancels all jobs and exits. Cleanup may be delayed during network failures and is not guaranteed after a hard crash. No automatic reconnection, on-demand fallback or detached jobs. Unset `MOTHX_SSH_RESIDENT` and restart to disable this mode.
 
 ## References
 

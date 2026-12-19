@@ -88,6 +88,20 @@ func (output *jobOutput) notifyLocked() {
 	}
 }
 
+func (output *jobOutput) stderrTail() []byte {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	start := max(output.gapEnd, output.written-min(output.limit, jobPageSize))
+	var stderr []byte
+	for offset := start; offset < output.written; offset++ {
+		item := output.data[offset%output.limit]
+		if item.stderr {
+			stderr = append(stderr, item.value)
+		}
+	}
+	return stderr
+}
+
 func (output *jobOutput) finish() {
 	output.mu.Lock()
 	defer output.mu.Unlock()

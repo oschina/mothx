@@ -95,11 +95,36 @@ func (p *subAgentChannelProvider) Chat(ctx context.Context, params provider.Chat
 			}
 		}
 		switch {
-		case strings.Contains(string(payload), "spawn-1"):
-			// Parent follow-up call after the spawn tool result.
+		case strings.Contains(string(payload), "wait-1"):
 			send(provider.StreamEvent{Type: provider.StreamStart})
 			send(provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "parent result"})
 			send(provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"})
+		case strings.Contains(string(payload), "spawn-1"):
+			var child struct {
+				Handle string `json:"handle"`
+			}
+			for _, message := range params.Messages {
+				if message.ToolCallID == "spawn-1" {
+					content := message.Content
+					if len(message.Contents) > 0 {
+						content = message.Contents[0].Text
+					}
+					if err := json.Unmarshal([]byte(content), &child); err != nil {
+						send(provider.StreamEvent{Type: provider.StreamError, Error: err})
+						return
+					}
+				}
+			}
+			if child.Handle == "" {
+				send(provider.StreamEvent{Type: provider.StreamError, Error: errors.New("missing spawn handle")})
+				return
+			}
+			arguments, _ := json.Marshal(child)
+			send(provider.StreamEvent{Type: provider.StreamStart})
+			send(provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+				ID: "wait-1", Name: "subagent_wait", Arguments: arguments,
+			}})
+			send(provider.StreamEvent{Type: provider.StreamDone, StopReason: "tool_calls"})
 		case strings.Contains(string(payload), "inspect the project"):
 			// The spawned child agent's provider call.
 			send(provider.StreamEvent{Type: provider.StreamStart})

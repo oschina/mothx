@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-var errExecUnknown = errors.New("exec-server disconnected or sent an invalid reply; side effects unknown, do not retry")
+var errExecUnknown = fmt.Errorf("exec-server disconnected or sent an invalid reply: %w", ErrDeliveryUnknown)
+var errBoundHandshake = fmt.Errorf("%w: exec-server requires a compatible bound handshake", ErrBackendUnavailable)
 
 type execMessage struct {
 	Version   int    `json:"version"`
@@ -30,6 +31,7 @@ type execMessage struct {
 	WorkDir   string `json:"workDir,omitempty"`
 	TimeoutMS int64  `json:"timeoutMs,omitzero"`
 	Stdin     bool   `json:"stdin,omitzero"`
+	PTY       bool   `json:"pty,omitzero"`
 	Stream    string `json:"stream,omitempty"`
 	Cursor    int64  `json:"cursor,omitzero"`
 	Index     int    `json:"inputIndex,omitzero"`
@@ -43,6 +45,8 @@ type execClient struct {
 	input, output           *os.File
 	reader                  *bufio.Reader
 	stop                    func() error
+	remote                  *sshSession
+	channel                 string
 }
 
 func (host *execHost) startServer(runID string, requests, replies *os.File) (*execService, error) {
@@ -94,26 +98,23 @@ func (host *execHost) startServer(runID string, requests, replies *os.File) (*ex
 	return service, nil
 }
 
-func (host *execHost) openClient(runID, agent string) (*execClient, error) {
-	if host.residence != nil {
-		return host.residence.open(host, runID, agent)
-	}
+func (host *execHost) openPipe(runID string) (*execClient, *execService, error) {
 	requests, input, err := os.Pipe()
 	if err != nil {
-		return nil, ErrBackendUnavailable
+		return nil, nil, ErrBackendUnavailable
 	}
 	defer requests.Close()
 	output, replies, err := os.Pipe()
 	if err != nil {
 		_ = input.Close()
-		return nil, ErrBackendUnavailable
+		return nil, nil, ErrBackendUnavailable
 	}
 	defer replies.Close()
 	service, err := host.startServer(runID, requests, replies)
 	if err != nil {
 		_ = input.Close()
 		_ = output.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	client := &execClient{input: input, output: output}
 	client.stop = sync.OnceValue(func() error {
@@ -121,26 +122,37 @@ func (host *execHost) openClient(runID, agent string) (*execClient, error) {
 		_ = output.Close()
 		return service.wait()
 	})
-	return client, nil
+	return client, service, nil
 }
 
 func (host *execHost) connect(ctx context.Context, runID, agent string, binding []byte, digest string) (*execClient, error) {
-	client, err := host.openClient(runID, agent)
+	var client *execClient
+	var err error
+	switch {
+	case host.ssh != nil && host.residence != nil:
+		client, err = host.residence.openSSH(ctx, host, runID, agent, binding)
+	case host.residence != nil:
+		client, err = host.residence.open(host, runID, agent)
+	default:
+		client, _, err = host.openPipe(runID)
+	}
 	if err != nil {
 		return nil, err
 	}
 	client.runID, client.digest = runID, digest
-	client.reader = bufio.NewReaderSize(client.output, execHelloLimit)
 	var hello execHello
-	if client.input.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
-		return nil, client.fail()
-	}
-	if _, err := client.input.Write(append(binding, '\n')); err != nil {
-		return nil, client.fail()
+	if client.remote == nil {
+		client.reader = bufio.NewReaderSize(client.output, execHelloLimit)
+		if client.input.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
+			return nil, client.fail()
+		}
+		if _, err := client.input.Write(append(binding, '\n')); err != nil {
+			return nil, client.fail()
+		}
 	}
 	if err := client.call(ctx, execMessage{Op: "hello"}, &hello); err != nil || !host.accepts(hello, runID, digest) {
 		_ = client.Close()
-		return nil, fmt.Errorf("%w: exec-server requires a compatible bound handshake", ErrBackendUnavailable)
+		return nil, errBoundHandshake
 	}
 	client.instance = hello.Instance
 	return client, nil
@@ -149,6 +161,10 @@ func (host *execHost) connect(ctx context.Context, runID, agent string, binding 
 func (client *execClient) Close() error { return client.stop() }
 
 func (client *execClient) fail() error {
+	if client.remote != nil {
+		client.remote.close()
+		return errExecUnknown
+	}
 	_ = client.Close()
 	return errExecUnknown
 }
@@ -171,15 +187,17 @@ func (client *execClient) call(ctx context.Context, message execMessage, result 
 	if earlier, ok := ctx.Deadline(); ok && earlier.Before(deadline) {
 		deadline = earlier
 	}
-	if client.input.SetWriteDeadline(deadline) != nil || client.output.SetReadDeadline(deadline) != nil {
-		return client.fail()
+	var frame []byte
+	if client.remote != nil {
+		if client.channel == "" {
+			return errExecUnknown
+		}
+		frame, err = client.remote.exchange(ctx, append([]byte("="+client.channel+" "), data...), deadline)
+	} else {
+		frame, err = client.exchange(data, deadline)
 	}
-	if _, err := client.input.Write(append(data, '\n')); err != nil {
-		return client.fail()
-	}
-	frame, err := client.reader.ReadSlice('\n')
 	if err != nil {
-		return client.fail()
+		return err
 	}
 	var response struct {
 		Version int            `json:"version"`
@@ -198,11 +216,27 @@ func (client *execClient) call(ctx context.Context, message execMessage, result 
 		return nil
 	case "invalid_command", "invalid_workdir", "workspace_changed", "job_limit", "record_limit", "invalid_input", "stale_input", "stdin_closed", "stdin_unavailable", "request_conflict", "call_conflict":
 		return fmt.Errorf("%w: exec-server %s", ErrPolicyRejected, response.Error)
+	case "pty_unavailable":
+		return fmt.Errorf("%w: PTY unavailable", ErrBackendUnavailable)
 	case "start_failed":
 		return errors.New("exec-server failed to start sandbox command")
 	case "delivery_unknown":
-		return errors.New("exec-server input delivery uncertain, do not retry")
+		return fmt.Errorf("exec-server delivery uncertain: %w", ErrDeliveryUnknown)
 	default:
 		return client.fail()
 	}
+}
+
+func (client *execClient) exchange(data []byte, deadline time.Time) ([]byte, error) {
+	if client.input.SetWriteDeadline(deadline) != nil || client.output.SetReadDeadline(deadline) != nil {
+		return nil, client.fail()
+	}
+	if _, err := client.input.Write(append(data, '\n')); err != nil {
+		return nil, client.fail()
+	}
+	frame, err := client.reader.ReadSlice('\n')
+	if err != nil {
+		return nil, client.fail()
+	}
+	return frame, nil
 }

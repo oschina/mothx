@@ -66,6 +66,13 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		tool, _ = args["operation"].(string)
 	}
 	switch tool {
+	case tools.ReadinessToolName:
+		service, _ := args["service"].(string)
+		target, _ := args["target"].(string)
+		if target == "" || service != sandbox.ServiceDocker && service != sandbox.ServicePodman || args["operation"] != sandbox.ReadinessQuery || args["result"] != "status" {
+			return ""
+		}
+		return sanitizeReviewOperation(service+" readiness on "+target+" (status only)", 128)
 	case "write_stdin":
 		command, _ := args["command"].(string)
 		text, _ := args["text"].(string)
@@ -190,6 +197,9 @@ func (a *Agent) approvalPolicy() (string, *tools.HostedCommandEnv) {
 	}
 	var environment *tools.HostedCommandEnv
 	values := []any{a.config.Mode, a.config.Allow.Snapshot()}
+	if a.config.Readiness != nil {
+		values = append(values, a.config.Readiness)
+	}
 	if a.config.Settings != nil {
 		values = append(values, a.config.Settings.Approval, a.config.Settings.Sandbox, a.config.Settings.DefaultMode)
 	}
@@ -307,12 +317,21 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PolicyDigest: a.ApprovalPolicyDigest()}
+	if tool == tools.ReadinessToolName {
+		if a.config.Readiness == nil || args["target"] != a.config.Readiness.Target || args["policyDigest"] != request.PolicyDigest || args["agentId"] != string(a.ID()) || args["runId"] != a.config.RunID {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+		request.Grant = "One readiness check only. No container data, logs, or management access."
+	}
 	if request.PolicyDigest == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request.Async, _ = args["async"].(bool)
 	if tool == "bash" && args["stdin"] == true {
 		request.Grant = "Open a run-bound stdin pipe. Each subsequent input and EOF needs separate approval."
+	}
+	if args["pty"] == true && (tool == "bash" || tool == "write_stdin") {
+		request.Grant = "Local PTY with merged output and possible echo. Each line requires separate approval. No secrets or control keys."
 	}
 	if tool == "write" || tool == "edit" || tool == "insert" || tool == "delete" {
 		request.ChangeSummary = approvalReviewChangeSummary(tool, args)
@@ -581,6 +600,12 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 		return BashDecision{}
 	}
 	_, yield := args["yieldTimeMs"]
+	if raw, present := args["pty"]; present {
+		requested, valid := raw.(bool)
+		if !valid || requested && (args["stdin"] != true || !yield || !tools.JobPTYAvailable(a.config.RunSandbox)) {
+			return BashDecision{BlockReason: "PTY requires local hosted PTY support, stdin=true and yieldTimeMs"}
+		}
+	}
 	if sandbox.Hosted(a.config.RunSandbox) {
 		if !a.config.RunSandbox.IsAvailable() {
 			return BashDecision{BlockReason: "exec-server unavailable; check previous effects and do not retry"}
@@ -627,7 +652,51 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 	return a.needsApproval(toolName, args, a.bashDecision(toolName, args))
 }
 
+type readinessApproval struct {
+	runID, agentID, callID, policy, target, service string
+}
+
+func (approval *readinessApproval) request() map[string]any {
+	return map[string]any{
+		"service": approval.service, "target": approval.target, "operation": sandbox.ReadinessQuery, "result": "status",
+		"agentId": approval.agentID, "runId": approval.runID, "toolCallId": approval.callID, "policyDigest": approval.policy,
+	}
+}
+
+func (approval *readinessApproval) valid(ctx context.Context, owner *Agent, params map[string]any) bool {
+	return ctx.Err() == nil && owner.config.RunID == approval.runID && owner.readinessAllowed(params) &&
+		params["service"] == approval.service && owner.ApprovalPolicyDigest() == approval.policy
+}
+
+func (a *Agent) prepareReadiness(ctx context.Context, callID, turnID string, params map[string]any, digest string, recovering bool) *readinessApproval {
+	if ctx.Err() != nil || recovering || callID == "" || turnID == "" || digest == "" || a.config.Session == nil || !a.readinessAllowed(params) {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, seen := a.readinessCalls[callID]; seen || a.config.RunID == "" {
+		return nil
+	}
+	if a.readinessCalls == nil {
+		a.readinessCalls = make(map[string]struct{})
+	}
+	a.readinessCalls[callID] = struct{}{}
+	return &readinessApproval{runID: a.config.RunID, agentID: string(a.id), callID: callID, policy: digest, target: a.config.Readiness.Target, service: params["service"].(string)}
+}
+
+func (a *Agent) readinessAllowed(params map[string]any) bool {
+	scope := a.config.Readiness
+	if scope == nil || a.config.Mode != "agent" || a.config.SandboxError != nil || !scope.Allows(params) {
+		return false
+	}
+	current := a.registry.ResolveReadiness(a.config.RunSandbox, sandbox.Capabilities(a.config.RunSandbox))
+	return current != nil && *current == *scope
+}
+
 func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
+	if toolName == tools.ReadinessToolName {
+		return true
+	}
 	if toolName == "bash" && sandbox.RemoteTarget(a.config.RunSandbox) != nil {
 		return true
 	}

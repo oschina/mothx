@@ -37,7 +37,8 @@ type PolicySandboxSnapshot struct {
 
 // PolicyToolsSnapshot is the final mode-filtered tool surface for one run.
 type PolicyToolsSnapshot struct {
-	Effective []string `json:"effective"`
+	Effective []string             `json:"effective"`
+	Readiness *tools.ReadinessTool `json:"readiness,omitempty"`
 }
 
 // PolicyApprovalSnapshot describes who decides approval requests for one run.
@@ -126,8 +127,15 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 	}
 	snapshot.Sandbox = buildPolicySandboxSnapshot(mode, opts)
 	noTools := opts.Submission != nil && !opts.Submission.Background && turn.ReadOnly && turn.Policy == ""
-	snapshot.Tools = buildPolicyToolsSnapshot(mode, opts.Registry, opts.Backend, opts.Planning || turn.ReadOnly, noTools)
 	snapshot.Approval, snapshot.CanAskUser = buildPolicyApprovalSnapshot(p.Source, mode, opts.Settings)
+	var readiness *tools.ReadinessTool
+	if snapshot.supportsExternalReview() && snapshot.Sandbox.Available && opts.Registry != nil && !noTools {
+		readiness = opts.Registry.ResolveReadiness(opts.Backend, snapshot.Sandbox.Capabilities)
+	}
+	snapshot.Tools = buildPolicyToolsSnapshot(mode, opts.Registry, opts.Backend, opts.Planning || turn.ReadOnly, noTools, readiness)
+	if readiness != nil {
+		snapshot.Approval.Triggers = append(snapshot.Approval.Triggers, tools.ReadinessToolName)
+	}
 	if snapshot.Planning {
 		snapshot.Approval = PolicyApprovalSnapshot{Reviewer: "none"}
 		snapshot.Sandbox.WritableRoots = nil
@@ -233,11 +241,11 @@ func sortedUniquePolicyPaths(paths []string) []string {
 	return out
 }
 
-func buildPolicyToolsSnapshot(mode string, registry *tools.Registry, backend sandbox.Sandbox, planning, noTools bool) PolicyToolsSnapshot {
+func buildPolicyToolsSnapshot(mode string, registry *tools.Registry, backend sandbox.Sandbox, planning, noTools bool, readiness *tools.ReadinessTool) PolicyToolsSnapshot {
 	if registry == nil || noTools {
 		return PolicyToolsSnapshot{Effective: []string{}}
 	}
-	definitions := registry.RunTools(mode, backend)
+	definitions := registry.RunToolsWithReadiness(mode, backend, readiness)
 	if planning {
 		definitions = agent.PlanningSurface(definitions)
 	}
@@ -248,7 +256,7 @@ func buildPolicyToolsSnapshot(mode string, registry *tools.Registry, backend san
 		}
 	}
 	sort.Strings(names)
-	return PolicyToolsSnapshot{Effective: names}
+	return PolicyToolsSnapshot{Effective: names, Readiness: readiness}
 }
 
 func buildPolicyApprovalSnapshot(source RuntimeSource, mode string, settings *config.Settings) (PolicyApprovalSnapshot, bool) {

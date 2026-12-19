@@ -54,7 +54,7 @@ func TestEnglishComposerMenusHaveNoUntranslatedChinese(t *testing.T) {
 	openAndScan("attachment menu", "+", nil)
 	openAndScan("capabilities menu", "Capabilities", func(a *nativeApp) {
 		a.configOptions = []configOption{{
-			ID: "sandbox", Name: "Sandbox", CurrentValue: "false",
+			ID: "browser", Name: "Browser", CurrentValue: "false",
 			Options: []configChoice{{Value: "true", Name: "On"}, {Value: "false", Name: "Off"}},
 		}}
 	})

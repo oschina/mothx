@@ -58,6 +58,13 @@ func createProvider(settings *config.Settings, providerName, modelID string) (pr
 	return providerfactory.Create(settings, providerName, modelID)
 }
 
+func printApprovalRequired(tool string) error {
+	if tool == tools.ReadinessToolName {
+		return fmt.Errorf("tool approval required in print mode for %s; use interactive Agent mode for a one-time decision", tool)
+	}
+	return fmt.Errorf("tool approval required in print mode for %s; rerun interactively, use --mode yolo, or whitelist the command", tool)
+}
+
 func runPrint(args []string, p provider.Provider, providerName string, model *provider.Model, mode string, thinkingLevel provider.ThinkingLevel, settings *config.Settings, registry *tools.Registry, sess *session.Manager, extraContext string, ruleContent string, multiAgent bool, workflows bool, jsonOut bool, agentMgr *agent.AgentManager, sharedRuntimes ...*agentruntime.SessionRuntime) error {
 	input := strings.Join(args, " ")
 	if input == "" {
@@ -281,13 +288,11 @@ func runPrint(args []string, p provider.Provider, providerName string, model *pr
 				a.ApprovalResponder(agentMgr, event)(approved)
 				return nil
 			}
+			approvalErr := printApprovalRequired(event.ApprovalTool)
 			if jsonOut {
-				printJSONEmit(printJSONEvent{
-					Type:  "error",
-					Error: fmt.Sprintf("tool approval required in print mode for %s; rerun interactively, use --mode yolo, or whitelist the command", event.ApprovalTool),
-				})
+				printJSONEmit(printJSONEvent{Type: "error", Error: approvalErr.Error()})
 			}
-			return fmt.Errorf("tool approval required in print mode for %s; rerun interactively, use --mode yolo, or whitelist the command", event.ApprovalTool)
+			return approvalErr
 		case agent.EventTextDelta:
 			if jsonOut {
 				printJSONEmit(printJSONEvent{Type: "text_delta", Text: event.TextDelta})

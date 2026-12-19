@@ -108,10 +108,10 @@ func (t *BashTool) PromptGuidelines() []string {
 }
 
 func (t *BashTool) Parameters() json.RawMessage {
-	return bashParameters(true, false, false, false)
+	return bashParameters(true, false, false, false, false)
 }
 
-func bashParameters(withJobs, withInput, hosted, remote bool) json.RawMessage {
+func bashParameters(withJobs, withInput, hosted, remote, withPTY bool) json.RawMessage {
 	var yieldOption string
 	if withJobs {
 		yieldOption = `			"yieldTimeMs": {
@@ -120,10 +120,17 @@ func bashParameters(withJobs, withInput, hosted, remote bool) json.RawMessage {
 			},
 `
 	}
+	if withPTY {
+		yieldOption += `			"pty": {
+				"type": "boolean",
+				"description": "Use a fresh 80x24 PTY. Requires stdin=true and yieldTimeMs. Merged output, possible echo. Each write_stdin must be one reviewed printable line ending in LF. No EOF or control keys."
+			},
+`
+	}
 	if withInput {
 		yieldOption += `			"stdin": {
 				"type": "boolean",
-				"description": "Open a pipe for write_stdin. Requires yieldTimeMs and separate review for each input. No PTY or temporary grants."
+				"description": "Open input for write_stdin. Requires yieldTimeMs and separate review for each input. No temporary grants."
 			},
 `
 	}
@@ -239,6 +246,13 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("one-time Git metadata access requires a synchronous command")
 	}
 	launch := jobLaunch{ctx: ctx, async: async}
+	if raw, present := params["pty"]; present {
+		requested, valid := raw.(bool)
+		if !valid || requested && params["stdin"] != true {
+			return ToolResult{}, fmt.Errorf("pty must be a boolean and requires stdin=true when enabled")
+		}
+		launch.pty = requested
+	}
 	if raw, present := params["stdin"]; present {
 		open, valid := raw.(bool)
 		if !valid {
@@ -329,6 +343,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		envVars = t.registry.commandEnvVars(config.LoadEnv())
 	}
 	starter, usesRunner := sb.(sandbox.CommandStarter)
+	if launch.pty && !JobPTYAvailable(sb) {
+		cancel()
+		return ToolResult{}, fmt.Errorf("PTY requires a local exec-server with PTY enabled")
+	}
 	if launch.inputOwner.agentID != "" && !jobInputAvailable(sb) {
 		cancel()
 		return ToolResult{}, fmt.Errorf("sandbox does not support run-bound stdin")
@@ -534,6 +552,14 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 				return commandStartError(sandbox.ErrPolicyRejected)
 			}
 			opts.HostedInput = true
+			opts.PTY = launch.pty
+			if launch.pty {
+				hostLabel += " PTY (merged output, possible echo)"
+				runtimeLabel = hostLabel
+			}
+		} else if launch.pty {
+			cancel()
+			return commandStartError(sandbox.ErrPolicyRejected)
 		} else if launch.inputOwner.agentID != "" {
 			reader, writer, err := os.Pipe()
 			if err != nil {
@@ -559,7 +585,7 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 				_, _ = process.Wait()
 				return commandStartError(sandbox.ErrPolicyRejected)
 			}
-			input = &jobInput{owner: launch.inputOwner, workDir: opts.WorkDir, host: remote, index: 1}
+			input = &jobInput{owner: launch.inputOwner, workDir: opts.WorkDir, host: remote, index: 1, pty: launch.pty}
 		}
 		job := t.jobManager.addOwnedJob(nil, process.PID(), command, cancel, output, launch.scope, input, inputOwner{agentID, policy}, hostLabel)
 		go func() {
@@ -576,8 +602,10 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 		return commandStartError(err)
 	}
 	code, err := process.Wait()
+	diagnostic := processDiagnostic(process)
+	addServiceSignal(diagnostic, stderr.buf.Bytes())
 	result, err := formatCommandResult(command, opts.WorkDir, runtimeLabel, stdout, stderr, code, err)
-	return withDiagnostic(result, err, processDiagnostic(process))
+	return withDiagnostic(result, err, diagnostic)
 }
 
 func backgroundResult(runtimeLabel, command string, jobID int) ToolResult {

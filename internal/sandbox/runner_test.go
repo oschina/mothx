@@ -66,6 +66,9 @@ func TestRunnerInputGrantBoundary(t *testing.T) {
 		if err := backend.AvailabilityError(); err != nil {
 			t.Skip(err)
 		}
+		if services := backend.ExecutionCapabilities().Services; services == nil || !slices.Equal(services.Diagnostics, []string{"docker", "podman"}) || services.Queries == nil || len(services.Queries) != 0 {
+			t.Fatalf("unexpected service capabilities for %v: %+v", level, services)
+		}
 		if backend.ExecutionCapabilities().StdinPipe != (level == LevelStandard) {
 			t.Fatalf("unexpected input capability for %v", level)
 		}

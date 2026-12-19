@@ -195,7 +195,7 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 
 ### bash - 命令执行
 
-启用 [SSH 按需执行](security.md#ssh-按需执行实验性) 后，命令固定从远端工作区根目录启动。仅接受 `command`、`timeout` 和 `yieldTimeMs`，可用 `jobs` 读取输出、`kill` 停止任务。没有远端输入管道、持久 Shell 或文件同步。文件工具仍操作本地工作区。
+启用 [SSH 按需执行](security.md#ssh-按需执行实验性) 或 [SSH 会话常驻](security.md#ssh-会话常驻实验性) 后，命令固定从远端工作区根目录启动。仅接受 `command`、`timeout` 和 `yieldTimeMs`，可用 `jobs` 读取输出、`kill` 停止任务。没有远端输入管道、持久 Shell 或文件同步。文件工具仍操作本地工作区。
 
 启用[本地托管](security.md#启用本地托管实验性)后，仅支持当前工作区内的同步命令和 `yieldTimeMs` 任务，时限为 1–600 秒。仍用 `jobs`、`kill`、`write_stdin`，按任务 ID 操作，不暴露宿主 PID。托管时不提供 `async` 或 `additionalWritablePaths`，不能使用尾随 `&`。
 
@@ -211,11 +211,18 @@ MothX 提供了一套功能强大且可扩展的内置工具，用于文件操�
 | `timeout` | integer | - | 45 | 单位秒，最大 600；0 表示不设工具层时限。例外：跨目录后台任务仅在当前 Run 内有效，省略或设为 0 时最多运行 600 秒。 |
 | `async` | boolean | - | false | 如果设为 `true`（或者命令以 `&` 结尾），进程将进入后台异步执行，并立即返回一个 `jobId`。 |
 | `yieldTimeMs` | integer | - | 不启用 | 等待 0–30000 毫秒。需要当前 Run 支持 `jobs`；不与 `async`、尾随 `&` 或单次增权并用。 |
-| `stdin` | boolean | - | false | 显式打开标准输入管道，需同时指定 `yieldTimeMs`。仅当本次 Run 提供 `write_stdin` 时可用，不是 PTY。 |
+| `stdin` | boolean | - | false | 显式打开标准输入，默认用管道。需同时指定 `yieldTimeMs`，且本次 Run 提供 `write_stdin`。 |
+| `pty` | boolean | - | false | 仅在[本地 PTY](security.md#本地-pty-逐行交互实验性) 启用时提供。需要 `stdin:true` 和 `yieldTimeMs`，合并输出，可能回显。 |
 
 例如 `{"command":"go test ./...","yieldTimeMs":1000,"timeout":120}`。命令在 1 秒内完成且输出能放进一页时，返回普通结果；否则返回 `jobId` 和第一页。用 `jobs` 继续读取，**不要重发命令**。等待结束不改变 120 秒执行时限。任务只能在本次 Run 中查询、停止；Run 结束会取消进程。申请写 Git 元数据的命令必须同步执行。
 
 Runner 执行失败时，`[execution_diagnostic]` 可包含原因、后端、实际隔离程度与缺口。`permissionSignal` 是权限线索，不代表已确认沙盒拦截。先检查原因和已有副作用；不会自动增权、取消隔离或重跑。
+
+当 Runner 返回 `nonzero-exit` 时，Bash 和 `jobs` 会从有限的标准错误输出中识别常见 Docker、Podman 连接报错。`service` 标明服务，`serviceSignal` 为 `access-denied`（访问被拒）或 `unreachable`（连接失败）。这是文本线索，不是服务探测或授权。请核对**执行目标**上的服务状态、端点配置和已有访问权限，不要申请写入管理套接字所在目录。PTY 合并输出不参与识别。
+
+托管握手失败时，命令尚未发送，诊断为 `backend-unavailable`。若无法确认托管命令或标准输入是否送达，诊断为 `delivery-unknown`，且 `retrySafe` 为 `false`。命令可能已经执行，输入可能已被读取。先检查目标工作区和服务状态，不要重发。输入写入失败后该任务的输入通道关闭。
+
+如果已经收到有效退出状态，仅缺少任务清理回执，诊断会保留退出码和隔离结果，并标记 `releaseUnconfirmed: true`。不要因此重跑命令。
 
 #### 同步调用示例：
 ```json
@@ -259,6 +266,8 @@ Runner 执行失败时，`[execution_diagnostic]` 可包含原因、后端、实
 ---
 
 ### write_stdin - 写入任务标准输入
+
+**PTY 示例**：用 `bash` 执行 `{"command":"read -r line && echo \"$line\"","stdin":true,"pty":true,"yieldTimeMs":0}`。用实际返回的编号调用 `write_stdin`，例如 `{"jobId":1,"inputIndex":1,"text":"你好\n"}`。每次仅限一行可打印 UTF-8 文本，必须以 LF 结尾，含 LF 最多 2048 字节。不支持 EOF、控制键和窗口调整。用 `jobs` 查看合并输出，必要时用 `kill` 停止。下文的 EOF 示例仅用于普通管道。
 
 仅在 Linux 本机标准沙盒的 Agent 模式可用。默认不打开输入管道。打开管道、每次写入及单独发送 EOF 都需单次审批，沿用当前的 AI 代审或人工审批设置。不能用于普通后台服务、跨目录临时授权或 Git 写授权。
 

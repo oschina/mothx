@@ -564,12 +564,39 @@ func TestWebTakeoverRetainsPendingApproval(t *testing.T) {
 	}
 }
 
+func TestServiceReadinessApprovalProjection(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	sess, err := server.getOrCreateSession("approval-readiness", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	request := server.approvalRequestFromEvent(sess, "run", agent.Event{
+		ApprovalTool: tools.ReadinessToolName, ApprovalArgs: map[string]any{
+			"service": "docker", "target": "builder", "operation": sandbox.ReadinessQuery, "result": "status",
+		},
+	})
+	if strings.Join(request.Actions, ",") != "approve_once,deny_once" || request.Summary != "Check docker readiness on builder once (status only)" {
+		test.Fatalf("unexpected readiness approval: %+v", request)
+	}
+}
+
 func TestJobInputApprovalProjection(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
 	sess, err := srv.getOrCreateSession("approval-stdin", srv.cfg.GetWorkDir())
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, event := range []agent.Event{
+		{ApprovalTool: "bash", ApprovalArgs: map[string]any{"command": "cat", "stdin": true, "pty": true}},
+		{ApprovalTool: "write_stdin", ApprovalArgs: map[string]any{"command": "cat", "jobId": 5, "inputIndex": 1, "text": "hello\n", "pty": true}},
+	} {
+		terminal := srv.approvalRequestFromEvent(sess, "run", event)
+		details, _ := terminal.Tool["details"].(map[string]any)
+		if len(terminal.Actions) != 2 || !strings.Contains(terminal.Summary, "PTY") || details["pty"] != true {
+			t.Fatalf("unexpected PTY approval: %+v", terminal)
+		}
 	}
 	remote := srv.approvalRequestFromEvent(sess, "run", agent.Event{ApprovalTool: "bash", ApprovalArgs: map[string]any{"command": "pwd", "sshTarget": "build@lab", "workDir": "/srv/app", "sshScope": "SSH build@lab | /srv/app"}})
 	if len(remote.Actions) != 2 || !strings.Contains(remote.Summary, "SSH build@lab | /srv/app") || remote.Context["workDir"] != "/srv/app" {

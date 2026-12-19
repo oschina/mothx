@@ -477,6 +477,8 @@ func TestACPStartupErrorSilencesCobraText(t *testing.T) {
 
 func TestDoctorJSONWritesOnlyOneJSONResponse(t *testing.T) {
 	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("DOCKER_HOST", "unix:///private/unused-docker.sock")
+	t.Setenv("CONTAINER_HOST", "unix:///private/unused-podman.sock")
 	var stdout, stderr bytes.Buffer
 	cmd := newDoctorCommand()
 	cmd.SetOut(&stdout)
@@ -488,8 +490,12 @@ func TestDoctorJSONWritesOnlyOneJSONResponse(t *testing.T) {
 	var result struct {
 		Version string `json:"version"`
 		Checks  []struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
+			ID       string `json:"id"`
+			Status   string `json:"status"`
+			Services struct {
+				Diagnostics []string `json:"diagnostics"`
+				Queries     []string `json:"queries"`
+			} `json:"services"`
 		} `json:"checks"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
@@ -498,13 +504,55 @@ func TestDoctorJSONWritesOnlyOneJSONResponse(t *testing.T) {
 	if result.Version == "" || len(result.Checks) == 0 {
 		t.Fatalf("doctor result = %#v, want version and checks", result)
 	}
+	foundServices := false
 	for _, check := range result.Checks {
 		if check.ID == "sandbox.exec_server" {
 			t.Fatal("default doctor probed exec-server")
 		}
+		if check.ID == "sandbox.services" {
+			foundServices = check.Status == "skip" && reflect.DeepEqual(check.Services.Diagnostics, []string{"docker", "podman"}) && reflect.DeepEqual(check.Services.Queries, []string{})
+		}
+	}
+	if !foundServices || strings.Contains(stdout.String(), "unused-docker.sock") || strings.Contains(stdout.String(), "unused-podman.sock") {
+		t.Fatal("doctor must report passive service diagnostics without exposing endpoint settings")
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("doctor --json stderr = %q, want empty", stderr.String())
+	}
+}
+
+func TestDoctorProbeHosting(test *testing.T) {
+	test.Setenv("MOTHX_DIR", test.TempDir())
+	for _, key := range []string{"MOTHX_EXEC_SERVER", "MOTHX_EXEC_SERVER_RESIDENT", "MOTHX_SSH_TARGET", "MOTHX_SSH_WORKSPACE", "MOTHX_SSH_RESIDENT"} {
+		test.Setenv(key, "")
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := newDoctorCommand()
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"--json", "--probe-hosting"})
+	if err := cmd.Execute(); err != nil {
+		test.Fatal(err)
+	}
+	var result struct {
+		OK     bool
+		Checks []struct{ ID, Status, Detail, Fix string }
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.OK || stderr.Len() != 0 {
+		test.Fatalf("invalid response: %v %s %s", err, stdout.String(), stderr.String())
+	}
+	found := false
+	for _, check := range result.Checks {
+		if check.ID == "sandbox.hosting" {
+			found = check.Status == "error" && strings.Contains(check.Detail, "no exec-server configured") && check.Fix != ""
+		}
+	}
+	if !found {
+		test.Fatal("missing hosting configuration error")
+	}
+	cmd.SetArgs([]string{"--probe-hosting", "--exec-server", "/unused"})
+	if err := cmd.Execute(); err == nil {
+		test.Fatal("accepted conflicting probes")
 	}
 }
 

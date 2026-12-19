@@ -29,6 +29,16 @@ func (output *execHelloOutput) Write(chunk []byte) (int, error) {
 	return len(chunk), nil
 }
 
+func ProbeHosting(ctx context.Context, backend Sandbox) error {
+	host, ok := backend.(interface{ probeHosting(context.Context) error })
+	if !ok {
+		return errors.New("no hosted command backend configured")
+	}
+	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	return host.probeHosting(probe)
+}
+
 func ProbeExecServer(ctx context.Context, executable, workspace string) error {
 	if runtime.GOOS != "linux" {
 		return errors.New("local exec-server requires Linux")
@@ -79,6 +89,9 @@ func execServerPaths(executable, workspace string) (string, string, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 		return "", "", errors.New("mothx-runner must be an executable file")
 	}
+	if info.Mode().Perm()&0022 != 0 {
+		return "", "", errors.New("exec-server executable must not be group or world writable")
+	}
 	return binary, root, nil
 }
 
@@ -115,16 +128,16 @@ func validExecHello(data []byte, root string) bool {
 	if json.Unmarshal(data, &response) != nil || response.Version != 1 || response.ID != "hello" || response.Error != nil {
 		return false
 	}
-	return !response.Result.Resident && response.Result.valid(root, "doctor", "")
+	return !response.Result.Resident && response.Result.valid(root, "doctor", "", false)
 }
 
-func (hello execHello) valid(root, runID, binding string) bool {
-	return hello.Target == "local" && hello.SSHTarget == "" && hello.StdinPipe && hello.matches(root, runID, binding)
+func (hello execHello) valid(root, runID, binding string, pty bool) bool {
+	return hello.Target == "local" && hello.SSHTarget == "" && hello.StdinPipe && hello.matches(root, runID, binding, pty)
 }
 
-func (hello execHello) matches(root, runID, binding string) bool {
+func (hello execHello) matches(root, runID, binding string, pty bool) bool {
 	return strings.TrimSpace(hello.Instance) != "" && hello.RunID == runID && hello.Workspace == root && hello.Binding == binding &&
 		hello.Platform == "linux" && hello.Backend == "bwrap" &&
 		hello.Mode == "standard" && hello.Scope == "command" && hello.ProtectGit && hello.FailMode == "require" &&
-		hello.Network == "not-isolated" && hello.SeparateStderr && hello.PTY != nil && !*hello.PTY
+		hello.Network == "not-isolated" && hello.SeparateStderr && hello.PTY != nil && *hello.PTY == pty
 }

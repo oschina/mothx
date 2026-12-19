@@ -84,6 +84,13 @@ func TestRunPrintAIApproval(t *testing.T) {
 	}
 }
 
+func TestServiceReadinessPrintApproval(test *testing.T) {
+	message := printApprovalRequired(tools.ReadinessToolName).Error()
+	if !strings.Contains(message, "interactive Agent mode") || strings.Contains(message, "yolo") || strings.Contains(message, "whitelist") {
+		test.Fatalf("misleading service approval guidance: %q", message)
+	}
+}
+
 func TestRunPrintFailsWhenApprovalWouldBeRequired(t *testing.T) {
 	p := provider.NewMockProvider("mock", []*provider.Model{{ID: "model1", Name: "Model 1", ContextWindow: 128000}}, []provider.StreamEvent{
 		{Type: provider.StreamStart},

@@ -27,6 +27,7 @@ type ExecResidence struct {
 	identity string
 	control  *os.File
 	service  *execService
+	remote   *sshSession
 }
 
 func (residence *ExecResidence) Close() {
@@ -36,6 +37,9 @@ func (residence *ExecResidence) Close() {
 		return
 	}
 	residence.closed = true
+	if residence.remote != nil {
+		residence.remote.close()
+	}
 	if residence.control != nil {
 		_ = residence.control.Close()
 		_ = residence.service.wait()

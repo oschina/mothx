@@ -28,11 +28,12 @@ type execHost struct {
 	parent    []string
 	residence *ExecResidence
 	ssh       *SSHTarget
+	pty       bool
 }
 
 func (*execHost) hosted() {}
 
-func (backend *runnerSandbox) withExecServer(executable string, residence *ExecResidence) (Sandbox, error) {
+func (backend *runnerSandbox) withExecServer(executable string, residence *ExecResidence, pty bool) (Sandbox, error) {
 	if backend.level != LevelStandard || !backend.options.ProtectGit || len(backend.options.AllowedWrite) != 0 || !backend.IsAvailable() {
 		return nil, errors.New("requires a standard sandbox with Git protection and no extra write roots")
 	}
@@ -66,6 +67,10 @@ func (backend *runnerSandbox) withExecServer(executable string, residence *ExecR
 		return nil, ErrPolicyRejected
 	}
 	host.identity = execDigest(binary, id, info.ModTime().String(), fmt.Sprint(info.Size()), string(policyData))
+	if pty {
+		host.pty = true
+		host.identity = execDigest(host.identity, "pty-line-v1")
+	}
 	if residence != nil {
 		rootID, err := fileIdentity(root, workspace)
 		if err != nil {
@@ -81,11 +86,23 @@ func (backend *runnerSandbox) withExecServer(executable string, residence *ExecR
 }
 
 func (host *execHost) AvailabilityError() error {
+	if value := os.Getenv("MOTHX_EXEC_SERVER_PTY"); host.pty && value != "1" || !host.pty && value != "" {
+		return ErrPolicyRejected
+	}
 	if host.ssh != nil {
 		if os.Getenv("MOTHX_SSH_TARGET") != host.ssh.Name || os.Getenv("MOTHX_SSH_WORKSPACE") != host.ssh.Workspace || os.Getenv("MOTHX_EXEC_SERVER") != "" || os.Getenv("MOTHX_EXEC_SERVER_RESIDENT") != "" {
 			return ErrPolicyRejected
 		}
-		return nil
+		resident := os.Getenv("MOTHX_SSH_RESIDENT")
+		if host.residence == nil {
+			if resident != "" {
+				return ErrPolicyRejected
+			}
+			return nil
+		}
+		if resident != "1" {
+			return ErrPolicyRejected
+		}
 	}
 	if host.residence == nil {
 		return host.runnerSandbox.AvailabilityError()
@@ -98,15 +115,19 @@ func (host *execHost) AvailabilityError() error {
 func (host *execHost) IsAvailable() bool { return host.AvailabilityError() == nil }
 
 func (host *execHost) ExecutionCapabilities() *ExecutionCapabilities {
+	var caps *ExecutionCapabilities
 	if host.ssh != nil {
-		return &ExecutionCapabilities{Hosting: "exec-server", HostIdentity: host.identity, SSH: host.remoteTarget(), Target: "ssh", Platform: "linux", WriteScope: true, DenyEntries: true, ProcessTree: true, StreamOutput: true}
+		caps = &ExecutionCapabilities{SSH: host.remoteTarget(), Target: "ssh", Platform: "linux", WriteScope: true, DenyEntries: true, ProcessTree: true, StreamOutput: true}
+		caps.Services = RunnerServiceCapabilities()
+	} else {
+		caps = host.runnerSandbox.ExecutionCapabilities()
 	}
-	caps := host.runnerSandbox.ExecutionCapabilities()
 	caps.Hosting = "exec-server"
 	if host.residence != nil {
 		caps.Hosting = "exec-server-resident"
 	}
 	caps.HostIdentity = host.identity
+	caps.PTY = host.pty
 	return caps
 }
 
@@ -125,10 +146,14 @@ type execBinding struct {
 	EnvAllow       []string          `json:"envAllow"`
 	ParentEnv      []string          `json:"parentEnv"`
 	Env            map[string]string `json:"env"`
+	PTY            bool              `json:"pty,omitempty"`
 }
 
 func (host *execHost) binding(ctx context.Context, action hostedAction, shell string, opts ExecOpts) (execBinding, error) {
 	scope := RunScopeFromContext(ctx)
+	if opts.PTY && (!opts.HostedInput || !host.pty) || host.AvailabilityError() != nil {
+		return execBinding{}, ErrPolicyRejected
+	}
 	if scope == nil || ctx.Done() == nil || ctx.Err() != nil || action.agentID == "" || action.policy == "" || action.callID == "" ||
 		opts.Stdin != nil || opts.ExternalRoot || len(opts.ExternalWritablePaths) != 0 || opts.ExternalGitScope != "" || GitAccessFromContext(ctx) || len(opts.WritablePaths) != 0 || len(opts.ReadOnlyPaths) != 0 || opts.Timeout < time.Millisecond || opts.Timeout > 600*time.Second || opts.Timeout%time.Millisecond != 0 {
 		return execBinding{}, ErrPolicyRejected
@@ -167,7 +192,7 @@ func (host *execHost) binding(ctx context.Context, action hostedAction, shell st
 		Version: 1, RunID: execDigest(scope.id), Workspace: host.projectDir,
 		Owner: execDigest(action.agentID, action.policy, host.identity), Shell: shell,
 		CredentialMask: policy.CredentialMask, EnvAllow: append(slices.Clone(policy.EnvAllow), "TMPDIR"),
-		ParentEnv: parent, Env: opts.EnvVars,
+		ParentEnv: parent, Env: opts.EnvVars, PTY: host.pty,
 	}, nil
 }
 
@@ -212,7 +237,9 @@ func (host *execHost) StartCommand(ctx context.Context, shell, command string, o
 		}
 	}()
 	request := execMessage{Op: "start", CallID: execDigest(action.callID), Command: command, WorkDir: opts.WorkDir, TimeoutMS: opts.Timeout.Milliseconds(), Stdin: opts.HostedInput}
+	request.PTY = opts.PTY
 	var started struct {
+		PTY        bool   `json:"pty"`
 		Handle     string `json:"handle"`
 		InputIndex *int   `json:"inputIndex"`
 	}
@@ -223,7 +250,7 @@ func (host *execHost) StartCommand(ctx context.Context, shell, command string, o
 	if opts.HostedInput {
 		expectedIndex = 1
 	}
-	if started.Handle == "" || started.InputIndex == nil || *started.InputIndex != expectedIndex {
+	if started.PTY != opts.PTY || started.Handle == "" || started.InputIndex == nil || *started.InputIndex != expectedIndex {
 		return nil, client.fail()
 	}
 	process := &execProcess{ctx: ctx, client: client, handle: started.Handle, stdout: stdout, stderr: stderr, host: host, action: action, opts: opts, shell: shell, done: make(chan struct{})}
@@ -235,12 +262,61 @@ func (host *execHost) StartCommand(ctx context.Context, shell, command string, o
 	return process, nil
 }
 
-func (run *runTasks) hostClient(ctx context.Context, host *execHost, agent string, binding execBinding) (*execClient, error) {
+func (host *execHost) probeHosting(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := host.AvailabilityError(); err != nil {
+		return err
+	}
+	ctx = ContextWithRunTasks(ctx, "")
+	directory := host.projectDir
+	if host.ssh != nil {
+		directory = host.ssh.Workspace
+	}
+	action := hostedAction{agentID: "doctor", policy: "probe", callID: "hello"}
+	binding, err := host.binding(ctx, action, host.CommandShell(), ExecOpts{WorkDir: directory, Timeout: time.Second})
+	if err != nil {
+		return err
+	}
+	binding.ParentEnv = []string{}
+	data, digest, err := host.encodeBinding(binding)
+	if err != nil {
+		return err
+	}
+	client, err := host.connect(ctx, binding.RunID, action.agentID, data, digest)
+	switch {
+	case ctx.Err() != nil:
+		if client != nil {
+			_ = client.Close()
+		}
+		return ctx.Err()
+	case errors.Is(err, ErrPolicyRejected):
+		return errors.New("exec-server rejected the binding or channel")
+	case errors.Is(err, errBoundHandshake), errors.Is(err, errExecUnknown):
+		return errors.New("missing or incompatible bound exec-server v1 handshake")
+	case err != nil:
+		return errors.New("cannot start exec-server transport")
+	}
+	if err := client.Close(); err != nil {
+		return errors.New("exec-server probe connection did not close cleanly")
+	}
+	return nil
+}
+
+func (host *execHost) encodeBinding(binding execBinding) ([]byte, string, error) {
 	data, err := host.bindingData(binding)
 	if err != nil || len(data) >= execHelloLimit {
-		return nil, ErrPolicyRejected
+		return nil, "", ErrPolicyRejected
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	return data, fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func (run *runTasks) hostClient(ctx context.Context, host *execHost, agent string, binding execBinding) (*execClient, error) {
+	data, digest, err := host.encodeBinding(binding)
+	if err != nil {
+		return nil, err
+	}
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if run.ctx.Done() == nil || run.ctx.Err() != nil || ctx.Err() != nil {
@@ -258,6 +334,9 @@ func (run *runTasks) hostClient(ctx context.Context, host *execHost, agent strin
 		return client, nil
 	}
 	client, err := host.connect(ctx, binding.RunID, agent, data, digest)
+	if errors.Is(err, ErrDeliveryUnknown) {
+		err = errBoundHandshake
+	}
 	if len(run.entries) == 0 {
 		context.AfterFunc(run.ctx, run.close)
 	}

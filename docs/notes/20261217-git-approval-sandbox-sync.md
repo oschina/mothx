@@ -4,6 +4,90 @@
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
+## 2026-12-19 续记：受限服务就绪查询，内存端点验收
+
+- **已实现**：只在测试宿主注册 `service_readiness`。Runtime 按来源、模式、标准沙盒、目标身份、受信白名单和版本化后端声明筛选服务。模型只能选择服务名，返回仅含目标别名和四种状态之一。当前 Runner、SSH、常驻托管仍不开放查询，`doctor` 保持 `queries: []`。见[服务能力方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **审批与执行**：复用 `DecisionService` 的单次人工或独立 AI 审查，绑定 Run、Agent、调用、审批策略与目标。执行前复查，沿用持久执行记录和 Run 租约校验。拒绝审批不联系服务；目标拒绝访问返回 `access-denied`。3 秒执行超时、断线、取消或异常响应不重发，不返回底层错误或响应正文。
+- **专项验证**：未配置、旧后端、未知操作、目标与参数篡改、历史审批隔离、人工与 AI 允许/拒绝、审计、取消、超时、恢复以及重建 Agent 后换服务重复调用均已覆盖。CLI 和 Web 审批投影、六包 `go vet`、架构检查通过。
+- **全量验证**：Linux 独立配置下 `GOFLAGS='-timeout=25m -p=4' make test` 退出码 0，根模块 59 包竞态通过。sandbox、tools、agent、agentruntime、serve/openaiapi、cmd/mothx 六个包的 Windows 和 macOS amd64 测试交叉编译通过，不代表真机运行结果。
+- **下一步**：在 mothx-runner 侧用进程间模拟端点验证固定操作与响应约束。未连接真实容器服务、SSH，Windows/macOS 真机仍待远程环境。
+
+## 2026-12-19 续记：服务能力显式声明，主动查询未开放
+
+- **已实现**：可用的 Runner SDK、本地托管和 SSH 托管统一声明 `services.diagnostics: ["docker","podman"]`、`services.queries: []`。策略快照复制服务列表和 SSH 目标，能力进入策略与审批摘要。未声明能力的后端不推断支持查询。
+- **查看方式**：`mothx doctor --json` 和 ACP 的 `mothx/doctor` 返回同一项 `sandbox.services`，Native 沿用既有诊断面板。`skip` 表示没有连接容器服务，不表示服务是否就绪。见[工具说明](../zh/security.md#查看服务能力)。
+- **提案，未启用**：首个候选操作是对预配置目标做一次就绪检查，仅返回状态枚举。目标端必须独立限制操作和返回字段；不提供容器列表、日志、任意请求或管理套接字。保留人工或 AI 单次审批，不接受 Bash、目录、历史或跨目标授权。见[服务能力方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **专项验证**：CLI 实际输出、ACP 进程测试、Native 诊断投影、策略快照、本地按需及常驻、模拟 SSH 审批测试通过。六个根模块包 vet 通过，Windows 和 macOS amd64 的 sandbox、tools、doctor、agentruntime 测试包交叉编译通过。未连接真实容器服务或 SSH。
+- **Native 菜单**：首次全量回归重现两项英文菜单测试失败。按执行模式方案，能力菜单只显示浏览器与 Web 搜索。改用浏览器选项打开菜单，并验证即使收到旧 `sandbox` 选项也不展示独立沙盒开关；未改客户端生产逻辑。
+- **全量验证**：Linux 独立配置下重跑 `GOFLAGS='-timeout=25m -p=4' make test-all` 通过（根模块竞态 59 包、Web 314 项、Native 16 包、npm 3 项、PyPI 10 项），`make native-vet` 通过。
+
+## 2026-12-19 续记：EventStore 读取与后台追加交叉
+
+- **发现**：本轮首次全量回归 58 包通过，`TestSubmitRunPersistsFinalAssistantMessage` 读取最终回复时与自动标题写入交叉。读取先扫描物理批次，再查询 SQLite；两者之间新追加的批次可能只出现在较新的意图记录里，误报 `appended event intent has no event batch`。
+- **修复**：Session 层只在 `appended` 或 `committed` 意图缺失对应物理批次时重新扫描并核对一次。保留原有规范读取和列表投影各自的校验方式。正常打开仍只扫描一次；真实缺失、孤立批次、摘要损坏仍拒绝，未提交内容不参与重放。不执行修复写入，不重投工具调用。
+- **专项**：确定性测试在首次扫描与意图查询之间追加批次，分别覆盖已追加和已提交状态。原失败的 Serve 用例连续 20 轮竞态通过；缺失、恢复、孤立批次、并发追加和单次扫描约束复测通过。
+
+- **最终回归**：加入读取复查与服务访问测试后，Linux 独立配置下重新运行 `GOFLAGS='-timeout=25m -p=4' make test`，根模块 59 包通过，退出码 0，包含架构、Session、Serve、Runtime、Agent、沙盒和工具。五个涉及生产代码的包均通过 `go vet`。
+
+## 2026-12-19 续记：Docker / Podman 服务访问诊断与目录审批
+
+- **复现**：模拟 Docker 服务连接被拒时，Agent 原先会建议申请额外写目录。临时目录获批后新增 `docker.sock`，原有目录身份检查也不会拒绝。
+- **诊断**：同步 Bash、快速返回和分页 `jobs` 对 Runner 的 `nonzero-exit` 结果共用标准错误识别逻辑。`serviceSignal` 区分 `access-denied` 和 `unreachable`，仅作线索，不覆盖退出码、沙盒违规或超时，不复制端点到诊断字段。命中时不再建议目录增权。不主动连接容器服务，不重试，不改变审批权限。合并输出的 PTY 不作识别。
+- **边界**：非 Windows 的单次外部工作目录及额外写目录，在审批前和执行前检查直属 `docker.sock`、`podman.sock`，包括指向套接字的符号链接。命中则整组拒绝。AI 审核指引同步明确管理通道不能作为目录授权。非递归检查不覆盖其他路径、网络端点和执行期间的变化，不代表完整服务隔离；没有新增服务授权入口。
+- **定向验收**：Linux 临时 Unix 套接字与真实标准沙盒模拟报错，五项策略和诊断测试各通过 20 轮竞态；补充符号链接、同步及延迟返回、审批前整组拒绝后，五项相关测试各通过 3 轮竞态。四包 vet 通过，Windows、macOS amd64 四包测试交叉编译通过。未使用真实容器服务、SSH 或其他平台真机。
+
+## 2026-12-19 续记：托管命令和输入的投递诊断
+
+- **问题**：托管启动请求发出后，连接中断或回执无效会被 Bash 的结构化诊断归为 `launch-failed`，容易被误读为命令未执行。标准输入失败此前只给出文本提示。
+- **修复**：握手阶段的传输失败归入 `backend-unavailable`；命令或输入的投递结果无法确认时报告 `delivery-unknown` 和 `retrySafe: false`。输入失败后关闭通道。保留原审批和隔离，不重发、不回退本机。详见[工具说明](../zh/tools.md)。
+- **清理回执**：已验证终态后，如果释放任务的回执丢失，保留成功或非零退出码和实际隔离结果，另报 `releaseUnconfirmed: true`。此时不应重跑命令。
+- **验证**：Linux 管道模拟启动回执丢失，验证只发送一次；握手拒绝、输入关闭、阻塞取消、诊断分类和清理回执共 7 项通过 20 轮竞态测试。最终代码通过 sandbox、tools 和 architecture 整包竞态测试、Runtime 托管专项及 sandbox、tools 的 vet。使用两仓工作树版本验证本地按需、常驻、PTY 审批和模拟 SSH 两种托管方式，均通过。Windows、macOS amd64 完成 sandbox 和 tools 测试包交叉编译，真机和真实 SSH 仍待提供环境。
+
+- **根模块回归**：Linux 独立临时配置下运行 `GOFLAGS='-timeout=25m -p=4' make test`，59 个包通过，退出码 0。全量测试在补充清理回执处理前启动，最后这项改动以上述整包和专项复测为准。
+
+## 2026-12-19 续记：Responses 重复恢复与 Channels 子任务等待
+
+- **Responses**：测试持有会话变更租约时，旧实现稳定返回 409。现在遇到租约占用或活跃 Run 时，只有所选调用全部已有 `retry_requested` 记录才进入只读核对。复用正常提交的幂等键和请求指纹；命中返回原 `runId`、`idempotent: true`、`newlyRequested: 0`。未命中、仅部分确认均拒绝，不创建新 Run，不执行工具。首次恢复仍须获得变更租约。
+- **Channels**：测试提供方原先派发后立即结束父任务，可能按正常生命周期取消子任务。现在使用 `subagent_spawn` 返回的句柄调用 `subagent_wait`，再结束父任务。只调整测试，不改变生产环境的任务取消或事件转发行为。
+- **定向验证**：恢复测试改为等待 Runtime 的 `Completion(runId)` 并检查持久化终态，避免依赖两秒内的模型调用次数。恢复、Channels 事件转发和外部子代理投影三项集成测试各通过 10 轮竞态检测；架构测试、相关包 vet 通过。
+
+- **全量验证**：Linux 使用独立临时 `MOTHX_DIR` 运行 `GOFLAGS='-timeout=25m -p=4' make test`，根模块 59 个包通过，退出码 0。此前失败的 Responses 恢复、Channels 子代理事件和 WebUI 跨轮历史用例均通过。
+
+## 2026-12-19 续记：Serve 跨轮提交与后台标题写入
+
+- **根因**：Linux 单跑 `TestServeRunSubmitRetainsHistoryAcrossTurns` 加竞态检测，插桩后 18 次中 4 次第二轮提交返回 `500 run_persistence_failed`。上一轮后台标题可借用同进程下一轮的准入租约，在 EventStore 批次尚未提交时与新一轮写入交叉；后者看到 `reconciling` 后拒绝追加。
+- **修复**：Serve 和 TUI 的后台标题共用 Runtime 持久化入口。模型生成不持有写租约；落盘前独立申请空闲会话的变更租约，复查标题和取消状态，写入成功后才投影。会话忙则跳过，后续成功轮次仍可生成。不触发孤儿 Run 恢复，不改 EventStore 健康检查，不重投已受理的 Run。
+- **回归**：新增 `TestSessionTitleDoesNotBorrowRunAdmission`，验证准入期间不写、释放后可写；原跨轮测试按返回的 `runId` 等待 Runtime 完成并核对终态，只在第二轮主请求中检查首轮历史。
+- **沙盒进度**：P0 诊断、P1 本地作业与逐行交互、P2 本地托管和 P3 SSH 按需及会话常驻已在两仓工作树实现。真实 SSH、Windows 和 macOS 验收待提供环境。常驻绑定当前会话，不含断线认领、远端文件同步或远端 PTY。AI 仅可代审沙盒内单次有限增权，不可批准脱离沙盒。
+
+- **验证**：两项回归测试分别通过 `go test -race -count=20`，并在 Linux 根模块 `GOFLAGS='-timeout=25m -p=4' make test` 中通过。架构测试及 Runtime、OpenAI API、TUI 的 vet 通过。
+- **全量未通过**：57 包通过，2 包失败。`TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent` 在后台写标题期间重复恢复返回 409，恢复入口先申请变更租约再核对提交幂等性，需进一步验证冲突来源。`TestRunAgentForwardsRealSubAgentEventsWithChannelSessionID/done` 中父任务结束时子代理被取消，未观察到完成事件。两项分别单跑 3 轮竞态均通过，不视为已修复。
+
+## 2026-12-19 续记：Linux 本地 PTY 逐行交互
+
+- **范围**：Agent 标准沙盒、本地按需或常驻 Runner，需同时设置 `MOTHX_EXEC_SERVER` 和 `MOTHX_EXEC_SERVER_PTY=1`。两仓工作树版本尚未发布，默认 SDK、普通管道和 SSH 不增加 PTY。详见[启用说明](../zh/security.md#本地-pty-逐行交互实验性)及 Runner 设计 §8.2.6。
+- **协商与审批**：开关进入策略摘要和首帧绑定，校验 hello 和 start 回执。不兼容或分配失败不重试。每条命令独占 80×24 终端，需要 `pty:true`、`stdin:true` 和 `yieldTimeMs`。打开及每行输入沿用人工或 AI 单次审批，拒绝不消耗输入序号。仅支持末尾一个 LF 的可打印 UTF-8，最多 2048 字节，不支持控制键、EOF、窗口调整或临时写授权。
+- **生命周期**：沿用 bwrap 和 Job，标准输出与错误合并，可能回显；输出按字节限量，跨页保留 UTF-8，显示时过滤控制字符。超时、取消及任务结束关闭终端，服务常驻不保留终端。
+- **专项验收**：Linux 真实 PTY 与 bwrap 连续 10 轮竞态、Runner 全量竞态和 vet 通过，selftest 17 通过、0 失败、7 跳过。主仓八包定向竞态、架构和 vet 通过，覆盖两种本地托管、逐次审批、非法输入、过期序号、合并输出、跨页中文和 TUI、ACP、Web 投影。Windows/macOS amd64 交叉编译通过，Runner 另通过 FreeBSD amd64 构建。未连接真实 SSH 主机。
+
+- **根模块回归**：Linux 使用独立临时 `MOTHX_DIR` 和 `GOFLAGS='-timeout=25m -p=4' make test`，58 包通过。仅 `internal/serve/openaiapi` 的 `TestServeRunSubmitRetainsHistoryAcrossTurns` 失败；同一临时配置下单独运行 `go test -race -count=3` 三次均通过。全量失败原因尚未确认。另测 PTY 握手缺失、未协商和管道版拒绝，以及 doctor 在本地按需和常驻两种模式下启用与关闭 PTY，均通过。
+
+## 2026-12-19 续记：托管能力诊断
+
+- **默认诊断**：CLI 和 ACP 的 `sandbox.hosting` 复用 Runtime 的 Agent 模式解析，区分进程内 SDK、本地与 SSH 托管以及是否常驻。只检查配置，不启动托管程序或连接 SSH。`sandbox` 仍表示本机后端状态。
+- **显式探测**：`mothx doctor --json --probe-hosting` 用独立连接检查所配置目标的绑定、工作区、常驻标识和沙盒能力，随后关闭。不发送工作区命令或命令环境值，不占用现有会话身份，不重试或降级。旧 `--exec-server PATH` 仅检查基础协议，两项互斥。详见[诊断说明](../zh/security.md#诊断当前托管配置)。
+- **专项验收**：本地按需和常驻使用工作树构建的 Runner；两种 SSH 模式使用模拟传输和 Linux Runner。CLI、Doctor、Runtime、sandbox、ACP 五包定向竞态通过，覆盖默认不启动、错误脱敏、显式探测、参数冲突和 ACP 不接受主动探测。ACP 版本测试改用独立临时目录，避免扫描宿主会话库。架构检查、四包 vet 和 Windows/macOS amd64 测试包交叉编译通过。未连接真实 SSH 主机。
+
+- **根模块回归**：Linux `GOFLAGS=-timeout=25m make test` 有 57 个包通过，Serve 和 OpenAI API 两包失败。按包单独用 `go test -race -count=1` 重跑 `TestRunWiresSubAgentObserverThroughRealServeRuntime`、`TestListPersistedSessionsSearchUsesOneScan` 和 `TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent` 均通过。全量失败原因尚未确认，不能视为全量通过。
+
+## 2026-12-19 续记：SSH 会话常驻（P3 第二阶段）
+
+- **选择方式**：沿用按需 SSH 的两项配置，另外设置 `MOTHX_SSH_RESIDENT=1`。管理员为同一专用账户与工作区另配 `mothx-exec-resident-v1` 子系统。两仓工作树版本未发布，不替换正式 SDK。详见[启用说明](../zh/security.md#ssh-会话常驻实验性)和 Runner 设计 §8.2.5。
+- **所有权与审批**：SessionRuntime 按需持有一条私有 SSH 连接。每个 Run/Agent 独立通道、实例、绑定、Task 和缓存，工作区文件仍共享。服务最多同时 8 条通道、累计 4096 个身份，拒绝复用。常驻模式进入策略摘要和人工、AI 单次审批材料。沿用远端 bwrap、Git 保护和最小环境；不增加文件同步、输入或沙盒外执行。
+- **回收**：关闭通道取消所属任务，关闭或切换会话回收服务。每 15 秒心跳，远端连续 60 秒无完整帧结束服务并收回任务；不重连、不重投、不降级。仅为会话常驻，不提供脱离 SSH 的共享守护进程。
+- **验证**：Linux 模拟 SSH 传输与真实 bwrap 联调，按需和常驻连续 15 轮竞态通过，覆盖跨 Run 复用、拒绝重复身份、关闭单通道不影响其他任务、会话关闭与审批后变更。主仓七包定向竞态、架构检查、sandbox 和 agentruntime 的 vet 及 Windows/macOS amd64 测试包交叉编译通过。Runner 全量竞态、vet、Windows/macOS/FreeBSD amd64 交叉构建通过，含半帧失联、心跳、通道上限和工作区替换测试。未连接真实 SSH 主机。
+- **后续**：先补本地可验证的托管能力诊断与故障提示；SSH 真机的主机密钥、子系统启动、断网回收和 Windows/macOS 实机验收等待用户提供环境。
+
 ## 2026-12-19 续记：按需 SSH（P3 第一阶段）
 
 - **启用范围**：Linux Agent 标准沙盒显式设置 `MOTHX_SSH_TARGET` 和 `MOTHX_SSH_WORKSPACE`，与本地托管互斥。远端管理员固定非 root 专用账户、目标和工作区，部署 Runner 子系统 `mothx-exec-v1`。两仓工作树版本未发布，主仓仍使用正式 SDK v0.0.2。见[启用说明](../zh/security.md#ssh-按需执行实验性)及 Runner 设计 §8.2.4。

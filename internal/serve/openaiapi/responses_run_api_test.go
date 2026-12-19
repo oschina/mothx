@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	openaiprovider "github.com/oschina/mothx/internal/provider/openai"
@@ -203,9 +204,14 @@ func TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent(t 
 	if err != nil || fresh == nil || fresh.ID == parent.ID || fresh.RetryOf != "" {
 		t.Fatalf("fresh recovery run = %#v err=%v", fresh, err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for len(recording.recordedCalls()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-sess.executionRuntime().Completion(newRunID):
+	case <-time.After(10 * time.Second):
+		t.Fatalf("recovery run %s did not complete", newRunID)
+	}
+	fresh, err = agentruntime.GetDurableRun(t.Context(), srv.settings.GetSessionDir(), newRunID)
+	if err != nil || fresh == nil || fresh.Status != "completed" {
+		t.Fatalf("recovery run did not succeed: %#v, err=%v", fresh, err)
 	}
 	calls := recording.recordedCalls()
 	if len(calls) == 0 {
@@ -221,36 +227,18 @@ func TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent(t 
 			t.Fatalf("recovery message missing %q: %s", want, last)
 		}
 	}
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		fresh, err = session.GetSessionRun(srv.settings.GetSessionDir(), newRunID)
-		if err == nil && fresh != nil && session.IsTerminalSessionRunStatus(fresh.Status) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if fresh == nil || fresh.Status != "completed" {
-		t.Fatalf("fresh AgentLoop run did not complete: %#v", fresh)
-	}
 
-	var release func()
-	var locked bool
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		release, locked = session.TryLockRuntime(srv.settings.GetSessionDir(), sess.ID)
-		if locked {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	guard, err := agentruntime.AcquireSessionMutation(ctx, srv.settings.GetSessionDir(), sess.ID, agentruntime.ExecutionAdmissionOptions{Wait: true})
+	if err != nil {
+		t.Fatalf("reserve session during recovery replay: %v", err)
 	}
-	if !locked {
-		t.Fatal("could not acquire runtime lease to inspect recovery record")
-	}
+	defer guard.Release()
 	stored, created, err := session.ClaimToolExecutionRecord(srv.settings.GetSessionDir(), session.ToolExecutionRecord{
 		SessionID: sess.ID, LocalTurnID: "recover-parent", ExecutionKey: "recover-tool", ProviderCallID: "call-recover",
 		Provider: "test", API: "openai-responses", ToolKind: "function", ToolName: "write", ArgsHash: "hash", ExecutionState: "running", SideEffecting: true,
 	})
-	release()
 	if err != nil || created || stored.ExecutionState != "retry_requested" {
 		t.Fatalf("recovery record = %#v, created=%v err=%v", stored, created, err)
 	}
@@ -267,8 +255,29 @@ func TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent(t 
 	if err := json.Unmarshal(repeat.Body.Bytes(), &repeatedBody); err != nil {
 		t.Fatalf("decode repeated recovery response: %v", err)
 	}
-	if repeatedBody["runId"] != newRunID || repeatedBody["idempotent"] != true {
+	if repeatedBody["runId"] != newRunID || repeatedBody["idempotent"] != true || repeatedBody["newlyRequested"] != float64(0) {
 		t.Fatalf("repeated recovery did not reconcile to %q: %#v", newRunID, repeatedBody)
+	}
+	if _, created, err := session.ClaimToolExecutionRecord(srv.settings.GetSessionDir(), session.ToolExecutionRecord{
+		SessionID: sess.ID, LocalTurnID: "recover-parent", ExecutionKey: "unsubmitted-tool", ProviderCallID: "unsubmitted",
+		Provider: "test", API: "openai-responses", ToolKind: "function", ToolName: "write", ArgsHash: "other", ExecutionState: "running", SideEffecting: true,
+	}); err != nil || !created {
+		t.Fatalf("save unsubmitted tool: created=%v err=%v", created, err)
+	}
+	if count, err := session.RequestToolExecutionRecovery(srv.settings.GetSessionDir(), sess.ID, "recover-parent", []string{"unsubmitted"}); err != nil || count != 1 {
+		t.Fatalf("seed confirmation: count=%d err=%v", count, err)
+	}
+	missingReq := httptest.NewRequest(http.MethodPost, "/api/responses/runs/recover-remote/recover?session_id="+sess.ID, strings.NewReader(`{"confirm":true,"toolCallIds":["unsubmitted"]}`))
+	missing := httptest.NewRecorder()
+	srv.HandleResponsesRunAPI(missing, missingReq)
+	if missing.Code != http.StatusConflict {
+		t.Fatalf("unsubmitted recovery during reservation = %d: %s", missing.Code, missing.Body.String())
+	}
+	mixedReq := httptest.NewRequest(http.MethodPost, "/api/responses/runs/recover-remote/recover?session_id="+sess.ID, strings.NewReader(`{"confirm":true,"toolCallIds":["call-recover","another-call"]}`))
+	mixed := httptest.NewRecorder()
+	srv.HandleResponsesRunAPI(mixed, mixedReq)
+	if mixed.Code != http.StatusConflict {
+		t.Fatalf("mixed recovery during reservation = %d: %s", mixed.Code, mixed.Body.String())
 	}
 }
 

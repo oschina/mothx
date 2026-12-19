@@ -587,6 +587,9 @@ func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) st
 	if args["stdin"] == true {
 		lines = append(lines, "stdin: true")
 	}
+	if args["pty"] == true {
+		lines = append(lines, "PTY: merged output, possible echo")
+	}
 	if command := approvalCommand(args); command != "" {
 		lines = append(lines, statusStyle.Render(a.translator.Text(i18n.MsgCommandLabel)))
 		lines = append(lines, indentLines(renderutil.WrapPlainText(command, width-2), "  "))
@@ -695,6 +698,9 @@ func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]an
 	}
 	if args["stdin"] == true {
 		lines = append(lines, "stdin: true")
+	}
+	if args["pty"] == true {
+		lines = append(lines, "PTY: merged output, possible echo")
 	}
 	if directory, ok := args["workDir"].(string); ok && directory != "" {
 		lines = append(lines, tr.Text(i18n.MsgApprovalPathLabel, directory))

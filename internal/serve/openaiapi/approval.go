@@ -12,6 +12,7 @@ import (
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 func matchesRecoveredResolution(record agentruntime.DecisionRecord, request SessionApprovalRequest) bool {
@@ -295,6 +296,10 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		}
 	}
 	switch toolName {
+	case tools.ReadinessToolName:
+		summary = fmt.Sprintf("Check %s readiness on %s once (status only)", args["service"], args["target"])
+		details["service"], details["target"] = args["service"], args["target"]
+		details["operation"], details["result"] = args["operation"], args["result"]
 	case "bash":
 		command := approvalCommand(args)
 		summary = "Run bash: " + command
@@ -307,7 +312,12 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 			summary = "Run bash in " + directory + ": " + command
 		}
 		if args["stdin"] == true {
-			summary += " (open stdin pipe)"
+			if args["pty"] == true {
+				summary += " (open PTY: merged output, possible echo)"
+				details["pty"] = true
+			} else {
+				summary += " (open stdin pipe)"
+			}
 			details["stdin"] = true
 		}
 		if scope, ok := args["sshScope"].(string); ok {
@@ -318,6 +328,10 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		risk = "high"
 		workDir, _ = args["workDir"].(string)
 		summary = fmt.Sprintf("Job %v stdin #%v: %q, EOF=%v — %s", args["jobId"], args["inputIndex"], args["text"], args["eof"], approvalCommand(args))
+		if args["pty"] == true {
+			summary = "PTY (possible echo): " + summary
+			details["pty"] = true
+		}
 		for _, key := range []string{"jobId", "inputIndex", "command", "workDir", "text", "eof"} {
 			details[key] = args[key]
 		}

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/startvibecoding/mothx-runner/runner"
 )
@@ -20,6 +22,7 @@ type execProcess struct {
 	client         *execClient
 	handle         string
 	stdout, stderr io.Writer
+	terminalTail   []byte
 	done           chan struct{}
 	result         runner.Result
 	err            error
@@ -29,7 +32,7 @@ func (*execProcess) PID() int { return 0 }
 
 func (process *execProcess) Wait() (int, error) {
 	<-process.done
-	if process.err != nil {
+	if process.result.Reason == "" {
 		return -1, process.err
 	}
 	return runnerExit(&process.result, nil)
@@ -37,10 +40,12 @@ func (process *execProcess) Wait() (int, error) {
 
 func (process *execProcess) Diagnostic() ExecutionDiagnostic {
 	<-process.done
-	if process.err != nil {
+	if process.result.Reason == "" {
 		return ExecutionDiagnostic{Reason: "delivery-unknown", Backend: "exec-server"}
 	}
-	return runnerDiagnostic(process.ctx, &process.result)
+	diagnostic := runnerDiagnostic(process.ctx, &process.result)
+	diagnostic.ReleaseUnconfirmed = process.err != nil
+	return diagnostic
 }
 
 func (process *execProcess) WriteInput(ctx context.Context, index int, text string, eof bool) (int, error) {
@@ -74,6 +79,27 @@ func (process *execProcess) WriteInput(ctx context.Context, index int, text stri
 	return *receipt.Written, nil
 }
 
+func (process *execProcess) terminalOutput(data []byte, done bool) []byte {
+	if len(process.terminalTail) != 0 {
+		data = append(process.terminalTail, data...)
+		process.terminalTail = nil
+	}
+	for offset := 0; offset < len(data); {
+		if !done && !utf8.FullRune(data[offset:]) {
+			process.terminalTail = append([]byte(nil), data[offset:]...)
+			return data[:offset]
+		}
+		char, size := utf8.DecodeRune(data[offset:])
+		if char == utf8.RuneError && size == 1 || char != '\n' && char != '\t' && !unicode.IsPrint(char) {
+			for index := range size {
+				data[offset+index] = '?'
+			}
+		}
+		offset += size
+	}
+	return data
+}
+
 func (process *execProcess) read(stream string, cursor *int64, output io.Writer) (bool, bool, error) {
 	var page struct {
 		Done    *bool  `json:"done"`
@@ -89,13 +115,21 @@ func (process *execProcess) read(stream string, cursor *int64, output io.Writer)
 	if page.Done == nil || page.More == nil || page.Data == nil || page.Next < *cursor || page.Dropped < 0 || page.Next-*cursor-int64(len(page.Data)) != page.Dropped || len(page.Data) > 16<<10 || *page.More && page.Next == *cursor {
 		return false, false, process.client.fail()
 	}
+	if process.opts.PTY && stream == "stderr" && page.Next != 0 {
+		return false, false, process.client.fail()
+	}
 	if output != nil {
 		if page.Dropped > 0 {
+			page.Dropped += int64(len(process.terminalTail))
+			process.terminalTail = nil
 			if sink, ok := output.(interface{ DropBytes(int64) }); ok {
 				sink.DropBytes(page.Dropped)
 			} else if _, err := fmt.Fprintf(output, "\n[exec-server dropped %d bytes]\n", page.Dropped); err != nil {
 				return false, false, process.client.fail()
 			}
+		}
+		if process.opts.PTY && stream == "stdout" {
+			page.Data = process.terminalOutput(page.Data, *page.Done && !*page.More)
 		}
 		if len(page.Data) > 0 {
 			if count, err := output.Write(page.Data); err != nil || count != len(page.Data) {
@@ -170,10 +204,7 @@ func (process *execProcess) collect() error {
 	var receipt struct {
 		Released bool `json:"released"`
 	}
-	if err := control("release", &receipt); err != nil {
-		return err
-	}
-	if !receipt.Released {
+	if err := control("release", &receipt); err != nil || !receipt.Released {
 		return process.client.fail()
 	}
 	return nil
