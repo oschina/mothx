@@ -411,6 +411,18 @@ func ClaimToolExecutionRecord(sessionDir string, record ToolExecutionRecord) (*T
 	return &claimed, created > 0, nil
 }
 
+func ToolExecutionExists(ctx context.Context, sessionDir, executionKey string) (bool, error) {
+	database, err := OpenRootDB(sessionDir)
+	if err != nil {
+		return false, err
+	}
+	_, err = dao.NewResponseDAO(database.Bun()).FindTool(ctx, database.Bun(), executionKey)
+	if errors.Is(err, dao.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func UpdateToolExecutionRecord(sessionDir string, record ToolExecutionRecord) error {
 	if record.ExecutionKey == "" || record.ExecutionState == "" {
 		return fmt.Errorf("execution key and execution state are required")

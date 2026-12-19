@@ -22,7 +22,7 @@ func (residence *ExecResidence) openSSH(ctx context.Context, host *execHost, run
 	}
 	if residence.service == nil {
 		residence.closed = true
-		pipe, service, err := host.openPipe("")
+		pipe, service, err := host.openPipe("", false)
 		if err != nil {
 			return nil, err
 		}

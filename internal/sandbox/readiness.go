@@ -17,3 +17,17 @@ type ReadinessBackend interface {
 	Sandbox
 	CheckServiceReadiness(ctx context.Context, hostIdentity, service string) (ReadinessStatus, error)
 }
+
+type ManagedReadiness interface {
+	Bind(Sandbox) ReadinessBackend
+}
+
+func NegotiateManagedReadiness(ctx context.Context, backend Sandbox) (ManagedReadiness, error) {
+	host, ok := backend.(interface {
+		negotiateManagedReadiness(context.Context) (ManagedReadiness, error)
+	})
+	if !ok {
+		return nil, ErrPolicyRejected
+	}
+	return host.negotiateManagedReadiness(ctx)
+}

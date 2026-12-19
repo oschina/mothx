@@ -78,7 +78,7 @@ func (residence *ExecResidence) open(host *execHost, runID, agent string) (*exec
 		control := os.NewFile(uintptr(pair[0]), "exec-control")
 		child := os.NewFile(uintptr(pair[1]), "exec-service")
 		defer child.Close()
-		service, err := host.startServer("", child, nil)
+		service, err := host.startServer("", child, nil, false)
 		if err != nil {
 			_ = control.Close()
 			return nil, err

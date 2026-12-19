@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Updated to `mothx-runner v0.0.2`. Sandboxed builds use writable task caches shared by ordinary commands under the same policy within a run. Changing the working directory affects only that command.
+- Updated to `mothx-runner v0.0.5`. The Linux build includes `mothx exec-server` for on-demand or session-resident hosting locally and over SSH. It needs bwrap but no separate Runner executable. Local on-demand Agent sessions can opt into separately approved Docker or Podman readiness checks against a supervisor-managed target.
+- Sandboxed builds use writable task caches shared by ordinary commands under the same policy within a run. Changing the working directory affects only that command.
 - Bash accepts `additionalWritablePaths`. In a standard sandbox the agent can request write access to several directories for one command without changing session or global settings. Permission errors do not trigger automatic retries.
 - Standard Agent sandboxes now support one-time review for external file operations and commands with an explicit `workDir`. Background jobs are limited to the current run and 600 seconds. For explicitly requested local staging or commits, one review covers the synchronous command and the target repository’s Git metadata.
 - Windows sandbox commands prefer PowerShell, with embedded `busybox.exe` available both as a utility and a fallback shell.

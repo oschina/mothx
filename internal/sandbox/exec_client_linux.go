@@ -19,24 +19,26 @@ var errExecUnknown = fmt.Errorf("exec-server disconnected or sent an invalid rep
 var errBoundHandshake = fmt.Errorf("%w: exec-server requires a compatible bound handshake", ErrBackendUnavailable)
 
 type execMessage struct {
-	Version   int    `json:"version"`
-	ID        string `json:"id"`
-	Op        string `json:"op"`
-	RunID     string `json:"runId"`
-	Instance  string `json:"instance,omitempty"`
-	Binding   string `json:"binding,omitempty"`
-	CallID    string `json:"callId,omitempty"`
-	Handle    string `json:"handle,omitempty"`
-	Command   string `json:"command,omitempty"`
-	WorkDir   string `json:"workDir,omitempty"`
-	TimeoutMS int64  `json:"timeoutMs,omitzero"`
-	Stdin     bool   `json:"stdin,omitzero"`
-	PTY       bool   `json:"pty,omitzero"`
-	Stream    string `json:"stream,omitempty"`
-	Cursor    int64  `json:"cursor,omitzero"`
-	Index     int    `json:"inputIndex,omitzero"`
-	Text      string `json:"text,omitempty"`
-	EOF       bool   `json:"eof,omitzero"`
+	Version      int    `json:"version"`
+	ID           string `json:"id"`
+	Op           string `json:"op"`
+	RunID        string `json:"runId"`
+	Instance     string `json:"instance,omitempty"`
+	Binding      string `json:"binding,omitempty"`
+	CallID       string `json:"callId,omitempty"`
+	HostIdentity string `json:"hostIdentity,omitempty"`
+	Service      string `json:"service,omitempty"`
+	Handle       string `json:"handle,omitempty"`
+	Command      string `json:"command,omitempty"`
+	WorkDir      string `json:"workDir,omitempty"`
+	TimeoutMS    int64  `json:"timeoutMs,omitzero"`
+	Stdin        bool   `json:"stdin,omitzero"`
+	PTY          bool   `json:"pty,omitzero"`
+	Stream       string `json:"stream,omitempty"`
+	Cursor       int64  `json:"cursor,omitzero"`
+	Index        int    `json:"inputIndex,omitzero"`
+	Text         string `json:"text,omitempty"`
+	EOF          bool   `json:"eof,omitzero"`
 }
 
 type execClient struct {
@@ -49,7 +51,7 @@ type execClient struct {
 	channel                 string
 }
 
-func (host *execHost) startServer(runID string, requests, replies *os.File) (*execService, error) {
+func (host *execHost) startServer(runID string, requests, replies *os.File, managedReadiness bool) (*execService, error) {
 	binary, err := os.Open(host.binary)
 	if err != nil {
 		return nil, ErrBackendUnavailable
@@ -74,6 +76,9 @@ func (host *execHost) startServer(runID string, requests, replies *os.File) (*ex
 		args = append(args, "--resident")
 	} else {
 		args = append(args, "--bound", "--run-id", runID)
+		if managedReadiness {
+			args = append(args, "--managed-readiness")
+		}
 	}
 	cmd := exec.Command("/proc/self/fd/3", args...)
 	if host.ssh != nil {
@@ -98,7 +103,7 @@ func (host *execHost) startServer(runID string, requests, replies *os.File) (*ex
 	return service, nil
 }
 
-func (host *execHost) openPipe(runID string) (*execClient, *execService, error) {
+func (host *execHost) openPipe(runID string, managedReadiness bool) (*execClient, *execService, error) {
 	requests, input, err := os.Pipe()
 	if err != nil {
 		return nil, nil, ErrBackendUnavailable
@@ -110,7 +115,7 @@ func (host *execHost) openPipe(runID string) (*execClient, *execService, error) 
 		return nil, nil, ErrBackendUnavailable
 	}
 	defer replies.Close()
-	service, err := host.startServer(runID, requests, replies)
+	service, err := host.startServer(runID, requests, replies, managedReadiness)
 	if err != nil {
 		_ = input.Close()
 		_ = output.Close()
@@ -134,11 +139,19 @@ func (host *execHost) connect(ctx context.Context, runID, agent string, binding 
 	case host.residence != nil:
 		client, err = host.residence.open(host, runID, agent)
 	default:
-		client, _, err = host.openPipe(runID)
+		client, _, err = host.openPipe(runID, false)
 	}
 	if err != nil {
 		return nil, err
 	}
+	_, err = client.bind(ctx, host, runID, binding, digest)
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+func (client *execClient) bind(ctx context.Context, host *execHost, runID string, binding []byte, digest string) (*execHello, error) {
 	client.runID, client.digest = runID, digest
 	var hello execHello
 	if client.remote == nil {
@@ -155,7 +168,7 @@ func (host *execHost) connect(ctx context.Context, runID, agent string, binding 
 		return nil, errBoundHandshake
 	}
 	client.instance = hello.Instance
-	return client, nil
+	return &hello, nil
 }
 
 func (client *execClient) Close() error { return client.stop() }
@@ -205,12 +218,13 @@ func (client *execClient) call(ctx context.Context, message execMessage, result 
 		Error   string         `json:"error"`
 		Result  jsontext.Value `json:"result"`
 	}
-	if json.Unmarshal(frame, &response) != nil || response.Version != 1 || response.ID != message.ID {
+	strict := json.RejectUnknownMembers(message.Op == ReadinessQuery)
+	if json.Unmarshal(frame, &response, strict) != nil || response.Version != 1 || response.ID != message.ID {
 		return client.fail()
 	}
 	switch response.Error {
 	case "":
-		if response.Result.Kind() != '{' || json.Unmarshal(response.Result, result) != nil {
+		if response.Result.Kind() != '{' || json.Unmarshal(response.Result, result, strict) != nil {
 			return client.fail()
 		}
 		return nil

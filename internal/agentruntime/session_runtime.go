@@ -59,6 +59,7 @@ type SessionRuntime struct {
 	Execution     *ExecutionRuntime
 	Decisions     *DecisionService
 	execResidence *sandbox.ExecResidence
+	readiness     sandbox.ManagedReadiness
 	// mcpFailures records configured MCP servers that failed to connect on a
 	// tolerant/deferred connection, for the entry point's warning surface.
 	mcpFailures []string
@@ -296,6 +297,7 @@ func (r *SessionRuntime) Close() {
 		return
 	}
 	r.closed = true
+	r.clearReadinessLocked()
 	residence := r.execResidence
 	r.execResidence = nil
 	clients := r.MCPClients
@@ -464,6 +466,10 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 		return fmt.Errorf("agent runtime is closed")
 	}
 	previousID := r.ID
+	if r.readiness != nil && (r.WorkDir != header.Cwd || previousID != "" && previousID != header.ID ||
+		r.Manager != nil && r.Manager.GetSessionDir() != manager.GetSessionDir() || resolved.Source != r.Source) {
+		r.clearReadinessLocked()
+	}
 	var oldResidence *sandbox.ExecResidence
 	if r.execResidence != nil && (previousID != header.ID || r.WorkDir != header.Cwd || r.Manager == nil || r.Manager.GetSessionDir() != manager.GetSessionDir()) {
 		oldResidence, r.execResidence = r.execResidence, nil
@@ -1248,6 +1254,7 @@ func (r *SessionRuntime) UnbindSession() error {
 	r.Submissions = nil
 	r.Execution = nil
 	r.Decisions = nil
+	r.clearReadinessLocked()
 	r.ID = ""
 	// Active skills are session-scoped. Unbinding must not leak them into the
 	// next session lazily created by the same frontend.
@@ -1279,14 +1286,16 @@ type RegistryHook func(*SessionRuntime) error
 // BuildOptions are the resource-affecting session capabilities. They are kept
 // separate from adapter-specific presentation and approval options.
 type BuildOptions struct {
-	ID              string
-	Source          RuntimeSource
-	WorkDir         string
-	Manager         *session.Manager
-	Workflows       bool
-	Browser         bool
-	ArtifactEnabled bool
-	RegistryHooks   []RegistryHook
+	ID               string
+	Source           RuntimeSource
+	WorkDir          string
+	Manager          *session.Manager
+	Workflows        bool
+	Browser          bool
+	ArtifactEnabled  bool
+	RegistryHooks    []RegistryHook
+	ServiceReadiness string
+	RequestedMode    string
 	// MCP controls how configured MCP servers are connected during build. The
 	// zero value preserves strict, synchronous connection; an interactive entry
 	// point defers it so a slow server cannot freeze first paint.
@@ -1421,6 +1430,11 @@ func (b Builder) Build(ctx context.Context, opts BuildOptions) (*SessionRuntime,
 	runtime.ExpertCenter = &expert.Center{ProjectDir: opts.WorkDir}
 	if err := runtime.refreshExpertBinding(); err != nil {
 		return nil, err
+	}
+	if opts.ServiceReadiness != "" {
+		if err := runtime.configureReadiness(ctx, opts.ServiceReadiness, opts.RequestedMode); err != nil {
+			return nil, err
+		}
 	}
 	if err := runtime.ApplyRegistryHooks(opts.RegistryHooks); err != nil {
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,25 @@ type ReadinessTool struct {
 	HostIdentity string `json:"hostIdentity"`
 	Docker       bool   `json:"docker"`
 	Podman       bool   `json:"podman"`
+}
+
+func ParseReadinessScope(value string) (*ReadinessTool, error) {
+	alias, services, _ := strings.Cut(value, ":")
+	scope := &ReadinessTool{Target: alias}
+	if readinessAlias.MatchString(alias) {
+		switch services {
+		case sandbox.ServiceDocker:
+			scope.Docker = true
+		case sandbox.ServicePodman:
+			scope.Podman = true
+		case "docker,podman", "podman,docker":
+			scope.Docker, scope.Podman = true, true
+		}
+	}
+	if !scope.Docker && !scope.Podman {
+		return nil, errors.New("service readiness requires alias:docker, alias:podman or alias:docker,podman")
+	}
+	return scope, nil
 }
 
 func (registry *Registry) ResolveReadiness(backend sandbox.Sandbox, caps *sandbox.ExecutionCapabilities) *ReadinessTool {

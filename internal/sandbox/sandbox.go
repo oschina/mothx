@@ -175,6 +175,10 @@ type ExecutionDiagnostic struct {
 
 type RunScope struct{ id string }
 
+func (scope *RunScope) Matches(runID string) bool {
+	return scope != nil && runID != "" && scope.id == runID
+}
+
 type hostedActionKey struct{}
 
 type hostedAction struct {

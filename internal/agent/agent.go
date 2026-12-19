@@ -3285,6 +3285,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		err = fmt.Errorf("job authorization is no longer valid")
 	} else {
 		if readiness != nil {
+			if sandbox.Hosted(a.config.RunSandbox) {
+				toolCtx = sandbox.ContextWithHostedAction(toolCtx, readiness.agentID, readiness.policy, readiness.callID)
+			}
 			toolCtx = a.config.Readiness.ApprovedContext(toolCtx, readiness.service)
 		}
 		result, err = tool.Execute(toolCtx, params)
@@ -3430,18 +3433,14 @@ func (a *Agent) claimToolExecutionWithRecovery(localTurnID string, tc provider.T
 	argsHashBytes := sha256.Sum256(normalizedArgs)
 	argsHash := fmt.Sprintf("%x", argsHashBytes[:])
 	keyInput := header.ID + "\x00" + localTurnID + "\x00" + tc.ID + "\x00" + tc.Name + "\x00" + argsHash
+	executionKey := fmt.Sprintf("tool:%x", sha256.Sum256([]byte(keyInput)))
 	if tc.Name == tools.ReadinessToolName {
-		binding, err := json.Marshal([]string{header.ID, a.config.RunID, tc.ID, tc.Name})
-		if err != nil {
-			return nil, nil, err
-		}
-		keyInput = string(binding)
+		executionKey = readinessExecutionKey(header.ID, a.config.RunID, tc.ID)
 	}
-	keyHash := sha256.Sum256([]byte(keyInput))
 	record := session.ToolExecutionRecord{
 		SessionID:      header.ID,
 		LocalTurnID:    localTurnID,
-		ExecutionKey:   fmt.Sprintf("tool:%x", keyHash[:]),
+		ExecutionKey:   executionKey,
 		Provider:       a.config.Provider.Name(),
 		API:            a.config.Provider.API(),
 		ProviderCallID: tc.ID,

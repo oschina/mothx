@@ -570,12 +570,8 @@ func (a *App) renderApprovalDialogDetails(width int) string {
 	switch a.currentApproval.toolName {
 	case "bash":
 		return a.renderBashApprovalDialogDetails(a.currentApproval.args, width)
-	case "edit":
-		return renderWrappedApprovalDetail(formatEditApprovalArgsWithTranslator(a.translator, a.currentApproval.args), width)
-	case "write":
-		return renderWrappedApprovalDetail(formatWriteApprovalArgsWithTranslator(a.translator, a.currentApproval.args), width)
 	default:
-		return renderWrappedApprovalDetail(formatGenericApprovalArgs(a.currentApproval.args), width)
+		return renderWrappedApprovalDetail(formatApprovalArgsWithTranslator(a.translator, a.currentApproval.toolName, a.currentApproval.args), width)
 	}
 }
 
@@ -677,6 +673,8 @@ func formatApprovalArgs(toolName string, args map[string]any) string {
 
 func formatApprovalArgsWithTranslator(tr i18n.Translator, toolName string, args map[string]any) string {
 	switch toolName {
+	case tools.ReadinessToolName:
+		return tr.Text(i18n.MsgApprovalReadiness, args["target"], args["service"])
 	case "bash":
 		return formatBashApprovalArgsWithTranslator(tr, args)
 	case "edit":

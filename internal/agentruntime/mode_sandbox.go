@@ -1,12 +1,14 @@
 package agentruntime
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"reflect"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 type hostingConfig struct {
@@ -28,8 +30,64 @@ func (hosting hostingConfig) ssh() bool {
 	return hosting.remote.Name != "" || hosting.remote.Workspace != "" || hosting.sshResident != ""
 }
 
+func (runtime *SessionRuntime) configureReadiness(ctx context.Context, value, requestedMode string) error {
+	scope, err := tools.ParseReadinessScope(value)
+	if err != nil {
+		return err
+	}
+	mode, err := PolicyForSource(runtime.Source, runtime.resourceSettings.DefaultMode).ResolveMode(runtime.Mode, requestedMode)
+	if err != nil {
+		return err
+	}
+	if mode != ModeAgent {
+		return fmt.Errorf("service readiness requires Agent mode")
+	}
+	hosting := configuredHosting()
+	if runtime.Source != SourceTUI && runtime.Source != SourceCLI || hosting.executable == "" || hosting.ssh() || hosting.resident != "" || hosting.pty != "" {
+		return fmt.Errorf("service readiness requires a local on-demand MOTHX_EXEC_SERVER without PTY")
+	}
+	backend, err := runtime.resolveSandboxWithHosting(mode, runtime.WorkDir, runtime.resourceSettings, runtime.SandboxMgr, runtime.Registry.GetSandbox(), true, hosting)
+	if err != nil {
+		return err
+	}
+	policy, err := sandbox.NegotiateManagedReadiness(ctx, backend)
+	if err != nil {
+		return fmt.Errorf("managed service readiness unavailable: check the installed v2 profile and exec-server")
+	}
+	endpoint := policy.Bind(backend)
+	caps := sandbox.Capabilities(endpoint)
+	if caps == nil {
+		return fmt.Errorf("managed service readiness target changed")
+	}
+	scope.HostIdentity = caps.HostIdentity
+	runtime.Registry.Register(scope)
+	if runtime.Registry.ResolveReadiness(endpoint, caps) == nil {
+		return fmt.Errorf("no requested service is available for readiness checks")
+	}
+	runtime.readiness = policy
+	return nil
+}
+
+func (runtime *SessionRuntime) clearReadinessLocked() {
+	if runtime.readiness != nil {
+		runtime.readiness = nil
+		runtime.Registry.Remove(tools.ReadinessToolName)
+	}
+}
+
 func (runtime *SessionRuntime) resolveRunSandbox(mode, directory string, settings *config.Settings, manager *sandbox.Manager, current sandbox.Sandbox, enabled bool) (sandbox.Sandbox, error) {
-	return runtime.resolveSandboxWithHosting(mode, directory, settings, manager, current, enabled, configuredHosting())
+	backend, err := runtime.resolveSandboxWithHosting(mode, directory, settings, manager, current, enabled, configuredHosting())
+	if err == nil && mode == ModeAgent && sandbox.Hosted(backend) {
+		runtime.mu.RLock()
+		policy := runtime.readiness
+		runtime.mu.RUnlock()
+		if policy != nil {
+			if endpoint := policy.Bind(backend); endpoint != nil {
+				return endpoint, nil
+			}
+		}
+	}
+	return backend, err
 }
 
 func (runtime *SessionRuntime) resolveSandboxWithHosting(mode, directory string, settings *config.Settings, manager *sandbox.Manager, current sandbox.Sandbox, enabled bool, hosting hostingConfig) (sandbox.Sandbox, error) {

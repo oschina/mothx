@@ -42,6 +42,20 @@ func TestApprovalReviewStatusTextLocalizesDecisionAndReason(t *testing.T) {
 	}
 }
 
+func TestReadinessApprovalProjection(test *testing.T) {
+	for _, sample := range []struct {
+		translator i18n.Translator
+		want       string
+	}{{i18n.New(i18n.LanguageEN), "status only"}, {i18n.New(i18n.LanguageZH), "仅检查一次"}} {
+		app := &App{translator: sample.translator}
+		app.currentApproval = pendingApproval{toolName: "service_readiness", args: map[string]any{"target": "builder", "service": "docker", "policyDigest": "private"}}
+		details := app.renderApprovalDialogDetails(80)
+		if len(app.approvalOptions()) != 2 || !strings.Contains(details, sample.want) || !strings.Contains(details, "builder") || !strings.Contains(details, "docker") || strings.Contains(details, "private") {
+			test.Fatalf("unexpected approval: %q", details)
+		}
+	}
+}
+
 func TestJobInputApprovalProjection(t *testing.T) {
 	app := &App{translator: i18n.New(i18n.LanguageZH)}
 	app.currentApproval = pendingApproval{toolName: "bash", args: map[string]any{"command": "pwd", "sshTarget": "build@lab", "sshScope": "SSH build@lab | /srv/app"}}

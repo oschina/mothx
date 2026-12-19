@@ -1,8 +1,91 @@
 # Git 审批与沙盒重构记录
 
-更新时间：2026-12-19
+更新时间：2026-12-20
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
+
+## 2026-12-20 续记：Runner v0.0.5 发布和本地按需查询接入
+
+- **发布**：GitHub 和 Gitee 的 `master` 与 `v0.0.5` 均为 `ac9ae6cdb0c6de19b3ede4eedcf1e18f2f4bd0d2`。MothX 使用正式模块，`GOWORK=off` 下通过 Go 校验库、`go mod verify` 和 `make build`，`go version -m bin/mothx` 确认链接 v0.0.5。
+- **显式开启**：见[部署说明](../zh/security.md#单次服务就绪查询linux-实验性)与[方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。仅 CLI/TUI 本地按需、标准 bwrap、Agent 主会话；默认关闭。受信管理器须在程序旁发布受管 v2。父子进程独立核对身份，查询专线不接受命令。未开放 SSH、常驻或 PTY 查询，不授予原生执行。
+- **验收**：Runner 全量、核心竞态、vet、七平台构建通过；Linux bwrap 自测 17 通过、0 失败、7 跳过。MothX 内置服务端配临时 Unix 监听器，覆盖 CLI 模拟 AI 拒绝零请求、允许一次、审核中撤销重发配置后旧调用失效、重新启动协商后恢复。覆盖 v1 拒绝、目录改权、服务交集、TUI 延迟绑定、切换会话及中英文审批提示。独立模拟宿主覆盖人工审批、异常退出和旧版拒绝。已通过本地、常驻、模拟 SSH、PTY 专项、架构检查和相关 vet。
+- **主仓回归**：正式独立 Runner 和内置服务端均通过 `TestManagedReadinessCLI` 竞态测试。非 Agent 启动拒绝、Windows amd64 与 macOS arm64 交叉构建通过。最后一轮 `GOFLAGS="-timeout=25m -p=4" make test` 共 59 个包通过（含缓存）。前一轮 `internal/serve` 的 `TestRunWiresSubAgentObserverThroughRealServeRuntime` 把期望完成的子代理报告为取消；单独 `-race -count=3` 复现 1 次，原因未确认，不能视为已修复。
+- **后续**：已补充管理器 SDK 示例；下一步可增加不连接服务的受管配置诊断，并单独排查 Serve 子代理取消。真实 SSH、Docker/Podman 与 Windows/macOS 真机验收后置，不把模拟结果当作真实服务验收。
+
+正式模块复测（Linux，需 bwrap；不访问真实服务）：
+
+```sh
+export GOWORK=off
+make build
+MOTHX_TEST_EXEC_SERVER="$PWD/bin/mothx" go test -race -count=1 -v -run '^TestManagedReadinessCLI$' ./cmd/mothx
+work=$(mktemp -d)
+go build -o "$work/server" ./internal/agentruntime/testdata/readiness
+go build -o "$work/publisher" github.com/startvibecoding/mothx-runner/examples/exec-server/testdata/publisher
+chmod 700 "$work/server" "$work/publisher"
+MOTHX_TEST_READINESS_SERVER="$work/server" MOTHX_TEST_READINESS_PUBLISHER="$work/publisher" go test -race -count=1 -v -run '^TestServiceReadiness' ./internal/agentruntime
+```
+
+## 2026-12-20 续记：受管配置异常退出与显式恢复
+
+- **Runner 开发版**：`PublishExecReadiness` 改用受管配置 v2，只在文件和目录同步成功后持有 Linux OFD 写锁。`Revoke` 先释放锁再尝试删除。发布者异常退出且最后一个文件描述符关闭后，即便服务仍在监听，残留文件也不能授权。管理器须全程保留发布句柄，禁止传递文件描述符。详见[恢复方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **清理边界**：确认旧管理器退出后才允许 `InspectStaleReadiness`，再显式 `Revoke`。不自动覆盖或删除，活动锁、文件替换、v1 和无效文件均拒绝。处理同步失败时需重新核实磁盘状态。
+- **验收**：终止独立发布进程后，审批中的旧请求未到达仍存活的模拟服务；清理、重新发布和重新审批后恢复。文件同步、发布及撤销目录同步故障采用注入验证，非真实断电。Runner 相关专项连续五轮竞态、全量测试、核心包竞态、vet、七平台构建通过。Linux bwrap 自测 17 通过、0 失败、7 跳过。MothX 五项专项竞态、架构检查和 Runtime vet 通过。生产查询仍关闭，主仓依赖 v0.0.4，未发布新版本。
+
+## 2026-12-20 续记：服务重启、撤销与重新审批
+
+- **Runner 开发版**：`PublishExecReadiness` 为受信宿主生成新实例，校验后原子发布，拒绝覆盖已有文件。`Revoke` 核对文件身份与内容，成功后重复调用无副作用。管理器在重载前撤销，停机不依赖服务仍存活。此接口尚未发布，MothX 读取端继续使用正式 v0.0.4。
+- **跨仓验收**：独立发布进程与临时 Unix 服务模拟保留监听器重载、同路径重新绑定。撤销窗口不接受握手，旧审批和旧调用 ID 均不能请求新服务。重建 Agent 后审批摘要变化，新调用拒绝零请求，重新批准后只请求一次。未访问真实服务或 SSH，未开启生产查询。
+- **验证**：Runner 发布专项连续五轮竞态、全量测试、核心包竞态、vet 和七平台构建通过；Linux bwrap 自测 17 通过、0 失败、7 跳过。MothX 就绪查询五项竞态、架构检查和 Runtime vet 通过。见[生命周期方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **跨仓复测**：现已改为上节正式 v0.0.5 命令。若需验证旧版拒绝 v2，可额外设置 `MOTHX_TEST_READINESS_LEGACY_SERVER` 指向升级前用 v0.0.4 构建的模拟宿主；不要用当前模块重新构建旧版。
+
+## 2026-12-20 续记：受信宿主目标配置与 Runner v0.0.4
+
+- **发布**：GitHub、Gitee 的 `master` 与 `v0.0.4` 标签均为 `56e58d4`。MothX 升级正式依赖，关闭 Go 工作区后，`go mod verify`、`make build` 通过。`go version -m` 确认 MothX 和模拟宿主都链接正式 v0.0.4。
+- **授权边界**：`LoadExecReadiness` 检查配置、目录链、套接字、工作区、进程和服务实例身份。配置撤销、目录改权、同 UID 替换端点、错误 PID、进程退出或实例变化均阻断旧授权。保留监听器或进程内重载时，管理器必须先撤销配置，再用新实例标识原子发布。详见[受信目标方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **验收**：Runner 全量测试、核心包竞态、vet、七平台交叉构建通过，Linux bwrap 自测 17 通过、0 失败、7 跳过。MothX 五项就绪查询竞态，以及本地按需、常驻、模拟 SSH、PTY、CLI、架构检查和相关 vet 通过。MothX 生产入口未开放服务查询；没有连接真实容器服务或 SSH，Windows 和 macOS 真机仍待验证。
+- **正式模块复测**：从 MothX 根目录执行，无需相邻 Runner 仓库。
+
+```sh
+work=$(mktemp -d)
+GOWORK=off go build -o "$work/readiness-server" ./internal/agentruntime/testdata/readiness
+chmod 700 "$work/readiness-server"
+GOWORK=off MOTHX_TEST_READINESS_SERVER="$work/readiness-server" go test -race -count=1 -v -run '^TestServiceReadiness' ./internal/agentruntime
+```
+
+## 2026-12-19 续记：固定 Unix 就绪探针
+
+- **已实现**：Runner 开发版 `NewUnixReadinessProbe` 固定套接字身份和预期 UID。注册只取元数据，获批后单次 `GET /_ping`，3 秒内最多读取 8 KiB 响应和 64 字节正文。拒绝符号链接、端点替换、对端 UID 不匹配和超限响应。见[服务能力方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **验收**：MothX 测试宿主改用临时 Unix 套接字，按实际收到的请求计数。五项就绪查询竞态测试通过，覆盖人工和模拟 AI 拒绝零请求、允许一次、超限脱敏、超时与断线不重投。沿用下方跨仓复测命令，需包含 `NewUnixReadinessProbe` 的 Runner 开发版。Runner 全量、核心包竞态、vet、七平台交叉构建通过，Linux bwrap 自测 17 通过、0 失败、7 跳过。
+- **下一步**：设计受信宿主的目标配置和目录校验，处理服务重启与既有授权失效。生产依赖保持 v0.0.3，未连接真实容器服务或 SSH，未做 Windows/macOS 真机测试。
+
+## 2026-12-19 续记：就绪查询本地托管联调
+
+- **已实现**：Linux 按需客户端先用 `hello` 比对预设的服务目标身份和版本，获批后通过独立短连接复查完整声明。与命令连接分开取消，不传命令环境。测试宿主显式注册，正式依赖仍为 v0.0.3，生产 `queries: []`。
+- **联调发现并修复**：超时或断线后重建 Agent，已执行的调用虽然不会重发，却仍会请求审批。现用同一持久执行键在审批前只读检查，执行前保留原子认领。五项就绪查询竞态测试通过，包括人工和模拟 AI 允许/拒绝、拒绝零调用、身份或能力变更阻断、超时和断线后重建不再审批或重投。架构检查及四包 vet 通过。
+- **全量回归**：Linux 独立配置、关闭 Go 工作区，`GOFLAGS='-timeout=25m -p=4' make test` 退出码 0，根模块 59 个包竞态通过。跨仓模拟宿主专项另行运行。
+- **复测**：在 Linux bwrap 可用、两个仓库相邻且 Runner 开发版包含 `ExecReadiness` 时，从 MothX 根目录执行以下命令。模拟程序只用测试临时目录；不修改模块依赖。
+
+```sh
+work=$(mktemp -d)
+GOWORK=off go -C ../mothx-runner build -o "$work/readiness-server" "$PWD/internal/agentruntime/testdata/readiness/main.go"
+chmod 700 "$work/readiness-server"
+GOWORK=off MOTHX_TEST_READINESS_SERVER="$work/readiness-server" go test -race -count=1 -v -run '^TestServiceReadiness' ./internal/agentruntime
+```
+
+- **下一步**：用模拟 Unix 套接字验证固定就绪检查，暂不连接真实 Docker、Podman、SSH 或 Windows/macOS 真机。见[服务能力方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+
+## 2026-12-19 续记：Runner 就绪查询目标端，跨进程模拟验收
+
+- **目标端**：Runner 开发版在 Linux bwrap 标准沙盒、本地按需 `ServeBoundExec` 中允许受信宿主注入固定检查函数。`readiness.v1` 只接受绑定目标上的白名单服务，返回四种状态之一。未注入时不声明能力。审批仍归 MothX，不向命令开放管理套接字。见[服务能力方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **验证**：独立子进程覆盖默认关闭、握手、版本与身份不符、服务白名单、拒绝附加命令、重复请求只执行一次、断线取消和重连拒绝旧实例。单元测试覆盖工作区变更、异常结果过滤和 3 秒超时。Runner 全量测试、核心包竞态、vet、七平台构建通过；Linux bwrap 自测 17 通过、0 失败、7 跳过。MothX 内存审批专项竞态通过。
+- **下一步**：联调 MothX 本地按需托管客户端、单次人工或 AI 审批和模拟目标端，验证拒绝零调用、超时或重连不重投。此次未发布 Runner 新版本，MothX 仍依赖 v0.0.3，生产 `queries: []`。没有连接真实 Docker、Podman 或 SSH，Windows/macOS 真机待测。
+
+## 2026-12-19 续记：Linux 单文件 exec-server
+
+- **两个仓库**：Runner SDK 提供 `RunExecServerCLI`，独立 Runner 和 `mothx exec-server` 共用参数校验、信号处理和服务端。Linux 本地和 SSH 两种托管都支持按需与会话常驻。单文件版不依赖独立 Runner 程序，仍需要 bwrap，不启动 HTTP 服务，不改变审批规则。
+- **正式依赖**：Runner v0.0.3（`6a61315`）已发布到 GitHub 和 Gitee。MothX 已升级正式模块，移除临时 Go 工作区、专用构建标签和构建目标。Linux 上普通 `make build` 即生成带 `exec-server` 的 `bin/mothx`，移除同组和其他用户的写权限。托管仍须显式启用；非 Linux 调用服务端返回 125。见[部署说明](../zh/security.md#单文件部署-exec-serverlinux-实验性)。
+- **升级复测**：关闭 Go 工作区后构建，`go mod verify` 通过，`go version -m bin/mothx` 确认链接 v0.0.3。使用该产物完成两种本地握手、按需及常驻托管、模拟 SSH、PTY、审批和会话生命周期竞态测试。Windows 和 macOS amd64 的 CLI 测试包交叉编译通过，真机及真实 SSH 仍待验证。
+- **验证**：同一份 Linux `mothx` 作为客户端及本机服务端，按需、会话常驻两种 `doctor --probe-hosting` 握手通过。跨仓竞态测试覆盖模拟 SSH 两种托管、本地执行、会话绑定、PTY、审批及生命周期。MothX CLI 竞态、架构检查、两种构建的 vet 通过。Runner 全量测试、核心包竞态、vet、Linux 构建和 Windows、macOS、FreeBSD 交叉构建通过；Linux bwrap selftest 17 通过、0 失败、7 跳过。未测试真实 SSH、Windows 或 macOS 真机。
 
 ## 2026-12-19 续记：受限服务就绪查询，内存端点验收
 

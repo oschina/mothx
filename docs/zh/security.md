@@ -610,7 +610,41 @@ mothx --no-sandbox
 
 这项检查不读取容器清单，也不授予套接字访问权限。`--probe-hosting` 只验证托管通道。即使握手通过，仍不能据此判断 Docker 或 Podman 是否可用。
 
-独立的 `service_readiness` 就绪查询目前仅在内存测试中可用，没有用户配置开关。它需要针对固定目标和服务的单次审批，只返回目标别名和状态；不会列出容器、读取日志或向命令开放管理套接字。普通命令审批、白名单和目录权限都不能启用它。
+### 单次服务就绪查询（Linux 实验性）
+
+`service_readiness` 默认关闭，仅支持 Linux 本地按需托管、标准 bwrap 沙盒和 Agent 主会话。`doctor` 不读取会话开关、不探测容器服务。SSH、常驻、PTY、子代理和普通 SDK 执行不提供此查询。
+
+1. 将受信程序装在工作区外，使用无符号链接的绝对路径。服务管理器用 Runner SDK v0.0.5 的 `PublishExecReadiness` 为当前工作区发布受管 v2 配置，位置固定为程序真实路径加 `.readiness.json`。例如 `/opt/mothx/bin/mothx.readiness.json`。文件为 0600，需能由 MothX 读取；配置和服务套接字的直接父目录不允许组或其他用户写入。不要手写配置或把部署目录放进可写授权范围。
+2. 管理器须持续持有发布句柄，在服务停止、重启或重载前先调用 `Revoke`，再重新发布。异常退出后由管理器确认旧实例已停止，再用 `InspectStaleReadiness` 显式清理。参见 [Runner 生命周期说明](https://github.com/startvibecoding/mothx-runner/blob/v0.0.5/examples/exec-server/README.md)。文件锁不能防御同 UID 的不受信写入者，无法保证这些条件时不要启用。
+3. 在绑定工作区启动 MothX，例如：
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx -M agent --service-readiness builder:docker
+```
+
+`builder` 是审批中显示的本地别名，不是主机地址。可选 `docker`、`podman` 或 `docker,podman`。只开放请求与受管配置的交集。无交集、配置无效或握手失败会阻止本次启动；没有开关则不加载配置。切换会话、服务轮换或端点替换后需重新启动 MothX 协商，旧审批不能复用。
+
+审批前不连接服务。每次须人工或独立 AI 审批，`-P` 不支持人工交互。获批后复核目标和对端 PID、UID，只发一次 `GET /_ping`，超时或断线不重试。只返回别名和状态，不列出容器、读取日志或向 Shell 授予管理套接字权限。普通命令审批、白名单和目录授权均不能开启查询。当前仅用临时 Unix 套接字模拟验证，未连接真实服务。
+
+#### 受信服务管理器示例
+
+以下 Go 片段运行在管理器中，不在模型或命令工具内执行。`binaryPath` 和 `workspace` 是已核实的绝对路径。服务开始监听后，从管理器独立掌握的启动信息取得套接字路径、监听进程 UID（`uint32`）和 PID（`int32`）。`waitForStopOrReload` 只等待请求，不执行重启。
+
+```go
+services := runner.ReadinessServices{
+    Docker: &runner.ReadinessService{Socket: socketPath, UID: listenerUID, PID: listenerPID},
+}
+publication, err := runner.PublishExecReadiness(binaryPath+".readiness.json", workspace, services)
+if err != nil {
+    return err
+}
+if err := waitForStopOrReload(); err != nil {
+    return errors.Join(err, publication.Revoke())
+}
+return publication.Revoke()
+```
+
+只有成功撤销后才能停止或重载服务。发布或撤销失败时停止自动轮换，人工核对文件和管理器状态；不可自动覆盖配置或改用旧格式。每次重新发布都要求新协商和审批。客户端和管理器须能看到同一 PID 命名空间及 Linux procfs。
 
 ### 诊断当前托管配置
 
@@ -618,9 +652,15 @@ mothx --no-sandbox
 
 确认宿主环境变量指向可信程序或目标后，可运行 `mothx doctor --json --probe-hosting`。这会启动指定的本地程序或连接配置的 SSH 子系统，用独立临时连接验证绑定、工作区、常驻标识和沙盒能力，再关闭连接。不会发送工作区命令、转发命令环境变量值或复用已有会话。握手通过不代表具体命令获批或网络隔离。失败时查看该项的 `detail` 与 `fix`，不会重试或改用其他目标。此选项与 `--exec-server` 互斥。
 
+### 单文件部署 exec-server（Linux 实验性）
+
+在 MothX 仓库根目录运行 `make build`。Linux 的 `bin/mothx` 默认内置 Runner SDK v0.0.5 的 `exec-server`，不需要额外构建标签或相邻源码仓库。部署时只需要 MothX 和可用的 bwrap，无需另装 `mothx-runner`。可运行 `mothx exec-server --help` 查看参数。非 Linux 平台不支持该服务端，调用会退出并返回 125。
+
+将程序安装在工作区外可信路径，例如 `/opt/mothx/bin/mothx`。本机可设置 `MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx`，再执行 `mothx doctor --json --probe-hosting`。远端由管理员在下文的 SSH 子系统配置中使用同一程序。按需或常驻只改变进程生命周期，不更改审批和沙盒规则。`exec-server` 仅使用私有连接，不启动 `mothx serve` 或监听网络端口。
+
 ### 检查本地 exec-server（实验性）
 
-Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner`。该选项会以当前用户身份启动指定程序，请只传入工作区外可信安装的绝对路径。程序不能允许同组或其他用户写入。需要支持 exec-server v1 的 Runner 和可用的 bwrap。
+Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx`。该选项会以当前用户身份启动指定程序，请只传入工作区外可信安装的绝对路径。程序不能允许同组或其他用户写入。需要支持 exec-server v1 的 Runner 和可用的 bwrap。
 
 `sandbox.exec_server` 只检查当前工作区的握手。MothX 使用临时状态目录和精简环境，只发送一次 `hello`，然后关闭连接。成功不代表完整策略兼容或网络隔离，也不会将 `bash` 切到托管执行。失败不切换目标、不重试。
 
@@ -629,7 +669,7 @@ Linux 上可显式运行 `mothx doctor --json --exec-server /opt/mothx/bin/mothx
 默认仍在进程内使用 Runner SDK。仅在 Linux 的 Agent 模式下，可在**启动 MothX 的宿主终端**中显式指定支持 `exec-server --bound` 的可信 Runner：
 
 ```sh
-MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner mothx
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx
 ```
 
 Runner 程序必须在工作区外，不能对组或其他用户开放写权限。不要从项目脚本加载路径。项目设置、工具参数和 `env.json` 不能选择程序。要求 bwrap、标准沙盒、Git 保护、单工作区，以及 `/bin` 或 `/usr/bin` 下的 sh、bash 或 zsh。基础 doctor 握手通过并不保证支持绑定配置。
@@ -641,7 +681,7 @@ Runner 程序必须在工作区外，不能对组或其他用户开放写权限�
 要减少反复启动 Runner 的开销，可在上述条件下改用支持 `exec-server --resident` 的版本：
 
 ```sh
-MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx MOTHX_EXEC_SERVER_RESIDENT=1 mothx
 ```
 
 首条托管命令启动服务。服务只属于当前会话，不监听端口或文件路径。每个 Run/Agent 仍使用独立的连接、任务、缓存与审批，不能访问其他连接的任务。Run 结束后不保留命令或 Shell。切换、解绑或关闭会话会停止服务。
@@ -653,7 +693,7 @@ MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
 仅支持 Linux Agent 本地标准沙盒，需要本轮支持 PTY 绑定的 Runner 和可用的 bwrap。先在启动 MothX 的宿主终端设置：
 
 ```sh
-export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner
+export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx
 export MOTHX_EXEC_SERVER_PTY=1
 mothx doctor --json --probe-hosting
 ```
@@ -664,10 +704,10 @@ mothx doctor --json --probe-hosting
 
 ### SSH 按需执行（实验性）
 
-仅适用于 Linux 宿主、Linux 远端和 Agent 模式。远端管理员需要为受信任的非 root 专用账户部署新版 Runner 和 bwrap，配置固定的 OpenSSH 子系统。例如：
+仅适用于 Linux 宿主、Linux 远端和 Agent 模式。远端管理员需要为受信任的非 root 专用账户部署单文件版 MothX 或兼容的独立 Runner，以及 bwrap。以下使用单文件版；独立部署时将程序路径换成 `/opt/mothx/bin/mothx-runner`。配置固定的 OpenSSH 子系统：
 
 ```text
-Subsystem mothx-exec-v1 /opt/mothx/bin/mothx-runner exec-server --ssh-target build@lab.example --workspace /srv/app
+Subsystem mothx-exec-v1 /opt/mothx/bin/mothx exec-server --ssh-target build@lab.example --workspace /srv/app
 ```
 
 子系统定义本身不会限制 SSH 账户的其他用途。管理员应独立限制登录、转发与账户权限，确保程序、环境和路径由管理员控制。目标中的用户名必须与实际账户一致，目录必须已存在且为规范绝对路径。仅支持没有根级 .git 或 .git 为普通目录的工作区。不支持链接工作树。请先在宿主确认主机密钥，并准备好非交互认证。
@@ -685,7 +725,7 @@ MOTHX_SSH_TARGET=build@lab.example MOTHX_SSH_WORKSPACE=/srv/app mothx
 沿用上述账户和沙盒要求。管理员另行配置固定子系统：
 
 ```text
-Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx-runner exec-server --resident --ssh-target build@lab.example --workspace /srv/app
+Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx exec-server --resident --ssh-target build@lab.example --workspace /srv/app
 ```
 
 在宿主启用：

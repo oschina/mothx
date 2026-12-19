@@ -88,9 +88,16 @@ func TestServiceReadinessPolicy(test *testing.T) {
 
 func readinessRun(test *testing.T, endpoint *memoryReadiness, options AgentBuildOptions) (*SessionRuntime, *agent.Agent) {
 	test.Helper()
-	current, manager := nativeTitleRuntime(test)
+	current, _ := nativeTitleRuntime(test)
+	lead, _ := beginReadinessRun(test, current, endpoint, options)
+	return current, lead
+}
+
+func beginReadinessRun(test *testing.T, current *SessionRuntime, endpoint sandbox.ReadinessBackend, options AgentBuildOptions) (*agent.Agent, context.Context) {
+	test.Helper()
+	manager := current.Manager
 	current.Registry.SetSandbox(endpoint)
-	current.Registry.Register(&tools.ReadinessTool{Target: "builder", HostIdentity: "host-1", Docker: true, Podman: true})
+	current.Registry.Register(&tools.ReadinessTool{Target: "builder", HostIdentity: sandbox.Capabilities(endpoint).HostIdentity, Docker: true, Podman: true})
 	current.SetDecisions(&DecisionService{})
 	guard, err := session.AcquireExecutionAdmission(manager.GetSessionDir(), current.ID)
 	if err != nil {
@@ -102,7 +109,8 @@ func readinessRun(test *testing.T, endpoint *memoryReadiness, options AgentBuild
 	execution.SetEventSink(SessionRunEventSink{SessionDir: manager.GetSessionDir()})
 	current.SetExecution(execution)
 	options.RunID, options.Mode, options.ID = "query-run", ModeAgent, "lead"
-	if _, err := execution.BeginDurable(test.Context(), DurableRun{ID: options.RunID, SessionID: current.ID, Status: string(RunStateRunning), StartedAt: time.Now()}, RunEvent{EventType: "started", Timestamp: time.Now()}); err != nil {
+	runCtx, err := execution.BeginDurable(test.Context(), DurableRun{ID: options.RunID, SessionID: current.ID, Status: string(RunStateRunning), StartedAt: time.Now()}, RunEvent{EventType: "started", Timestamp: time.Now()})
+	if err != nil {
 		test.Fatal(err)
 	}
 	test.Cleanup(func() {
@@ -126,7 +134,7 @@ func readinessRun(test *testing.T, endpoint *memoryReadiness, options AgentBuild
 	if err != nil || !slices.ContainsFunc(chat.Tools, func(def provider.ToolDefinition) bool { return def.Name == tools.ReadinessToolName }) {
 		test.Fatalf("tools=%v err=%v", chat.Tools, err)
 	}
-	return current, lead
+	return lead, runCtx
 }
 
 func TestServiceReadinessManualAndFences(test *testing.T) {
@@ -242,6 +250,9 @@ func TestServiceReadinessDurableClaim(test *testing.T) {
 		for event := range lead.ExecuteBackgroundToolCall(test.Context(), call, "turn") {
 			switch event.Type {
 			case agent.EventToolApprovalRequest:
+				if index != 0 {
+					test.Error("repeated approval for a claimed call")
+				}
 				lead.HandleApprovalResponse(event.ApprovalID, true)
 			case agent.EventToolExecutionEnd:
 				ended = true

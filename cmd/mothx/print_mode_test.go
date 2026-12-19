@@ -19,6 +19,8 @@ import (
 
 type printReviewProvider struct {
 	*provider.MockProvider
+	first   func(provider.ChatParams) *provider.ToolCallBlock
+	review  func()
 	path    string
 	verdict string
 	calls   int
@@ -31,8 +33,14 @@ func (mock *printReviewProvider) Chat(ctx context.Context, params provider.ChatP
 	case 1:
 		args, _ := json.Marshal(map[string]string{"path": mock.path, "content": "verified"})
 		call = &provider.ToolCallBlock{ID: "write-1", Name: "write", Arguments: args}
+		if mock.first != nil {
+			call = mock.first(params)
+		}
 	case 2:
 		if len(params.Tools) == 1 && params.Tools[0].Name == "submit_approval_review" {
+			if mock.review != nil {
+				mock.review()
+			}
 			call = &provider.ToolCallBlock{ID: "review-1", Name: params.Tools[0].Name, Arguments: json.RawMessage(mock.verdict)}
 		}
 	}
@@ -85,6 +93,15 @@ func TestRunPrintAIApproval(t *testing.T) {
 }
 
 func TestServiceReadinessPrintApproval(test *testing.T) {
+	var parsed runOptions
+	root := newRootCommand(func(args []string, opts runOptions) error {
+		parsed = opts
+		return nil
+	}, nil)
+	root.SetArgs([]string{"-P", "--service-readiness", "builder:docker", "check Docker"})
+	if err := root.Execute(); err != nil || parsed.serviceReadiness != "builder:docker" || !parsed.print {
+		test.Fatalf("readiness flag not passed to CLI: %v", err)
+	}
 	message := printApprovalRequired(tools.ReadinessToolName).Error()
 	if !strings.Contains(message, "interactive Agent mode") || strings.Contains(message, "yolo") || strings.Contains(message, "whitelist") {
 		test.Fatalf("misleading service approval guidance: %q", message)

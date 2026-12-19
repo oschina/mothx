@@ -2,7 +2,8 @@
 
 ## 未发布
 
-- 升级到 `mothx-runner v0.0.2`。沙盒为常用构建工具提供独立可写缓存，同一轮相同权限的普通命令可复用；切换工作目录只影响本次命令。
+- 升级到 `mothx-runner v0.0.5`。Linux 构建内置 `mothx exec-server`，支持本地或 SSH 按需及会话常驻执行，仍需 bwrap，无需另装 Runner。本地按需托管的 Agent 主会话可显式开启受管目标的 Docker 或 Podman 就绪查询，每次单独审批。
+- 沙盒为常用构建工具提供独立可写缓存，同一轮相同权限的普通命令可复用；切换工作目录只影响本次命令。
 - Bash 新增 `additionalWritablePaths`。在标准沙盒中，Agent 可为一条命令同时申请多个目录的写权限，无需修改会话或全局配置。权限错误不会触发自动重跑。
 - 标准沙盒下的 Agent 支持跨目录文件操作和指定 `workDir` 的命令逐次审批。后台任务限当前 Run，最长 600 秒；用户明确要求在外部仓库暂存或提交时，一次审批同时覆盖同步命令和目标仓库的 Git 元数据。
 - Windows 沙盒优先使用 PowerShell，内置 `busybox.exe` 既可在 PowerShell 中调用，也可作为备用 Shell。

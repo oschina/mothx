@@ -64,6 +64,7 @@ const (
 	MsgMemberQuestionToLead               MessageID = "agent.member_question_to_lead"
 	MsgNoConversationDetails              MessageID = "conversation.no_details"
 	MsgApprovalTitle                      MessageID = "approval.title"
+	MsgApprovalReadiness                  MessageID = "approval.readiness"
 	MsgApprovalReviewing                  MessageID = "approval.reviewing"
 	MsgApprovalReviewApproved             MessageID = "approval.review.approved"
 	MsgApprovalReviewDenied               MessageID = "approval.review.denied"
@@ -750,6 +751,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMemberQuestionToLead:               "ℹ️ Member %s asked the lead (answered by the main agent): %s",
 		MsgNoConversationDetails:              "No conversation details yet.",
 		MsgApprovalTitle:                      "Approval Required: %s",
+		MsgApprovalReadiness:                  "Target: %s · Service: %s\nCheck readiness once. Return status only, without container access.",
 		MsgApprovalReviewing:                  "AI is reviewing %s. You can decide now.",
 		MsgApprovalReviewApproved:             "AI approved: %s",
 		MsgApprovalReviewDenied:               "AI denied: %s",
@@ -1238,6 +1240,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgMemberQuestionToLead:               "ℹ️ 成员 %s 向主 agent 提问（由主 agent 回答）：%s",
 		MsgNoConversationDetails:              "暂无会话详情。",
 		MsgApprovalTitle:                      "需要审批：%s",
+		MsgApprovalReadiness:                  "目标：%s · 服务：%s\n仅检查一次就绪状态，不访问容器。",
 		MsgApprovalReviewing:                  "AI 正在审查 %s，可直接人工决定",
 		MsgApprovalReviewApproved:             "AI 已通过：%s",
 		MsgApprovalReviewDenied:               "AI 已拒绝：%s",

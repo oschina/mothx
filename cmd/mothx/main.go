@@ -42,6 +42,9 @@ func main() {
 	exitCode := 0
 	if err := rootCmd.Execute(); err != nil {
 		exitCode = 1
+		if status, ok := err.(execServerExit); ok {
+			exitCode = int(status)
+		}
 	}
 	if err := session.CloseDatabases(); err != nil {
 		fmt.Fprintf(os.Stderr, "close session databases: %v\n", err)
@@ -60,6 +63,7 @@ func newRootCommand(runFn func([]string, runOptions) error, acpRunFn func(acp.Ru
 	rootCmd.AddCommand(newServeCommand(flags))
 	rootCmd.AddCommand(newA2ACommand())
 	rootCmd.AddCommand(newDoctorCommand())
+	rootCmd.AddCommand(newExecServerCommand())
 	rootCmd.AddCommand(newSystemInitCommand(runFn, &flags.provider, &flags.model))
 	rootCmd.AddCommand(newStatsCommand())
 	rootCmd.AddCommand(newPureCommand())
@@ -83,6 +87,7 @@ type cliFlags struct {
 	resume            string
 	session           string
 	sandbox           bool
+	serviceReadiness  string
 	print             bool
 	json              bool
 	verbose           bool
@@ -188,6 +193,7 @@ func registerRootFlags(fs *pflag.FlagSet, flags *cliFlags) {
 	fs.StringVar(&flags.session, "session", "", "Use specific session file or ID")
 	fs.StringVar(&flags.expert, "expert", "", "Bind an expert bundle to this session (switching an existing expert requires a fork)")
 	fs.BoolVarP(&flags.print, "print", "P", false, "Print response and exit (non-interactive)")
+	fs.StringVar(&flags.serviceReadiness, "service-readiness", "", "Enable one-time checks for alias:docker[,podman] on a trusted local on-demand exec-server (Linux Agent mode)")
 	fs.BoolVar(&flags.json, "json", false, "Stream print-mode output as one JSON object per line (NDJSON) to stdout (requires -P)")
 	registerSharedExecutionFlags(fs, flags, "Enable configured local web search tools for this run")
 	fs.BoolVar(&flags.initServe, "init-serve", false, "Create serve.json config template")
@@ -241,26 +247,27 @@ func registerSharedExecutionFlags(fs *pflag.FlagSet, flags *cliFlags, webSearchU
 
 func (f *cliFlags) runOptions() runOptions {
 	return runOptions{
-		provider:        f.provider,
-		model:           f.model,
-		mode:            f.mode,
-		thinking:        f.thinking,
-		continue_:       f.continueSession,
-		resume:          f.resume,
-		session:         f.session,
-		sandbox:         f.sandbox,
-		print:           f.print,
-		json:            f.json,
-		verbose:         f.verbose,
-		debug:           f.debug,
-		expert:          f.expert,
-		multiAgent:      f.multiAgent,
-		workflows:       f.workflows,
-		cron:            f.cron,
-		webSearch:       f.webSearch,
-		browser:         f.browser,
-		artifact:        f.artifact,
-		enableA2AMaster: f.enableA2AMaster,
+		provider:         f.provider,
+		model:            f.model,
+		mode:             f.mode,
+		thinking:         f.thinking,
+		continue_:        f.continueSession,
+		resume:           f.resume,
+		session:          f.session,
+		sandbox:          f.sandbox,
+		serviceReadiness: f.serviceReadiness,
+		print:            f.print,
+		json:             f.json,
+		verbose:          f.verbose,
+		debug:            f.debug,
+		expert:           f.expert,
+		multiAgent:       f.multiAgent,
+		workflows:        f.workflows,
+		cron:             f.cron,
+		webSearch:        f.webSearch,
+		browser:          f.browser,
+		artifact:         f.artifact,
+		enableA2AMaster:  f.enableA2AMaster,
 	}
 }
 
@@ -309,28 +316,29 @@ func newSystemInitCommand(runFn func([]string, runOptions) error, flagProvider, 
 }
 
 type runOptions struct {
-	provider        string
-	model           string
-	mode            string
-	thinking        string
-	continue_       bool
-	resume          string
-	session         string
-	sandbox         bool
-	print           bool
-	json            bool
-	verbose         bool
-	debug           bool
-	expert          string
-	multiAgent      bool
-	workflows       bool
-	cron            bool
-	webSearch       bool
-	browser         bool
-	artifact        bool
-	enableA2AMaster bool
-	systemInit      bool
-	systemInitExtra string
+	provider         string
+	model            string
+	mode             string
+	thinking         string
+	continue_        bool
+	resume           string
+	session          string
+	sandbox          bool
+	serviceReadiness string
+	print            bool
+	json             bool
+	verbose          bool
+	debug            bool
+	expert           string
+	multiAgent       bool
+	workflows        bool
+	cron             bool
+	webSearch        bool
+	browser          bool
+	artifact         bool
+	enableA2AMaster  bool
+	systemInit       bool
+	systemInitExtra  string
 }
 
 type contextFilesResult struct {
@@ -739,6 +747,7 @@ func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName st
 	sharedRuntime, err := (agentruntime.Builder{Settings: settings, SandboxLevel: level}).Build(ctx, agentruntime.BuildOptions{
 		ID: sessionID, Source: agentruntime.SourceTUI, WorkDir: workDir, Manager: sessionMgr,
 		Workflows: opts.workflows, Browser: opts.browser,
+		ServiceReadiness: opts.serviceReadiness, RequestedMode: opts.mode,
 		ArtifactEnabled: opts.artifact || settings.IsArtifactEnabled(), RegistryHooks: hooks,
 		MCP: mcpPolicy,
 	})

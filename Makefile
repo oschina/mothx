@@ -166,6 +166,9 @@ docs-models:
 # Build for current platform
 build:
 	go build $(GOBUILD_FLAGS) $(LDFLAGS) -o bin/$(BINARY_NAME) ./cmd/mothx
+ifeq ($(shell go env GOOS),linux)
+	chmod go-w bin/$(BINARY_NAME)
+endif
 ifeq ($(shell go env GOOS),windows)
 	go build $(GOBUILD_FLAGS) -o bin/mothx-runner.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
 endif

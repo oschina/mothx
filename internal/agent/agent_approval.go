@@ -664,17 +664,31 @@ func (approval *readinessApproval) request() map[string]any {
 }
 
 func (approval *readinessApproval) valid(ctx context.Context, owner *Agent, params map[string]any) bool {
-	return ctx.Err() == nil && owner.config.RunID == approval.runID && owner.readinessAllowed(params) &&
+	return ctx.Err() == nil && owner.config.RunID == approval.runID && string(owner.ID()) == approval.agentID && owner.readinessAllowed(params) &&
+		(!sandbox.Hosted(owner.config.RunSandbox) || sandbox.RunScopeFromContext(ctx).Matches(approval.runID)) &&
 		params["service"] == approval.service && owner.ApprovalPolicyDigest() == approval.policy
+}
+
+func readinessExecutionKey(sessionID, runID, callID string) string {
+	binding, _ := json.Marshal([]string{sessionID, runID, callID, tools.ReadinessToolName})
+	return fmt.Sprintf("tool:%x", sha256.Sum256(binding))
 }
 
 func (a *Agent) prepareReadiness(ctx context.Context, callID, turnID string, params map[string]any, digest string, recovering bool) *readinessApproval {
 	if ctx.Err() != nil || recovering || callID == "" || turnID == "" || digest == "" || a.config.Session == nil || !a.readinessAllowed(params) {
 		return nil
 	}
+	header := a.config.Session.GetHeader()
+	if header == nil || header.ID == "" || a.config.RunID == "" || sandbox.Hosted(a.config.RunSandbox) && !sandbox.RunScopeFromContext(ctx).Matches(a.config.RunID) {
+		return nil
+	}
+	key := readinessExecutionKey(header.ID, a.config.RunID, callID)
+	if exists, err := session.ToolExecutionExists(ctx, a.config.Session.GetSessionDir(), key); err != nil || exists {
+		return nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, seen := a.readinessCalls[callID]; seen || a.config.RunID == "" {
+	if _, seen := a.readinessCalls[callID]; seen {
 		return nil
 	}
 	if a.readinessCalls == nil {

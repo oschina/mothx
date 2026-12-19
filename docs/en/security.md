@@ -610,7 +610,41 @@ Run `mothx doctor --json` and find the `sandbox.services` entry in `checks`. The
 
 This check does not list containers or grant socket access. `--probe-hosting` verifies the hosting channel only. A successful handshake does not establish whether Docker or Podman is reachable.
 
-The separate `service_readiness` query is available only in in-memory tests. There is no user setting to enable it. It requires one-time approval for a fixed target and service and returns only a target alias and status. It cannot list containers, read logs, or expose a management socket to commands. Command approvals, allowlists, and directory grants cannot enable it.
+### One-time service readiness checks (Linux, experimental)
+
+`service_readiness` is off by default. Only a lead Agent session with a standard bwrap sandbox and local on-demand hosting can opt in. `doctor` neither reads this session option nor contacts container services. SSH, resident hosting, PTY, sub-agents and ordinary SDK execution do not offer this check.
+
+1. Install the trusted binary outside the workspace at an absolute path with no symlinks. The supervisor uses Runner SDK v0.0.5 `PublishExecReadiness` to publish a managed v2 profile for this workspace next to the real executable, with `.readiness.json` appended, for example `/opt/mothx/bin/mothx.readiness.json`. It must be private (0600) and readable by MothX. The direct parent directories of the file and socket must not be group- or world-writable. Do not hand-write profiles or grant write access to the installation directory.
+2. Keep the publication handle alive. Call `Revoke` before stopping, restarting or reloading the service, then publish again. After a crash, confirm the old publisher is gone before using `InspectStaleReadiness` for explicit cleanup. See the [Runner lifecycle guide](https://github.com/startvibecoding/mothx-runner/blob/v0.0.5/examples/exec-server/README.md). File locks cannot defend against untrusted writers with the same UID. Leave this disabled if these conditions cannot be guaranteed.
+3. Start MothX in the bound workspace, for example:
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx -M agent --service-readiness builder:docker
+```
+
+`builder` is a local display alias, not an address. Request `docker`, `podman` or `docker,podman`. Only the intersection with the managed profile is offered. An empty intersection, invalid profile or failed handshake prevents startup. Without the flag no profile is loaded. After a session switch, service rotation or endpoint replacement, restart MothX to negotiate again. Old approvals do not carry over.
+
+Negotiation does not contact the service. Each check requires separate human or independent AI approval; `-P` cannot prompt a human. Once approved, the probe rechecks the target and peer PID and UID, sends one `GET /_ping`, and never retries after a timeout or disconnect. It returns an alias and status only. It cannot list containers, read logs or grant shell access to a management socket. Command approvals, allowlists and directory grants do not enable checks. Tests used temporary Unix sockets, not live services.
+
+#### Trusted supervisor example
+
+This Go snippet runs inside the supervisor, never inside an agent or shell tool. `binaryPath` and `workspace` are verified absolute paths. Once the listener is ready, obtain its socket path, UID (`uint32`) and PID (`int32`) from trusted launch information. `waitForStopOrReload` waits for a request without restarting the service.
+
+```go
+services := runner.ReadinessServices{
+    Docker: &runner.ReadinessService{Socket: socketPath, UID: listenerUID, PID: listenerPID},
+}
+publication, err := runner.PublishExecReadiness(binaryPath+".readiness.json", workspace, services)
+if err != nil {
+    return err
+}
+if err := waitForStopOrReload(); err != nil {
+    return errors.Join(err, publication.Revoke())
+}
+return publication.Revoke()
+```
+
+Only stop or reload after successful revocation. On publication or revocation errors, halt automatic rotation and check the actual file and supervisor state. Never overwrite a profile or fall back to an older format. Every new publication requires fresh negotiation and approval. The client and supervisor must see the same PID namespace and Linux procfs.
 
 ### Diagnose configured hosting
 
@@ -618,9 +652,15 @@ Run `mothx doctor --json` and look for `sandbox.hosting`. By default this checks
 
 After confirming that your host environment selects a trusted executable or target, run `mothx doctor --json --probe-hosting`. This starts the configured local executable or connects to the configured SSH subsystem. It verifies the binding, workspace, resident mode and sandbox capabilities on a fresh connection, then disconnects. It sends no workspace command or command environment values and does not reuse an existing session. A successful handshake does not authorize a command or imply network isolation. On failure, check `detail` and `fix`. There is no retry or fallback. This option cannot be combined with `--exec-server`.
 
+### Single-binary exec-server deployment (experimental, Linux)
+
+Run `make build` from the MothX repository root. On Linux, `bin/mothx` includes the Runner SDK v0.0.5 `exec-server` by default. No build tags or sibling checkout are needed. Deploy MothX with working bwrap; no separate `mothx-runner` executable is required. Run `mothx exec-server --help` for options. On other platforms the server is unavailable and exits with status 125.
+
+Install outside the workspace at a trusted path such as `/opt/mothx/bin/mothx`. For local hosting, set `MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx` and run `mothx doctor --json --probe-hosting`. For remote hosting, use the same program in the SSH subsystem configuration below. On-demand and resident hosting differ in process lifetime, not approval or sandbox rules. `exec-server` uses private connections only. It does not start `mothx serve` or listen on a network port.
+
 ### Check a local exec-server (experimental)
 
-On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to opt in. This starts the specified program as your user. Only supply an absolute path to a trusted installation outside the workspace. The executable must not be group or world writable. It requires a Runner with exec-server v1 and a working bwrap backend.
+On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx` to opt in. This starts the specified program as your user. Only supply an absolute path to a trusted installation outside the workspace. The executable must not be group or world writable. It requires a Runner with exec-server v1 and a working bwrap backend.
 
 `sandbox.exec_server` checks the handshake for the current workspace only. MothX uses temporary state and a minimal environment, sends one `hello`, then disconnects. Success does not establish full policy compatibility or network isolation, or switch `bash` to hosted execution. Failure does not trigger a retry or change targets.
 
@@ -629,7 +669,7 @@ On Linux, run `mothx doctor --json --exec-server /opt/mothx/bin/mothx-runner` to
 The in-process Runner SDK remains the default. On Linux in Agent mode, select a trusted Runner supporting `exec-server --bound` in the **host terminal launching MothX**:
 
 ```sh
-MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner mothx
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx
 ```
 
 Use an absolute path outside the workspace, not writable by group or others. Do not source the path from project scripts. Project settings, tool arguments and `env.json` cannot select the executable. Hosting requires bwrap, a standard sandbox with Git protection, one workspace and sh, bash or zsh in `/bin` or `/usr/bin`. The basic doctor handshake does not establish bound-profile compatibility.
@@ -641,7 +681,7 @@ With only this variable set, each Agent in a run starts its own child on demand.
 To avoid starting a new Runner for every run, use a version supporting `exec-server --resident` under the same prerequisites:
 
 ```sh
-MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner MOTHX_EXEC_SERVER_RESIDENT=1 mothx
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx MOTHX_EXEC_SERVER_RESIDENT=1 mothx
 ```
 
 The first hosted command starts the service. It belongs to one session and does not listen on a port or filesystem path. Each Run/Agent still has its own connection, task, cache and approvals. Jobs cannot be accessed from another connection. Commands and shells do not survive their run. Switching, detaching or closing the session stops the service.
@@ -653,7 +693,7 @@ A service accepts up to 8 concurrent connections and 4096 distinct Run/Agent ide
 Requires Linux Agent mode, standard local confinement, a Runner supporting the PTY binding and working bwrap. In the host terminal launching MothX:
 
 ```sh
-export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx-runner
+export MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx
 export MOTHX_EXEC_SERVER_PTY=1
 mothx doctor --json --probe-hosting
 ```
@@ -664,10 +704,10 @@ Each explicit request gets a fresh 80×24 pseudo-terminal with merged stdout and
 
 ### On-demand SSH execution (experimental)
 
-Requires Agent mode and Linux on both ends. The remote administrator must deploy a compatible Runner with bwrap for a trusted, dedicated non-root account and configure a fixed OpenSSH subsystem, for example:
+Requires Agent mode and Linux on both ends. The remote administrator must deploy the single-binary MothX build or a compatible standalone Runner, plus bwrap, for a trusted, dedicated non-root account. For standalone deployments replace the executable below with `/opt/mothx/bin/mothx-runner`. Configure a fixed OpenSSH subsystem:
 
 ```text
-Subsystem mothx-exec-v1 /opt/mothx/bin/mothx-runner exec-server --ssh-target build@lab.example --workspace /srv/app
+Subsystem mothx-exec-v1 /opt/mothx/bin/mothx exec-server --ssh-target build@lab.example --workspace /srv/app
 ```
 
 Defining a subsystem does not restrict other uses of that SSH account. Administrators must independently restrict login, forwarding and account privileges, and control the program, environment and paths. The username must match the actual account. Use an existing canonical absolute directory with no root .git entry or an ordinary .git directory. Linked worktrees are unsupported. Verify the host key and arrange noninteractive authentication on the client before use.
@@ -685,7 +725,7 @@ Only commands run remotely. File tools remain local and **files are not synchron
 The same account and sandbox requirements apply. Register a separate fixed subsystem:
 
 ```text
-Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx-runner exec-server --resident --ssh-target build@lab.example --workspace /srv/app
+Subsystem mothx-exec-resident-v1 /opt/mothx/bin/mothx exec-server --resident --ssh-target build@lab.example --workspace /srv/app
 ```
 
 On the client:

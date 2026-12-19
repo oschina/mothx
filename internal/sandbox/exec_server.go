@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -96,23 +97,24 @@ func execServerPaths(executable, workspace string) (string, string, error) {
 }
 
 type execHello struct {
-	Instance       string `json:"instance"`
-	RunID          string `json:"runId"`
-	Workspace      string `json:"workspace"`
-	Target         string `json:"target"`
-	Platform       string `json:"platform"`
-	Backend        string `json:"backend"`
-	Mode           string `json:"mode"`
-	Scope          string `json:"scope"`
-	ProtectGit     bool   `json:"protectGit"`
-	FailMode       string `json:"failMode"`
-	Network        string `json:"network"`
-	StdinPipe      bool   `json:"stdinPipe"`
-	SeparateStderr bool   `json:"separateStderr"`
-	PTY            *bool  `json:"pty"`
-	Binding        string `json:"binding"`
-	Resident       bool   `json:"resident"`
-	SSHTarget      string `json:"sshTarget"`
+	Instance       string         `json:"instance"`
+	RunID          string         `json:"runId"`
+	Workspace      string         `json:"workspace"`
+	Target         string         `json:"target"`
+	Platform       string         `json:"platform"`
+	Backend        string         `json:"backend"`
+	Mode           string         `json:"mode"`
+	Scope          string         `json:"scope"`
+	ProtectGit     bool           `json:"protectGit"`
+	FailMode       string         `json:"failMode"`
+	Network        string         `json:"network"`
+	StdinPipe      bool           `json:"stdinPipe"`
+	SeparateStderr bool           `json:"separateStderr"`
+	PTY            *bool          `json:"pty"`
+	Binding        string         `json:"binding"`
+	Resident       bool           `json:"resident"`
+	SSHTarget      string         `json:"sshTarget"`
+	Services       jsontext.Value `json:"services"`
 }
 
 func validExecHello(data []byte, root string) bool {
