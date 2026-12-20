@@ -50,6 +50,7 @@ type sessionSnapshot struct {
 	ThinkingValue  string
 	Mode           string
 	AvailableModes []sessionMode
+	RunPermissions *runPermissions
 	Commands       []command
 	List           *ui.ListElement[*chatMessage, string]
 }
@@ -89,6 +90,7 @@ func (a *nativeApp) snapshotSession() sessionSnapshot {
 		ThinkingValue:         a.thinkingValue,
 		Mode:                  a.mode,
 		AvailableModes:        a.availableModes,
+		RunPermissions:        a.runPermissions,
 		Commands:              a.commands,
 		List:                  a.list,
 	}
@@ -136,6 +138,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.thinkingValue = s.ThinkingValue
 	a.mode = s.Mode
 	a.availableModes = s.AvailableModes
+	a.runPermissions = s.RunPermissions
 	a.commands = s.Commands
 	a.list = s.List
 }
@@ -171,6 +174,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.thinkingValue = ""
 	a.mode = ""
 	a.availableModes = nil
+	a.runPermissions = nil
 	a.commands = nil
 	a.list = nil
 }

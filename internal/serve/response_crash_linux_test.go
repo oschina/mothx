@@ -71,8 +71,9 @@ func responsesProcessFixture(test *testing.T, upstream string) (*config.Settings
 }
 
 func TestServeHTTPProcessResumesPendingWebUIResponses(test *testing.T) {
-	var submissions, resumed atomic.Int32
+	var submissions, continuations, resumed atomic.Int32
 	var restarted atomic.Bool
+	const continued = "webui-continuation"
 	tasks := []struct {
 		sessionID, state, output, want string
 		polled                         chan struct{}
@@ -80,17 +81,46 @@ func TestServeHTTPProcessResumesPendingWebUIResponses(test *testing.T) {
 		{"webui-queued", "queued", `{"id":"msg-text","type":"message","status":"completed","content":[{"type":"output_text","text":"original task completed"}]}`, "completed", make(chan struct{}, 1)},
 		{"webui-active", "in_progress", `{"id":"fc-new","type":"function_call","call_id":"call-new","name":"bash","arguments":"{\"command\":\"printf unexpected > marker\"}"}`, "failed", make(chan struct{}, 1)},
 		{"webui-expired", "queued", "", "failed", make(chan struct{}, 1)},
+		{continued, "in_progress", `{"id":"msg-after-tool","type":"message","status":"completed","content":[{"type":"output_text","text":"tool result received"}]}`, "completed", make(chan struct{}, 1)},
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.Method == http.MethodPost && request.URL.Path == "/v1/responses" {
+			var body struct {
+				Background bool   `json:"background"`
+				Previous   string `json:"previous_response_id"`
+				Input      []struct {
+					Type   string `json:"type"`
+					CallID string `json:"call_id"`
+					Output string `json:"output"`
+				} `json:"input"`
+			}
+			if json.NewDecoder(request.Body).Decode(&body) != nil || !body.Background || restarted.Load() {
+				test.Error("unexpected submission or replay")
+				writer.WriteHeader(http.StatusConflict)
+				return
+			}
+			if body.Previous != "" {
+				if continuations.Add(1) != 1 || body.Previous != "resp-tools" || len(body.Input) != 1 || body.Input[0].Type != "function_call_output" ||
+					body.Input[0].CallID != "call-write" || !strings.Contains(body.Input[0].Output, "tool-ok") {
+					test.Error("unexpected continuation or duplicate tool result")
+					writer.WriteHeader(http.StatusConflict)
+					return
+				}
+				_ = json.NewEncoder(writer).Encode(map[string]string{"id": continued, "status": "queued"})
+				return
+			}
 			index := int(submissions.Add(1)) - 1
-			if index >= len(tasks) || restarted.Load() {
+			if index >= len(tasks) {
 				test.Error("reposted a background task or started a new agent")
 				writer.WriteHeader(http.StatusConflict)
 				return
 			}
 			task := tasks[index]
+			if task.sessionID == continued {
+				_, _ = writer.Write([]byte(`{"id":"resp-tools","status":"completed","output":[{"id":"fc-write","type":"function_call","call_id":"call-write","name":"bash","arguments":"{\"command\":\"printf once >> written && printf tool-ok\"}"}]}`))
+				return
+			}
 			_ = json.NewEncoder(writer).Encode(map[string]string{"id": task.sessionID, "status": task.state})
 			return
 		}
@@ -160,7 +190,7 @@ func TestServeHTTPProcessResumesPendingWebUIResponses(test *testing.T) {
 			}
 			if session.IsTerminalSessionRunStatus(run.Status) {
 				if run.Status != task.want || run.Source != "webui" || run.IntentID == "" {
-					test.Errorf("%s recovered as %s, want %s", task.state, run.Status, task.want)
+					test.Errorf("%s recovered as %s, want %s", task.sessionID, run.Status, task.want)
 				}
 				turns, err := session.ListConversationTurns(settings.SessionDir, task.sessionID)
 				if err != nil || len(turns) != 1 || turns[0].ID != "turn-"+run.IntentID || turns[0].EndedAt == nil || turns[0].Status != task.want {
@@ -180,8 +210,16 @@ func TestServeHTTPProcessResumesPendingWebUIResponses(test *testing.T) {
 	if err := second.Wait(); err != nil {
 		test.Fatal(err)
 	}
-	if int(submissions.Load()) != len(tasks) || int(resumed.Load()) != len(tasks) {
-		test.Errorf("submitted %d, resumed polls %d", submissions.Load(), resumed.Load())
+	if int(submissions.Load()) != len(tasks) || continuations.Load() != 1 || int(resumed.Load()) != len(tasks) {
+		test.Errorf("submitted %d, continued %d, resumed polls %d", submissions.Load(), continuations.Load(), resumed.Load())
+	}
+	if data, err := os.ReadFile(filepath.Join(workspace, "written")); err != nil || string(data) != "once" {
+		test.Errorf("expected exactly one tool execution, got %q, %v", data, err)
+	}
+	history, err := session.ListSessionMessagesWithSeq(settings.SessionDir, continued)
+	if err != nil || len(history) != 4 || history[2].Message.ToolCallID != "call-write" ||
+		history[3].EntryID != session.RunAssistantEntryID(runIDs[continued]) || processMessageText(history[3].Message) != "tool result received" {
+		test.Errorf("expected the original tool exchange followed by one canonical answer, got %d messages, %v", len(history), err)
 	}
 	if _, err := os.Stat(filepath.Join(workspace, "marker")); !os.IsNotExist(err) {
 		test.Error("recovery executed a command")
@@ -338,7 +376,7 @@ data: {"type":"response.completed","response":{"id":"resp-checked","status":"com
 		test.Fatalf("unconfirmed retry: HTTP %d, code %q, %v", refused.StatusCode, refusal.Error.Code, err)
 	}
 	confirmed.Store(true)
-	confirmCrashRecovery(test, &client, restarted, settings.SessionDir, accepted.RunID, *facts.RemoteRun)
+	confirmCrashRecovery(test, &client, restarted, settings.SessionDir, accepted.RunID, *facts.RemoteRun, &streams)
 	if err := second.Process.Signal(os.Interrupt); err != nil {
 		test.Fatal(err)
 	}
@@ -350,7 +388,7 @@ data: {"type":"response.completed","response":{"id":"resp-checked","status":"com
 	}
 }
 
-func confirmCrashRecovery(test *testing.T, client *http.Client, base, sessionDir, parentID string, remote session.ResponseRun) {
+func confirmCrashRecovery(test *testing.T, client *http.Client, base, sessionDir, parentID string, remote session.ResponseRun, streams *atomic.Int32) {
 	test.Helper()
 	url := base + "/api/responses/runs/" + remote.LocalRunID + "/recover?session_id=" + remote.SessionID
 	confirm := func() string {
@@ -383,7 +421,14 @@ func confirmCrashRecovery(test *testing.T, client *http.Client, base, sessionDir
 			break
 		}
 		if session.IsTerminalSessionRunStatus(run.Status) || time.Now().After(deadline) {
-			test.Fatalf("unexpected confirmation run status: %s", run.Status)
+			events, readErr := session.ListSessionRunEvents(sessionDir, remote.SessionID)
+			var statuses []string
+			for _, event := range events {
+				if event.RunID == fresh {
+					statuses = append(statuses, event.EventType+"/"+event.Status)
+				}
+			}
+			test.Fatalf("unexpected confirmation run status: %s, streams %d, events %v, read error %v", run.Status, streams.Load(), statuses, readErr)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

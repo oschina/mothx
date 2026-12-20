@@ -448,6 +448,7 @@ type ResponsesRecovery struct {
 	ConversationTurnID string
 	PollOnly           bool
 	EndpointID         string
+	PreviousResponseID string
 }
 
 func (target ResponsesRecovery) ValidateExecution(ctx context.Context, sessionDir string) error {
@@ -467,26 +468,19 @@ func responsesRecoveryFromFacts(facts session.SessionExecutionFacts) (ResponsesR
 		return ResponsesRecovery{Run: run, Response: *remote, ConversationTurnID: remote.LocalTurnID}, true
 	}
 	if run.Source != string(SourceWebUI) || run.Status != "running" || run.IntentID == "" || run.WorkDir == "" || run.Model == "" || run.Mode == "" ||
-		facts.ResponseTurnID != "turn-"+run.IntentID || facts.HasResponseTools || remote.LocalTurnID != run.ID ||
+		facts.ResponseTurnID != "turn-"+run.IntentID ||
 		remote.CancelRequested || (remote.State != "queued" && remote.State != "in_progress") {
 		return ResponsesRecovery{}, false
 	}
-	event := facts.ResponseEvent
-	if event == nil || event.EventType != "remote_started" || event.Status != "running" || event.RunID != run.ID ||
-		event.SessionID != run.SessionID || event.Source != run.Source || event.Model != run.Model || event.Mode != run.Mode {
+	endpointID := verifiedResponsesEndpoint(run, facts)
+	if endpointID == "" {
 		return ResponsesRecovery{}, false
 	}
-	var started struct {
-		LocalRunID string `json:"responseRunId"`
-		ResponseID string `json:"responseId"`
-		Provider   string `json:"provider"`
-		EndpointID string `json:"endpointId"`
+	target := ResponsesRecovery{Run: run, Response: *remote, ConversationTurnID: facts.ResponseTurnID, PollOnly: true, EndpointID: endpointID}
+	if count := len(facts.PriorResponses); count > 0 {
+		target.PreviousResponseID = facts.PriorResponses[count-1].ResponseID
 	}
-	if json.Unmarshal(event.Data, &started) != nil || started.LocalRunID != remote.LocalRunID || started.ResponseID != remote.ResponseID ||
-		started.Provider != remote.Provider || started.EndpointID == "" {
-		return ResponsesRecovery{}, false
-	}
-	return ResponsesRecovery{Run: run, Response: *remote, ConversationTurnID: facts.ResponseTurnID, PollOnly: true, EndpointID: started.EndpointID}, true
+	return target, true
 }
 
 func ResolveResponsesRecovery(ctx context.Context, sessionDir, sessionID, runID string, guard *session.RuntimeLeaseGuard) (ResponsesRecovery, error) {

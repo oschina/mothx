@@ -316,6 +316,21 @@ func normalizeIntentStartEvent(event SessionRunEvent, run SessionRun) SessionRun
 	return event
 }
 
+func ActiveRunPolicy(ctx context.Context, sessionDir, sessionID, runID string) (string, json.RawMessage, error) {
+	store, err := OpenRootDB(sessionDir)
+	if err != nil {
+		return "", nil, err
+	}
+	record, err := dao.NewRunDAO(store.Bun()).ActiveRunPolicy(ctx, sessionID, runID, NonTerminalSessionRunStatuses())
+	if err == dao.ErrNoRows {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return record.Mode, json.RawMessage(record.PolicyJSON), nil
+}
+
 func GetExecutionIntent(sessionDir, intentID string) (*ExecutionIntent, error) {
 	if intentID == "" {
 		return nil, fmt.Errorf("execution intent ID is required")

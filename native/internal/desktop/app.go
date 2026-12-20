@@ -178,6 +178,7 @@ type nativeApp struct {
 	thinkingValue  string
 	mode           string
 	availableModes []sessionMode
+	runPermissions *runPermissions
 	commands       []command
 	// draftConfig holds selections made before session/new. It is flushed
 	// once through session/set_config_option; selecting a model must never

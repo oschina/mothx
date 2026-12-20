@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -178,6 +179,17 @@ func TestRuntimeSnapshotIncludesPendingApproval(t *testing.T) {
 	if len(snapshot.PendingApprovals) != 1 || snapshot.PendingApprovals[0].ApprovalID != "approval_1" {
 		t.Fatalf("pending approvals = %#v", snapshot.PendingApprovals)
 	}
+	if _, err := sess.Decisions.Resolve(agentruntime.DecisionResolution{ID: "approval_1", Kind: agentruntime.DecisionApproval, Value: "deny_once"}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = srv.GetSessionRuntime(sess.ID)
+	if err != nil || len(snapshot.PendingApprovals) != 0 {
+		t.Fatalf("stale projection revived a resolved request: %v", err)
+	}
+	srv.clearSessionApprovals(sess, "cancelled", "run ended")
+	if records, err := agentruntime.LoadRunDecisionRecords(srv.settings.GetSessionDir(), sess.ID, "run_1"); err != nil || len(records) != 0 {
+		t.Fatalf("cleanup recorded a second decision from stale state: %d records, %v", len(records), err)
+	}
 }
 
 func TestWebSocketRuntimeSnapshotIncludesPendingApproval(t *testing.T) {
@@ -210,6 +222,17 @@ func TestWebSocketRuntimeSnapshotIncludesPendingApproval(t *testing.T) {
 	snapshot, ok := event.Data.(*SessionRuntimeSnapshot)
 	if !ok || len(snapshot.PendingApprovals) != 1 || snapshot.PendingApprovals[0].ApprovalID != "approval_ws" {
 		t.Fatalf("runtime websocket snapshot = %#v", event.Data)
+	}
+	sess.beginRunBookkeeping("run_next")
+	if err := sess.Decisions.Register(agentruntime.DecisionRequest{ID: "next", RunID: "run_next", SessionID: sess.ID, Kind: agentruntime.DecisionApproval}); err != nil {
+		t.Fatal(err)
+	}
+	sess.approvalMu.Lock()
+	sess.pendingApprovals["next"] = pendingSessionApproval{Request: SessionApprovalRequest{ApprovalID: "next", SessionID: sess.ID, RunID: "run_next"}}
+	sess.approvalMu.Unlock()
+	snapshot, err = srv.GetSessionRuntime(sess.ID)
+	if err != nil || snapshot.ActiveRun == nil || snapshot.ActiveRun.RunID != "run_ws" || len(snapshot.PendingApprovals) != 0 {
+		t.Fatalf("snapshot mixed decisions across runs: %v", err)
 	}
 }
 
@@ -515,6 +538,8 @@ func TestWebTakeoverRetainsPendingApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	beginDurableApprovalTestRun(t, srv, sess, "run_takeover", lead)
+	frames, unsubscribe := srv.getEventBroker().Subscribe(sess.ID)
+	defer unsubscribe()
 	events := make(chan agent.Event, 1)
 	result := make(chan bool, 1)
 	go func() {
@@ -561,6 +586,27 @@ func TestWebTakeoverRetainsPendingApproval(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("manual denial did not reach agent")
+	}
+	var approvals, transitions []string
+	for len(frames) > 0 {
+		frame := <-frames
+		if frame.SessionID != sess.ID || frame.RunID != "run_takeover" {
+			t.Fatalf("%s: session %q, run %q", frame.Event, frame.SessionID, frame.RunID)
+		}
+		switch frame.Stream {
+		case "approval":
+			approvals = append(approvals, frame.Event)
+		case "run":
+			entry := frame.Data.(SessionRunEventEntry)
+			if entry.ID == "" || entry.RunID != frame.RunID {
+				t.Fatalf("%s missing canonical event identity", entry.EventType)
+			}
+			transitions = append(transitions, entry.EventType)
+		}
+	}
+	if !slices.Equal(approvals, []string{"approval_request", "approval_request", "approval_response", "approval_resolved"}) ||
+		!slices.Equal(transitions, []string{"approval_requested", "approval_resolved"}) {
+		t.Fatalf("unexpected live events: approvals %v, run %v", approvals, transitions)
 	}
 }
 
@@ -657,6 +703,48 @@ func TestGitApprovalOnlyAllowsOneTimeActions(t *testing.T) {
 	}
 }
 
+func TestClearSessionApprovalsDuringDelivery(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	sess, err := server.getOrCreateSession("approval-delivery", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	request := SessionApprovalRequest{SessionID: sess.ID, RunID: "run-delivery", ApprovalID: "delivering"}
+	beginApprovalTestRun(sess, request.RunID, nil)
+	sess.Decisions = &agentruntime.DecisionService{}
+	if err := sess.Decisions.Register(agentruntime.DecisionRequest{ID: request.ApprovalID, SessionID: sess.ID, RunID: request.RunID, Kind: agentruntime.DecisionApproval}); err != nil {
+		test.Fatal(err)
+	}
+	sess.pendingApprovals = map[string]pendingSessionApproval{request.ApprovalID: {Request: request}}
+	if err := server.recordSessionApprovalRequest(sess, request); err != nil {
+		test.Fatal(err)
+	}
+	var delivered []string
+	if err := sess.Decisions.Bind(request.ApprovalID, func(action string) error {
+		delivered = append(delivered, action)
+		server.clearSessionApprovals(sess, "cancelled", "run ended during delivery")
+		return nil
+	}); err != nil {
+		test.Fatal(err)
+	}
+	frames, unsubscribe := server.getEventBroker().Subscribe(sess.ID)
+	defer unsubscribe()
+	if _, err := server.ResolveSessionApproval(sess.ID, request.ApprovalID, SessionApprovalResponse{Action: "approve_once"}); err != nil {
+		test.Fatal(err)
+	}
+	var statuses []string
+	for len(frames) > 0 {
+		if frame := <-frames; frame.Event == "approval_resolved" {
+			statuses = append(statuses, frame.Data.(*SessionApprovalResolution).Status)
+		}
+	}
+	records, err := agentruntime.LoadRunDecisionRecords(server.settings.GetSessionDir(), sess.ID, request.RunID)
+	if err != nil || len(records) != 2 || records[1].Value != "approve_once" || !slices.Equal(statuses, []string{"resolved"}) || !slices.Equal(delivered, []string{"approve_once"}) {
+		test.Fatalf("delivered %v, statuses %v, records %d: %v", delivered, statuses, len(records), err)
+	}
+}
+
 func TestClearSessionApprovalsResolvesAndRemovesPending(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
@@ -688,7 +776,7 @@ func TestClearSessionApprovalsResolvesAndRemovesPending(t *testing.T) {
 }
 
 func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
-	for _, scenario := range []string{"exact", "changed policy", "changed arguments", "missing call", "wrong resolution", "cancelled", "manual", "expired", "expires while waiting", "open stdin", "write_stdin", "ssh"} {
+	for _, scenario := range []string{"exact", "legacy", "changed policy", "changed arguments", "missing call", "wrong resolution", "wrong run", "cancelled", "manual", "expired", "expires while waiting", "open stdin", "write_stdin", "ssh"} {
 		t.Run(scenario, func(t *testing.T) {
 			srv := newTestServer(t)
 			defer srv.pool.Stop()
@@ -748,8 +836,13 @@ func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "approve_once", Status: "resolved"}
-				if scenario == "wrong resolution" {
+				resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, RunID: runID, Action: "approve_once", Status: "resolved"}
+				switch scenario {
+				case "legacy":
+					resolution.RunID = ""
+				case "wrong run":
+					resolution.RunID = "other"
+				case "wrong resolution":
 					resolution.ApprovalID = "other"
 				}
 				if err := srv.recordSessionApprovalResolution(sess, request, resolution); err != nil {
@@ -790,7 +883,7 @@ func TestRecoveredApprovalDecisionUsesMatchingDurableResolution(t *testing.T) {
 			}
 			select {
 			case approved := <-result:
-				if approved != (scenario == "exact" || scenario == "manual") {
+				if approved != (scenario == "exact" || scenario == "legacy" || scenario == "manual") {
 					t.Fatalf("approved=%v", approved)
 				}
 			case <-mock.called:

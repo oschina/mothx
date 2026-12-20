@@ -69,6 +69,7 @@
   import { errorDisplayMessage, normalizeErrorInfo } from '../../lib/run-error.js';
   import { route, navigate } from '../../lib/router.js';
   import { createSessionRuntimeManager, displayModeFromSnapshot } from '../../lib/chat-runtime-state.js';
+  import { projectRunPermissions } from '../../lib/run-permissions.js';
   import { clearComposerDraft, readComposerDraft, writeComposerDraft } from '../../lib/composer-drafts.js';
   import { getScrollPosition, saveScrollPosition } from '../../lib/scroll-positions.js';
   import { sessionStateStore, forgetSessionStateStore } from '../../lib/session-store.js';
@@ -602,6 +603,7 @@
   $: serverDefaultMode = String($modelCatalog.defaultMode || '').trim() || 'agent';
   $: effectiveNewSessionMode = newSessionMode || serverDefaultMode;
   $: runtimeMode = sessionRuntimeValue?.mode || activeSession?.mode || (!sessionID ? effectiveNewSessionMode : serverDefaultMode);
+  $: activeRunPermissions = projectRunPermissions(effectiveSessionRuntime, selectedRunState, runtimeMode);
   $: toolMessageCount = messages.filter((message) => message.role === 'toolCall' || message.role === 'toolResult').length;
   $: workToolNames = [...new Set(messages
     .filter((message) => message.role === 'toolCall' || message.role === 'toolResult')
@@ -884,6 +886,7 @@
     workDir={sessionID ? activeSessionWorkDir : ''}
     view={chatView}
     {busy}
+    runPermissions={activeRunPermissions}
     onViewChange={setChatView}
   />
   {#if chatView === 'trajectory'}
@@ -1002,6 +1005,7 @@
     {runtimeDisplayMode}
     {runtimeUpdating}
     {pendingApprovalCount}
+    runPermissions={activeRunPermissions}
     onSend={sendPrompt}
     onStop={stop}
     onDirty={() => { composerDirty = true; }}

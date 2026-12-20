@@ -50,12 +50,13 @@ type ConfigOption struct {
 }
 
 type SessionResult struct {
-	SessionID     string                `json:"sessionId"`
-	ParentSession string                `json:"parentSessionId,omitempty"`
-	Modes         *SessionModeState     `json:"modes,omitempty"`
-	ConfigOptions []ConfigOption        `json:"configOptions,omitempty"`
-	Execution     *ExecutionState       `json:"execution,omitempty"`
-	History       *TranscriptPageResult `json:"history,omitempty"`
+	SessionID      string                `json:"sessionId"`
+	ParentSession  string                `json:"parentSessionId,omitempty"`
+	Modes          *SessionModeState     `json:"modes,omitempty"`
+	ConfigOptions  []ConfigOption        `json:"configOptions,omitempty"`
+	Execution      *ExecutionState       `json:"execution,omitempty"`
+	History        *TranscriptPageResult `json:"history,omitempty"`
+	RunPermissions *RunPermissions       `json:"runPermissions,omitempty"`
 }
 
 type TranscriptPageResult struct {
@@ -65,15 +66,31 @@ type TranscriptPageResult struct {
 }
 
 type ExecutionState struct {
-	SessionID       string `json:"sessionId"`
-	State           string `json:"state"`
-	Running         bool   `json:"running"`
-	Busy            bool   `json:"busy"`
-	CanSubmit       bool   `json:"canSubmit"`
-	CanCancelLocal  bool   `json:"canCancelLocal"`
-	CanCancelRemote bool   `json:"canCancelRemote"`
-	OwnerScope      string `json:"ownerScope,omitempty"`
-	Source          string `json:"source"`
+	SessionID       string              `json:"sessionId"`
+	State           string              `json:"state"`
+	Running         bool                `json:"running"`
+	Busy            bool                `json:"busy"`
+	CanSubmit       bool                `json:"canSubmit"`
+	CanCancelLocal  bool                `json:"canCancelLocal"`
+	CanCancelRemote bool                `json:"canCancelRemote"`
+	OwnerScope      string              `json:"ownerScope,omitempty"`
+	Source          string              `json:"source"`
+	ActiveRun       *ExecutionActiveRun `json:"activeRun,omitempty"`
+}
+
+type ExecutionActiveRun struct {
+	RunID string `json:"runId"`
+}
+
+type RunPermissions struct {
+	RunID        string   `json:"runId"`
+	Mode         string   `json:"mode"`
+	SandboxLevel string   `json:"sandboxLevel"`
+	Backend      string   `json:"backend,omitempty"`
+	Target       string   `json:"target,omitempty"`
+	Hosting      string   `json:"hosting,omitempty"`
+	Reviewer     string   `json:"reviewer"`
+	Restrictions []string `json:"restrictions,omitempty"`
 }
 
 type DraftConfigResult struct {
@@ -184,20 +201,21 @@ type SessionUpdateNotification struct {
 type SessionEvent struct {
 	PlanVersion string `json:"planVersion,omitempty"`
 
-	SessionID  string         `json:"sessionId"`
-	Event      string         `json:"event"`
-	Status     string         `json:"status,omitempty"`
-	Message    string         `json:"message,omitempty"`
-	Error      string         `json:"error,omitempty"`
-	RunID      string         `json:"runId,omitempty"`
-	JobID      string         `json:"jobId,omitempty"`
-	RequestID  string         `json:"requestId,omitempty"`
-	Kind       string         `json:"kind,omitempty"`
-	Deadline   string         `json:"deadline,omitempty"`
-	RetryAfter *int           `json:"retryAfterMs,omitempty"`
-	Remaining  *int           `json:"remainingMs,omitempty"`
-	Attempt    *int           `json:"attempt,omitempty"`
-	ErrorInfo  map[string]any `json:"errorInfo,omitempty"`
+	SessionID      string          `json:"sessionId"`
+	Event          string          `json:"event"`
+	Status         string          `json:"status,omitempty"`
+	Message        string          `json:"message,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	RunID          string          `json:"runId,omitempty"`
+	JobID          string          `json:"jobId,omitempty"`
+	RequestID      string          `json:"requestId,omitempty"`
+	Kind           string          `json:"kind,omitempty"`
+	Deadline       string          `json:"deadline,omitempty"`
+	RetryAfter     *int            `json:"retryAfterMs,omitempty"`
+	Remaining      *int            `json:"remainingMs,omitempty"`
+	Attempt        *int            `json:"attempt,omitempty"`
+	ErrorInfo      map[string]any  `json:"errorInfo,omitempty"`
+	RunPermissions *RunPermissions `json:"runPermissions,omitempty"`
 
 	// Subagent lifecycle projection (_mothx/session_event event=subagent).
 	// The Runtime owns child identity and status; these fields only project

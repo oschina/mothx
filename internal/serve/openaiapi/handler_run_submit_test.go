@@ -552,6 +552,10 @@ func TestSubmitRunRegistersApprovalInRuntime(t *testing.T) {
 			if snapshot.ActiveRun == nil || snapshot.ActiveRun.RunID == "" {
 				t.Fatalf("active run missing from approval snapshot: %#v", snapshot)
 			}
+			permissions := snapshot.RunPermissions
+			if permissions == nil || permissions.RunID != snapshot.ActiveRun.RunID || permissions.Mode != "agent" || permissions.SandboxLevel == "" || permissions.Reviewer == "" {
+				t.Fatalf("missing active Run permissions: %+v", permissions)
+			}
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

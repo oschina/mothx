@@ -229,7 +229,7 @@ func (s *Server) SetSessionExpert(ctx context.Context, id, expertID string) (*Se
 	}
 	sess.Touch()
 	sess.Unlock()
-	s.publishSessionStreamEvent(sess.ID, "expert_changed", state)
+	s.publishSessionStreamEvent(sess.ID, "", "expert_changed", state)
 	return state, nil
 }
 

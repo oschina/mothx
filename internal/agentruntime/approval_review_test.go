@@ -410,6 +410,7 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 		{"compound", `git add file && git commit -m "compound"`, sandbox.LevelStandard},
 		{"multiline", "git commit -m 'title\n\nbody'", sandbox.LevelStandard},
 		{"worktree", `git add file && git commit -m "linked"`, sandbox.LevelStandard},
+		{"worktree-replaced", `git add file && git commit -m "stale"`, sandbox.LevelStandard},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sessionRuntime, _ := nativeTitleRuntime(t)
@@ -424,14 +425,15 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 				}
 				return strings.TrimSpace(string(out))
 			}
-			if test.name == "worktree" {
+			linkedWorktree := strings.HasPrefix(test.name, "worktree")
+			if linkedWorktree {
 				dir = t.TempDir()
 			}
 			git("init", "-q")
 			git("config", "user.name", "Test")
 			git("config", "user.email", "test@example.com")
 			want := "1"
-			if test.name == "worktree" {
+			if linkedWorktree {
 				git("commit", "-q", "--allow-empty", "-m", "base")
 				git("pack-refs", "--all")
 				linked := filepath.Join(sessionRuntime.WorkDir, "linked")
@@ -443,7 +445,7 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "file"), []byte("test"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if test.name != "worktree" {
+			if !linkedWorktree {
 				git("add", "file")
 			}
 			backend, err := sandbox.NewManagerWithOptions(dir, sandbox.Options{ProtectGit: true}).GetForLevel(test.level)
@@ -469,6 +471,20 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 				switch event.Type {
 				case agent.EventToolApprovalRequest:
 					approvals = append(approvals, event.ApprovalTool)
+					if test.name == "worktree-replaced" {
+						path := filepath.Join(git("rev-parse", "--absolute-git-dir"), "gitdir")
+						data, err := os.ReadFile(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Rename(path, path+"-original"); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, data, 0600); err != nil {
+							t.Fatal(err)
+						}
+						want = "1"
+					}
 					lead.HandleApprovalResponse(event.ApprovalID, true)
 				case agent.EventToolExecutionEnd:
 					output = event.ToolResult
@@ -476,6 +492,9 @@ func TestApprovedGitCommitInSandbox(t *testing.T) {
 			}
 			if len(approvals) != 1 || approvals[0] != "git_access" || git("rev-list", "--all", "--count") != want {
 				t.Fatalf("approvals=%v result=%s", approvals, output)
+			}
+			if test.name == "worktree-replaced" && (!strings.Contains(output, "scope changed") || git("diff", "--cached", "--name-only") != "") {
+				t.Fatalf("expected rejection before staging: %s", output)
 			}
 		})
 	}

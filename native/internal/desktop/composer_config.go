@@ -249,19 +249,22 @@ func (a *nativeApp) currentModeValue() string {
 }
 
 func (a *nativeApp) modeLabel() string {
-	current := a.currentModeValue()
-	if current == "plan" {
+	return a.modeValueLabel(a.currentModeValue())
+}
+
+func (a *nativeApp) modeValueLabel(value string) string {
+	if value == "plan" {
 		return "Plan"
 	}
 	for _, choice := range a.modeChoices() {
-		if choice.Value == current {
+		if choice.Value == value {
 			if choice.Name != "" {
 				return choice.Name
 			}
-			return current
+			return value
 		}
 	}
-	return current
+	return value
 }
 
 func (a *nativeApp) modelMenu(p palette) {

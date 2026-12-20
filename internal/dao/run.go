@@ -74,16 +74,26 @@ func (d *RunDAO) FindIntent(ctx context.Context, intentID string) (*ExecutionInt
 	return record, err
 }
 
-func (store *RunDAO) LinkedResponseEvent(ctx context.Context, executor bun.IDB, sessionID, runID string) (*SessionRunEventRecord, error) {
-	event := new(SessionRunEventRecord)
+func (store *RunDAO) ActiveRunPolicy(ctx context.Context, sessionID, runID string, statuses []string) (*ExecutionIntentRecord, error) {
+	record := new(ExecutionIntentRecord)
+	err := store.db.NewSelect().TableExpr("session_runs AS run").ColumnExpr("intent.mode, intent.policy_json").
+		Join("JOIN session_execution_intents AS intent ON intent.id = run.intent_id AND intent.session_id = run.session_id").
+		Where("run.session_id = ? AND run.id = ? AND run.status IN (?)", sessionID, runID, bun.In(statuses)).
+		Where("intent.source = run.source AND intent.mode = run.mode AND intent.model = run.model AND intent.work_dir = run.work_dir").
+		Limit(1).Scan(ctx, record)
+	return record, err
+}
+
+func (store *RunDAO) LinkedResponseEvents(ctx context.Context, executor bun.IDB, sessionID, runID string) ([]SessionRunEventRecord, error) {
+	var events []SessionRunEventRecord
 	err := executor.NewSelect().TableExpr("session_run_events AS ev").ColumnExpr("ev.*").
 		Join("JOIN session_runs AS run ON run.id = ev.run_id AND run.session_id = ev.session_id").
 		Join("JOIN session_execution_intents AS intent ON intent.id = run.intent_id AND intent.session_id = run.session_id").
 		Where("ev.session_id = ? AND ev.run_id = ?", sessionID, runID).
 		Where("intent.source = run.source AND intent.mode = run.mode AND intent.model = run.model AND intent.work_dir = run.work_dir").
 		Where("ev.event_type IN ('remote_started', 'remote_continuation', 'remote_state_replay')").
-		OrderExpr("ev.seq DESC").Limit(1).Scan(ctx, event)
-	return event, err
+		OrderExpr("ev.seq ASC").Scan(ctx, &events)
+	return events, err
 }
 
 func (d *RunDAO) InsertRun(ctx context.Context, executor bun.IDB, record *SessionRunRecord) error {

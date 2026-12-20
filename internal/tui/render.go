@@ -460,23 +460,14 @@ func (a *App) renderBuiltinFooter() string {
 		modelName = a.model.Name
 	}
 
-	var modeStr string
 	mode := a.mode
-	if a.run != nil && a.run.mode != "" {
+	permissions := a.runPermissionsSnapshot()
+	if permissions != nil {
+		mode = permissions.Mode
+	} else if a.run != nil && a.run.mode != "" {
 		mode = a.run.mode
 	}
-	switch mode {
-	case "plan":
-		modeStr = "🗒 PLAN"
-	case "agent":
-		modeStr = "🔧 AGENT"
-	case "yolo":
-		modeStr = "🚀 YOLO"
-	case "os":
-		modeStr = "🖥 OS"
-	default:
-		modeStr = strings.ToUpper(mode)
-	}
+	modeStr := footerModeLabel(mode)
 
 	cwd := a.currentCwd()
 	if width := uniseg.StringWidth(cwd); width > 30 {
@@ -491,14 +482,18 @@ func (a *App) renderBuiltinFooter() string {
 	// Build right column: sandbox + context + cache (fixed width, never compressed)
 	var rightParts []string
 	sandboxInfo := a.sandboxInfo
-	if mode == "agent" && sandboxInfo != "" {
-		sandboxInfo = a.translator.Text(i18n.MsgSandboxRequired)
-	}
-	if active := a.activeRunAgent(); a.run != nil && active != nil && active.ExecutionMode() == mode {
-		if backend, err := active.RunSandbox(); err != nil {
-			sandboxInfo = a.translator.Text(i18n.MsgSandboxUnavailable)
-		} else if backend != nil {
-			sandboxInfo = sandbox.FormatSandboxInfo(backend)
+	if permissions != nil {
+		sandboxInfo = a.footerSandboxInfo(permissions)
+	} else {
+		if mode == "agent" && sandboxInfo != "" {
+			sandboxInfo = a.translator.Text(i18n.MsgSandboxRequired)
+		}
+		if active := a.activeRunAgent(); a.run != nil && active != nil && active.ExecutionMode() == mode {
+			if backend, err := active.RunSandbox(); err != nil {
+				sandboxInfo = a.translator.Text(i18n.MsgSandboxUnavailable)
+			} else if backend != nil {
+				sandboxInfo = sandbox.FormatSandboxInfo(backend)
+			}
 		}
 	}
 	if sandboxInfo != "" {
@@ -622,7 +617,32 @@ func (a *App) renderBuiltinFooter() string {
 	// Append right column to the last left line
 	leftLines[len(leftLines)-1] += strings.Repeat(" ", rightPadding) + rightStr
 
-	return footerStyle.Width(a.width).Render(strings.Join(leftLines, "\n"))
+	lines := []string{leftLines[0]}
+	if summary := a.footerRunPermissionsSummary(permissions); summary != "" {
+		permissionLine := " " + a.translator.Text(i18n.MsgFooterPermissions, summary)
+		if a.width > 0 && xansi.StringWidth(permissionLine) > a.width {
+			permissionLine = xansi.Truncate(permissionLine, a.width, "…")
+		}
+		lines = append(lines, text(permissionLine))
+	}
+	lines = append(lines, leftLines[len(leftLines)-1])
+
+	return footerStyle.Width(a.width).Render(strings.Join(lines, "\n"))
+}
+
+func footerModeLabel(mode string) string {
+	switch mode {
+	case "plan":
+		return "🗒 PLAN"
+	case "agent":
+		return "🔧 AGENT"
+	case "yolo":
+		return "🚀 YOLO"
+	case "os":
+		return "🖥 OS"
+	default:
+		return strings.ToUpper(mode)
+	}
 }
 
 // expertFooter is a compact projection of Runtime-owned expert identity and

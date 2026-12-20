@@ -17,16 +17,31 @@ func TestGitWritePathsRejectsUnregisteredDirectory(t *testing.T) {
 	if err := os.WriteFile(gitFile, []byte("gitdir: "+realGit+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gitWritePaths(project); err == nil {
+	if _, err := gitWritePaths(project, false); err == nil {
 		t.Fatal("unverified external directory accepted")
 	}
 }
 
-func TestProtectedGitPathsKeepsMissingGitDirectory(t *testing.T) {
+func TestGitWritePathsRejectsMissingGitDirectory(t *testing.T) {
 	project := t.TempDir()
-	paths, err := gitWritePaths(project)
-	if err != nil || len(paths) != 1 || paths[0] != filepath.Join(project, ".git") {
-		t.Fatalf("protected paths = %#v", paths)
+	if grant, err := gitWritePaths(project, false); err == nil || grant != nil {
+		t.Fatal("issued a write grant without a Git directory to bind")
+	}
+}
+
+func TestGitPointerRejectsAmbiguousSyntax(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "repo"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(root, ".git")
+	for _, data := range []string{" gitdir: repo", "gitdir:repo", "gitdir:  repo", "gitdir: repo \n", "gitdir: repo\n\n"} {
+		if err := os.WriteFile(entry, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readGitPointer(entry, gitDirPrefix); err == nil {
+			t.Errorf("interpreted ambiguous pointer %q as repo", data)
+		}
 	}
 }
 

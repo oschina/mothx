@@ -426,7 +426,7 @@ func TestRecoveryWebUIResponsesRequireVerifiedFirstTurn(test *testing.T) {
 		"provider":         func(view *session.SessionExecutionFacts) { view.RemoteRun.Provider = "other" },
 		"session":          func(view *session.SessionExecutionFacts) { view.RemoteRun.SessionID = "other" },
 		"turn":             func(view *session.SessionExecutionFacts) { view.ResponseTurnID = "other" },
-		"later event":      func(view *session.SessionExecutionFacts) { view.ResponseEvent.EventType = "remote_continuation" },
+		"later event":      func(view *session.SessionExecutionFacts) { view.ResponseEvents[0].EventType = "remote_continuation" },
 		"waiting":          func(view *session.SessionExecutionFacts) { view.ActiveRuns[0].Status = "waiting_for_approval" },
 	} {
 		changed := readFacts()

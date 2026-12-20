@@ -116,6 +116,12 @@ func TestDecisionServiceResolutionIsIdempotentOnlyForExactValue(t *testing.T) {
 	if _, err := service.Resolve(resolution); err != nil {
 		t.Fatalf("exact duplicate resolution: %v", err)
 	}
+	if _, err := service.ResolvePendingWith(resolution, func(DecisionRequest) error {
+		t.Fatal("an identical reply committed twice")
+		return nil
+	}); err == nil {
+		t.Fatal("an identical reply won a resolved decision")
+	}
 	if _, err := service.Resolve(DecisionResolution{ID: request.ID, Kind: request.Kind, Status: "resolved", Value: "deny"}); err == nil {
 		t.Fatal("conflicting duplicate resolution unexpectedly succeeded")
 	}

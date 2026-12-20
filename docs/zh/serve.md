@@ -108,7 +108,9 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 - **交互终端**：当 `/api/status` 的 `features.terminal` 为 true 时，工作台工具条可为当前会话 cwd 打开交互式 PTY（xterm.js + WebSocket）。终端等价于 serve 进程用户权限的本地 shell，不受 sandbox 保护，并完整继承 serve 进程环境变量；它不创建 Run、不写 transcript、不占 Runtime lease。只有回环监听、或已启用 auth 且配置了 token 的非回环监听可用；未认证的非回环监听返回 `terminal_unsafe`。`--unsafe` 会同时绑定所有网卡并关闭 auth，因此也会关闭终端；开发时请使用回环监听（`make ui-dev` 的后端现在绑定 `127.0.0.1:7872` 且不再传 `--unsafe`），或配置 auth token。
 - **Git 变更面板**：工作台工具条可为焦点标签打开可拖宽的右侧变更面板——会话标签解析其持久化 cwd，草稿标签使用所选目录。它通过只读的 `GET /api/git/changes` 与 `GET /api/git/diff`（`sessionId` 或 `path` 参数）投影分支、已暂存/未暂存/未跟踪分组、每文件 `+/-` 统计与单文件 unified diff。面板仅执行 `git status`/`git diff`：不创建 Run、不 stage、不 commit、不修改仓库，并在 run 进入终态后自动重读。
 - **文件面板 + 预览**：工作台工具条可打开可拖宽的 Files 侧栏，目标解析与变更面板相同。文件树通过 `GET /api/files/list` 逐目录懒加载（仅接受相对路径，拒绝穿越/符号链接逃逸，上限 2000 条），用 `/api/git/changes` 投影文件变更徽章与祖先目录打点，展开状态按 root 存于 localStorage，并通过 `GET /api/files/content` 在面板内预览文本（2 MiB 上限、二进制/非法 UTF-8 检测、行号）。每行的“打开方式”菜单由 `GET /api/files/openers` 门控，向 `POST /api/files/open` 提交白名单 argv：在系统文件管理器中显示（Finder `open -R` / Explorer `/select,` / `xdg-open`）、在该目录新开系统终端（Terminal.app、Windows Terminal 或检测到的 Linux 终端模拟器）、或在存在对应二进制/App 时打开 VS Code/VSCodium/Cursor。“在 Web 终端中打开”则经由 `POST /api/terminals` 的可选 `cwd` 字段把浏览到的子目录交给现有终端 dock，该 cwd 必须解析在会话 cwd 之内。**外部拉起与终端共享同一传输门控**（`EffectiveTerminalEnabled`）：回环监听可用；非回环需 auth+真实 token；`--unsafe` 同时禁用两者，菜单会显示禁用原因。所有文件列表、预览与外部拉起都是 Runtime 之外的只读投影：不创建 Run、不占 lease，且拉起命令绝不经过 shell 字符串。实现分层：`internal/workspacefiles`（唯一的只读列表/读取与路径包含 owner）、`internal/workspaceopen`（唯一的 launcher 表与 `RootResolver`/`OpenerPolicy` 契约）、serve 仅为薄投影；ACP 未来复用同两包而非复制逻辑（见统一提案迁移债务 #5）。
-- **审批中心**：查看待处理工具审批，一次性批准或拒绝，持久化命令/路径放行规则，并查看会话审批审计历史。
+- **审批中心**：查看待处理请求和审批历史。你可以批准或拒绝一次，只有请求提供相应选项时才能记住命令或路径。接管会停止 AI 代审，保留原请求和截止时间，不会批准操作。
+  - 多个客户端连接同一 Serve 会话时，只有第一份成功提交的答复生效。即使答案相同，重复或迟到的答复也会收到 HTTP `409`。请刷新会话查看结果，不要重发命令。
+  - 重连时以当前 Run 的 `pendingApprovals` 为准。审批事件和答复中的 `sessionId`、`runId`、`approvalId` 标识同一请求；接管后的 `approval_request` 是状态更新，不是新授权。
 - **会话管理**：分页浏览，键盘快捷键，历史会话，运行时快照，能力开关及可安全重连恢复的审批状态。历史会话按最后使用时间倒序排列，最新回复的会话位于最上方；会话管理页面会显示最后回复时间。页面刷新后，活动 run 直到进入终态前仍会保持会话忙碌。`GET /api/sessions` 默认有界：未指定 `limit` 时返回前 100 个会话以及 `total`、`limit`、`offset`、`hasMore`；`scope=active` 与 `/api/sessions/active` 只投影内存中的会话池，不再加载全部历史。
 - **Responses 后台运行**：当 `openai-responses` provider 启用 `responses.background` 时，Serve 会将支持的请求提交为远程后台任务，持久化 response lineage 与归档输出，轮询直到完成，在重启后恢复可恢复任务，并执行本地 function/custom tool 调用。经认证的 run API 支持 `GET /api/responses/runs/{localRunID}?session_id={sessionID}` 以及 `cancel`、`reconnect`、`abandon`、`recover` 操作；详见[配置](configuration.md#responses-字段)。
 - **设置编辑**：Provider/Model 配置、Defaults、Web 搜索、MCP、上下文文件、压缩、沙箱、重试、审批、Provider 配置。保存 provider、app 或 Serve 配置后，相关状态与工具可用性会立即刷新，无需重启服务。MCP 设置用于编辑全局 `mcp.json`；聊天工具栏可为当前会话编辑项目级 MCP 配置。
@@ -120,7 +122,9 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 
 ### Serve 重启后继续查询远端任务
 
-如果 WebUI 的首个 Responses 后台请求仍在排队（`queued`）或执行（`in_progress`），且尚未调用本地工具，Serve 在接管原 Run 后可以继续查询同一个远端请求。自动恢复和手动 `reconnect` 都要核对原会话、工作目录、执行模式、模型、provider 配置名、API 端点和远端请求 ID。旧记录缺少身份信息、配置不匹配或已请求取消时，不自动续接。
+如果 WebUI 最新的 Responses 后台请求仍在排队（`queued`）或执行（`in_progress`），Serve 接管原 Run 后可以继续查询该请求。自动恢复和手动 `reconnect` 都要核对原会话、工作目录、执行模式、模型、provider 配置名、API 端点和远端请求 ID。配置不匹配或已请求取消时不续接。
+
+首轮要求尚未执行本地工具。如果已提交工具结果，Serve 必须能逐轮核对工具完成记录和上游接受结果后返回的新请求 ID。仅有本地结果或旧版续调记录不足以恢复。手动 `reconnect` 请使用最新请求的 `localRunID`，不要使用首轮的 ID。缺少确认时，先在上游核实请求是否已受理，避免重复提交。
 
 恢复只查询结果，不会重新提交请求。文本回复写回原会话轮次；如果远端任务已过期、响应 ID 不符或需要执行本地工具，原 Run 会失败，不会自动重发提示词、执行命令或使用旧审批。如需继续，请先检查任务状态，再决定是否发起新请求。
 

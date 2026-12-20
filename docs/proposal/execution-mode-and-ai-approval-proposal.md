@@ -263,9 +263,11 @@ Runtime 仅为选定 AI 审核的 pending 请求创建短生命周期的 `approv
 
 ### 8.3 多端协议
 
+- `RunPermissions` 投影本次已受理的 `PolicySnapshot`。TUI 在持久化受理后发布只读视图；Web 会话 Runtime 和 ACP 运行通知、v1 加载/恢复按会话与活动 Run 读取绑定意图的策略列，不加载用户请求。记录不完整或已结束时省略。只投影模式、沙盒、目标类别、托管方式、默认审批者和限制码；不投影目录、原始错误、主机身份和授权摘要。参见 [ACP 扩展](../zh/acp.md#mothx-扩展)。会话模式与本次不同才标为下次模式，界面不重算权限。
 - TUI、Web UI、Native 使用 Runtime 返回的选项、有效模式、沙盒、审查者、规划状态和限制原因。旧 `/mode plan` 作为兼容入口转入规划，新帮助仅列出三种模式和 `/plan`。清理 `/init` 等依赖旧 Plan 自动切换的逻辑。
 - ACP 保持 v1，新增能力通过 `initialize._meta.mothx.dev.features` 协商。Native 只调用 ACP，旧服务端继续按其选项展示。Web UI 与 Native 同步中英文文案。
 - 接管：Web 对当前审批提交 `take_over`，返回 `status: pending`；ACP 协商 `approvalTakeover` 后发送 `mothx/approval/takeover`，参数为 `sessionId` 和 `requestId`，收到 `approval_review` 的 `manual` 状态。两者都保留原请求供用户作答。AI 已决时，Native 不把后续的请求清理通知显示为取消。
+- 同一 Serve 会话的多个客户端共享一个待决请求。`DecisionService` 区分可幂等重试的内部决议与必须仍待决的在线答复；重复答复即使同值也返回 `409`，不能再次恢复 Run 或广播终态。`approval_response` 和 `approval_resolved` 是同一决议的两种兼容通知，均保留会话、Run 和请求 ID。重连只投影与活动 Run 匹配的待决项，Runtime 的空集合不回退到旧列表。恢复旧记录允许答复缺少 `runId`，不接受显式冲突的值。
 - Serve/API 使用同一配置和决策服务。SSE、WebSocket、ACP 投影同一请求 ID 与终态。无审批通道的调用返回可处理的拒绝理由，不能隐式转 Yolo。
 - SDK 保留已有公开值和签名，新增选项采用可选方式，更新示例。专家、团队、Cron、ESM 和知识索引继续保留各自更严格的工具与执行限制。
 

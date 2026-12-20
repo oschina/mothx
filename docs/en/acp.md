@@ -171,6 +171,10 @@ The server sends `session/update` notifications with the following event types:
 
 ## MothX Extensions
 
+**Active run permissions (`runPermissions`):** Use only when advertised in `initialize._meta["mothx.dev"].features`. A running `run_status` notification on `_mothx/session_event` can include `runPermissions`. ACP v1 `session/load` and `session/resume` can return the same summary at the top level. Match the session and the notification's `runId` or the response's `execution.activeRun.runId`. Hide the summary on mismatch, absence or completion. Standard ACP v2 setup responses are unchanged.
+
+The summary contains `runId`, `mode`, `sandboxLevel`, the default `reviewer` (`ai`, `user` or `none`), and optional `backend`, `target` (`local` or `ssh`), `hosting` (`exec-server` or `exec-server-resident`) and `restrictions`. Restriction codes include `planning`, `strict_read_only`, `sandbox_unavailable` and `source_forced`. The summary omits directories, SSH login names, host identity and raw errors. It is informational, not an approval. Use the request's `approval_review` event for manual takeover status.
+
 MothX keeps non-standard interactions separate from ACP. Clients use these methods only after the matching capability appears in `agentCapabilities._meta["mothx.dev"]`; ACP clients that do not support the extension can ignore it without affecting the standard session flow.
 
 `initialize.agentInfo` identifies the product as `mothx` / `MothX` and carries the build version. The top-level `initialize._meta["mothx.dev"]` (also mirrored in `agentCapabilities._meta` for compatibility) advertises the stable feature list and `doctor: true`. `mothx/doctor` accepts `{}` or `{ "cwd": "/absolute/path" }` and returns `{ ok, version, summary, checks }`; checks use stable IDs and never include API key values. `mothx doctor --json` emits that same response as its only stdout output. If ACP exits before initialization, stderr includes one `MOTHX_ACP_ERROR { ... }` line with a stable error code and a short fix.

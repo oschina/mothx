@@ -92,6 +92,7 @@ type SessionApprovalResolution struct {
 	Review     *agentruntime.ApprovalReviewAudit `json:"review,omitempty"`
 	ApprovalID string                            `json:"approvalId"`
 	SessionID  string                            `json:"sessionId"`
+	RunID      string                            `json:"runId,omitempty"`
 	Action     string                            `json:"action"`
 	Status     string                            `json:"status"`
 	Message    string                            `json:"message,omitempty"`
@@ -396,10 +397,7 @@ func (s *Server) publishRuntimeSnapshot(sessionID string, snapshot *SessionRunti
 	if snapshot.ActiveRun != nil {
 		runID = snapshot.ActiveRun.RunID
 	}
-	if broker := s.getEventBroker(); broker != nil {
-		broker.PublishRuntimeEvent(sessionID, runID, snapshot)
-	}
-	s.publishSessionStreamEvent(sessionID, "runtime_event", snapshot)
+	s.publishSessionStreamEvent(sessionID, runID, "runtime_event", snapshot)
 }
 
 // PublishSessionRuntime publishes the canonical runtime state for an external
@@ -1662,6 +1660,7 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 		snapshot.Execution = &execution
 		if execution.ActiveRun != nil {
 			run := execution.ActiveRun
+			snapshot.RunPermissions = agentruntime.InspectRunPermissions(context.Background(), s.settings.GetSessionDir(), caps.ID, run.ID)
 			snapshot.ActiveRun = &SessionActiveRun{
 				RunID: run.ID, Status: run.Status, Source: run.Source, Model: run.Model,
 				Mode: run.Mode, StartedAt: run.StartedAt, UpdatedAt: run.UpdatedAt,
@@ -1695,19 +1694,23 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 			snapshot.PlanVersion = agentruntime.LatestPlanVersion(sess.Manager, sess.executionRuntime())
 			sess.approvalMu.Lock()
 			runID := sess.activeRunID
+			if snapshot.ActiveRun == nil || snapshot.ActiveRun.RunID != runID || sess.activeRunStatus != "running" {
+				sess.approvalMu.Unlock()
+				return snapshot
+			}
 			decisionIDs := s.pendingDecisionIDsForRun(sess, runID)
 			for approvalID, pending := range sess.pendingApprovals {
-				if pending.Request.RunID == runID && (len(decisionIDs) == 0 || decisionIDs[approvalID] == agentruntime.DecisionApproval) {
+				if pending.Request.RunID == runID && (decisionIDs == nil || decisionIDs[approvalID] == agentruntime.DecisionApproval) {
 					snapshot.PendingApprovals = append(snapshot.PendingApprovals, pending.Request)
 				}
 			}
 			for questionID, pending := range sess.pendingQuestions {
-				if pending.Request.RunID == runID && (len(decisionIDs) == 0 || decisionIDs[questionID] == agentruntime.DecisionQuestion) {
+				if pending.Request.RunID == runID && (decisionIDs == nil || decisionIDs[questionID] == agentruntime.DecisionQuestion) {
 					snapshot.PendingQuestions = append(snapshot.PendingQuestions, pending.Request)
 				}
 			}
 			sess.approvalMu.Unlock()
-			if len(snapshot.PendingQuestions) == 0 {
+			if decisionIDs == nil && len(snapshot.PendingQuestions) == 0 {
 				snapshot.PendingQuestions = append(snapshot.PendingQuestions, s.recoveredPendingQuestions(caps.ID, runID)...)
 			}
 		}
@@ -1751,7 +1754,7 @@ func (s *Server) resolveOrphanedDecisions(run session.SessionRun) error {
 			if request.ApprovalID == "" {
 				continue
 			}
-			resolution := &SessionApprovalResolution{ApprovalID: id, SessionID: run.SessionID, Action: "deny_once", Status: "cancelled", Message: "run ended when the server restarted"}
+			resolution := &SessionApprovalResolution{ApprovalID: id, SessionID: run.SessionID, RunID: run.ID, Action: "deny_once", Status: "cancelled", Message: "run ended when the server restarted"}
 			decision := agentruntime.DecisionRequest{ID: id, SessionID: run.SessionID, RunID: run.ID, Kind: agentruntime.DecisionApproval}
 			result := agentruntime.DecisionResolution{ID: id, Kind: agentruntime.DecisionApproval, Status: resolution.Status, Value: resolution.Action}
 			record, err := agentruntime.NewDecisionResolutionRecord(decision, result, map[string]any{"approval": request, "resolution": resolution})
@@ -1977,7 +1980,7 @@ func (s *Server) PatchSessionRuntime(id string, patch SessionRuntimePatch) (*Ses
 	}
 	snapshot := s.runtimeSnapshotFromCapabilities(updated)
 	snapshot.DisplayMode = updated.DisplayMode
-	s.publishSessionStreamEvent(id, "runtime_event", snapshot)
+	s.publishRuntimeSnapshot(id, snapshot)
 	return snapshot, nil
 }
 

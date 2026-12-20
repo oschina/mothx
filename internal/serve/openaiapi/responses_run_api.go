@@ -126,7 +126,7 @@ func (s *Server) HandleResponsesRunAPI(w http.ResponseWriter, r *http.Request) {
 		parent, err := s.responsesBackgroundParentRun(sessionID, run.LocalTurnID)
 		if err == nil && parent == nil {
 			parent, err = agentruntime.GetActiveDurableRun(r.Context(), s.settings.GetSessionDir(), sessionID)
-			if parent != nil && (parent.Source != string(agentruntime.SourceWebUI) || parent.ID != run.LocalTurnID) {
+			if parent != nil && (parent.Source != string(agentruntime.SourceWebUI) || (parent.ID != run.LocalTurnID && !strings.HasPrefix(run.LocalTurnID, parent.ID+":"))) {
 				parent = nil
 			}
 		}

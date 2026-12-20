@@ -293,8 +293,9 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 					_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", "responses_background", model.ID, mode, map[string]any{"error": continueErr.Error(), "responseRunId": run.LocalRunID})
 					return
 				}
+				data := agentruntime.ResponsesContinuationData(run, next, responsesEndpointID(manager), backgroundOpts.Provider.Name(), outputs)
+				_ = s.recordSessionRunEvent(sess, runID, "remote_continuation", "running", "responses_background", model.ID, mode, data)
 				run = next
-				_ = s.recordSessionRunEvent(sess, runID, "remote_continuation", "running", "responses_background", model.ID, mode, map[string]any{"responseRunId": run.LocalRunID, "responseId": run.ResponseID})
 				continue
 			}
 			terminalStatus = s.finalizeResponsesBackgroundResult(sess, runID, model.ID, mode, run, transcript, nil)
@@ -611,9 +612,14 @@ func (s *Server) recoverResponsesBackgroundRuns(kept []session.SessionRun) error
 type responsesRecoveryTarget struct {
 	agentruntime.ResponsesRecovery
 	driver       serviceruntime.BackgroundRunDriver
+	confirmed    confirmedResponsesPoller
 	provider     provider.Provider
 	providerName string
 	model        *provider.Model
+}
+
+type confirmedResponsesPoller interface {
+	PollConfirmed(context.Context, session.ResponseRun, string) (*session.ResponseRun, error)
 }
 
 func (s *Server) responsesRecoveryTarget(recovery agentruntime.ResponsesRecovery) (responsesRecoveryTarget, error) {
@@ -625,8 +631,9 @@ func (s *Server) responsesRecoveryTarget(recovery agentruntime.ResponsesRecovery
 	}
 	target.model = target.provider.GetModel(recovery.Run.Model)
 	if recovery.PollOnly {
+		target.confirmed, _ = target.driver.(confirmedResponsesPoller)
 		reporter, ok := target.provider.(interface{ ResponsesBackgroundEnabled() bool })
-		if !ok || !reporter.ResponsesBackgroundEnabled() || target.providerName != recovery.Response.Provider ||
+		if target.confirmed == nil || !ok || !reporter.ResponsesBackgroundEnabled() || target.providerName != recovery.Response.Provider ||
 			target.provider.API() != recovery.Response.API || responsesEndpointID(target.driver) != recovery.EndpointID {
 			return target, session.ErrSessionRecoveryNotNeeded
 		}
@@ -883,7 +890,13 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 			return
 		}
 		pollCtx, cancel := context.WithTimeout(runCtx, 30*time.Second)
-		refreshed, err := target.driver.Get(pollCtx, sess.ID, responseRun.LocalRunID)
+		var refreshed *session.ResponseRun
+		var err error
+		if target.PollOnly {
+			refreshed, err = target.confirmed.PollConfirmed(pollCtx, target.Response, target.PreviousResponseID)
+		} else {
+			refreshed, err = target.driver.Get(pollCtx, sess.ID, responseRun.LocalRunID)
+		}
 		cancel()
 		if runCtx.Err() != nil {
 			continue
@@ -961,8 +974,9 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 					_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", "responses_background", model.ID, localRun.Mode, map[string]any{"error": continueErr.Error(), "responseRunId": refreshed.LocalRunID})
 					return
 				}
+				data := agentruntime.ResponsesContinuationData(refreshed, next, responsesEndpointID(target.driver), target.provider.Name(), outputs)
+				_ = s.recordSessionRunEvent(sess, localRun.ID, "remote_continuation", "running", "responses_background", model.ID, localRun.Mode, data)
 				responseRun = next
-				_ = s.recordSessionRunEvent(sess, localRun.ID, "remote_continuation", "running", "responses_background", model.ID, localRun.Mode, map[string]any{"responseRunId": next.LocalRunID, "responseId": next.ResponseID})
 				continue
 			}
 			terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, nil)

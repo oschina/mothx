@@ -734,6 +734,7 @@ type newSessionResult struct {
 	Modes           *sessionModeState                  `json:"modes,omitempty"`
 	ConfigOptions   []agentruntime.SessionConfigOption `json:"configOptions,omitempty"`
 	History         *transcriptPageResult              `json:"history,omitempty"`
+	RunPermissions  *agentruntime.RunPermissions       `json:"runPermissions,omitempty"`
 	// Execution is the additive cross-process execution projection (feature
 	// key sessionExecutionState): the canonical Runtime snapshot, present only
 	// when the loaded session is not idle. Clients without the feature key can
@@ -2190,6 +2191,7 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"artifactProjection",
 				"attachmentFetch",
 				"runStatus",
+				"runPermissions",
 				// sessionExecutionState advertises the additive execution
 				// projection (canonical cross-process ownership snapshot) on
 				// session/load, session/resume, and session list _meta.

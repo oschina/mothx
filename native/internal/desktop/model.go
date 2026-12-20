@@ -651,6 +651,7 @@ func (a *nativeApp) applySessionResult(res sessionResult) {
 	if len(res.ConfigOptions) > 0 {
 		a.configOptions = res.ConfigOptions
 	}
+	a.applyRunPermissionsFromResult(res)
 	a.syncModelState()
 	if res.History != nil {
 		sessionID := res.SessionID
@@ -664,6 +665,7 @@ func (a *nativeApp) applySessionResult(res sessionResult) {
 func (a *nativeApp) markRunDone(stopReason string) {
 	a.finishOpenThoughts("")
 	a.running = false
+	a.runPermissions = nil
 	a.awaitingUserEcho = false
 	a.localUserMessageID = ""
 	a.status = ""
@@ -725,6 +727,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 	case "run_status":
 		switch ev.Status {
 		case "running":
+			a.projectRunPermissionsEvent(ev)
 			a.running = true
 			a.status = "正在生成…"
 			a.resetGenSpeed()

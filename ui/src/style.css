@@ -2433,6 +2433,16 @@ label span:first-child { margin-bottom: 2px; }
 .chat-session-heading span { color: var(--moth-text-muted); font-size: 11px; }
 .chat-session-run-status { display: inline-flex; align-items: center; gap: 4px; color: var(--moth-state-running) !important; }
 .chat-session-run-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--moth-state-running); }
+.chat-session-heading .chat-session-permissions-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(42vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--moth-text-secondary);
+  font-size: 10.5px;
+}
 .chat-session-utilities { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex: 0 0 auto; }
 .chat-session-header > .chat-session-headline,
 .chat-session-header > .composer-session-info,
@@ -4140,6 +4150,62 @@ button.trajectory-detail-divider:hover,
   color: var(--warning);
   font-size: 11px;
   cursor: pointer;
+}
+.composer-config-next-mode {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+.composer-run-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.composer-run-permissions-head { display: flex; align-items: center; min-width: 0; }
+.composer-run-permissions-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.composer-run-permissions-grid > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-run-permissions-grid em {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-style: normal;
+}
+.composer-run-permissions-grid strong {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.composer-run-permissions-restrictions strong { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.composer-run-permissions-tag {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 600;
 }
 .composer-config-selects {
   display: flex;

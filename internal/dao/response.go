@@ -119,6 +119,14 @@ func (d *ResponseDAO) LinkedRun(ctx context.Context, executor bun.IDB, sessionID
 	return record, err
 }
 
+func (store *ResponseDAO) PriorRuns(ctx context.Context, executor bun.IDB, sessionID, runID string, latestID int64) ([]ResponseRunRecord, error) {
+	var records []ResponseRunRecord
+	err := linkedResponseRuns(executor, sessionID, runID).
+		Column("id", "session_id", "local_run_id", "local_turn_id", "provider", "api", "response_id", "state", "cancel_requested", "created_at", "updated_at").
+		Where("id < ?", latestID).OrderExpr("id ASC").Scan(ctx, &records)
+	return records, err
+}
+
 func linkedResponseTools(executor bun.IDB, sessionID, runID string) *bun.SelectQuery {
 	turns := linkedResponseRuns(executor, sessionID, runID).Column("local_turn_id").
 		Where("api = 'openai-responses' AND response_id <> ''")
@@ -132,8 +140,25 @@ func (store *ResponseDAO) HasUnconfirmedResponseTool(ctx context.Context, execut
 		Where("side_effecting = ? AND execution_state IN ('running', 'interrupted')", true).Exists(ctx)
 }
 
-func (store *ResponseDAO) HasResponseTools(ctx context.Context, executor bun.IDB, sessionID, runID string) (bool, error) {
-	return linkedResponseTools(executor, sessionID, runID).Exists(ctx)
+type ResponseToolFact struct {
+	LocalTurnID    string
+	Provider       string
+	ResponseID     string
+	ProviderCallID string
+	ToolName       string
+	ToolKind       string
+	ExecutionState string
+	HasResult      bool
+}
+
+func (store *ResponseDAO) LinkedToolFacts(ctx context.Context, executor bun.IDB, sessionID, runID string) ([]ResponseToolFact, error) {
+	var records []ResponseToolFact
+	err := linkedResponseTools(executor, sessionID, runID).
+		Column("local_turn_id", "provider", "response_id", "provider_call_id", "tool_name", "tool_kind", "execution_state").
+		ColumnExpr(`CASE WHEN completed_at IS NOT NULL AND json_valid(result_summary_json)
+			THEN json_type(result_summary_json, '$.content') = 'text' AND json_type(result_summary_json, '$.isError') IN ('true','false')
+			ELSE 0 END AS has_result`).Scan(ctx, &records)
+	return records, err
 }
 
 func (store *ResponseDAO) InterruptRunningResponseTools(ctx context.Context, executor bun.IDB, sessionID, runID string) ([]ToolExecutionRecord, error) {

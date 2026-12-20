@@ -392,6 +392,104 @@ func TestResponsesRunAPIReconnectRejectsChangedWebUIEndpoint(test *testing.T) {
 	}
 }
 
+func TestResponsesRunAPIReconnectRequiresConfirmedWebUIContinuation(test *testing.T) {
+	test.Run("missing acknowledgement", func(test *testing.T) { reconnectWebUIContinuation(test, false) })
+	test.Run("confirmed", func(test *testing.T) { reconnectWebUIContinuation(test, true) })
+}
+
+func reconnectWebUIContinuation(test *testing.T, confirmed bool) {
+	test.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if !confirmed || request.Method != http.MethodGet || request.URL.Path != "/responses/latest" {
+			test.Error("reposted or queried the wrong response")
+			writer.WriteHeader(http.StatusConflict)
+			return
+		}
+		_, _ = writer.Write([]byte(`{"id":"latest","previous_response_id":"parent","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"finished"}]}]}`))
+	}))
+	defer upstream.Close()
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	sessionDir := server.settings.GetSessionDir()
+	configured := openaiprovider.NewProviderWithModels("test-key", upstream.URL, []*provider.Model{server.model})
+	configured.SetUseResponsesAPI(true)
+	if err := configured.SetResponsesConfig(config.ResponsesConfig{Background: config.BoolPtr(true)}); err != nil {
+		test.Fatal(err)
+	}
+	driver := configured.NewResponsesRunManager(sessionDir)
+	server.provider, server.providerName = configured, "configured"
+	server.responsesRuns, server.runManager = driver, NewRunManager(sessionDir)
+	current, err := server.getOrCreateSession("webui-continuation", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	intent := agentruntime.ExecutionIntent{ID: "intent", SessionID: current.ID, Source: "webui", Model: server.model.ID, Mode: "agent", WorkDir: current.WorkDir}
+	run := agentruntime.DurableRun{
+		ID: "run_webui", SessionID: current.ID, IntentID: intent.ID, Source: intent.Source, Model: intent.Model, Mode: intent.Mode,
+		WorkDir: intent.WorkDir, Status: "running", StartedAt: time.Now(), ConversationTurn: true, ConversationTurnID: "turn-" + intent.ID,
+	}
+	store := agentruntime.RunStore{SessionDir: sessionDir}
+	if _, err := store.CreateIntentAndRunWithEventAndTurn(intent, run, agentruntime.RunEvent{EventType: "started", Status: "running"}); err != nil {
+		test.Fatal(err)
+	}
+	first := session.ResponseRun{SessionID: current.ID, LocalRunID: "first", LocalTurnID: run.ID, ResponseID: "parent", Provider: server.providerName, API: configured.API(), State: "completed"}
+	latest := session.ResponseRun{SessionID: current.ID, LocalRunID: "second", LocalTurnID: run.ID + ":first", ResponseID: "latest", Provider: server.providerName, API: configured.API(), State: "queued"}
+	for _, remote := range []session.ResponseRun{first, latest} {
+		if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+			test.Fatal(err)
+		}
+	}
+	acknowledge := func(kind string, data map[string]any) {
+		test.Helper()
+		if _, err := (agentruntime.SessionRunEventSink{SessionDir: sessionDir}).Record(agentruntime.RunEvent{
+			SessionID: current.ID, RunID: run.ID, Source: run.Source, Model: run.Model, Mode: run.Mode, EventType: kind, Status: "running", Data: rawEventData(data),
+		}); err != nil {
+			test.Fatal(err)
+		}
+	}
+	acknowledge("remote_started", map[string]any{"responseRunId": first.LocalRunID, "responseId": first.ResponseID, "provider": first.Provider, "endpointId": driver.ResponsesEndpointID(), "state": first.State})
+	tool := session.ToolExecutionRecord{SessionID: current.ID, LocalTurnID: first.LocalTurnID, Provider: configured.Name(), API: configured.API(), ProviderCallID: "call", ToolName: "bash", ArgsHash: "args", ExecutionKey: "key", SideEffecting: true, ExecutionState: "running"}
+	if _, created, err := session.ClaimToolExecutionRecord(sessionDir, tool); err != nil || !created {
+		test.Fatalf("claim tool: %v", err)
+	}
+	completed := time.Now()
+	tool.ExecutionState, tool.CompletedAt, tool.ResultSummary = "completed", &completed, json.RawMessage(`{"content":"ok","isError":false}`)
+	if err := session.UpdateToolExecutionRecord(sessionDir, tool); err != nil {
+		test.Fatal(err)
+	}
+	reconnect := func(localID string, want int) {
+		test.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/api/responses/runs/"+localID+"/reconnect?session_id="+current.ID, nil)
+		response := httptest.NewRecorder()
+		server.HandleResponsesRunAPI(response, request)
+		if response.Code != want {
+			test.Fatalf("reconnect %s: HTTP %d, want %d", localID, response.Code, want)
+		}
+	}
+	if !confirmed {
+		reconnect(latest.LocalRunID, http.StatusConflict)
+		return
+	}
+	outputs := []provider.Message{provider.NewToolResultMessage("call", "bash", "ok", false)}
+	acknowledge("remote_continuation", agentruntime.ResponsesContinuationData(&first, &latest, driver.ResponsesEndpointID(), configured.Name(), outputs))
+	reconnect(first.LocalRunID, http.StatusConflict)
+	reconnect(latest.LocalRunID, http.StatusAccepted)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		result, err := agentruntime.GetDurableRun(test.Context(), sessionDir, run.ID)
+		if err != nil || result == nil {
+			test.Fatalf("read original run: %v", err)
+		}
+		if session.IsTerminalSessionRunStatus(result.Status) {
+			if result.Status != "completed" {
+				test.Fatalf("unexpected status: %s", result.Status)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	test.Fatal("reattached run did not complete")
+}
+
 func TestResponsesRunAPIReconnectReattachesDurableBackgroundRun(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -242,6 +243,7 @@ func TestACPStdioProcessRunStatusProjectionAndEvents(t *testing.T) {
 
 	process := startACPPhase1Process(t, configDir)
 	defer process.closeAndWait(t)
+	defer releaseRun()
 
 	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": 1}})
 	initialize := process.respond(t, 1)
@@ -253,7 +255,7 @@ func TestACPStdioProcessRunStatusProjectionAndEvents(t *testing.T) {
 			features[name] = true
 		}
 	}
-	for _, want := range []string{"runStatus", "sessionMeta", "projects", "workspaceExtend", "decisionDeadline", "subagentEvents", "subagentPanel", "toolResultImages", "attachmentList"} {
+	for _, want := range []string{"runStatus", "runPermissions", "sessionMeta", "projects", "workspaceExtend", "decisionDeadline", "subagentEvents", "subagentPanel", "toolResultImages", "attachmentList"} {
 		if !features[want] {
 			t.Fatalf("initialize features = %#v, want %q", rawFeatures, want)
 		}
@@ -309,6 +311,15 @@ func TestACPStdioProcessRunStatusProjectionAndEvents(t *testing.T) {
 	if len(beginEvents) != 1 || beginEvents[0]["status"] != "running" || beginEvents[0]["runId"] != runID || beginEvents[0]["sessionId"] != sessionA {
 		t.Fatalf("run_status begin events = %#v, want exactly one running projection for %s", beginEvents, runID)
 	}
+	permissions, ok := beginEvents[0]["runPermissions"].(map[string]any)
+	if !ok || permissions["runId"] != runID || permissions["mode"] == "" || permissions["reviewer"] == nil || permissions["sandboxLevel"] == nil {
+		t.Fatalf("missing active permissions: %#v", permissions)
+	}
+	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 55, "method": "session/resume", "params": map[string]any{"sessionId": sessionA, "cwd": workDir}})
+	resumed, _ := process.respond(t, 55)["result"].(map[string]any)
+	if !reflect.DeepEqual(resumed["runPermissions"], permissions) {
+		t.Fatalf("resumed permissions = %#v, want %#v", resumed["runPermissions"], permissions)
+	}
 
 	// Finish the run and collect the terminal projections. The finish
 	// run_status event is emitted by the run finalizer right after the
@@ -328,6 +339,9 @@ func TestACPStdioProcessRunStatusProjectionAndEvents(t *testing.T) {
 	}
 	if len(finishEvents) != 1 || finishEvents[0]["status"] != "completed" || finishEvents[0]["runId"] != runID {
 		t.Fatalf("run_status finish events = %#v, want exactly one completed projection", finishEvents)
+	}
+	if _, present := finishEvents[0]["runPermissions"]; present {
+		t.Fatal("terminal event retained active permissions")
 	}
 	terminalEvents := findACPSessionEvents(promptNotifications, "terminal")
 	if len(terminalEvents) != 1 || terminalEvents[0]["status"] != "completed" {

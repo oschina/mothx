@@ -94,11 +94,15 @@ func (m *ResponsesRunManager) Start(ctx context.Context, sessionID, localTurnID 
 		_ = session.SaveResponseRun(m.sessionDir, run)
 		return nil, err
 	}
-	if response.ID == "" {
+	if response.ID == "" || (reqBody.PreviousResponseID != "" && (response.ID == reqBody.PreviousResponseID ||
+		(response.PreviousResponseID != "" && response.PreviousResponseID != reqBody.PreviousResponseID))) {
 		run.State = "failed"
 		run.UpdatedAt = time.Now()
 		_ = session.SaveResponseRun(m.sessionDir, run)
-		return nil, fmt.Errorf("background response did not return an id")
+		if response.ID == "" {
+			return nil, fmt.Errorf("background response did not return an id")
+		}
+		return nil, fmt.Errorf("background Responses continuation returned a conflicting identity")
 	}
 	run.ResponseID = response.ID
 	run.State = response.Status
@@ -146,27 +150,43 @@ func (m *ResponsesRunManager) Get(ctx context.Context, sessionID, localRunID str
 	if err != nil || run == nil {
 		return run, err
 	}
-	if run.ResponseID == "" || isResponsesTerminalStatus(run.State) {
-		return run, nil
-	}
-	response, err := m.doJSON(ctx, http.MethodGet, "/responses/"+url.PathEscape(run.ResponseID), nil, "")
+	return m.poll(ctx, run, "")
+}
+
+func (manager *ResponsesRunManager) PollConfirmed(ctx context.Context, expected session.ResponseRun, previousID string) (*session.ResponseRun, error) {
+	run, err := session.GetResponseRun(manager.sessionDir, expected.SessionID, expected.LocalRunID)
 	if err != nil {
 		return nil, err
 	}
-	if response.ID != run.ResponseID {
+	if run == nil || run.ID != expected.ID || run.LocalTurnID != expected.LocalTurnID || run.Provider != expected.Provider || run.API != expected.API ||
+		run.ResponseID == "" || run.ResponseID != expected.ResponseID || run.CancelRequested || (run.State != "queued" && run.State != "in_progress") {
+		return nil, fmt.Errorf("background Responses task changed before recovery poll")
+	}
+	return manager.poll(ctx, run, previousID)
+}
+
+func (manager *ResponsesRunManager) poll(ctx context.Context, run *session.ResponseRun, previousID string) (*session.ResponseRun, error) {
+	if run.ResponseID == "" || isResponsesTerminalStatus(run.State) {
+		return run, nil
+	}
+	response, err := manager.doJSON(ctx, http.MethodGet, "/responses/"+url.PathEscape(run.ResponseID), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	if response.ID != run.ResponseID || (previousID != "" && response.PreviousResponseID != "" && response.PreviousResponseID != previousID) {
 		return nil, fmt.Errorf("background Responses poll returned a different response identity")
 	}
 	applyResponsesRemoteState(run, response)
 	if isResponsesTerminalStatus(run.State) {
-		policies := m.provider.responsesHostedPolicies()
+		policies := manager.provider.responsesHostedPolicies()
 		if responsesHostedPolicyExceeded(response, policies) {
 			run.State = "incomplete"
 		}
-		if err := archiveBackgroundResponseWithPolicy(m.sessionDir, *run, response, policies); err != nil {
+		if err := archiveBackgroundResponseWithPolicy(manager.sessionDir, *run, response, policies); err != nil {
 			return nil, fmt.Errorf("archive background response: %w", err)
 		}
 	}
-	if err := session.SaveResponseRun(m.sessionDir, *run); err != nil {
+	if err := session.SaveResponseRun(manager.sessionDir, *run); err != nil {
 		return nil, fmt.Errorf("persist background response state: %w", err)
 	}
 	return run, nil

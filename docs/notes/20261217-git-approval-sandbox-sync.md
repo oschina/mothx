@@ -4,6 +4,49 @@
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
+## 2026-12-20 本地主线：Git 动态目录变化与非标准仓库布局
+
+- **复现**：Linux 本地 SDK，Git 2.47.3、bwrap 0.12.0、Runner v0.0.5。命令启动后由宿主新增嵌套仓库或换掉根 `.git`。修复前项目与外部仓库各有两个未批准的索引写入，关联工作树下还有一个。另在普通仓库中同名替换 `objects`、`refs`、`logs`，仅增加子目录可写挂载仍会写入替换目录。原先已拒绝未注册的独立 gitdir，但放行了裸仓库根、备用对象库和部分符号链接。
+- **执行范围**：见[沙盒实施边界](../proposal/sandbox-architecture-proposal.md#实施边界2026-12-19)。仅 Linux 本地 SDK 的单次 Git 元数据授权使用只读工作区和明确的可写目录。普通命令的工作区可写性、查询直通、单次审批、禁止降级及托管限制不变。启动复查测试改用标准输出标记，避免源码只读让错误执行的命令也写不出标记。
+- **磁盘核对**：上述 5 个目标均未产生索引；新增嵌套仓库后，原普通仓库及外部仓库仍能正常暂存。核对了已有配置、钩子、`objects/info`、共享文件及工作树注册文件只读。真实首次提交创建索引和日志成功，普通、复合、多行、关联工作树及跨目录提交通过。项目与跨目录分别检查 20 种拒绝布局，包括备用对象库、关键路径符号链接和模拟的 `reftable` 目录。
+- **中止而非回滚**：命令已启动且停在写入前时，逐项替换关键目录或配置、新增 `modules` 或 `alternates`、改写关联工作树注册文件，均在等待点终止并报告 `git-scope-changed`。短命令自己创建 `reftable` 目录后退出，结果仍报告授权变化，磁盘上的目录仍在。说明通知不是原子拦截，不能承诺可写父目录内的任意替换都零写入。先检查仓库，不自动重试。普通取消仍报告 `canceled`。
+- **普通命令对照（未解决）**：另用正式 Runner v0.0.5 CLI 在临时工作区测试 `standard`、`protectGit: true`、`failMode: require`，不申请 `git_access`。只探测可写性：已存在的 `.git` 不可写，运行时宿主新增的嵌套仓库 `.git` 显示可写，下一次启动同一探测则显示不可写。未对该目标执行写入。应在 Runner 文件系统边界处理，不靠扩大审批、解析命令或全局改为只读。当前建议见[安全说明](../zh/security.md#工作原理)。
+- **回归**：沙盒 Git 相关 23 个顶层测试连续 3 轮 `-race` 通过。Runtime 专项和使用独立 0700 Runner 的沙盒整包 `-race` 共 71 项通过，无跳过（含本地托管、模拟 SSH）。架构测试、沙盒 `go vet` 及 Windows amd64、Darwin arm64 沙盒测试交叉编译通过，串行验证峰值约 584 MiB，无 OOM。交叉编译不代表目标平台运行。
+
+- **低内存全量**：两轮根模块 `make -j1 test`（`-race`），两个逻辑核、包并行度 1，内存软限 1800 MiB、硬限 2400 MiB。首轮 58 包通过（26 包缓存），`TestMCPServerSSECallFlow` 在 `callSSE` 等待回复超过 10 分钟，手动中止该测试进程并保留栈，整轮退出码 2。未改 MCP；该用例独立竞态复跑 3 次通过，第二轮全量 59 包通过（57 包缓存，MCP 和架构实跑）。峰值约 1.43 GiB、282 MiB，均无 OOM。首次阻塞原因未确认。
+
+## 2026-12-20 本地主线：Serve 双客户端审批、接管和重连
+
+- **复现**：同一审批正文带有 Run ID，首个 WebSocket 信封却没有。Serve 向同一订阅重复发布了事件。另用旧投影模拟状态切换，复现 Runtime 已决后重连仍见待决项、快照混入另一个 Run 的请求，以及恢复时未拒绝答复中显式冲突的 Run ID。
+- **修复**：沿用 `DecisionService`。在线答复必须赢得仍待决的请求，内部幂等重试保持不变。审批答复与实时事件带回原 Run ID，旧记录缺少该字段仍可核验。统一事件分发；接管更新原请求而不重置期限，保留 `approval_response` 和 `approval_resolved` 两种通知。见[多端协议](../proposal/execution-mode-and-ai-approval-proposal.md#83-多端协议)。
+- **验收**：`TestServeHTTPProcessApprovalClients` 在 Linux 上启动独立 Serve 进程，使用 bwrap 和本机模拟的 Responses 上游。两个独立 HTTP/WebSocket 客户端订阅同一会话；一端断开，另一端接管，确认代审请求被取消。重连后只能单次批准或拒绝，重复接管和记忆规则均被拒绝。相反答复、双批准、双拒绝三组均只有一个 `200` 和一个 `409`。批准只追加一次标记，拒绝不创建文件。原 Run 继续完成，审计只有一条终态，再次重连没有待决项。
+- **专项**：Serve、OpenAI API、Runtime、ACP、TUI 和消息渠道六包 `-race` 专项共 52 个顶层测试通过，峰值约 565 MiB。架构检查和 Runtime、Serve、OpenAI API 三包 `go vet` 通过。
+- **取消交错**：首轮全量启动后补的 `TestClearSessionApprovalsDuringDelivery` 单跑复现：答复已落库、工具回调尚未返回时清理 Run，工具只收到一次批准，但客户端依次收到 `cancelled`、`resolved`，审计多了一条取消记录。Serve 改为只对 `ClearRunWithValue` 实际清除的请求记录和推送取消，与 TUI、ACP 一致。该用例连续三次竞态复跑和最终全量均通过。
+- **低内存回归**：Linux 串行 `make -j1 test`（根模块、`-race`），两轮均通过 59 包，分别有 34、55 包使用缓存，最终轮 Serve 和 OpenAI API 均实跑。测试组使用两个逻辑核，内存软限 1800 MiB、硬限 2400 MiB；两轮峰值约 1.76 GiB、1.26 GiB，均无 OOM。
+
+## 2026-12-20 本地主线：WebUI 工具结果提交后的 Responses 恢复
+
+- **复现**：独立 Serve 进程、本机 HTTP 模拟上游和 Linux bwrap。首轮 Bash 追加一次标记，第二次 POST 携带匹配的 `previous_response_id`、调用 ID 和工具输出。新请求首次 GET 后强制结束 Serve，原目录重启。修复前三个首轮任务恢复查询，续调任务却失败，原会话仅有三条消息。
+- **修复**：沿用原 Run、原会话轮次和恢复租约。逐轮核对上游受理记录与已持久化的工具结果，只轮询最新请求。身份变化、缺少受理记录、回放或未确认副作用不自动续跑。记录不含工具参数、结果正文或可复用授权。见[恢复边界](../proposal/sandbox-architecture-proposal.md)和[操作说明](../zh/serve.md#serve-重启后继续查询远端任务)。
+- **复验**：4 个任务、4 次首轮提交、1 次工具结果提交，重启后只有 4 次 GET。标记文件只追加一次，原会话保留工具交互并只增加一条最终回复。手动重连缺少确认或请求旧 ID 均返回 409，最新已确认请求返回 202 并完成。三轮、并行、跨轮同名调用、替换请求、父 ID 冲突、缺少结果及工具执行中断均有独立测试。
+- **低内存回归**：Linux 使用 `GOMAXPROCS=2 GOMEMLIMIT=850MiB GOFLAGS="-p=1 -timeout=25m"` 串行执行，内存软限 1800 MiB、硬限 2400 MiB。架构、provider 测试和相关 6 包 `go vet` 通过。首次 `make -j1 test` 通过 58 包，`TestServeHTTPProcessCrashDuringResponsesTool` 在显式确认后的新 Run 等待 10 秒仍为 `queued`。仅增加失败诊断，原期限和断言不变。该用例独立竞态复跑 3 次通过，再次 `make -j1 test` 通过 59 包（57 包缓存，Serve 实跑），两轮全量峰值约 1.60 GiB、1.30 GiB，均无 OOM。首次超时原因尚未确认，不视为已修复。
+
+## 2026-12-20 本地主线：当前 Run 只读权限
+
+- **来源**：沿用本次受理时的策略，不改准入、决议、撤销或执行。Runtime 提供 `RunPermissions`；DAO 仅按会话和活动 Run 联查意图的模式与策略列，核对来源、模型、工作目录和模式，不读请求正文。不同版本、关键字段缺失、错配或结束时不补造摘要。
+- **展示**：TUI 内置页脚、ACP `runPermissions`、Native 任务监视器、WebUI 聊天页和配置面板。区分本次模式与下次选择、默认审批者与单次接管。执行目标只显示本地或 SSH，不向界面复制原始能力对象。详见[多端协议](../proposal/execution-mode-and-ai-approval-proposal.md#83-多端协议)。
+
+- **交接复验**：WebUI 在新任务已提交但尚未拿到 Run ID、任务已完成但会话快照尚未刷新时，曾继续显示上次权限。修复后只在匹配的活动 Run 显示，两个过渡期都隐藏。ACP v1 真实 stdio 进程的开始、重连和结束、Native 会话切换、TUI 窄屏显示均已验证。
+- **低内存回归**：Linux 串行执行，内存软限 1900 MiB、硬限 2600 MiB。`make -j1 test-all` 在 Native 桌面整包持续接近软限时主动停止（退出码 2，无 OOM）。改为同一测试二进制每批最多 16 项，33 批串行通过，名单核对 521/521，峰值约 647 MiB。Native 其余 15 包、根模块竞态 59 包（含缓存）、Web 最终 337 项及构建、3 组 Chromium 冒烟、npm 3 项、PyPI 10 项、相关 Go vet 和 Native vet 均通过。
+
+## 2026-12-20 本地主线：Git 单次授权与启动复查
+
+- **合并**：`sandbox` 提交 `a7183fb1`（105 个文件，含下文列出的 4 个新增测试），本地 `main` 从 `4b7891e6` 快进到该提交。合并时 `origin/main` 为 `b487f206`，本地领先 14、落后 0。未推送、未发布。下述修复在快进后进行，不属于该提交。
+- **复现**：相同内容替换关联工作树的 `commondir` 或 `gitdir` 后，旧授权仍有效。普通和外部仓库误接受带重定向的 `.git` 目录。Linux bwrap 就绪后替换 `.git/modules`、`.git/worktrees` 或 `nested/.git`，三次测试命令均写出了标记文件。外部仓库嵌套的 `.git` 指针同名替换也未使授权失效。
+- **修复**：见[沙盒实施边界](../proposal/sandbox-architecture-proposal.md#实施边界2026-12-19)。将关联工作树注册文件、共享目录和嵌套屏蔽目标纳入同一摘要。拒绝含糊的指针格式和无法核实的布局，不放宽可写清单。扫描随调用取消。
+- **专项结果**：上述三种启动期替换及原有根 `.git` 替换均未执行标记命令。真实 Git 工作树在等待审批时替换回指文件，批准后仍在暂存前被拒绝，原提交数未变。普通、复合、多行、关联工作树及外部仓库提交通过。双向相对路径、含空格目录、CRLF 和原地改写为临时布局测试，不代表所有 Git 版本或平台实测。
+- **主线修复后回归**：Linux 下 `GOWORK=off GOFLAGS="-timeout=25m -p=3" make test` 通过（根模块竞态 59 包，含缓存）。另以独立的 0700 测试程序运行 5 包托管竞态专项，25 个顶层测试通过、无跳过，含按需、常驻与模拟 SSH。相关 4 包 `go vet`、Windows amd64 和 Darwin arm64 交叉编译通过。真实 SSH、Windows 和 macOS 执行仍待环境。
+
 ## 2026-12-20 收敛核对：TUI、ACP、Native、WebUI
 
 **结论：Linux 主路径已有实现，尚不能按全平台、全入口验收完成。** 以[沙盒方案现行部分](../proposal/sandbox-architecture-proposal.md#权限契约与验收)和[多端协议](../proposal/execution-mode-and-ai-approval-proposal.md#83-多端协议)为准。下方按时间保留的“下一步”不是同时存在的缺口。依赖为正式 `mothx-runner v0.0.5`，未修改 Runner。
@@ -14,7 +57,7 @@
 | 保存后刷新 | 拒绝路径、代审偏好与空闲页脚 | 跳过运行中会话，下次提交刷新；保留 `--sandbox` | 仅经 ACP | 同步 API 和 WebUI 均覆盖新旧会话；已受理的本地 Run 不换后端 |
 | AI 代审偏好 | 默认值页可改 | 应用设置投影，保留显式 false | 不再依赖默认模式；旧端无字段不写入 | 不再依赖默认模式；旧端无字段不写入 |
 | 接管与单次审批 | F2，记忆规则不能批量放行单次请求 | `approvalTakeover`、`allow_once`、`reject_once` | 按 ACP 能力接管，沿用请求 ID | `take_over`，仅按服务端提供的动作记忆规则 |
-| 实际权限记录 | Runtime 快照；页脚显示活动后端 | Runtime 快照，含能力和错误 | 走 ACP，不直接读快照表 | Runtime 快照；保留请求与实际工具清单 |
+| 当前 Run 只读权限 | 内置页脚用受理快照 | `run_status` 和 v1 加载、恢复 | 能力门控，任务监视器显示 | 会话 Runtime 投影，标题摘要及输入框配置面板 |
 | 托管与诊断 | 可显式启用就绪查询 | `mothx/doctor` 默认离线 | 复用 ACP 诊断 | 不开放就绪查询；独立终端不是 Agent 沙盒 |
 
 **合回主线前复验（2026-12-20）**
@@ -22,7 +65,7 @@
 - 同级更新 `deniedPaths` 后，旧会话的 Agent、Yolo、OS 都曾接受新拒绝路径。移除 Serve 强制要求后，旧会话仍沿用 Standard。另以不经 WebUI 工具刷新的同步 API 复现了撤销应用设置后残留旧级别。修复后分别核对新旧会话的实际文件访问、普通源码可写、清除额外写目录、Strict 只读、无效设置、失败回滚和启动参数。
 - 工作树实测：强制隔离不可用时，独立创建和请求复用但首次检出的两条子任务路径原先都写出了标记文件。改用子任务沙盒解析器后，两条路径均标记启动失败，文件均未创建。未改变独立 CLI 命令的默认工作树策略。
 - 热更新不影响已受理的本地 Run。测试覆盖提交后撤销强制要求、跨 Run 使用、二次消费、从持久化记录重建授权和重试策略冲突。规则见[配置刷新与本地 Run](../proposal/sandbox-architecture-proposal.md#配置刷新与本地-run2026-12-20)。WebUI 仅在旧端缺失模式字段或能力尚未加载时沿用旧选项，显式空列表不回填。
-- 合并基线：只读核对远端 `main` 为 `b487f206`，`sandbox` 为 `b55a4d9e`，提交差为 `0 / 13`。这只说明已提交部分的祖先关系。合并前还要提交工作区修复，尤其不能漏掉未跟踪的 `internal/agentruntime/exec_disconnect_linux_test.go`、`internal/doctor/readiness_linux_test.go`、`internal/serve/response_crash_linux_test.go`、`internal/tools/job_output_linux_test.go`。合并时再次核对主线和 CI，不直接发布。
+- 合并前基线：只读核对远端 `main` 为 `b487f206`，`sandbox` 为 `b55a4d9e`，提交差为 `0 / 13`。当时尚未跟踪的 `internal/agentruntime/exec_disconnect_linux_test.go`、`internal/doctor/readiness_linux_test.go`、`internal/serve/response_crash_linux_test.go`、`internal/tools/job_output_linux_test.go` 已随 `a7183fb1` 合入本地主线。
 
 **本次复验结果**：最终 `GOWORK=off GOFLAGS="-timeout=25m -p=3" make test-all` 退出码 0（含缓存）。根模块竞态 59 包，含架构守卫、审批并发先答生效、ACP 设置刷新、同步 API、工作树实测和 Serve 进程崩溃恢复。Web 320 项、Native 16 包、npm 3 项、PyPI 10 项通过。`make native-vet`、相关 Go 包 `go vet`、Web 生产构建及 3 个冒烟脚本、Windows amd64 和 Darwin arm64 的 CLI/Serve 交叉构建通过。交叉构建不代表目标平台运行通过。
 
@@ -38,10 +81,9 @@
 
 **尚待收口**
 
-1. 当前 Run 的只读权限详情仍非四端齐备：实际沙盒、托管目标、审批者、限制原因和下次模式。ACP/Native 通过可发现的协议扩展投影，不让客户端推算策略。重连、接管和先答生效有分项测试，不能代替多个真实客户端同时操作的验收。
-2. 非标准 Git 布局、并发目录变化仍需扩大验收。已覆盖的热更新不表示所有设置、所有来源及外部手工编辑配置都能即时生效。
-3. 后续 Responses 轮次仍单独验收：工具已完成且结果已提交给上游后，只能凭确认的续调记录恢复轮询，不重做工具。目前只验收首轮未调用工具的恢复，以及不确定副作用阻止自动恢复。
-4. Windows、macOS、真实 SSH 按需及常驻待真机。模拟 SSH 不替代服务器部署验收。服务就绪查询限 Linux CLI/TUI 本地按需托管、禁止取消沙盒重试、远程不自动同步文件均为既定边界，不算漏接。
+1. 已接入四端只读权限摘要，同一 Serve 进程的双客户端接管、重连与并发答复已验收。尚未用多个真实图形客户端或真实模型联调；本次测试不代表 TUI、ACP、Native 和 WebUI 能跨进程共同控制同一请求。
+2. Linux 本地 Git 单次授权已验证启动复查、新增嵌套仓库和关键元数据变更中止。普通 Standard 命令运行时新增的 `.git` 仍可能可写，可写父目录内部也没有逐写入的原子身份核验；未覆盖的布局、挂载变化和文件系统不能按已验收处理。已覆盖的热更新不表示所有设置、所有来源及外部手工编辑配置都能即时生效。
+3. Windows、macOS、真实 SSH 按需及常驻待真机。模拟 SSH 不替代服务器部署验收。服务就绪查询限 Linux CLI/TUI 本地按需托管、禁止取消沙盒重试、远程不自动同步文件均为既定边界，不算漏接。
 
 ## 2026-12-20 续记：WebUI 首轮 Responses 重启后只恢复轮询
 

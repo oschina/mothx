@@ -3097,8 +3097,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 	if external == nil && approval.GitAccess {
 		if command, ok := bashCommandArg(params); ok {
-			if backend, ok := a.approvalSandbox().(interface{ GitWriteScope() (string, error) }); ok {
-				scope, err := backend.GitWriteScope()
+			if backend, ok := a.approvalSandbox().(interface {
+				GitWriteScope(context.Context) (string, error)
+			}); ok {
+				scope, err := backend.GitWriteScope(ctx)
 				if err != nil {
 					a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
 					return toolResult(err.Error(), nil, true)

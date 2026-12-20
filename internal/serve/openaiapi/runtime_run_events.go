@@ -27,14 +27,7 @@ func (sink runtimeRunEventSink) Record(ev agentruntime.RunEvent) (string, error)
 	if err != nil {
 		return "", err
 	}
-	entry := sessionRunEventToEntry(session.SessionRunEvent{
-		ID: id, SessionID: ev.SessionID, RunID: ev.RunID, EventType: ev.EventType,
-		Source: ev.Source, Status: ev.Status, Model: ev.Model, Mode: ev.Mode,
-		Timestamp: ev.Timestamp, Data: ev.Data,
-	}, 0)
-	s.publishSessionStreamEvent(sess.ID, "run_event", entry)
-	s.getEventBroker().PublishRunEvent(sess.ID, ev.RunID, entry)
-	return id, nil
+	return id, sink.Project(ev, id)
 }
 
 // Project fans out an event that was already committed as part of an atomic
@@ -50,7 +43,6 @@ func (sink runtimeRunEventSink) Project(ev agentruntime.RunEvent, id string) err
 		Source: ev.Source, Status: ev.Status, Model: ev.Model, Mode: ev.Mode,
 		Timestamp: ev.Timestamp, Data: ev.Data,
 	}, 0)
-	s.publishSessionStreamEvent(sess.ID, "run_event", entry)
-	s.getEventBroker().PublishRunEvent(sess.ID, ev.RunID, entry)
+	s.publishSessionStreamEvent(sess.ID, ev.RunID, "run_event", entry)
 	return nil
 }

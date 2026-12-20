@@ -171,6 +171,10 @@ MothX 在初始化时声明以下 ACP 能力：
 
 ## MothX 扩展
 
+**当前任务权限（`runPermissions`）**：仅在 `initialize._meta["mothx.dev"].features` 声明此能力时使用。`_mothx/session_event` 的 `run_status` 运行通知可带 `runPermissions`；ACP v1 的 `session/load` 和 `session/resume` 也可在响应顶层返回同一摘要。校验会话以及通知的 `runId` 或响应的 `execution.activeRun.runId`，不匹配、字段缺失或任务结束时不显示。ACP v2 标准会话响应保持不变。
+
+摘要包含 `runId`、`mode`、`sandboxLevel`、默认审批者 `reviewer`（`ai`、`user` 或 `none`），以及可选的 `backend`、`target`（`local` 或 `ssh`）、`hosting`（`exec-server` 或 `exec-server-resident`）和 `restrictions`。限制码包括 `planning`、`strict_read_only`、`sandbox_unavailable`、`source_forced`。它不包含目录、SSH 登录名、宿主身份或原始错误。摘要只用于展示，不能代替审批；某次请求的人工接管状态仍看该请求的 `approval_review`。
+
 MothX 将非 ACP 标准的交互隔离为扩展。客户端仅在 `initialize` 响应的 `agentCapabilities._meta["mothx.dev"]` 声明对应能力后使用这些方法；不支持扩展的 ACP 客户端可以忽略它们且不影响标准会话流程。
 
 `initialize.agentInfo` 会以 `mothx` / `MothX` 标识产品，并携带构建版本。顶层 `initialize._meta["mothx.dev"]`（也镜像到 `agentCapabilities._meta` 以兼容现有客户端）声明稳定功能列表和 `doctor: true`。`mothx/doctor` 接受 `{}` 或 `{ "cwd": "/absolute/path" }`，并返回 `{ ok, version, summary, checks }`；检查使用稳定 ID，绝不返回 API key 原文。`mothx doctor --json` 的 stdout 只输出这一份响应。ACP 若在 initialize 前退出，stderr 会包含一行 `MOTHX_ACP_ERROR { ... }`，其中带稳定错误码和简短修复建议。

@@ -28,6 +28,7 @@ func matchesRecoveredResolution(record agentruntime.DecisionRecord, request Sess
 	return err == nil && request.PolicyDigest != "" && data.Approval.PolicyDigest == request.PolicyDigest &&
 		data.Approval.SessionID == request.SessionID && data.Approval.RunID == request.RunID && data.Approval.ApprovalID == record.ID &&
 		data.Resolution.ApprovalID == record.ID && data.Resolution.SessionID == request.SessionID &&
+		(data.Resolution.RunID == "" || data.Resolution.RunID == request.RunID) &&
 		data.Resolution.Status == record.Status && data.Resolution.Action == record.Value &&
 		matchesRecoveredApproval(data.Approval, request.ToolCallID, name, args)
 }
@@ -140,6 +141,7 @@ func ensureSessionDecisionLocked(sess *APISession, request agentruntime.Decision
 		if sess.Runtime != nil {
 			sess.Runtime.SetDecisions(sess.Decisions)
 		}
+		return sess.Decisions, sess.Decisions.Register(request)
 	}
 	for _, pending := range sess.Decisions.Pending() {
 		if pending.ID != request.ID {
@@ -150,10 +152,7 @@ func ensureSessionDecisionLocked(sess *APISession, request agentruntime.Decision
 		}
 		return sess.Decisions, nil
 	}
-	if err := sess.Decisions.Register(request); err != nil {
-		return nil, err
-	}
-	return sess.Decisions, nil
+	return nil, fmt.Errorf("decision %q is no longer pending", request.ID)
 }
 
 func (s *Server) registerSessionQuestion(sess *APISession, a *agent.Agent, runID string, ev agent.Event) *SessionQuestionRequest {
@@ -196,7 +195,6 @@ func (s *Server) registerSessionQuestion(sess *APISession, a *agent.Agent, runID
 	if execution := sess.executionRuntime(); execution != nil {
 		_ = execution.WaitForQuestion(runID)
 	}
-	s.publishSessionStreamEvent(sess.ID, "question_request", request)
 	if err := s.recordSessionQuestionRequest(sess, request); err != nil {
 		// The pending record is not durable; deny and discard so the agent is
 		// never parked on a question the ledger cannot replay.
@@ -208,7 +206,7 @@ func (s *Server) registerSessionQuestion(sess *APISession, a *agent.Agent, runID
 		sess.approvalMu.Unlock()
 		return nil
 	}
-	s.getEventBroker().PublishRawJSON(sess.ID, runID, "question_request", request)
+	s.publishSessionStreamEvent(sess.ID, runID, "question_request", request)
 	// Same rationale as approval: publish the runtime projection so a dropped
 	// event stream cannot hide a run waiting on a question.
 	if s != nil {
@@ -237,13 +235,9 @@ func (s *Server) resolveSessionQuestion(sessionID, questionID string, response S
 	if err != nil {
 		return nil, err
 	}
-	if decisions != nil {
-		if _, err := decisions.ResolveWith(agentruntime.DecisionResolution{ID: questionID, Kind: agentruntime.DecisionQuestion, Status: "resolved", Value: response.Answer}, func(_ agentruntime.DecisionRequest) error {
-			return s.recordSessionQuestionResolution(sess, pending.Request, resolution)
-		}); err != nil {
-			return nil, err
-		}
-	} else if err := s.recordSessionQuestionResolution(sess, pending.Request, resolution); err != nil {
+	if _, err := decisions.ResolvePendingWith(agentruntime.DecisionResolution{ID: questionID, Kind: agentruntime.DecisionQuestion, Status: "resolved", Value: response.Answer}, func(_ agentruntime.DecisionRequest) error {
+		return s.recordSessionQuestionResolution(sess, pending.Request, resolution)
+	}); err != nil {
 		return nil, err
 	}
 	sess.approvalMu.Lock()
@@ -252,8 +246,7 @@ func (s *Server) resolveSessionQuestion(sessionID, questionID string, response S
 	if execution := sess.executionRuntime(); execution != nil {
 		_ = execution.Resume(pending.Request.RunID)
 	}
-	s.publishSessionStreamEvent(sessionID, "question_resolved", resolution)
-	s.getEventBroker().PublishRawJSON(sessionID, pending.Request.RunID, "question_resolved", resolution)
+	s.publishSessionStreamEvent(sessionID, pending.Request.RunID, "question_resolved", resolution)
 	return resolution, nil
 }
 
@@ -401,15 +394,14 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		respond(false)
 		if runID != "" {
 			request := s.approvalRequestFromEvent(sess, runID, ev)
-			resolution := &SessionApprovalResolution{ApprovalID: ev.ApprovalID, SessionID: sess.ID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
+			resolution := &SessionApprovalResolution{ApprovalID: ev.ApprovalID, SessionID: sess.ID, RunID: runID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
 			if err := s.recordSessionApprovalRequest(sess, request); err != nil {
 				provider.DebugLogf("record cancelled approval request %q for session %q: %v", request.ApprovalID, sess.ID, err)
 			}
 			if err := s.recordSessionApprovalResolution(sess, request, resolution); err != nil {
 				provider.DebugLogf("record cancelled approval resolution %q for session %q: %v", request.ApprovalID, sess.ID, err)
 			}
-			s.publishSessionStreamEvent(sess.ID, "approval_resolved", resolution)
-			s.getEventBroker().PublishApprovalEvent(sess.ID, runID, "approval_resolved", resolution)
+			s.publishSessionStreamEvent(sess.ID, runID, "approval_resolved", resolution)
 		}
 		return nil
 	}
@@ -435,12 +427,11 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 	if !runStillActive {
 		sess.approvalMu.Unlock()
 		respond(false)
-		resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
+		resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, RunID: runID, Action: "deny_once", Status: "cancelled", Message: "run ended before approval was resolved"}
 		if err := s.recordSessionApprovalResolution(sess, request, resolution); err != nil {
 			provider.DebugLogf("record cancelled approval resolution %q for session %q: %v", request.ApprovalID, sess.ID, err)
 		}
-		s.publishSessionStreamEvent(sess.ID, "approval_resolved", resolution)
-		s.getEventBroker().PublishApprovalEvent(sess.ID, runID, "approval_resolved", resolution)
+		s.publishSessionStreamEvent(sess.ID, runID, "approval_resolved", resolution)
 		return nil
 	}
 	if sess.pendingApprovals == nil {
@@ -485,8 +476,7 @@ func (s *Server) registerSessionApproval(sess *APISession, a *agent.Agent, ev ag
 		sess.pendingApprovals[request.ApprovalID] = pendingSessionApproval{Request: request}
 		sess.approvalMu.Unlock()
 	}
-	s.publishSessionStreamEvent(sess.ID, "approval_request", request)
-	s.getEventBroker().PublishApprovalEvent(sess.ID, runID, "approval_request", request)
+	s.publishSessionStreamEvent(sess.ID, runID, "approval_request", request)
 	s.publishSessionRuntime(sess)
 	if review != nil {
 		go s.reviewSessionApproval(sess, request, review)
@@ -548,13 +538,12 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 		pending.Request.Actions = slices.DeleteFunc(slices.Clone(pending.Request.Actions), func(action string) bool { return action == "take_over" })
 		sess.pendingApprovals[approvalID] = pending
 		sess.approvalMu.Unlock()
-		s.publishSessionStreamEvent(id, "approval_request", pending.Request)
-		s.getEventBroker().PublishApprovalEvent(id, pending.Request.RunID, "approval_request", pending.Request)
+		s.publishSessionStreamEvent(id, pending.Request.RunID, "approval_request", pending.Request)
 		s.publishSessionRuntime(sess)
-		return &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, Action: response.Action, Status: "pending"}, nil
+		return &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, RunID: pending.Request.RunID, Action: response.Action, Status: "pending"}, nil
 	}
 	approved := approvalGranted(response.Action)
-	resolution := &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, Action: response.Action, Status: "resolved"}
+	resolution := &SessionApprovalResolution{ApprovalID: approvalID, SessionID: id, RunID: pending.Request.RunID, Action: response.Action, Status: "resolved"}
 	if approved {
 		resolution.Message = "approval accepted"
 	} else {
@@ -569,21 +558,17 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 	if err != nil {
 		return nil, err
 	}
-	if decisions != nil {
-		if _, err := decisions.ResolveWith(agentruntime.DecisionResolution{ID: approvalID, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: response.Action, Review: response.review, ReviewFallback: response.reviewFallback}, func(request agentruntime.DecisionRequest) error {
-			if response.review == nil {
-				resolution.Attempt = request.ReviewAttempt()
-			}
-			if approved {
-				if err := s.rememberApprovalRule(pending.Request, response.Action); err != nil {
-					return err
-				}
-			}
-			return s.recordSessionApprovalResolution(sess, pending.Request, resolution)
-		}); err != nil {
-			return nil, err
+	if _, err := decisions.ResolvePendingWith(agentruntime.DecisionResolution{ID: approvalID, Kind: agentruntime.DecisionApproval, Status: "resolved", Value: response.Action, Review: response.review, ReviewFallback: response.reviewFallback}, func(request agentruntime.DecisionRequest) error {
+		if response.review == nil {
+			resolution.Attempt = request.ReviewAttempt()
 		}
-	} else if err := s.recordSessionApprovalResolution(sess, pending.Request, resolution); err != nil {
+		if approved {
+			if err := s.rememberApprovalRule(pending.Request, response.Action); err != nil {
+				return err
+			}
+		}
+		return s.recordSessionApprovalResolution(sess, pending.Request, resolution)
+	}); err != nil {
 		return nil, err
 	}
 	sess.approvalMu.Lock()
@@ -592,10 +577,8 @@ func (s *Server) resolveSessionApproval(id, approvalID string, response SessionA
 	if execution := sess.executionRuntime(); execution != nil {
 		_ = execution.Resume(pending.Request.RunID)
 	}
-	s.publishSessionStreamEvent(id, "approval_response", resolution)
-	s.publishSessionStreamEvent(id, "approval_resolved", resolution)
-	s.getEventBroker().PublishApprovalEvent(id, pending.Request.RunID, "approval_response", resolution)
-	s.getEventBroker().PublishApprovalEvent(id, pending.Request.RunID, "approval_resolved", resolution)
+	s.publishSessionStreamEvent(id, pending.Request.RunID, "approval_response", resolution)
+	s.publishSessionStreamEvent(id, pending.Request.RunID, "approval_resolved", resolution)
 	return resolution, nil
 }
 
@@ -659,38 +642,43 @@ func (s *Server) clearSessionApprovalsForRun(sess *APISession, runID, status, me
 	sess.approvalMu.Lock()
 	pending := make(map[string]pendingSessionApproval)
 	questions := make(map[string]pendingSessionQuestion)
+	cleared := make(map[string]agentruntime.DecisionKind)
+	for _, request := range sess.Decisions.ClearRunWithValue(runID, "") {
+		if request.SessionID == sess.ID {
+			cleared[request.ID] = request.Kind
+		}
+	}
 	for approvalID, item := range sess.pendingApprovals {
 		if item.Request.RunID != runID {
 			continue
 		}
-		pending[approvalID] = item
+		if sess.Decisions == nil || cleared[approvalID] == agentruntime.DecisionApproval {
+			pending[approvalID] = item
+		}
 		delete(sess.pendingApprovals, approvalID)
 	}
 	for questionID, item := range sess.pendingQuestions {
 		if item.Request.RunID != runID {
 			continue
 		}
-		questions[questionID] = item
+		if sess.Decisions == nil || cleared[questionID] == agentruntime.DecisionQuestion {
+			questions[questionID] = item
+		}
 		delete(sess.pendingQuestions, questionID)
-	}
-	if sess.Decisions != nil {
-		sess.Decisions.ClearRunWithValue(runID, "")
 	}
 	sess.approvalMu.Unlock()
 
 	for approvalID, item := range pending {
-		resolution := &SessionApprovalResolution{ApprovalID: approvalID, SessionID: sess.ID, Action: "deny_once", Status: status, Message: message}
+		resolution := &SessionApprovalResolution{ApprovalID: approvalID, SessionID: sess.ID, RunID: runID, Action: "deny_once", Status: status, Message: message}
 		if err := s.recordSessionApprovalResolution(sess, item.Request, resolution); err != nil {
 			provider.DebugLogf("record cleared approval resolution %q for session %q: %v", approvalID, sess.ID, err)
 		}
-		s.publishSessionStreamEvent(sess.ID, "approval_resolved", resolution)
-		s.getEventBroker().PublishApprovalEvent(sess.ID, runID, "approval_resolved", resolution)
+		s.publishSessionStreamEvent(sess.ID, runID, "approval_resolved", resolution)
 	}
 	for questionID, item := range questions {
 		resolution := &SessionQuestionResolution{QuestionID: questionID, SessionID: sess.ID, RunID: runID, Status: status, Message: message}
-		s.publishSessionStreamEvent(sess.ID, "question_resolved", resolution)
 		_ = s.recordSessionQuestionResolution(sess, item.Request, resolution)
-		s.getEventBroker().PublishRawJSON(sess.ID, runID, "question_resolved", resolution)
+		s.publishSessionStreamEvent(sess.ID, runID, "question_resolved", resolution)
 	}
 }
 

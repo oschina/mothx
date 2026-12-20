@@ -7,9 +7,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -142,34 +142,30 @@ func (backend *runnerSandbox) CommandShell() string {
 	return platform.CommandShell()
 }
 
-func (backend *runnerSandbox) GitWriteScope() (string, error) {
-	_, scope, err := backend.gitGrant(backend.projectDir)
+func (backend *runnerSandbox) GitWriteScope(ctx context.Context) (string, error) {
+	_, scope, err := backend.gitGrant(ctx, backend.projectDir)
 	return scope, err
 }
 
-func (backend *runnerSandbox) ExternalGitWriteScope(root string) (string, error) {
+func (backend *runnerSandbox) ExternalGitWriteScope(ctx context.Context, root string) (string, error) {
 	if err := backend.CheckExternalAccess(root, true, true); err != nil {
 		return "", err
 	}
-	entry := filepath.Join(root, ".git")
-	info, err := os.Lstat(entry)
-	if err != nil || !info.IsDir() {
-		return "", fmt.Errorf("external Git access requires a repository root with its own .git directory")
-	}
-	_, scope, err := backend.gitGrant(root)
+	_, scope, err := backend.gitGrant(ctx, root)
 	return scope, err
 }
 
-type gitAccessPaths struct {
-	writable []string
-	shared   []string
-}
-
-func (backend *runnerSandbox) gitGrant(root string) (*gitAccessPaths, string, error) {
+func (backend *runnerSandbox) gitGrant(ctx context.Context, root string) (*gitAccessPaths, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	if backend.level == LevelStrict {
 		return nil, "", fmt.Errorf("legacy strict sandbox is read-only; migrate to standard to enable project writes")
 	}
-	paths, err := gitWritePaths(root)
+	if resolved, err := filepath.EvalSymlinks(root); err != nil || resolved != root {
+		return nil, "", fmt.Errorf("cannot verify Git workspace root %q", root)
+	}
+	grant, err := gitWritePaths(root, root != backend.projectDir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -178,14 +174,9 @@ func (backend *runnerSandbox) gitGrant(root string) (*gitAccessPaths, string, er
 		return nil, "", err
 	}
 	entry := filepath.Join(root, ".git")
-	grant := &gitAccessPaths{writable: paths}
-	targets := paths
-	if paths[0] != entry {
-		grant.shared, err = gitSharedFiles(filepath.Dir(filepath.Dir(paths[0])))
-		if err != nil {
-			return nil, "", err
-		}
-		targets = append(append(targets, entry), grant.shared...)
+	targets := append([]string{entry}, grant.readOnly...)
+	if grant.writable[0] != entry {
+		targets = append(targets, grant.writable...)
 	}
 	for _, denied := range masks {
 		for _, path := range targets {
@@ -194,84 +185,40 @@ func (backend *runnerSandbox) gitGrant(root string) (*gitAccessPaths, string, er
 			}
 		}
 	}
+	if err := grant.collectNestedGitMasks(ctx, root); err != nil {
+		return nil, "", fmt.Errorf("isolate nested Git metadata: %w", err)
+	}
 	identity := sha256.New()
-	for _, path := range append([]string{root}, targets...) {
-		info, err := os.Lstat(path)
-		if os.IsNotExist(err) && path == entry && len(paths) == 1 {
-			continue
+	for _, binding := range grant.bindings {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
 		}
-		if err != nil || !info.IsDir() && !info.Mode().IsRegular() {
-			return nil, "", fmt.Errorf("invalid Git access target %q", path)
+		info, err := os.Lstat(binding.path)
+		if err != nil || !os.SameFile(info, binding.info) {
+			return nil, "", fmt.Errorf("Git metadata changed while verifying %q", binding.path)
 		}
-		key, err := fileIdentity(path, info)
+		key, err := fileIdentity(binding.path, info)
 		if err != nil {
 			return nil, "", err
 		}
-		fmt.Fprintf(identity, "%q:%s;", path, key)
+		fmt.Fprintf(identity, "%q:%s:%x;", binding.path, key, binding.digest)
 	}
 	data, err := json.Marshal(struct {
 		Paths    []string `json:"paths"`
 		Identity string   `json:"identity"`
-	}{paths, fmt.Sprintf("%x", identity.Sum(nil))})
+	}{grant.writable, fmt.Sprintf("%x", identity.Sum(nil))})
 	return grant, string(data), err
 }
 
-func nestedGitMasks(ctx context.Context, root string) ([]string, error) {
-	var masks []string
-	metadata, err := os.Lstat(filepath.Join(root, ".git"))
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	if metadata != nil && metadata.IsDir() {
-		for _, name := range []string{"modules", "worktrees"} {
-			path := filepath.Join(root, ".git", name)
-			if info, err := os.Lstat(path); err == nil {
-				if !info.IsDir() {
-					return nil, fmt.Errorf("invalid Git metadata directory %q", path)
-				}
-				masks = append(masks, path)
-			} else if !os.IsNotExist(err) {
-				return nil, err
-			}
-		}
-	}
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if !strings.EqualFold(entry.Name(), ".git") {
-			return nil
-		}
-		if filepath.Dir(path) != root {
-			if entry.Type()&os.ModeSymlink != 0 {
-				return fmt.Errorf("cannot isolate symlinked Git metadata in %q", path)
-			}
-			masks = append(masks, path)
-			if !entry.IsDir() {
-				dir, err := gitPointer(path, "gitdir:")
-				if err != nil {
-					return err
-				}
-				if pathContains(root, dir) && !pathContains(filepath.Join(root, ".git", "modules"), dir) && !pathContains(filepath.Join(root, ".git", "worktrees"), dir) {
-					return fmt.Errorf("unsupported nested Git metadata in %q", dir)
-				}
-			}
-		}
-		if entry.IsDir() {
-			return filepath.SkipDir
-		}
-		return nil
-	})
-	return masks, err
+func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner.Policy, error) {
+	policy, _, err := backend.commandPolicy(ctx, opts)
+	return policy, err
 }
 
-func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner.Policy, error) {
+func (backend *runnerSandbox) commandPolicy(ctx context.Context, opts ExecOpts) (runner.Policy, *gitAccessPaths, error) {
 	masks, err := backend.maskedPaths()
 	if err != nil {
-		return runner.Policy{}, err
+		return runner.Policy{}, nil, err
 	}
 	gitAccess := GitAccessFromContext(ctx)
 	policy := runner.Policy{
@@ -284,76 +231,63 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 		EnvMode:        "inherit",
 	}
 	policy.ExtraWritable = append(policy.ExtraWritable, opts.WritablePaths...)
+	gitScope := opts.ExternalGitScope
 	if opts.ExternalRoot {
 		root, err := canonicalSandboxPath(opts.WorkDir)
 		if err != nil || root != opts.WorkDir || gitAccess || len(opts.WritablePaths) != 0 {
-			return runner.Policy{}, fmt.Errorf("invalid external command scope")
+			return runner.Policy{}, nil, fmt.Errorf("invalid external command scope")
 		}
 		if err := backend.CheckExternalAccess(root, true, true); err != nil {
-			return runner.Policy{}, err
+			return runner.Policy{}, nil, err
 		}
 		policy.WorkspaceRoots = []string{root}
 		policy.ExtraWritable = nil
 		policy.ProtectGit = true
-		if opts.ExternalGitScope != "" {
-			scope, err := backend.ExternalGitWriteScope(root)
-			if err != nil || scope != opts.ExternalGitScope {
-				return runner.Policy{}, fmt.Errorf("external Git scope changed after approval")
-			}
-			policy.ProtectGit = false
-		}
 	} else if opts.ExternalGitScope != "" {
-		return runner.Policy{}, fmt.Errorf("external Git scope requires a matching directory grant")
+		return runner.Policy{}, nil, fmt.Errorf("external Git scope requires a matching directory grant")
 	}
 	if len(opts.ExternalWritablePaths) != 0 {
 		if gitAccess || opts.ExternalGitScope != "" || len(opts.ExternalWritablePaths) > MaxExternalWritablePaths {
-			return runner.Policy{}, fmt.Errorf("invalid multi-directory command scope")
+			return runner.Policy{}, nil, fmt.Errorf("invalid multi-directory command scope")
 		}
 		for _, path := range opts.ExternalWritablePaths {
 			resolved, err := canonicalSandboxPath(path)
 			if err != nil || resolved != path {
-				return runner.Policy{}, fmt.Errorf("additional writable directory changed after approval")
+				return runner.Policy{}, nil, fmt.Errorf("additional writable directory changed after approval")
 			}
 			if err := backend.CheckExternalAccess(path, true, true); err != nil {
-				return runner.Policy{}, err
+				return runner.Policy{}, nil, err
 			}
 		}
 		policy.ProtectGit = true
 		policy.ExtraWritable = append(policy.ExtraWritable, opts.ExternalWritablePaths...)
 	}
 	if gitAccess {
-		grant, scope, err := backend.gitGrant(backend.projectDir)
+		gitScope = GitScope(ctx)
+	}
+	var grant *gitAccessPaths
+	if gitAccess || gitScope != "" {
+		root := policy.WorkspaceRoots[0]
+		var scope string
+		grant, scope, err = backend.gitGrant(ctx, root)
 		if err != nil {
-			return runner.Policy{}, err
+			return runner.Policy{}, nil, err
 		}
-		if scope != GitScope(ctx) {
-			return runner.Policy{}, fmt.Errorf("Git write scope changed after approval")
+		if scope != gitScope {
+			return runner.Policy{}, nil, fmt.Errorf("Git write scope changed after approval")
 		}
 		policy.ExtraWritable = nil
-		if grant.writable[0] == filepath.Join(backend.projectDir, ".git") {
+		policy.CredentialMask = append(policy.CredentialMask, grant.masks...)
+		if runtime.GOOS == "linux" {
+			policy.Mode = runner.ModeStrict
+			policy.ProtectGit = true
+			policy.WorkspaceRoots = append(policy.WorkspaceRoots, grant.readOnly...)
+			policy.ExtraWritable = grant.writable
+		} else if grant.writable[0] == filepath.Join(root, ".git") {
 			policy.ProtectGit = false
+		} else {
+			policy.ExtraWritable = grant.writable
 		}
-		for _, path := range grant.shared {
-			if runtime.GOOS == "linux" && pathContains("/tmp", path) {
-				if policy.Mode != runner.ModeStrict {
-					policy.Mode = runner.ModeStrict
-					policy.ExtraWritable = append(policy.ExtraWritable, backend.projectDir)
-				}
-				policy.WorkspaceRoots = append(policy.WorkspaceRoots, path)
-			}
-		}
-		for _, path := range grant.writable {
-			if !pathContains(backend.projectDir, path) {
-				policy.ExtraWritable = append(policy.ExtraWritable, path)
-			}
-		}
-	}
-	if gitAccess || opts.ExternalGitScope != "" {
-		nested, err := nestedGitMasks(ctx, policy.WorkspaceRoots[0])
-		if err != nil {
-			return runner.Policy{}, fmt.Errorf("isolate nested Git metadata: %w", err)
-		}
-		policy.CredentialMask = append(policy.CredentialMask, nested...)
 	}
 	if runtime.GOOS == "linux" {
 		policy.EnvMode = "allowlist"
@@ -365,7 +299,7 @@ func (backend *runnerSandbox) policy(ctx context.Context, opts ExecOpts) (runner
 			}
 		}
 	}
-	return policy, nil
+	return policy, grant, nil
 }
 
 type runTasksKey struct{}
@@ -449,6 +383,12 @@ func (run *runTasks) close() {
 	}
 }
 
+type gitScopeGuard interface {
+	check() error
+	monitor(*runner.Job) func() error
+	close()
+}
+
 func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command string, opts ExecOpts, stdout, stderr io.Writer) (Process, error) {
 	if err := backend.AvailabilityError(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBackendUnavailable, err)
@@ -456,7 +396,7 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 	if opts.Stdin != nil && (!backend.capabilities.StdinPipe || GitAccessFromContext(ctx) || opts.ExternalRoot || opts.ExternalGitScope != "" || len(opts.ExternalWritablePaths) != 0) {
 		return nil, fmt.Errorf("%w: stdin not supported by this sandbox policy", ErrPolicyRejected)
 	}
-	policy, err := backend.policy(ctx, opts)
+	policy, grant, err := backend.commandPolicy(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrPolicyRejected, err)
 	}
@@ -479,10 +419,17 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 		request.Argv = append([]string{shell}, platform.ShellArgs(shell, command)...)
 	}
 	var job *runner.Job
-	gitGrant := GitAccessFromContext(ctx) || opts.ExternalGitScope != ""
-	if runtime.GOOS == "linux" && (gitGrant || opts.ExternalRoot || len(opts.ExternalWritablePaths) != 0) {
+	var guard gitScopeGuard
+	if runtime.GOOS == "linux" && grant != nil {
+		guard, err = newGitScopeGuard(grant)
+		if err != nil {
+			_ = release()
+			return nil, fmt.Errorf("%w: cannot monitor Git metadata: %w", ErrPolicyRejected, err)
+		}
+	}
+	if runtime.GOOS == "linux" && (guard != nil || opts.ExternalRoot || len(opts.ExternalWritablePaths) != 0) {
 		job, err = startExternalLinuxCommand(ctx, task, request, func() error {
-			if !gitGrant {
+			if guard == nil {
 				return nil
 			}
 			current, err := backend.policy(ctx, opts)
@@ -492,16 +439,26 @@ func (backend *runnerSandbox) StartCommand(ctx context.Context, shell, command s
 			if !reflect.DeepEqual(policy, current) {
 				return fmt.Errorf("%w: Git isolation changed during sandbox startup", ErrPolicyRejected)
 			}
+			if err := guard.check(); err != nil {
+				return fmt.Errorf("%w: %w", ErrPolicyRejected, err)
+			}
 			return nil
 		})
 	} else {
 		job, err = task.Start(ctx, request)
 	}
 	if err != nil {
+		if guard != nil {
+			guard.close()
+		}
 		_ = release()
 		return nil, err
 	}
-	return &runnerProcess{ctx: ctx, release: sync.OnceValue(release), Job: job}, nil
+	process := &runnerProcess{ctx: ctx, release: sync.OnceValue(release), Job: job}
+	if guard != nil {
+		process.finishGuard = sync.OnceValue(guard.monitor(job))
+	}
+	return process, nil
 }
 
 type launchOutput struct {
@@ -602,8 +559,9 @@ func (backend *runnerSandbox) maskedPaths() ([]string, error) {
 }
 
 type runnerProcess struct {
-	ctx     context.Context
-	release func() error
+	ctx         context.Context
+	release     func() error
+	finishGuard func() error
 	*runner.Job
 }
 
@@ -612,7 +570,12 @@ func (process *runnerProcess) PermissionDenied() bool {
 }
 
 func (process *runnerProcess) Diagnostic() ExecutionDiagnostic {
-	return runnerDiagnostic(process.ctx, process.Job.Wait())
+	diagnostic := runnerDiagnostic(process.ctx, process.Job.Wait())
+	if process.finishGuard != nil && process.finishGuard() != nil {
+		diagnostic.Reason = "git-scope-changed"
+		diagnostic.PermissionSignal = false
+	}
+	return diagnostic
 }
 
 func runnerDiagnostic(ctx context.Context, result *runner.Result) ExecutionDiagnostic {
@@ -638,6 +601,11 @@ func runnerDiagnostic(ctx context.Context, result *runner.Result) ExecutionDiagn
 
 func (process *runnerProcess) Wait() (int, error) {
 	result := process.Job.Wait()
+	if process.finishGuard != nil {
+		if err := process.finishGuard(); err != nil {
+			return result.ExitCode, errors.Join(fmt.Errorf("Git scope changed during execution: %w; check repository state before proceeding, do not retry automatically", err), process.release())
+		}
+	}
 	return runnerExit(result, process.release())
 }
 

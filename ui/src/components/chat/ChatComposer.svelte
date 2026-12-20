@@ -18,7 +18,7 @@
   import SearchSelect from '../../views/settings/SearchSelect.svelte';
   import ModelPicker from '../ModelPicker.svelte';
   import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
-  import { formatFileSize } from '../../lib/format.js';
+  import { formatFileSize, shortID } from '../../lib/format.js';
   import { compactWorkDir } from '../../lib/chat-session-summary.js';
   import { agentModeOptionsFromCapabilities } from '../../lib/chat-runtime-state.js';
   import { capabilities, setError } from '../../lib/stores.js';
@@ -54,6 +54,7 @@
   export let runtimeDisplayMode = 'work';
   export let runtimeUpdating = false;
   export let pendingApprovalCount = 0;
+  export let runPermissions = null;
   export let onSend = () => {};
   export let onStop = () => {};
   export let onDirty = () => {};
@@ -224,6 +225,9 @@
               <button type="button" class:active={runtimeMode === mode} disabled={runtimeUpdating || busy} on:click={() => onModeChange(mode)}>{mode}</button>
             {/each}
           </div>
+          {#if runPermissions?.nextMode}
+            <span class="composer-config-next-mode">{$t('chat.runtime.permissions.modeSelectionNext', { mode: $t(`chat.runtime.permissions.mode.${runPermissions.nextMode}`) })}</span>
+          {/if}
           <span class="composer-config-label">{$t('chat.runtime.displayMode')}</span>
           <div class="composer-display-group" role="group" aria-label={$t('chat.runtime.displayMode')}>
             <button type="button" class:active={runtimeDisplayMode === 'work'} disabled={runtimeUpdating || busy} on:click={() => { onDisplayModeChange('work'); }}>{$t('chat.runtime.work')}</button>
@@ -233,6 +237,32 @@
             <button type="button" class="composer-approval-link" on:click={() => onOpenApprovalCenter()}>{$t('chat.runtime.pendingApproval', { count: pendingApprovalCount })}</button>
           {/if}
         </div>
+        {#if runPermissions}
+          <div class="composer-run-permissions">
+            <div class="composer-run-permissions-head">
+              <span class="composer-config-label">{$t('chat.runtime.permissions.title')}</span>
+            </div>
+            <div class="composer-run-permissions-grid">
+              <span><em>{$t('chat.runtime.permissions.runId')}</em><strong title={runPermissions.runId}>{shortID(runPermissions.runId)}</strong></span>
+              <span><em>{$t('chat.runtime.permissions.mode')}</em><strong>{$t(`chat.runtime.permissions.mode.${runPermissions.mode}`)}</strong></span>
+              <span><em>{$t('chat.runtime.permissions.sandbox')}</em><strong>{$t(`chat.runtime.permissions.sandbox.${runPermissions.sandboxLevel}`)}</strong></span>
+              {#if runPermissions.backend}<span><em>{$t('chat.runtime.permissions.backend')}</em><strong>{$t(`chat.runtime.permissions.backend.${runPermissions.backend}`)}</strong></span>{/if}
+              {#if runPermissions.target}<span><em>{$t('chat.runtime.permissions.target')}</em><strong>{$t(`chat.runtime.permissions.target.${runPermissions.target}`)}</strong></span>{/if}
+              {#if runPermissions.hosting}<span><em>{$t('chat.runtime.permissions.hosting')}</em><strong>{$t(`chat.runtime.permissions.hosting.${runPermissions.hosting}`)}</strong></span>{/if}
+              <span><em>{$t('chat.runtime.permissions.reviewer')}</em><strong>{$t(`chat.runtime.permissions.reviewer.${runPermissions.reviewer}`)}</strong></span>
+              {#if runPermissions.restrictions.length}
+                <span class="composer-run-permissions-restrictions">
+                  <em>{$t('chat.runtime.permissions.restrictions')}</em>
+                  <strong>
+                    {#each runPermissions.restrictions as restriction (restriction)}
+                      <span class="composer-run-permissions-tag">{$t(`chat.runtime.permissions.restriction.${restriction}`)}</span>
+                    {/each}
+                  </strong>
+                </span>
+              {/if}
+            </div>
+          </div>
+        {/if}
         <div class="composer-config-selects">
           <SearchSelect
             value={providerID}

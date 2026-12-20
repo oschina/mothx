@@ -104,7 +104,12 @@ func (a *nativeApp) taskMonitorSummary(p palette) {
 			} else {
 				badge(p, "空闲")
 			}
-			if a.mode != "" {
+			if perms := a.activeRunPermissions(); perms != nil {
+				badge(p, a.modeValueLabel(perms.Mode))
+				if next := a.runPermissionNextModeLabel(); next != "" {
+					badge(p, Tf("下次模式 · %s", next))
+				}
+			} else if a.mode != "" {
 				badge(p, a.mode)
 			}
 		})
@@ -245,7 +250,11 @@ func (a *nativeApp) taskMonitorEnvironment(p palette) {
 		return
 	}
 	a.taskMonitorRow(p, "tm-env-cwd", iconFolder, p.T.TextMuted, cwd, "", nil, cwd, nil)
-	if a.mode != "" {
+	if rows := a.runPermissionRows(); len(rows) > 0 {
+		for rowIndex, row := range rows {
+			a.taskMonitorRow(p, fmt.Sprintf("tm-env-permissions:%d", rowIndex), iconSliders, p.T.TextMuted, row, "", nil, row, nil)
+		}
+	} else if a.mode != "" {
 		a.taskMonitorRow(p, "tm-env-mode", iconSliders, p.T.TextMuted, T("模式")+" · "+a.mode, "", nil, a.mode, nil)
 	}
 	if a.modelLabel != "" {

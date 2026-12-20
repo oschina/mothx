@@ -60,16 +60,30 @@ func acpRunStatus(status string) string {
 	return "failed"
 }
 
+func (s *server) runPermissions(sessionID, runID string) *agentruntime.RunPermissions {
+	settings := s.currentSettings()
+	if settings == nil {
+		return nil
+	}
+	return agentruntime.InspectRunPermissions(context.Background(), settings.GetSessionDir(), sessionID, runID)
+}
+
 // notifyRunStatus projects the additive run_status session event at durable
 // run begin/finish. It complements (never replaces) the terminal event and
 // the prompt response.
 func (s *server) notifyRunStatus(sessionID, runID, status string) {
-	_ = s.notifyExtension("_mothx/session_event", map[string]any{
+	event := map[string]any{
 		"sessionId": sessionID,
 		"event":     "run_status",
 		"runId":     runID,
 		"status":    status,
-	})
+	}
+	if status == "running" {
+		if permissions := s.runPermissions(sessionID, runID); permissions != nil {
+			event["runPermissions"] = permissions
+		}
+	}
+	_ = s.notifyExtension("_mothx/session_event", event)
 }
 
 // notifyExternalRunStatus re-reads the canonical durable Run after an

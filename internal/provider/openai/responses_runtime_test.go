@@ -199,6 +199,56 @@ func TestResponsesRunManagerRejectsReplacedResponse(test *testing.T) {
 	}
 }
 
+func TestResponsesRunManagerRejectsConflictingContinuation(test *testing.T) {
+	sessionDir := test.TempDir()
+	manager := session.New(test.TempDir(), sessionDir)
+	if err := manager.Init(); err != nil {
+		test.Fatal(err)
+	}
+	configured := NewProviderWithModels("test-key", "https://example.invalid/v1", []*provider.Model{{ID: "model"}})
+	var posts, polls int
+	configured.client = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		switch {
+		case request.Method == http.MethodPost && request.URL.Path == "/v1/responses":
+			posts++
+		case request.Method == http.MethodGet && request.URL.Path == "/v1/responses/child":
+			polls++
+		default:
+			test.Fatal("unexpected request")
+		}
+		body := `{"id":"child","previous_response_id":"another-parent","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"wrong answer"}]}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	runs := configured.NewResponsesRunManager(sessionDir)
+	sessionID := manager.GetHeader().ID
+	previous := session.ResponseRun{SessionID: sessionID, ResponseID: "parent"}
+	outputs := []provider.Message{provider.NewToolResultMessage("call", "read", "ok", false)}
+	if _, err := runs.Continue(test.Context(), sessionID, "run:previous", &previous, outputs, provider.ChatParams{ModelID: "model"}); err == nil || configured.ResponseStateFallbackError(err) {
+		test.Fatal("accepted or replayed a continuation for a different parent")
+	}
+	remote := session.ResponseRun{SessionID: sessionID, LocalRunID: "next", LocalTurnID: "run:previous", ResponseID: "child", Provider: "openai", API: "openai-responses", State: "queued"}
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	stored, err := session.GetResponseRun(sessionDir, sessionID, remote.LocalRunID)
+	if err != nil || stored == nil {
+		test.Fatalf("read request: %v", err)
+	}
+	if _, err := runs.PollConfirmed(test.Context(), *stored, previous.ResponseID); err == nil {
+		test.Fatal("accepted a poll response for a different parent")
+	}
+	remote.ResponseID = "replacement"
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := runs.PollConfirmed(test.Context(), *stored, previous.ResponseID); err == nil || posts != 1 || polls != 1 {
+		test.Fatalf("polled a replaced request: %d posts, %d polls, %v", posts, polls, err)
+	}
+	if turn, err := session.GetResponseTurn(sessionDir, sessionID, remote.LocalTurnID); err != nil || turn != nil {
+		test.Fatalf("conflicting response was archived: %v", err)
+	}
+}
+
 func TestResponsesRunManagerStartUsesConfiguredRetryAndIdempotency(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

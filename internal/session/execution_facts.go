@@ -62,9 +62,21 @@ type SessionExecutionFacts struct {
 	Recovery                   *SessionRunRecovery
 	RemoteRun                  *ResponseRun
 	HasUnconfirmedResponseTool bool
-	HasResponseTools           bool
-	ResponseEvent              *SessionRunEvent
+	PriorResponses             []ResponseRun
+	ResponseEvents             []SessionRunEvent
+	ResponseTools              []ResponseToolFact
 	ResponseTurnID             string
+}
+
+type ResponseToolFact struct {
+	LocalTurnID    string
+	Provider       string
+	ResponseID     string
+	ProviderCallID string
+	ToolName       string
+	ToolKind       string
+	ExecutionState string
+	HasResult      bool
 }
 
 // ReadSessionExecutionFacts reads the durable execution facts for one Session
@@ -197,11 +209,6 @@ func ReadSessionExecutionFactsBatch(ctx context.Context, sessionDir string, sess
 			if err != nil {
 				return factsByID, fmt.Errorf("inspect response tool execution: %w", err)
 			}
-			if facts.ActiveRuns[0].IntentID != "" {
-				if err := readResponseLinkage(ctx, tx, &facts); err != nil {
-					return factsByID, fmt.Errorf("inspect response linkage: %w", err)
-				}
-			}
 		}
 		factsByID[id] = facts
 	}
@@ -220,6 +227,18 @@ func ReadSessionExecutionFactsBatch(ctx context.Context, sessionDir string, sess
 		facts.Lease = &lease
 		factsByID[id] = facts
 	}
+	for id, facts := range factsByID {
+		if facts.RemoteRun == nil || facts.HasUnconfirmedResponseTool || facts.ActiveRuns[0].IntentID == "" {
+			continue
+		}
+		if lease := facts.Lease; lease != nil && lease.Valid && lease.Purpose != RuntimeLeasePurposeRecovery {
+			continue
+		}
+		if err := readResponseLinkage(ctx, tx, &facts); err != nil {
+			return factsByID, fmt.Errorf("inspect response linkage: %w", err)
+		}
+		factsByID[id] = facts
+	}
 
 	if err := tx.Commit(); err != nil {
 		return factsByID, err
@@ -233,11 +252,8 @@ func readLinkedResponseRunTx(tx *dao.Tx, sessionID, runID string) (*ResponseRun,
 
 func readResponseLinkage(ctx context.Context, tx *dao.Tx, facts *SessionExecutionFacts) error {
 	run := facts.ActiveRuns[0]
-	event, err := dao.NewRunDAO(nil).LinkedResponseEvent(ctx, tx, run.SessionID, run.ID)
-	if err == dao.ErrNoRows {
-		return nil
-	}
-	if err != nil {
+	events, err := dao.NewRunDAO(nil).LinkedResponseEvents(ctx, tx, run.SessionID, run.ID)
+	if err != nil || len(events) == 0 {
 		return err
 	}
 	turnID := "turn-" + run.IntentID
@@ -252,12 +268,28 @@ func readResponseLinkage(ctx context.Context, tx *dao.Tx, facts *SessionExecutio
 		return nil
 	}
 	facts.ResponseTurnID = turnID
-	facts.ResponseEvent = &SessionRunEvent{
-		ID: event.ID, SessionID: event.SessionID, RunID: event.RunID, EventType: event.EventType, Source: event.Source,
-		Status: event.Status, Mode: event.Mode, Model: event.Model, Data: []byte(event.Data),
+	for _, event := range events {
+		facts.ResponseEvents = append(facts.ResponseEvents, SessionRunEvent{
+			ID: event.ID, SessionID: event.SessionID, RunID: event.RunID, EventType: event.EventType, Source: event.Source,
+			Status: event.Status, Mode: event.Mode, Model: event.Model, Data: []byte(event.Data),
+		})
 	}
-	facts.HasResponseTools, err = dao.NewResponseDAO(nil).HasResponseTools(ctx, tx, run.SessionID, run.ID)
-	return err
+	store := dao.NewResponseDAO(nil)
+	previous, err := store.PriorRuns(ctx, tx, run.SessionID, run.ID, facts.RemoteRun.ID)
+	if err != nil {
+		return err
+	}
+	for index := range previous {
+		facts.PriorResponses = append(facts.PriorResponses, responseRunFromRecord(&previous[index]))
+	}
+	tools, err := store.LinkedToolFacts(ctx, tx, run.SessionID, run.ID)
+	if err != nil {
+		return err
+	}
+	for _, tool := range tools {
+		facts.ResponseTools = append(facts.ResponseTools, ResponseToolFact(tool))
+	}
+	return nil
 }
 
 func readLinkedResponseRunTxContext(ctx context.Context, tx *dao.Tx, sessionID, runID string) (*ResponseRun, error) {
@@ -265,16 +297,6 @@ func readLinkedResponseRunTxContext(ctx context.Context, tx *dao.Tx, sessionID, 
 	if err != nil {
 		return nil, err
 	}
-	run := ResponseRun{ID: record.ID, SessionID: record.SessionID, LocalRunID: record.LocalRunID, LocalTurnID: record.LocalTurnID, Provider: record.Provider, API: record.API, State: record.State, CancelRequested: record.CancelRequested, CreatedAt: parseSessionTimestamp(record.CreatedAt), UpdatedAt: parseSessionTimestamp(record.UpdatedAt)}
-	if record.ResponseID != nil {
-		run.ResponseID = *record.ResponseID
-	}
-	if record.MessageID != nil {
-		run.MessageID = record.MessageID
-	}
-	if record.PollingURL != nil {
-		run.PollingURL = *record.PollingURL
-	}
-	run.LastEventSequence = record.LastEventSequence
+	run := responseRunFromRecord(record)
 	return &run, nil
 }

@@ -55,7 +55,7 @@ func (s *Server) recoverBackgroundApproval(ctx context.Context, sess *APISession
 	if !record.ExpiresAt.IsZero() && !time.Now().Before(record.ExpiresAt) {
 		status = agentruntime.DecisionStatusTimedOut
 	}
-	resolution := &SessionApprovalResolution{ApprovalID: record.ID, SessionID: sess.ID, Action: "deny_once", Status: status, Attempt: record.ManualTakeover}
+	resolution := &SessionApprovalResolution{ApprovalID: record.ID, SessionID: sess.ID, RunID: runID, Action: "deny_once", Status: status, Attempt: record.ManualTakeover}
 	if request.SessionID != sess.ID || request.RunID != runID || request.ApprovalID != record.ID {
 		respond(false)
 		return
@@ -111,8 +111,7 @@ func (s *Server) resumeManualApproval(sess *APISession, lead *agent.Agent, event
 	}
 	sess.pendingApprovals[record.ID] = pendingSessionApproval{Request: request}
 	sess.approvalMu.Unlock()
-	s.publishSessionStreamEvent(sess.ID, "approval_request", request)
-	s.getEventBroker().PublishApprovalEvent(sess.ID, request.RunID, "approval_request", request)
+	s.publishSessionStreamEvent(sess.ID, request.RunID, "approval_request", request)
 	s.publishSessionRuntime(sess)
 	return true
 }
@@ -125,8 +124,8 @@ func (s *Server) expireRecoveredApproval(sess *APISession, request SessionApprov
 	if !pending {
 		return nil
 	}
-	resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, Action: "deny_once", Status: agentruntime.DecisionStatusTimedOut}
-	_, err := decisions.ResolveWith(agentruntime.DecisionResolution{ID: request.ApprovalID, Kind: agentruntime.DecisionApproval, Status: resolution.Status, Value: resolution.Action}, func(decision agentruntime.DecisionRequest) error {
+	resolution := &SessionApprovalResolution{ApprovalID: request.ApprovalID, SessionID: sess.ID, RunID: request.RunID, Action: "deny_once", Status: agentruntime.DecisionStatusTimedOut}
+	_, err := decisions.ResolvePendingWith(agentruntime.DecisionResolution{ID: request.ApprovalID, Kind: agentruntime.DecisionApproval, Status: resolution.Status, Value: resolution.Action}, func(decision agentruntime.DecisionRequest) error {
 		resolution.Attempt = decision.ReviewAttempt()
 		return s.recordSessionApprovalResolution(sess, request, resolution)
 	})
@@ -136,7 +135,6 @@ func (s *Server) expireRecoveredApproval(sess *APISession, request SessionApprov
 	sess.approvalMu.Lock()
 	delete(sess.pendingApprovals, request.ApprovalID)
 	sess.approvalMu.Unlock()
-	s.publishSessionStreamEvent(sess.ID, "approval_resolved", resolution)
-	s.getEventBroker().PublishApprovalEvent(sess.ID, request.RunID, "approval_resolved", resolution)
+	s.publishSessionStreamEvent(sess.ID, request.RunID, "approval_resolved", resolution)
 	return nil
 }

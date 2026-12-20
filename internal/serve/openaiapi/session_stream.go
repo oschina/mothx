@@ -92,7 +92,7 @@ func (s *Server) getEventBroker() *EventBroker {
 	return s.eventBroker
 }
 
-func (s *Server) publishSessionStreamEvent(sessionID, eventName string, data any) {
+func (s *Server) publishSessionStreamEvent(sessionID, runID, eventName string, data any) {
 	broker := s.getEventBroker()
 	if broker == nil {
 		return
@@ -101,13 +101,6 @@ func (s *Server) publishSessionStreamEvent(sessionID, eventName string, data any
 	hub := s.getSessionStreamHub()
 	if hub != nil {
 		hub.publish(sessionID, sessionStreamEvent{Name: eventName, Data: data})
-	}
-	// Extract runID from data if present
-	runID := ""
-	if m, ok := data.(map[string]any); ok {
-		if rid, ok := m["runId"].(string); ok {
-			runID = rid
-		}
 	}
 	broker.PublishRawJSON(sessionID, runID, eventName, data)
 }

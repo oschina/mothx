@@ -126,6 +126,7 @@ type SessionRuntimeSnapshot struct {
 	PendingApprovals []SessionApprovalRequest               `json:"pendingApprovals"`
 	PendingQuestions []SessionQuestionRequest               `json:"pendingQuestions"`
 	ActiveRun        *SessionActiveRun                      `json:"activeRun,omitempty"`
+	RunPermissions   *agentruntime.RunPermissions           `json:"runPermissions,omitempty"`
 	Execution        *agentruntime.SessionExecutionSnapshot `json:"execution,omitempty"`
 	ResponsesRun     *SessionResponsesRun                   `json:"responsesRun,omitempty"`
 	ESM              *ESMSnapshot                           `json:"esm,omitempty"`

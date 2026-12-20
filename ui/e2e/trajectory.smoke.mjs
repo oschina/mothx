@@ -20,6 +20,7 @@ const records = [
 ];
 
 const session = { id: 'session-e2e', title: 'Trajectory E2E', channelType: 'local', channelLabel: 'Local', bound: false, running: false, workDir: '/tmp/project' };
+let liveRuntimeMock = false;
 
 function json(res, status, value, headers = {}) {
   const body = JSON.stringify(value);
@@ -49,7 +50,33 @@ const server = createServer((req, res) => {
   if (url.pathname === '/api/sessions/session-e2e/messages') return json(res, 200, { messages: [{ id: 'user-1', seq: 1, role: 'user', content: 'Inspect repository' }], hasMore: false });
   if (url.pathname === '/api/sessions/session-e2e/run-events') return json(res, 200, { events: [] });
   if (url.pathname === '/api/sessions/session-e2e/capability-events') return json(res, 200, { events: [] });
-  if (url.pathname === '/api/sessions/session-e2e/runtime') return json(res, 200, { mode: 'agent', activeRun: null, pendingApprovals: [] });
+  if (url.pathname === '/api/sessions/session-e2e/runtime') {
+    if (liveRuntimeMock) {
+      return json(res, 200, {
+        sessionId: 'session-e2e',
+        mode: 'os',
+        execution: {
+          sessionId: 'session-e2e',
+          busy: true,
+          running: true,
+          state: 'running',
+          activeRun: { runId: 'run-live', status: 'running' }
+        },
+        runPermissions: {
+          runId: 'run-live',
+          mode: 'agent',
+          sandboxLevel: 'standard',
+          backend: 'bwrap',
+          target: 'ssh',
+          hosting: 'exec-server-resident',
+          reviewer: 'ai',
+          restrictions: ['planning']
+        },
+        pendingApprovals: []
+      });
+    }
+    return json(res, 200, { mode: 'agent', activeRun: null, pendingApprovals: [] });
+  }
   if (url.pathname === '/api/sessions/session-e2e/subagents') return json(res, 200, { subagents: [] });
   if (url.pathname === '/api/sessions/session-e2e/trajectory') return json(res, 200, { sessionId: 'session-e2e', records, highWater: { entrySeq: 1, runSeq: 1, capabilitySeq: 1, decisionSeq: 0 }, hasMore: false });
   if (url.pathname === '/api/sessions/session-e2e/export' && req.method === 'HEAD') {
@@ -179,6 +206,29 @@ try {
   await waitFor(cdp, `document.querySelector('.mobile-drawer') === null`);
   const mobile = await cdp.call('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(profile, 'mobile.png'), Buffer.from(mobile.data, 'base64'));
+
+  liveRuntimeMock = true;
+  await evaluate(cdp, `window.location.reload()`);
+  await waitFor(cdp, `document.querySelector('.chat-session-permissions-summary') !== null`);
+  const liveSummary = await evaluate(cdp, `document.querySelector('.chat-session-permissions-summary')?.textContent || ''`);
+  for (const expected of ['Agent', '标准沙箱', 'bwrap 沙盒', 'SSH', '默认审批者 AI']) {
+    assert.equal(liveSummary.includes(expected), true, `running summary missing ${expected}: ${liveSummary}`);
+  }
+  await evaluate(cdp, `document.querySelector('.composer-config-toggle')?.click()`);
+  await waitFor(cdp, `document.querySelector('.composer-run-permissions') !== null`);
+  const permissionsPanel = await evaluate(cdp, `document.querySelector('.composer-config-panel')?.textContent || ''`);
+  for (const expected of ['当前 Run 权限详情', 'Agent', '标准沙箱', 'bwrap 沙盒', 'SSH', '常驻执行服务', 'AI', '规划中']) {
+    assert.equal(permissionsPanel.includes(expected), true, `permissions panel missing ${expected}: ${permissionsPanel}`);
+  }
+  assert.equal(permissionsPanel.includes('选择为下次模式：OS'), true, `permissions panel missing the next mode: ${permissionsPanel}`);
+
+  liveRuntimeMock = false;
+  await evaluate(cdp, `window.location.reload()`);
+  await waitFor(cdp, `document.querySelector('.composer-config-toggle') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.chat-session-permissions-summary') === null`), true);
+  await evaluate(cdp, `document.querySelector('.composer-config-toggle')?.click()`);
+  await waitFor(cdp, `document.querySelector('.composer-config-panel') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.composer-run-permissions') === null`), true);
 } finally {
   if (cdp) {
     cdp.socket.close();

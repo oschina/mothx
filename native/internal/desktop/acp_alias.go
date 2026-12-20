@@ -18,11 +18,13 @@ var newACPClient = acp.NewClient
 
 type initializeResult = acp.InitializeResult
 type sessionMode = acp.SessionMode
+type runPermissions = acp.RunPermissions
 type configChoice = acp.ConfigChoice
 type configOption = acp.ConfigOption
 type sessionResult = acp.SessionResult
 type transcriptPageResult = acp.TranscriptPageResult
 type executionState = acp.ExecutionState
+type executionActiveRun = acp.ExecutionActiveRun
 type draftConfigResult = acp.DraftConfigResult
 type listedSession = acp.ListedSession
 type sessionMeta = acp.SessionMeta

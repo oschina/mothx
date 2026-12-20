@@ -241,13 +241,17 @@ func (s *DecisionService) Bind(id string, resolve func(string) error) error {
 }
 
 func (s *DecisionService) Resolve(resolution DecisionResolution) (DecisionRequest, error) {
-	return s.resolveWith(resolution, nil)
+	return s.ResolveWith(resolution, nil)
 }
 
 // ResolveWith performs the adapter persistence commit before consuming the
 // pending request. A callback or commit failure leaves the request retryable.
 func (s *DecisionService) ResolveWith(resolution DecisionResolution, commit func(DecisionRequest) error) (DecisionRequest, error) {
-	return s.resolveWith(resolution, commit)
+	return s.resolveWith(resolution, commit, true)
+}
+
+func (service *DecisionService) ResolvePendingWith(resolution DecisionResolution, commit func(DecisionRequest) error) (DecisionRequest, error) {
+	return service.resolveWith(resolution, commit, false)
 }
 
 // Discard removes a pending decision without resolving it. It is used when a
@@ -286,7 +290,7 @@ func (s *DecisionService) resolutionFailedLocked(request DecisionRequest) {
 	}
 }
 
-func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func(DecisionRequest) error) (DecisionRequest, error) {
+func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func(DecisionRequest) error, allowReplay bool) (DecisionRequest, error) {
 	if s == nil {
 		return DecisionRequest{}, fmt.Errorf("decision service is nil")
 	}
@@ -309,7 +313,7 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 	}
 	if !ok {
 		if prior, resolved := s.resolved[resolution.ID]; resolved {
-			if (resolution.Kind == "" || resolution.Kind == prior.Kind) && resolution.Status == prior.Status && resolution.Value == prior.Value {
+			if allowReplay && (resolution.Kind == "" || resolution.Kind == prior.Kind) && resolution.Status == prior.Status && resolution.Value == prior.Value {
 				if priorRequest, exists := s.resolvedRequests[resolution.ID]; exists {
 					s.mu.Unlock()
 					return priorRequest, nil

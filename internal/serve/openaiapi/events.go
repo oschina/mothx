@@ -130,8 +130,7 @@ func (s *Server) recordSessionCapabilityChanges(sess *APISession, before capabil
 			return fmt.Errorf("save capability event: %w", err)
 		}
 		ev.ID = id
-		s.publishSessionStreamEvent(sess.ID, "capability_event", sessionCapabilityEventToEntry(ev, 0))
-		s.getEventBroker().PublishCapabilityEvent(sess.ID, runID, sessionCapabilityEventToEntry(ev, 0))
+		s.publishSessionStreamEvent(sess.ID, runID, "capability_event", sessionCapabilityEventToEntry(ev, 0))
 	}
 	return nil
 }
@@ -182,7 +181,8 @@ func (s *Server) recordSessionRunEvent(sess *APISession, runID, eventType, statu
 	if persistedRun != nil && sess.isDurableRun(runID) && isTerminalRunStatus(status) {
 		return nil
 	}
-	ev := session.SessionRunEvent{
+	execution.SetEventSink(s.runtimeRunEventSink(sess))
+	_, err = execution.RecordEvent(agentruntime.RunEvent{
 		SessionID: sess.ID,
 		RunID:     runID,
 		EventType: eventType,
@@ -192,24 +192,10 @@ func (s *Server) recordSessionRunEvent(sess *APISession, runID, eventType, statu
 		Mode:      mode,
 		Timestamp: time.Now(),
 		Data:      rawEventData(data),
-	}
-	sink := agentruntime.SessionRunEventSink{SessionDir: s.settings.GetSessionDir()}
-	execution.SetEventSink(sink)
-	id, err := execution.RecordEvent(agentruntime.RunEvent{
-		SessionID: ev.SessionID, RunID: ev.RunID, EventType: ev.EventType,
-		Source: ev.Source, Status: ev.Status, Model: ev.Model, Mode: ev.Mode,
-		Timestamp: ev.Timestamp, Data: ev.Data,
 	})
 	if err != nil {
 		return fmt.Errorf("save run event: %w", err)
 	}
-	ev.ID = id
-	s.publishSessionStreamEvent(sess.ID, "run_event", sessionRunEventToEntry(ev, 0))
-	s.getEventBroker().PublishRunEvent(sess.ID, runID, sessionRunEventToEntry(ev, 0))
-	// Keep the live projection sink installed for the next Runtime-owned event;
-	// this method uses a persistence-only sink only to avoid double publication
-	// for the event it just emitted.
-	execution.SetEventSink(s.runtimeRunEventSink(sess))
 	return nil
 }
 

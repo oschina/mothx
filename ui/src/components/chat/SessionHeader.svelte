@@ -2,6 +2,7 @@
   import { MessageSquareText, Activity } from '@lucide/svelte';
   import { t } from '../../lib/preferences.js';
   import { Button } from '@ui-sdk/svelte/button';
+  import { runPermissionsSummary } from '../../lib/run-permissions.js';
   import SessionLogDownload from './SessionLogDownload.svelte';
 
   export let title = '';
@@ -10,7 +11,10 @@
   export let workDir = '';
   export let view = 'chat';
   export let busy = false;
+  export let runPermissions = null;
   export let onViewChange = () => {};
+
+  $: runPermissionsText = runPermissionsSummary(runPermissions, $t);
 
   function compactPath(path) {
     if (!path) return '';
@@ -27,6 +31,7 @@
       <strong>{title || $t('chat.newSession')}</strong>
       {#if channelLabel}<span>{channelLabel}</span>{/if}
       {#if busy}<span class="chat-session-run-status"><span class="dot running"></span>{$t('common.running')}</span>{/if}
+      {#if runPermissionsText}<span class="chat-session-permissions-summary">{runPermissionsText}</span>{/if}
     </div>
   </div>
   {#if workDir}

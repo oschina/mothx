@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -46,6 +47,7 @@ type tuiRun struct {
 	submissionDone chan error
 	submissionOnce sync.Once
 	admitted       bool
+	permissions    atomic.Pointer[agentruntime.RunPermissions]
 }
 
 func (r *tuiRun) markTitleEligible(main *agent.Agent) {
@@ -219,6 +221,7 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 	var err error
 	turnID := "turn-" + r.id
 	intentID := ""
+	var runPermissions *agentruntime.RunPermissions
 	if r.sessionID != "" {
 		startedAt := time.Now()
 		r.execution.SetRunStore(agentruntime.RunStore{SessionDir: r.sessionDir})
@@ -240,6 +243,7 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 				return nil, resolveErr
 			}
 			policySnapshotMap = resolved.IntentFields()
+			runPermissions = resolved.RunPermissions(r.id)
 		}
 		policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 		if snapshotErr != nil {
@@ -264,6 +268,9 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 	}
 	if r.sessionID != "" {
 		a.SetConversationTurn(turnID, intentID, r.id)
+		if runPermissions != nil {
+			r.permissions.Store(runPermissions)
+		}
 	}
 	r.execution.SetAgent(a)
 	return a.RunWithUserMessage(ctx, userMessage), nil

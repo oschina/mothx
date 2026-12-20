@@ -249,6 +249,29 @@ const (
 	MsgFooterMainHints                    MessageID = "footer.main_hints"
 	MsgFooterApprovalAlert                MessageID = "footer.approval_alert"
 	MsgFooterAIReviewAlert                MessageID = "footer.ai_review_alert"
+	MsgFooterPermissions                  MessageID = "footer.permissions"
+	MsgFooterPermMode                     MessageID = "footer.permission.mode"
+	MsgFooterPermSandbox                  MessageID = "footer.permission.sandbox"
+	MsgFooterPermBackend                  MessageID = "footer.permission.backend"
+	MsgFooterPermTarget                   MessageID = "footer.permission.target"
+	MsgFooterPermHosting                  MessageID = "footer.permission.hosting"
+	MsgFooterPermReviewer                 MessageID = "footer.permission.reviewer"
+	MsgFooterPermRestrictions             MessageID = "footer.permission.restrictions"
+	MsgFooterPermNextMode                 MessageID = "footer.permission.next_mode"
+	MsgPermValueAI                        MessageID = "permission.value.ai"
+	MsgPermValueUser                      MessageID = "permission.value.user"
+	MsgPermValueNone                      MessageID = "permission.value.none"
+	MsgPermValueStandard                  MessageID = "permission.value.standard"
+	MsgPermValueStrict                    MessageID = "permission.value.strict"
+	MsgPermValueOff                       MessageID = "permission.value.off"
+	MsgPermValueWindowsToken              MessageID = "permission.value.windows_token"
+	MsgPermValueLocal                     MessageID = "permission.value.local"
+	MsgPermValueOnDemand                  MessageID = "permission.value.on_demand"
+	MsgPermValueResident                  MessageID = "permission.value.resident"
+	MsgPermSandboxUnavailable             MessageID = "permission.restriction.sandbox_unavailable"
+	MsgPermStrictReadOnly                 MessageID = "permission.restriction.strict_read_only"
+	MsgPermPlanning                       MessageID = "permission.restriction.planning"
+	MsgPermSourceForced                   MessageID = "permission.restriction.source_forced"
 	MsgLanguageConfiguredSource           MessageID = "settings.language.configured_source"
 	MsgLanguageScopeGlobal                MessageID = "settings.language.scope.global"
 	MsgLanguageScopeProject               MessageID = "settings.language.scope.project"
@@ -917,6 +940,29 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterMainHints:                  "Tab:mode Esc:abort Ctrl+O:details Ctrl+E:ESM Ctrl+R:preview Ctrl+G:events",
 		MsgFooterApprovalAlert:              "! APPROVAL REQUIRED: ↑/↓ Enter",
 		MsgFooterAIReviewAlert:              "AI is reviewing %s · F2 take over",
+		MsgFooterPermissions:                "Permissions · %s",
+		MsgFooterPermMode:                   "mode %s",
+		MsgFooterPermSandbox:                "sandbox %s",
+		MsgFooterPermBackend:                "backend %s",
+		MsgFooterPermTarget:                 "target %s",
+		MsgFooterPermHosting:                "hosting %s",
+		MsgFooterPermReviewer:               "default approver %s",
+		MsgFooterPermRestrictions:           "restrictions %s",
+		MsgFooterPermNextMode:               "next mode %s",
+		MsgPermValueAI:                      "AI",
+		MsgPermValueUser:                    "user",
+		MsgPermValueNone:                    "none",
+		MsgPermValueStandard:                "Standard",
+		MsgPermValueStrict:                  "Strict",
+		MsgPermValueOff:                     "Off",
+		MsgPermValueWindowsToken:            "Windows token",
+		MsgPermValueLocal:                   "local",
+		MsgPermValueOnDemand:                "on demand",
+		MsgPermValueResident:                "resident",
+		MsgPermSandboxUnavailable:           "sandbox unavailable",
+		MsgPermStrictReadOnly:               "strict read-only",
+		MsgPermPlanning:                     "planning",
+		MsgPermSourceForced:                 "source-forced",
 		MsgLanguageConfiguredSource:         "%s",
 		MsgLanguageScopeGlobal:              "Global default",
 		MsgLanguageScopeProject:             "Current project",
@@ -1483,6 +1529,29 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterMainHints:              "Tab:模式 Esc:中止 Ctrl+O:详情 Ctrl+E:ESM Ctrl+R:预览 Ctrl+G:事件",
 		MsgFooterApprovalAlert:          "! 需要审批：↑/↓ Enter",
 		MsgFooterAIReviewAlert:          "AI 正在审核 %s · F2 接管",
+		MsgFooterPermissions:            "权限 · %s",
+		MsgFooterPermMode:               "模式 %s",
+		MsgFooterPermSandbox:            "沙箱 %s",
+		MsgFooterPermBackend:            "后端 %s",
+		MsgFooterPermTarget:             "目标 %s",
+		MsgFooterPermHosting:            "托管 %s",
+		MsgFooterPermReviewer:           "默认审批者 %s",
+		MsgFooterPermRestrictions:       "限制 %s",
+		MsgFooterPermNextMode:           "下次模式 %s",
+		MsgPermValueAI:                  "AI",
+		MsgPermValueUser:                "用户",
+		MsgPermValueNone:                "无",
+		MsgPermValueStandard:            "标准",
+		MsgPermValueStrict:              "严格",
+		MsgPermValueOff:                 "关闭",
+		MsgPermValueWindowsToken:        "Windows 令牌",
+		MsgPermValueLocal:               "本地",
+		MsgPermValueOnDemand:            "按需",
+		MsgPermValueResident:            "常驻",
+		MsgPermSandboxUnavailable:       "沙箱不可用",
+		MsgPermStrictReadOnly:           "严格只读",
+		MsgPermPlanning:                 "规划",
+		MsgPermSourceForced:             "来源强制",
 		MsgLanguageConfiguredSource:     "%s",
 		MsgLanguageScopeGlobal:          "全局默认",
 		MsgLanguageScopeProject:         "当前项目",

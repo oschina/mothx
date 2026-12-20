@@ -341,6 +341,8 @@ In Agent mode, executing bash commands goes through the following checks:
 3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. That call does not inherit extra writable directories. Before launch, the sandbox masks existing nested `.git` paths in the workspace and adds only the verified metadata paths needed by a linked worktree. Run unrelated commands separately.
 4. Subshells, command substitution, backticks, heredocs and malformed quoting are not statically analyzed and keep the approval request. Project `bashCommands`/`bashPrefixes` and the global `bashWhitelist` can suppress approval only for a single non-hard-risk command; they never cover blacklisted or high-risk commands, compound command lines, or explicit write confirmation.
 
+**Changes to Git directories:** On Linux, the local SDK keeps source files read-only during a one-time `git_access` call. Detecting a critical metadata change stops the command but cannot undo writes. Ordinary Standard commands retain workspace write access. Runner v0.0.5 identifies existing `.git` paths at launch and cannot guarantee immediate protection for repositories added or replaced during execution. Stop related commands, including background jobs, before creating, moving or replacing a repository, then start a new command. Avoid sharing a writable workspace with untrusted tasks during layout changes.
+
 The TUI and Web UI do not offer project rules for SSH, interactive input, or Bash requests requiring mandatory review. Saving an ordinary command rule in the TUI leaves queued one-time requests pending. ACP and Native permission choices apply only to the current request.
 
 ### AI Approval Review (`aiAutoReview`)

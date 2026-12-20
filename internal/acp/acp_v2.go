@@ -670,6 +670,9 @@ func (s *server) v2SessionSetupResult(sessionID string) map[string]any {
 // standard sessionId/configOptions/availableCommands payload.
 func (s *server) sessionSetupResult(sessionID string, legacy newSessionResult) any {
 	if !s.isV2() {
+		if legacy.Execution != nil && legacy.Execution.ActiveRun != nil {
+			legacy.RunPermissions = s.runPermissions(sessionID, legacy.Execution.ActiveRun.ID)
+		}
 		return legacy
 	}
 	return s.v2SessionSetupResult(sessionID)

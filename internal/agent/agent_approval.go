@@ -408,11 +408,13 @@ func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approv
 		if len(grant.AdditionalWritablePaths) != 0 {
 			return fmt.Errorf("run Git metadata changes separately from multi-directory writes")
 		}
-		scoper, supported := backend.(interface{ ExternalGitWriteScope(string) (string, error) })
+		scoper, supported := backend.(interface {
+			ExternalGitWriteScope(context.Context, string) (string, error)
+		})
 		if !supported || !approval.LocalGit || async {
 			return fmt.Errorf("use synchronous git add or git commit directly at the external repository root")
 		}
-		scope, err := scoper.ExternalGitWriteScope(grant.Path)
+		scope, err := scoper.ExternalGitWriteScope(ctx, grant.Path)
 		if err != nil {
 			return fmt.Errorf("cannot authorize external Git metadata: %w", err)
 		}

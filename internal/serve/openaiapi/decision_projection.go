@@ -6,15 +6,13 @@ import "github.com/oschina/mothx/internal/agentruntime"
 // for one run. Payload maps remain the compatibility source for protocol data;
 // this helper makes the Runtime decision set authoritative for identity.
 func (s *Server) pendingDecisionIDsForRun(sess *APISession, runID string) map[string]agentruntime.DecisionKind {
-	result := make(map[string]agentruntime.DecisionKind)
-	if sess == nil || runID == "" {
-		return result
+	if sess == nil || sess.Decisions == nil {
+		return nil
 	}
-	if sess.Decisions != nil {
-		for _, request := range sess.Decisions.Pending() {
-			if request.RunID == runID {
-				result[request.ID] = request.Kind
-			}
+	result := make(map[string]agentruntime.DecisionKind)
+	for _, request := range sess.Decisions.Pending() {
+		if request.SessionID == sess.ID && request.RunID == runID {
+			result[request.ID] = request.Kind
 		}
 	}
 	return result
