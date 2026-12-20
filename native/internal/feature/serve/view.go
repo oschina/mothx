@@ -50,14 +50,13 @@ func (p *Panel) View(h host.Base, pal kit.Palette) {
 	busy := p.Loading || p.Saving
 	form := &p.Form
 
-	kit.SettingsCard(pal, "运行时 / API", "Serve 监听地址、超时、并发与日志级别。", func() {
+	kit.SettingsCard(pal, "运行时 / API", "Serve 监听地址、超时与并发。", func() {
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			p.textInput(pal, "serve-listen", "监听地址", "例如 127.0.0.1:7872", &form.Listen, busy)
 			p.textInput(pal, "serve-webui-dir", "Web UI 目录", "例如 ui/dist", &form.WebUIDir, busy)
-			p.textInput(pal, "serve-request-timeout", "请求超时（秒）", "", &form.RequestTimeout, busy)
-			p.textInput(pal, "serve-background-run-max", "后台运行最大时长（秒）", "", &form.BackgroundRunMax, busy)
+			p.textInput(pal, "serve-request-timeout", "请求超时（秒）", "留空不修改", &form.RequestTimeout, busy)
+			p.textInput(pal, "serve-background-run-max", "后台运行最大时长（秒）", "留空不修改", &form.BackgroundRunMax, busy)
 			p.textInput(pal, "serve-max-concurrent", "最大并发请求数", "0 表示不限制", &form.MaxConcurrent, busy)
-			p.selectField(pal, "serve-log-level", "日志级别", serveLogLevels, &form.LogLevel, busy)
 			p.selectField(pal, "serve-default-mode", "默认模式", serveModes, &form.DefaultMode, busy)
 			p.selectField(pal, "serve-default-thinking", "默认思考等级", serveThinkingLevels, &form.DefaultThinking, busy)
 			p.selectField(pal, "serve-system-prompt-mode", "系统提示词模式", serveSystemPromptModes, &form.SystemPromptMode, busy)
@@ -69,8 +68,6 @@ func (p *Panel) View(h host.Base, pal kit.Palette) {
 			p.checkbox(pal, "serve-feature-webui", "Web UI", &form.WebUI, busy)
 			p.checkbox(pal, "serve-feature-openai-api", "OpenAI API", &form.OpenAIAPI, busy)
 			p.checkbox(pal, "serve-feature-multi-agent", "Subagent", &form.MultiAgent, busy)
-			p.checkbox(pal, "serve-feature-cron", "Cron", &form.CronFeature, busy)
-			p.checkbox(pal, "serve-feature-memory", "Memory", &form.MemoryFeature, busy)
 		})
 	})
 
@@ -87,16 +84,22 @@ func (p *Panel) View(h host.Base, pal kit.Palette) {
 	kit.SettingsCard(pal, "输出与工具可见性", "控制工具调用与系统提示词的暴露方式。", func() {
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			p.selectField(pal, "serve-tool-mode", "工具可见性模式", serveToolModes, &form.ToolMode, busy)
-			p.selectField(pal, "serve-tool-detail", "工具详情", serveToolDetails, &form.ToolDetail, busy)
+			if form.ToolMode == "content" {
+				p.selectField(pal, "serve-tool-detail", "工具详情", serveToolDetails, &form.ToolDetail, busy)
+			}
 		})
 	})
 
-	kit.SettingsCard(pal, "自动化与记忆", "Cron 与 Memory 的启停及路径。", func() {
+	kit.SettingsCard(pal, "自动化与记忆", "Cron 与 Memory 的启停；关闭后不显示各自参数。", func() {
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			p.checkbox(pal, "serve-cron-enabled", "启用 Cron", &form.CronFeature, busy)
-			p.textInput(pal, "serve-cron-interval", "Cron 检查间隔（秒）", "", &form.CronInterval, busy)
+			if form.CronFeature {
+				p.textInput(pal, "serve-cron-interval", "Cron 检查间隔（秒）", "留空不修改", &form.CronInterval, busy)
+			}
 			p.checkbox(pal, "serve-memory-enabled", "启用 Memory", &form.MemoryFeature, busy)
-			p.textInput(pal, "serve-memory-path", "Memory 文件路径", "留空使用默认路径", &form.MemoryPath, busy)
+			if form.MemoryFeature {
+				p.textInput(pal, "serve-memory-path", "Memory 文件路径", "留空使用默认路径", &form.MemoryPath, busy)
+			}
 		})
 	})
 
@@ -115,22 +118,21 @@ func (p *Panel) View(h host.Base, pal kit.Palette) {
 
 	kit.SettingsCard(pal, "Agent 行为", "运行时长、压力阈值与回合限制。", func() {
 		ui.Column().Style(s.Gap(10)).Children(func() {
-			p.textInput(pal, "serve-max-turns", "最大回合数", "", &form.MaxTurns, busy)
-			p.checkbox(pal, "serve-budget-pressure", "预算压力", &form.BudgetPressure, busy)
-			p.checkbox(pal, "serve-context-pressure", "上下文压力", &form.ContextPressure, busy)
-			p.textInput(pal, "serve-budget-threshold", "预算压力阈值（0-1）", "", &form.BudgetThreshold, busy)
-			p.textInput(pal, "serve-context-threshold", "上下文压力阈值（0-1）", "", &form.ContextThreshold, busy)
-			p.textInput(pal, "serve-run-stale-timeout", "运行无事件超时（秒）", "", &form.RunStaleTimeout, busy)
-			p.textInput(pal, "serve-run-max-duration", "运行最大时长（秒）", "", &form.RunMaxDuration, busy)
-			p.textInput(pal, "serve-agent-background-run-max", "后台运行最大时长（秒）", "", &form.AgentBackgroundRunMax, busy)
+			p.textInput(pal, "serve-max-turns", "最大回合数", "留空不修改", &form.MaxTurns, busy)
+			p.textInput(pal, "serve-budget-threshold", "预算压力阈值（0-1）", "留空不修改", &form.BudgetThreshold, busy)
+			p.textInput(pal, "serve-context-threshold", "上下文压力阈值（0-1）", "留空不修改", &form.ContextThreshold, busy)
+			p.textInput(pal, "serve-run-stale-timeout", "运行无事件超时（秒）", "留空不修改", &form.RunStaleTimeout, busy)
+			p.textInput(pal, "serve-run-max-duration", "运行最大时长（秒）", "留空不修改", &form.RunMaxDuration, busy)
 		})
 	})
 
-	kit.SettingsCard(pal, "Lobster 模式", "开启后强制 yolo 模式并禁用沙箱。", func() {
-		ui.Column().Style(s.Gap(8)).Children(func() {
-			p.checkbox(pal, "serve-lobster-mode", "Lobster 模式", &form.LobsterMode, busy)
+	if form.LobsterConfigured {
+		kit.SettingsCard(pal, "Lobster 模式", "强制 Yolo、停用 Serve 的沙盒配置并开启子代理。关闭不会自动恢复原来的值。", func() {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				p.checkbox(pal, "serve-lobster-mode", "Lobster 模式", &form.LobsterMode, busy)
+			})
 		})
-	})
+	}
 
 	p.saveRow(h, pal, busy)
 }

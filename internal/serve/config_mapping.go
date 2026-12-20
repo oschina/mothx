@@ -64,8 +64,7 @@ func applyRawConfig(cfg *Config, raw *rawConfig) {
 		}
 	}
 	if raw.AllowedWorkDirs != nil {
-		allowed := append([]string(nil), (*raw.AllowedWorkDirs)...)
-		cfg.API.AllowedWorkDirs = &allowed
+		cfg.API.AllowedWorkDirs = raw.AllowedWorkDirs
 	}
 	if raw.Session != nil {
 		if raw.Session.IdleTimeoutSeconds != nil {
@@ -115,10 +114,24 @@ func applyRawConfig(cfg *Config, raw *rawConfig) {
 	} else if raw.API != nil && raw.API.EnableA2AMaster != nil {
 		cfg.API.EnableA2AMaster = *raw.API.EnableA2AMaster
 	}
-	if raw.API != nil {
-		if raw.API.EnableWorkflows != nil {
-			cfg.API.EnableWorkflows = *raw.API.EnableWorkflows
+	if raw.Workflows != nil {
+		cfg.API.EnableWorkflows = *raw.Workflows
+	} else if raw.API != nil && raw.API.EnableWorkflows != nil {
+		cfg.API.EnableWorkflows = *raw.API.EnableWorkflows
+	}
+	if raw.CORS != nil {
+		if raw.CORS.Enabled != nil {
+			cfg.API.CORS.Enabled = *raw.CORS.Enabled
 		}
+		if raw.CORS.AllowOrigins != nil {
+			cfg.API.CORS.AllowOrigins = *raw.CORS.AllowOrigins
+		}
+	}
+	if raw.LogLevel != "" {
+		cfg.API.LogLevel = raw.LogLevel
+	}
+	if raw.API != nil && raw.API.BackgroundRunMaxSecs != nil && *raw.API.BackgroundRunMaxSecs > 0 {
+		cfg.Agent.BackgroundRunMaxSecs = *raw.API.BackgroundRunMaxSecs
 	}
 	if raw.Agent != nil {
 		if raw.Agent.MaxTurns != nil {
@@ -280,6 +293,7 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 	maxSessions := c.API.Session.MaxSessions
 	requestTimeoutSeconds := c.API.RequestTimeoutSecs
 	maxConcurrentRequests := c.API.MaxConcurrentReqs
+	allowOrigins := append([]string{}, c.API.CORS.AllowOrigins...)
 	webSearchEnabled := c.API.EnableWebSearch
 	browserEnabled := c.API.EnableBrowser
 	artifactEnabled := c.API.EnableArtifact
@@ -335,6 +349,9 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 		SystemPromptMode:   c.API.SystemPromptMode,
 		RequestTimeoutSecs: &requestTimeoutSeconds,
 		MaxConcurrentReqs:  &maxConcurrentRequests,
+		Workflows:          &c.API.EnableWorkflows,
+		CORS:               &rawCORSConfig{Enabled: &c.API.CORS.Enabled, AllowOrigins: &allowOrigins},
+		LogLevel:           c.API.LogLevel,
 		WebSearch:          &webSearchEnabled,
 		Browser:            &browserEnabled,
 		Artifact:           &artifactEnabled,

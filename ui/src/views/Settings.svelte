@@ -26,28 +26,46 @@
     Brain,
     Radio,
     FileText,
-    Sparkles,
-    Bot
+    Sparkles
   } from '@lucide/svelte';
 
-  const items = [
-    { key: '', label: 'settings.tabs.overview', icon: LayoutGrid },
-    { key: 'serve', label: 'settings.tabs.serve', icon: Server },
-    { key: 'workdir', label: 'settings.tabs.workdir', icon: FolderOpen },
-    { key: 'providers', label: 'settings.tabs.providers', icon: Boxes },
-    { key: 'app', label: 'settings.tabs.app', icon: Settings2 },
-    { key: 'env', label: 'settings.tabs.env', icon: Terminal },
-    { key: 'mcp', label: 'settings.tabs.mcp', icon: Puzzle },
-    { key: 'memory', label: 'settings.tabs.memory', icon: Brain },
-    { key: 'channels', label: 'settings.tabs.channels', icon: Radio },
-    { key: 'logs', label: 'settings.tabs.logs', icon: FileText },
-    { key: 'skillhub', label: 'SkillHub', icon: Sparkles }
+  const groups = [
+    {
+      key: 'common',
+      label: 'settings.nav.common',
+      items: [
+        { key: 'providers', label: 'settings.tabs.providers', icon: Boxes },
+        { key: 'app', label: 'settings.tabs.app', icon: Settings2 },
+        { key: 'workdir', label: 'settings.tabs.workdir', icon: FolderOpen }
+      ]
+    },
+    {
+      key: 'integrations',
+      label: 'settings.nav.integrations',
+      items: [
+        { key: 'serve', label: 'settings.tabs.serve', icon: Server },
+        { key: 'env', label: 'settings.tabs.env', icon: Terminal },
+        { key: 'mcp', label: 'settings.tabs.mcp', icon: Puzzle },
+        { key: 'channels', label: 'settings.tabs.channels', icon: Radio },
+        { key: 'memory', label: 'settings.tabs.memory', icon: Brain }
+      ]
+    },
+    {
+      key: 'management',
+      label: 'settings.nav.management',
+      items: [
+        { key: 'logs', label: 'settings.tabs.logs', icon: FileText },
+        { key: 'skillhub', label: 'SkillHub', icon: Sparkles },
+        { key: 'overview', label: 'settings.tabs.overview', icon: LayoutGrid }
+      ]
+    }
   ];
+  const items = groups.flatMap((group) => group.items);
 
-  $: activeKey = $route.sub || '';
+  $: activeKey = $route.sub || 'providers';
 
   function open(key) {
-    navigate(key ? `/settings/${key}` : '/settings');
+    navigate(`/settings/${key}`);
   }
 </script>
 
@@ -66,22 +84,27 @@
       </div>
     {:else}
       <nav class="settings-nav" aria-label={$t('nav.settings')}>
-        {#each items as item}
-          <Button
-            data-variant={activeKey === item.key ? 'secondary' : 'ghost'}
-            data-size="sm"
-            class={`settings-nav-item${activeKey === item.key ? ' active' : ''}`}
-            onclick={() => open(item.key)}
-          >
-            <svelte:component this={item.icon} size={16} aria-hidden="true" />
-            <span>{$t(item.label)}</span>
-          </Button>
+        {#each groups as group (group.key)}
+          <div class="settings-nav-group" data-nav-group={group.key}>
+            <span class="settings-nav-group-title">{$t(group.label)}</span>
+            {#each group.items as item (item.key)}
+              <Button
+                data-variant={activeKey === item.key ? 'secondary' : 'ghost'}
+                data-size="sm"
+                class={`settings-nav-item${activeKey === item.key ? ' active' : ''}`}
+                onclick={() => open(item.key)}
+              >
+                <svelte:component this={item.icon} size={16} aria-hidden="true" />
+                <span>{$t(item.label)}</span>
+              </Button>
+            {/each}
+          </div>
         {/each}
       </nav>
     {/if}
 
     <div class="settings-body">
-      {#if activeKey === ''}
+      {#if activeKey === 'overview'}
         <SettingsOverview />
       {:else if activeKey === 'serve'}
         <SettingsServe />

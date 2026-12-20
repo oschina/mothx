@@ -573,24 +573,24 @@
 
 <style>
   .wb-root { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; }
-  .wb-toolbar { display: flex; align-items: center; gap: 1px; padding: 2px 6px; min-height: 30px; border-bottom: 1px solid var(--moth-border-subtle); background: var(--moth-surface-page); overflow-x: auto; scrollbar-width: none; }
+  .wb-toolbar { display: flex; align-items: center; gap: 2px; padding: 1px 10px; min-height: 30px; border-bottom: 1px solid var(--moth-border-subtle); background: color-mix(in srgb, var(--moth-surface-page) 92%, var(--bg-secondary)); overflow-x: auto; scrollbar-width: none; }
   .wb-toolbar::-webkit-scrollbar { display: none; }
-  .wb-tool { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--moth-text-secondary); cursor: pointer; flex: 0 0 auto; transition: background-color var(--moth-motion-fast) ease, color var(--moth-motion-fast) ease; }
-  .wb-tool svg { width: 15px; height: 15px; }
+  .wb-tool { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--moth-text-secondary); cursor: pointer; flex: 0 0 auto; transition: background-color var(--moth-motion-fast) ease, color var(--moth-motion-fast) ease; }
+  .wb-tool svg { width: 16px; height: 16px; }
   .wb-tool-menu { color: var(--moth-text-primary); }
-  .wb-mobile .wb-toolbar { min-height: 42px; padding: 4px 8px; gap: 4px; border-bottom-color: var(--border); }
-  .wb-mobile .wb-tool { width: 34px; height: 34px; border-radius: 8px; }
-  .wb-mobile .wb-tool svg { width: 18px; height: 18px; }
+  .wb-mobile .wb-toolbar { min-height: 43px; padding: 2px 10px; gap: 5px; border-bottom-color: var(--border); }
+  .wb-mobile .wb-tool { width: 38px; height: 38px; border-radius: 9px; }
+  .wb-mobile .wb-tool svg { width: 19px; height: 19px; }
   .wb-mobile .wb-tool-divider { margin: 0 4px; }
-  .wb-tool:hover:not(:disabled) { background: var(--moth-surface-hover); color: var(--moth-text-primary); }
+  .wb-tool:hover:not(:disabled) { background: var(--moth-brand-soft); color: var(--moth-text-primary); }
   .wb-tool:disabled { opacity: .35; cursor: default; }
-  .wb-tool.active { background: var(--moth-surface-active); color: var(--moth-text-primary); box-shadow: inset 0 0 0 1px var(--moth-border-subtle); }
-  .wb-tool:focus-visible { outline: 2px solid var(--moth-selection-indicator); outline-offset: -2px; }
-  .wb-tool-new { color: var(--moth-text-primary); }
-  .wb-preset-group { display: inline-flex; align-items: center; gap: 1px; padding: 1px; border-radius: 7px; background: var(--moth-surface-secondary); flex: 0 0 auto; }
-  .wb-preset { width: 22px; height: 22px; border-radius: 5px; }
-  .wb-preset.active { background: var(--moth-surface-page); color: var(--moth-text-primary); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--moth-border-subtle); }
-  .wb-tool-divider { width: 1px; height: 14px; background: var(--moth-border-subtle); margin: 0 3px; flex: 0 0 auto; }
+  .wb-tool.active { background: color-mix(in srgb, var(--primary) 12%, var(--bg)); color: var(--primary-hover); box-shadow: inset 0 0 0 1px var(--moth-brand-line); }
+  .wb-tool:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .wb-tool-new { color: var(--primary); }
+  .wb-preset-group { display: inline-flex; align-items: center; gap: 2px; padding: 1px; border-radius: 9px; background: var(--moth-surface-secondary); flex: 0 0 auto; }
+  .wb-preset { width: 26px; height: 26px; border-radius: 6px; }
+  .wb-preset.active { background: var(--bg); color: var(--primary); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--moth-brand-line); }
+  .wb-tool-divider { width: 1px; height: 16px; background: var(--moth-border-subtle); margin: 0 4px; flex: 0 0 auto; }
   .wb-tool-spacer { flex: 1; }
   .wb-attention { position: relative; }
   .wb-attention-count { position: absolute; top: -3px; right: -3px; display: inline-flex; align-items: center; justify-content: center; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); font-size: 9px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }

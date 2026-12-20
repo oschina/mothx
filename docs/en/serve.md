@@ -44,18 +44,17 @@ The project config overlays the global config.
 
 ```json
 {
-  "api": {
-    "listen": "127.0.0.1:7872",
-    "auth": {
-      "enabled": true,
-      "tokens": ["your-secret-token"]
-    },
-    "defaultWorkDir": "/path/to/project"
+  "listen": "127.0.0.1:7872",
+  "auth": {
+    "enabled": true,
+    "tokens": ["your-secret-token"]
   },
+  "defaultWorkDir": "/path/to/project",
   "features": {
-    "multiAgent": true,
-    "workflows": true
+    "multiAgent": true
   },
+  "workflows": true,
+  "cors": { "enabled": false },
   "artifact": false,
   "sandbox": {
     "enabled": false
@@ -85,23 +84,29 @@ Artifact publishing is disabled by default. Top-level `artifact` controls WebUI/
 
 After saving settings via the Web UI, Serve automatically hot-reloads provider/model configuration without requiring a restart.
 
+- Restart Serve after changing the listen address, concurrency limit, session pool limits or CORS in the Web UI. Edit WeChat and Feishu connections on the Channels page.
+- Native saves the global `serve.json` through ACP for the next Serve startup. This does not change the desktop runtime. Project settings and command-line flags can still override global values.
+- Cron checks for jobs every 30 seconds by default. The background polling limit (`agent.backgroundRunMaxSeconds`) is separate from channel inactivity and run duration limits.
+
+Older files can still use `api.enableWorkflows`, `api.cors` and `api.logLevel`. Saving writes the top-level fields `workflows`, `cors` and `logLevel`.
+
 ## Network Access
 
 To allow access from other machines, bind Serve to an external interface with `--port 0.0.0.0:8080` or set `"listen": "0.0.0.0:8080"` in `serve.json`. Enable Bearer token auth before exposing Serve beyond loopback. For trusted local networks only, `--unsafe` disables auth and binds loopback/default listens to `0.0.0.0` for the current process.
 
-When `api.auth.enabled` is true, the Web UI displays a login page. Enter any value from `api.auth.tokens` as its password. A successful login stores an HttpOnly, SameSite-Strict browser cookie; API clients can continue using `Authorization: Bearer <token>` unchanged.
+When `auth.enabled` is true, the Web UI displays a login page. Enter any value from `auth.tokens` as its password. A successful login stores an HttpOnly, SameSite-Strict browser cookie; API clients can continue using `Authorization: Bearer <token>` unchanged.
 
 ## Security
 
 Security is controlled by three independent layers:
 
-1. **Bearer Token Auth**: `api.token` or `security.token`
-2. **Work Directory Whitelist**: `api.allowedWorkDirs`
-3. **Sandbox Isolation**: `sandbox.enabled` (bwrap)
+1. **Authentication**: `auth.enabled` and `auth.tokens` control access to Serve.
+2. **Working directories**: `allowedWorkDirs` restricts selection to listed directories and their descendants. An empty list (`[]`) disables browsing and overrides. Omit the field to apply no restriction at this layer.
+3. **Sandbox isolation**: follows the execution mode by default. To require isolation across modes, set `sandbox.enabled` to `true` and `sandbox.level` to `standard`.
 
 ## Web UI
 
-Access `http://127.0.0.1:7872` to open the Web UI. When authentication is enabled, first sign in with an `api.auth.tokens` token. The Web UI provides:
+Access `http://127.0.0.1:7872` to open the Web UI. When authentication is enabled, first sign in with an `auth.tokens` token. The Web UI provides:
 
 - **Chat Interface**: Chat uses WebSocket with SSE fallback. It batches adjacent text and reasoning updates in 50 ms windows and resumes from saved event positions after a disconnect. Expand an activity summary to read the reasoning shared by the model and inspect tool calls in order. The final reply is marked when the server confirms the completed run and its saved answer. Chat also supports plan cards and a compact composer config panel that merges the current model with `plan`/`agent`/`yolo`/`os` and Work/Code display modes. Submissions preserve persisted conversation history; optional images, session tool toggles, skills, and explicit mode can be sent with a run. Runtime mode and capability changes apply immediately from the server's authoritative response, while session-list refreshes remain best-effort. The composer reflects server-side queued/running states after reconnect.
 - **Dynamic Workbench**: `/chat` supports session tabs, up to four split panes, menu/drag splitting, persisted layout, and a single-pane mobile projection. Every pane owns its composer, model selection, draft, approvals, and trajectory view. Panes render the canonical `sessionRunStates` projection directly, and an all-tabs overflow menu keeps every open session reachable. The workbench toolbar also opens a read-only Plan dock that projects the focused session's latest `plan` message without adding storage, a tool, or a backend endpoint. The legacy single-session fallback and its setting/query switch have been removed; events are always consumed by the same `session-stream` dispatcher.

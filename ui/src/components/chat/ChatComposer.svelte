@@ -15,6 +15,7 @@
     textFieldAdapter
   } from '@ui-sdk/svelte/trigger-menu';
   import { Button } from '@ui-sdk/svelte/button';
+  import { Paperclip, FolderOpen, FileText, ChevronDown } from '@lucide/svelte';
   import SearchSelect from '../../views/settings/SearchSelect.svelte';
   import ModelPicker from '../ModelPicker.svelte';
   import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
@@ -175,7 +176,7 @@
             {#if attachment.kind === 'image' && attachment.dataUrl}
               <img src={attachment.dataUrl} alt={attachment.filename || attachment.name} />
             {:else}
-              <span class="file-icon">📄</span>
+              <span class="file-icon"><FileText size={18} strokeWidth={1.8} aria-hidden="true" /></span>
             {/if}
             <div class="attachment-meta">
               <span title={attachment.filename || attachment.name}>{attachment.filename || attachment.name}</span>
@@ -326,7 +327,7 @@
         aria-label={$t('chat.uploadAttachment')}
         on:click={() => attachmentInput?.click()}
       >
-        📎
+        <Paperclip size={17} strokeWidth={1.8} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -340,13 +341,13 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
         <span class="composer-config-model">{activeModelName || selectedModelID || $t('chat.selectModel')}</span>
         <span class="composer-config-mode">{runtimeMode}</span>
-        <span class="runtime-chevron" aria-hidden="true">⌄</span>
+        <ChevronDown class="runtime-chevron" size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>
       <div bind:this={skillPicker} class="skill-picker" aria-label={$t('chat.skills.active')}>
         <button type="button" class="skill-picker-toggle" disabled={!apiEnabled || busy} on:click={() => (showSkillPicker = !showSkillPicker)} aria-expanded={showSkillPicker}>
           <span>{$t('chat.skills.active')}</span>
           <strong>{activeSkills.length ? $t('chat.skills.activeCount', { count: activeSkills.length }) : $t('chat.skills.noneActive')}</strong>
-          <span class="runtime-chevron">⌄</span>
+          <ChevronDown class="runtime-chevron" size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>
         {#if showSkillPicker}
           <div class="skill-picker-menu">
@@ -376,7 +377,7 @@
         >
           <span class="tool-menu-label">{$t('chat.tools')}</span>
           <strong>{activeToolCount}</strong>
-          <span class="runtime-chevron">⌄</span>
+          <ChevronDown class="runtime-chevron" size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>
         {#if showToolMenu}
           <div class="tool-menu-popover">
@@ -411,11 +412,12 @@
           type="button"
           class="workdir-pill"
           class:has-dir={Boolean(workDir.trim())}
+          class:primary={isNewSession && !workDir.trim()}
           disabled={!apiEnabled || busy}
           on:click={onChooseWorkDir}
           title={workDir || $t('chat.selectWorkDir')}
         >
-          <span class="workdir-icon">📁</span>
+          <FolderOpen size={15} strokeWidth={1.8} aria-hidden="true" />
           <span class="workdir-text">{workDir ? compactWorkDir(workDir) : $t('chat.selectWorkDir')}</span>
         </button>
       {/if}

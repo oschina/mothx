@@ -18,6 +18,16 @@ MothX 使用两个配置文件:
 
 Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项目和环境变量覆盖。`/api/serve/config` 返回的认证 Token 是当前服务进程生成的脱敏引用。服务重启或 Token 被删除后，请重新加载配置再保存。
 
+### 第一次使用
+
+配置供应商连接，选好默认模型并保存，就可以新建会话。建议保留 `agent` 模式，沙盒选「跟随模式」。
+
+- **Native**：打开设置，默认进入「Agent → 供应商」。可用选项取决于所连接的 ACP 服务。
+- **WebUI**：打开「设置 → 供应商与模型」。服务状态和诊断仍在「概览」中。
+- **TUI**：输入 `/settings`，第一项配置供应商，第二项「默认模型与模式」选择默认模型。按 `Esc` 返回上一级。
+
+在 Native 的「应用」、WebUI 的「应用设置」或 TUI 的「默认模型与模式」中可调整模式与 AI 代审。关闭代审不会关闭沙盒。需要给额外目录授予写权限时，再打开「高级安全设置」调整 `allowedWrite`。服务端监听和通道连接见 [Serve 配置](serve.md#配置)。
+
 ### 旧目录
 
 当前版本使用 `.mothx` 作为项目目录、`~/.mothx`（Windows 为 `%APPDATA%\mothx`）作为全局目录。旧版 `.vibe`、`.vibecoding` 目录既不会读取，也不会迁移；如需继续使用旧配置，请手动复制到对应的 `.mothx` 目录，并检查其中的路径与字段。
@@ -172,9 +182,9 @@ Serve 的 `/api/settings` 读取和保存全局设置。运行时仍会应用项
 | `compaction` | object | *(见下文)* | 上下文压缩设置 |
 | `sandbox` | object | *(见下文)* | 沙箱执行设置 |
 | `sessionDir` | string | `"~/.mothx/sessions"` | SQLite 会话存储目录 |
-| `shellPath` | string | `""` (自动) | 自定义 Bash 工具的 shell 路径 |
-| `shellCommandPrefix` | string | `""` | 每条 shell 命令前自动追加的前缀 |
-| `theme` | string | `"dark"` | UI 主题: `"dark"` 或 `"light"` |
+| `shellPath` | string | `""` (自动) | TUI 状态行和 Serve 交互终端的默认 Shell |
+| `shellCommandPrefix` | string | `""` | 仅用于 TUI 外部状态行命令 |
+| `theme` | string | `"dark"` | TUI 传给外部状态行的样式名 |
 | `tuilang` | string | `"auto"` | TUI 语言: `"auto"`、`"zh"` 或 `"en"` |
 | `retry` | object | *(见下文)* | API 调用重试设置 |
 | `approval` | object | *(见下文)* | Bash 命令审批设置 |
@@ -203,7 +213,7 @@ TUI 专用状态行命令配置。启用后，MothX 会在交互式 TUI 中把�
 | `padding` | int | `0` | 在状态行输出后追加的空行数 |
 | `refreshInterval` | int | `0` | 可选周期刷新秒数；`0` 表示仅事件触发 |
 | `timeoutMs` | int | `800` | 单次命令超时时间（毫秒） |
-| `fallback` | string | `"builtin"` | 失败时的回退策略；当前建议保持 `"builtin"` |
+| `fallback` | string | `"builtin"` | 兼容旧配置；命令失败时使用内置状态行 |
 
 最小示例：
 
@@ -929,7 +939,7 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 | `level` | string | `"none"` | 沙箱级别: `"none"` 或 `"standard"`；旧版 `"strict"` 仅按只读兼容接受 |
 | `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
 | `allowNetwork` | bool | `false` | 已弃用。沙箱保留宿主机的网络访问能力。 |
-| `allowedRead` | []string | *(平台默认)* | 沙箱内可读路径 |
+| `allowedRead` | []string | *(平台默认)* | 兼容旧配置，用于校验路径冲突，并不限制 Runner 可读取的目录 |
 | `allowedWrite` | []string | `[]` | 沙箱内额外可写路径 |
 | `deniedPaths` | []string | *(平台默认)* | 沙箱内明确禁止访问的路径 |
 | `passEnv` | []string | *(平台默认)* | Linux 额外传入的环境变量。Windows 和 macOS 继承环境变量。 |
@@ -940,12 +950,9 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false,
-    "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
     "deniedPaths": ["/etc/shadow", "/root"],
-    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH"],
-    "tmpSize": "200m"
+    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH"]
   }
 }
 ```
@@ -1020,7 +1027,7 @@ MothX 会把所有会话元数据和条目统一存入单个 `sessions.db` 数�
 
 ### shellPath
 
-自定义 Bash 工具使用的 shell 路径。为空 (默认) 时使用平台默认值：
+用于 TUI 外部状态行命令和未指定 `terminal.shell` 的 Serve 交互终端，不改变 Agent 的 Bash 工具。为空时使用平台默认值：
 
 | 平台 | 默认值 |
 |------|--------|
@@ -1034,7 +1041,7 @@ MothX 会把所有会话元数据和条目统一存入单个 `sessions.db` 数�
 
 ### shellCommandPrefix
 
-每条 shell 命令执行前自动追加的前缀字符串。适用于设置环境或激活虚拟环境。
+仅在运行 TUI 外部状态行命令前添加此前缀，不会为 Agent 命令设置环境。
 
 ```json
 { "shellCommandPrefix": "source ~/.venv/bin/activate && " }
@@ -1046,12 +1053,7 @@ MothX 会把所有会话元数据和条目统一存入单个 `sessions.db` 数�
 
 ### theme
 
-终端界面的 UI 颜色主题。
-
-| 值 | 描述 |
-|----|------|
-| `"dark"` | 深色背景主题 (默认) |
-| `"light"` | 浅色背景主题 |
+传给 TUI 外部状态行命令的 `output_style` 名称，默认为 `dark`。它不控制 Native 和 Web UI 的外观。
 
 ```json
 { "theme": "dark" }
@@ -1061,7 +1063,7 @@ MothX 会把所有会话元数据和条目统一存入单个 `sessions.db` 数�
 
 ### retry
 
-API 调用重试配置，使用指数退避策略。重试适用于暂时性的初始 HTTP 失败，以及尚未输出任何可见内容时发生的早期 SSE 读流失败。一旦文本、思考、工具调用或 usage 已经流式输出给客户端，读流失败将不再重试，以避免重复输出。
+`retry` 控制模型请求的指数退避重试，不是整个任务的恢复次数上限。请求已输出部分内容后，Agent 会判断能否安全续接，不会盲目重放已发出的工具调用。
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
@@ -1588,10 +1590,8 @@ settings.json.bak_20260715-143000
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false,
-    "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl", "/opt/go"],
-    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH", "GOROOT"],
-    "tmpSize": "200m"
+    "allowedWrite": ["/tmp/my-build"],
+    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH", "GOROOT"]
   }
 }
 ```

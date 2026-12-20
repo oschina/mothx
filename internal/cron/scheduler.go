@@ -55,6 +55,7 @@ type JobHandler func(context.Context, CronJob) (handled bool, response string, r
 // lease deliberately long so a slow legitimate run is not reclaimed during
 // normal operation, while still allowing recovery after a dead process.
 const (
+	DefaultCheckInterval     = 30 * time.Second
 	runningLeaseTimeout      = 24 * time.Hour
 	defaultMaxConcurrentJobs = 4
 )
@@ -140,7 +141,7 @@ func NewSchedulerWithSessionDir(store CronStore, manager *agent.AgentManager, in
 // must share the canonical Cron lifecycle.
 func NewSchedulerWithSessionDirAndHandler(store CronStore, manager *agent.AgentManager, interval time.Duration, sessionDir string, handler JobHandler) *Scheduler {
 	if interval <= 0 {
-		interval = 30 * time.Second
+		interval = DefaultCheckInterval
 	}
 	return &Scheduler{
 		store:             store,

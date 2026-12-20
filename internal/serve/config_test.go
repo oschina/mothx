@@ -49,6 +49,34 @@ type fakeActiveSessionManager struct {
 	err            error
 }
 
+func TestServeEditableDefaultsAndLegacyBackgroundLimit(t *testing.T) {
+	defaults := DefaultConfig()
+	if defaults.Cron.Interval != 30 || defaults.API.BackgroundRunMaxSecs <= 0 || defaults.API.BackgroundRunMaxSecs != defaults.Agent.BackgroundRunMaxSecs {
+		t.Fatal("missing Serve settings must project usable scheduler and polling limits")
+	}
+	for body, want := range map[string]int{
+		`{"cron":{"interval":0},"api":{"backgroundRunMaxSeconds":75}}`:                                75,
+		`{"agent":{"background_run_max_secs":300}}`:                                                   300,
+		`{"api":{"backgroundRunMaxSeconds":75},"agent":{"maxTurns":0,"backgroundRunMaxSeconds":600}}`: 600,
+	} {
+		cfg, err := DecodeConfigBytes([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "serve.json")
+		if err := SaveConfig(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := LoadConfigFrom(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.Cron.Interval != defaults.Cron.Interval || reloaded.API.BackgroundRunMaxSecs != want || reloaded.Agent.BackgroundRunMaxSecs != want {
+			t.Errorf("%s: cron=%d, api=%d, agent=%d; want default interval and %d seconds", body, reloaded.Cron.Interval, reloaded.API.BackgroundRunMaxSecs, reloaded.Agent.BackgroundRunMaxSecs, want)
+		}
+	}
+}
+
 func TestServeExecutionModeDefaults(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{}`:                                  "agent",

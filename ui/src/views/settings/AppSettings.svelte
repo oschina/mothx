@@ -15,7 +15,7 @@
   import SandboxSelect from './SandboxSelect.svelte';
   import SettingsField from './SettingsField.svelte';
   import ProviderEditorDetail from './ProviderEditorDetail.svelte';
-  import { Save, Plus, Trash2, X, AlertCircle, Check, Database } from '@lucide/svelte';
+  import { Save, Plus, Trash2, X, AlertCircle, Check, Database, ShieldCheck, Wrench, Layers3, FolderTree, ChevronDown } from '@lucide/svelte';
   import { Badge } from '$lib/components/ui/badge/index.js';
   import Modal from '../../components/Modal.svelte';
 
@@ -26,6 +26,7 @@
   let form = defaultForm();
   let parseError = '';
   let lastRaw = '';
+  let loaded = false;
   let selectedProviderID = '';
   let providerSearchTerm = '';
   let discoveredModels = [];
@@ -74,7 +75,6 @@
         defaultModel: '',
         defaultMode: 'agent',
         defaultThinkingLevel: 'medium',
-        theme: 'dark',
         enablePlanTool: '',
         enableArtifact: false,
         enableACPArtifact: false,
@@ -82,13 +82,11 @@
         updateCheck: '',
         skillsDir: '',
         sessionDir: '',
-        shellPath: '',
-        shellCommandPrefix: ''
+        shellPath: ''
       },
       webSearch: { enabled: '', backend: 'deepseek', provider: '', baseUrl: '', token: '' },
       toolExecution: { mode: 'parallel', maxConcurrency: 10 },
       imageGeneration: { enabled: '', provider: '', apiType: '', baseUrl: '', token: '', model: '' },
-      statusLine: { enabled: false, type: 'command', command: '', padding: 0, refreshInterval: '', timeoutMs: '', fallback: '' },
       contextFiles: { enabled: true, extraFiles: [] },
       compaction: {
         enabled: true,
@@ -101,12 +99,9 @@
       sandbox: {
         enabled: false,
         level: 'none',
-        bwrapPath: '',
-        allowedRead: [],
         allowedWrite: [],
         deniedPaths: [],
-        passEnv: [],
-        tmpSize: ''
+        passEnv: []
       },
       retry: { enabled: true, maxRetries: 5, baseDelayMs: 3000 },
       approval: { bashWhitelist: [], bashBlacklist: [], confirmBeforeWrite: '', aiAutoReview: false, hasAIAutoReview: false },
@@ -117,14 +112,24 @@
   function syncFromStore(raw) {
     if (raw === lastRaw) return;
     lastRaw = raw;
+    if (typeof raw !== 'string' || raw.trim() === '') {
+      loaded = false;
+      parseError = '';
+      form = defaultForm();
+      selectedProviderID = '';
+      return;
+    }
     try {
-      const cfg = JSON.parse(raw || '{}');
+      const cfg = JSON.parse(raw);
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('settings is not an object');
       form = formFromConfig(cfg);
       parseError = '';
+      loaded = true;
       if (!selectedProviderID || !form.providers.some((item) => item.id === selectedProviderID)) {
         selectedProviderID = cfg.defaultProvider || form.providers[0]?.id || '';
       }
     } catch (err) {
+      loaded = false;
       parseError = err instanceof Error ? err.message : String(err);
       form = defaultForm();
       selectedProviderID = '';
@@ -140,7 +145,6 @@
         defaultModel: stringValue(cfg.defaultModel, ''),
         defaultMode: stringValue(cfg.defaultMode, base.defaults.defaultMode),
         defaultThinkingLevel: stringValue(cfg.defaultThinkingLevel, base.defaults.defaultThinkingLevel),
-        theme: stringValue(cfg.theme, base.defaults.theme),
         enablePlanTool: triBool(cfg.enablePlanTool),
         enableArtifact: cfg.enableArtifact === true,
         enableACPArtifact: cfg.enableACPArtifact === true,
@@ -148,8 +152,7 @@
         updateCheck: triBool(cfg.updateCheck),
         skillsDir: stringValue(cfg.skillsDir, ''),
         sessionDir: stringValue(cfg.sessionDir, ''),
-        shellPath: stringValue(cfg.shellPath, ''),
-        shellCommandPrefix: stringValue(cfg.shellCommandPrefix, '')
+        shellPath: stringValue(cfg.shellPath, '')
       },
       webSearch: {
         enabled: triBool(cfg.webSearch?.enabled),
@@ -170,15 +173,6 @@
         token: stringValue(cfg.imageGeneration?.token, ''),
         model: stringValue(cfg.imageGeneration?.model, '')
       },
-      statusLine: {
-        enabled: Boolean(cfg.statusLine?.enabled),
-        type: stringValue(cfg.statusLine?.type, base.statusLine.type),
-        command: stringValue(cfg.statusLine?.command, ''),
-        padding: numberValue(cfg.statusLine?.padding, base.statusLine.padding),
-        refreshInterval: optionalNumber(cfg.statusLine?.refreshInterval),
-        timeoutMs: optionalNumber(cfg.statusLine?.timeoutMs),
-        fallback: stringValue(cfg.statusLine?.fallback, '')
-      },
       contextFiles: {
         enabled: readBool(cfg.contextFiles?.enabled, base.contextFiles.enabled),
         extraFiles: arrayValue(cfg.contextFiles?.extraFiles)
@@ -194,12 +188,9 @@
       sandbox: {
         enabled: readBool(cfg.sandbox?.enabled, base.sandbox.enabled),
         level: stringValue(cfg.sandbox?.level, base.sandbox.level),
-        bwrapPath: stringValue(cfg.sandbox?.bwrapPath, ''),
-        allowedRead: arrayValue(cfg.sandbox?.allowedRead),
         allowedWrite: arrayValue(cfg.sandbox?.allowedWrite),
         deniedPaths: arrayValue(cfg.sandbox?.deniedPaths),
-        passEnv: arrayValue(cfg.sandbox?.passEnv),
-        tmpSize: stringValue(cfg.sandbox?.tmpSize, '')
+        passEnv: arrayValue(cfg.sandbox?.passEnv)
       },
       retry: {
         enabled: readBool(cfg.retry?.enabled, base.retry.enabled),
@@ -265,98 +256,138 @@
 
   function buildConfigForSave() {
     const cfg = JSON.parse(lastRaw || '{}');
+    const original = formFromConfig(cfg);
+    const patch = {};
 
     if (isProviderSettings) {
-      cfg.defaultProvider = form.defaults.defaultProvider.trim();
-      cfg.defaultModel = form.defaults.defaultModel.trim();
-      cfg.defaultThinkingLevel = form.defaults.defaultThinkingLevel || 'medium';
-      cfg.providers = providersToConfig(form.providers);
-      return cfg;
+      const writers = {
+        defaultProvider: (key) => writeTopString(patch, key, form.defaults.defaultProvider),
+        defaultModel: (key) => writeTopString(patch, key, form.defaults.defaultModel),
+        defaultThinkingLevel: (key) => writeTopString(patch, key, form.defaults.defaultThinkingLevel)
+      };
+      applyChanges(patch, form.defaults, original.defaults, writers);
+      if (JSON.stringify(providersToConfig(form.providers)) !== JSON.stringify(providersToConfig(original.providers))) {
+        patch.providers = providersToConfig(form.providers);
+      }
+      return patch;
     }
 
-    cfg.defaultMode = form.defaults.defaultMode || 'agent';
-    cfg.theme = form.defaults.theme || 'dark';
-    writeTriBool(cfg, 'enablePlanTool', form.defaults.enablePlanTool);
-    cfg.enableArtifact = Boolean(form.defaults.enableArtifact);
-    cfg.enableACPArtifact = Boolean(form.defaults.enableACPArtifact);
-    cfg.authored = Boolean(form.defaults.authored);
-    writeTriBool(cfg, 'updateCheck', form.defaults.updateCheck);
-    writeString(cfg, 'skillsDir', form.defaults.skillsDir);
-    writeString(cfg, 'sessionDir', form.defaults.sessionDir);
-    writeString(cfg, 'shellPath', form.defaults.shellPath);
-    writeString(cfg, 'shellCommandPrefix', form.defaults.shellCommandPrefix);
+    const defaultsWriters = {
+      defaultMode: (key) => writeTopString(patch, key, form.defaults.defaultMode),
+      enablePlanTool: (key) => writeTopTriBool(patch, key, form.defaults.enablePlanTool),
+      enableArtifact: (key) => (patch[key] = Boolean(form.defaults.enableArtifact)),
+      enableACPArtifact: (key) => (patch[key] = Boolean(form.defaults.enableACPArtifact)),
+      authored: (key) => (patch[key] = Boolean(form.defaults.authored)),
+      updateCheck: (key) => writeTopTriBool(patch, key, form.defaults.updateCheck),
+      skillsDir: (key) => writeTopString(patch, key, form.defaults.skillsDir),
+      sessionDir: (key) => writeTopString(patch, key, form.defaults.sessionDir),
+      shellPath: (key) => writeTopString(patch, key, form.defaults.shellPath)
+    };
+    applyChanges(patch, form.defaults, original.defaults, defaultsWriters);
 
-    cfg.webSearch = ensureObject(cfg, 'webSearch');
-    // Retired provider-backed search fields. The local backend only uses
-    // backend/provider/baseUrl/token; keep settings.json from carrying dead keys.
-    delete cfg.webSearch.providerType;
-    delete cfg.webSearch.model;
-    writeTriBool(cfg.webSearch, 'enabled', form.webSearch.enabled);
-    writeString(cfg.webSearch, 'backend', form.webSearch.backend);
-    writeString(cfg.webSearch, 'provider', form.webSearch.provider);
-    writeString(cfg.webSearch, 'baseUrl', form.webSearch.baseUrl);
-    writeString(cfg.webSearch, 'token', form.webSearch.token);
+    patchSection(patch, cfg, 'webSearch', form.webSearch, original.webSearch, {
+      enabled: (section) => writeTriBool(section, 'enabled', form.webSearch.enabled),
+      backend: (section) => writeString(section, 'backend', form.webSearch.backend),
+      provider: (section) => writeString(section, 'provider', form.webSearch.provider),
+      baseUrl: (section) => writeString(section, 'baseUrl', form.webSearch.baseUrl),
+      token: (section) => writeString(section, 'token', form.webSearch.token)
+    }, (section) => {
+      // Retired provider-backed search fields. The local backend only uses
+      // backend/provider/baseUrl/token; keep settings.json from carrying dead keys.
+      delete section.providerType;
+      delete section.model;
+    });
 
-    cfg.toolExecution = ensureObject(cfg, 'toolExecution');
-    cfg.toolExecution.mode = ['parallel', 'sequential'].includes(form.toolExecution.mode)
-      ? form.toolExecution.mode
-      : 'parallel';
-    cfg.toolExecution.maxConcurrency = positiveNumber(form.toolExecution.maxConcurrency, 10);
+    patchSection(patch, cfg, 'toolExecution', form.toolExecution, original.toolExecution, {
+      mode: (section) => {
+        section.mode = ['parallel', 'sequential'].includes(form.toolExecution.mode)
+          ? form.toolExecution.mode
+          : 'parallel';
+      },
+      maxConcurrency: (section) => (section.maxConcurrency = positiveNumber(form.toolExecution.maxConcurrency, 10))
+    });
 
-    cfg.imageGeneration = ensureObject(cfg, 'imageGeneration');
-    writeTriBool(cfg.imageGeneration, 'enabled', form.imageGeneration.enabled);
-    writeString(cfg.imageGeneration, 'provider', form.imageGeneration.provider);
-    writeString(cfg.imageGeneration, 'apiType', form.imageGeneration.apiType);
-    writeString(cfg.imageGeneration, 'baseUrl', form.imageGeneration.baseUrl);
-    writeString(cfg.imageGeneration, 'token', form.imageGeneration.token);
-    writeString(cfg.imageGeneration, 'model', form.imageGeneration.model);
+    patchSection(patch, cfg, 'imageGeneration', form.imageGeneration, original.imageGeneration, {
+      enabled: (section) => writeTriBool(section, 'enabled', form.imageGeneration.enabled),
+      provider: (section) => writeString(section, 'provider', form.imageGeneration.provider),
+      apiType: (section) => writeString(section, 'apiType', form.imageGeneration.apiType),
+      baseUrl: (section) => writeString(section, 'baseUrl', form.imageGeneration.baseUrl),
+      token: (section) => writeString(section, 'token', form.imageGeneration.token),
+      model: (section) => writeString(section, 'model', form.imageGeneration.model)
+    });
 
-    cfg.statusLine = ensureObject(cfg, 'statusLine');
-    cfg.statusLine.enabled = Boolean(form.statusLine.enabled);
-    writeString(cfg.statusLine, 'type', form.statusLine.type);
-    writeString(cfg.statusLine, 'command', form.statusLine.command);
-    cfg.statusLine.padding = numberValue(form.statusLine.padding, 0);
-    writeOptionalNumber(cfg.statusLine, 'refreshInterval', form.statusLine.refreshInterval);
-    writeOptionalNumber(cfg.statusLine, 'timeoutMs', form.statusLine.timeoutMs);
-    writeString(cfg.statusLine, 'fallback', form.statusLine.fallback);
+    patchSection(patch, cfg, 'contextFiles', form.contextFiles, original.contextFiles, {
+      enabled: (section) => (section.enabled = Boolean(form.contextFiles.enabled)),
+      extraFiles: (section) => writeList(section, 'extraFiles', form.contextFiles.extraFiles)
+    });
 
-    cfg.contextFiles = ensureObject(cfg, 'contextFiles');
-    cfg.contextFiles.enabled = Boolean(form.contextFiles.enabled);
-    writeList(cfg.contextFiles, 'extraFiles', form.contextFiles.extraFiles);
+    patchSection(patch, cfg, 'compaction', form.compaction, original.compaction, {
+      enabled: (section) => (section.enabled = Boolean(form.compaction.enabled)),
+      reserveTokens: (section) => (section.reserveTokens = numberValue(form.compaction.reserveTokens, 0)),
+      keepRecentTokens: (section) => (section.keepRecentTokens = numberValue(form.compaction.keepRecentTokens, 0)),
+      tokenizer: (section) => writeString(section, 'tokenizer', form.compaction.tokenizer),
+      tokenizerModel: (section) => writeString(section, 'tokenizerModel', form.compaction.tokenizerModel),
+      template: (section) => writeString(section, 'template', form.compaction.template)
+    });
 
-    cfg.compaction = ensureObject(cfg, 'compaction');
-    cfg.compaction.enabled = Boolean(form.compaction.enabled);
-    cfg.compaction.reserveTokens = numberValue(form.compaction.reserveTokens, 0);
-    cfg.compaction.keepRecentTokens = numberValue(form.compaction.keepRecentTokens, 0);
-    writeString(cfg.compaction, 'tokenizer', form.compaction.tokenizer);
-    writeString(cfg.compaction, 'tokenizerModel', form.compaction.tokenizerModel);
-    writeString(cfg.compaction, 'template', form.compaction.template);
+    patchSection(patch, cfg, 'sandbox', form.sandbox, original.sandbox, {
+      enabled: (section) => (section.enabled = Boolean(form.sandbox.enabled)),
+      level: (section) => (section.level = form.sandbox.level || 'none'),
+      allowedWrite: (section) => writeList(section, 'allowedWrite', form.sandbox.allowedWrite),
+      deniedPaths: (section) => writeList(section, 'deniedPaths', form.sandbox.deniedPaths),
+      passEnv: (section) => writeList(section, 'passEnv', form.sandbox.passEnv)
+    });
 
-    cfg.sandbox = ensureObject(cfg, 'sandbox');
-    cfg.sandbox.enabled = Boolean(form.sandbox.enabled);
-    cfg.sandbox.level = form.sandbox.level || 'none';
-    writeString(cfg.sandbox, 'bwrapPath', form.sandbox.bwrapPath);
-    writeString(cfg.sandbox, 'tmpSize', form.sandbox.tmpSize);
-    writeList(cfg.sandbox, 'allowedRead', form.sandbox.allowedRead);
-    writeList(cfg.sandbox, 'allowedWrite', form.sandbox.allowedWrite);
-    writeList(cfg.sandbox, 'deniedPaths', form.sandbox.deniedPaths);
-    writeList(cfg.sandbox, 'passEnv', form.sandbox.passEnv);
+    patchSection(patch, cfg, 'retry', form.retry, original.retry, {
+      enabled: (section) => (section.enabled = Boolean(form.retry.enabled)),
+      maxRetries: (section) => (section.maxRetries = numberValue(form.retry.maxRetries, 0)),
+      baseDelayMs: (section) => (section.baseDelayMs = numberValue(form.retry.baseDelayMs, 0))
+    });
 
-    cfg.retry = ensureObject(cfg, 'retry');
-    cfg.retry.enabled = Boolean(form.retry.enabled);
-    cfg.retry.maxRetries = numberValue(form.retry.maxRetries, 0);
-    cfg.retry.baseDelayMs = numberValue(form.retry.baseDelayMs, 0);
-
-    cfg.approval = ensureObject(cfg, 'approval');
-    for (const key of ['bashWhitelist', 'bashBlacklist']) {
-      const prefixes = form.approval[key].filter((prefix) => prefix.trim());
-      if (prefixes.length) cfg.approval[key] = prefixes;
-      else delete cfg.approval[key];
+    const approvalChanges = changedKeys(form.approval, original.approval).filter((key) => key !== 'hasAIAutoReview'
+      && (key !== 'aiAutoReview' || form.approval.hasAIAutoReview));
+    if (approvalChanges.length) {
+      const approval = {};
+      for (const key of approvalChanges) {
+        if (key === 'aiAutoReview') approval.aiAutoReview = Boolean(form.approval.aiAutoReview);
+        else if (key === 'confirmBeforeWrite') approval.confirmBeforeWrite = topTriBool(form.approval.confirmBeforeWrite);
+        else approval[key] = form.approval[key].filter((prefix) => prefix.trim());
+      }
+      patch.approval = approval;
     }
-    writeTriBool(cfg.approval, 'confirmBeforeWrite', form.approval.confirmBeforeWrite);
-    if (form.approval.hasAIAutoReview) cfg.approval.aiAutoReview = form.approval.aiAutoReview;
 
-    return cfg;
+    return patch;
+  }
+
+  function changedKeys(current = {}, original = {}) {
+    return Object.keys(current).filter((key) => JSON.stringify(current[key]) !== JSON.stringify(original?.[key]));
+  }
+
+  function applyChanges(patch, current, original, writers) {
+    for (const key of changedKeys(current, original)) writers[key]?.(key);
+  }
+
+  function patchSection(patch, cfg, key, current, original, writers, after) {
+    const changes = changedKeys(current, original);
+    if (changes.length === 0) return;
+    const section = { ...ensureObject(cfg, key) };
+    for (const field of changes) writers[field]?.(section);
+    if (after) after(section);
+    patch[key] = section;
+  }
+
+  function writeTopString(patch, key, value) {
+    const text = String(value || '').trim();
+    patch[key] = text || null;
+  }
+
+  function writeTopTriBool(patch, key, value) {
+    patch[key] = topTriBool(value);
+  }
+
+  function topTriBool(value) {
+    const bool = boolFromTri(value);
+    return bool === undefined ? null : bool;
   }
 
   function providersToConfig(providers = []) {
@@ -419,7 +450,9 @@
   async function save() {
     clearBanners();
     try {
+      if (!loaded || parseError) throw new Error($t('settings.app.notLoaded'));
       const next = buildConfigForSave();
+      if (Object.keys(next).length === 0) return;
       const saved = await putJSON('/api/settings', next);
       settings.set(JSON.stringify(saved, null, 2));
       if (isProviderSettings) {
@@ -877,7 +910,7 @@
       <h2 class="settings-save-title">{$t(isProviderSettings ? 'settings.tabs.providers' : 'settings.tabs.app')}</h2>
       <p class="settings-save-hint">{$t(isProviderSettings ? 'settings.providers.hint' : 'settings.app.hint')}</p>
     </div>
-    <Button data-variant="outline" data-size="sm" type="button" onclick={save}>
+    <Button data-variant="solid" data-size="sm" type="button" onclick={save} disabled={!loaded || Boolean(parseError)}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>
@@ -892,7 +925,7 @@
 {/if}
 
 {#if !isProviderSettings}
-  <SettingsSection title={$t('settings.app.sections.defaults')} description={$t('settings.app.defaultsHint')}>
+  <SettingsSection title={$t('settings.app.sections.defaults')}>
     <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.defaultMode')} hint={$t('chat.runtime.hint')}>
         <SettingsSelect
@@ -917,6 +950,44 @@
           hint={$t('settings.app.aiAutoReviewUnavailable')}
         />
       {/if}
+    </div>
+  </SettingsSection>
+
+  <details class="settings-card rounded-xl border border-border p-4" data-settings-group="safety">
+    <summary class="cursor-pointer font-medium">
+      <span class="settings-fold-title"><ShieldCheck size={16} class="settings-fold-icon is-safety" aria-hidden="true" /><span>{$t('settings.app.sections.safety')}</span></span>
+      <ChevronDown class="settings-fold-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.safetyHint')}</p>
+    <div class="settings-form-grid">
+      <SandboxSelect bind:sandbox={form.sandbox} />
+      <SettingsField label={$t('settings.app.confirmBeforeWrite')}>
+        <SettingsSelect
+          bind:value={form.approval.confirmBeforeWrite}
+          options={[
+            { value: '', label: $t('common.uninitialized') },
+            { value: 'true', label: $t('common.enabled') },
+            { value: 'false', label: $t('common.disabled') }
+          ]}
+        />
+      </SettingsField>
+    </div>
+    <div class="settings-lists-grid">
+      <ListEditor title={$t('settings.app.allowedWrite')} list={form.sandbox.allowedWrite} onAdd={() => addListItem(form.sandbox.allowedWrite)} onRemove={(i) => removeListItem(form.sandbox.allowedWrite, i)} />
+      <ListEditor title={$t('settings.app.deniedPaths')} list={form.sandbox.deniedPaths} onAdd={() => addListItem(form.sandbox.deniedPaths)} onRemove={(i) => removeListItem(form.sandbox.deniedPaths, i)} />
+      <ListEditor title={$t('settings.app.passEnv')} list={form.sandbox.passEnv} onAdd={() => addListItem(form.sandbox.passEnv)} onRemove={(i) => removeListItem(form.sandbox.passEnv, i)} />
+      <ListEditor title={$t('settings.app.bashWhitelist')} list={form.approval.bashWhitelist} onAdd={() => addListItem(form.approval.bashWhitelist)} onRemove={(i) => removeListItem(form.approval.bashWhitelist, i)} />
+      <ListEditor title={$t('settings.app.bashBlacklist')} list={form.approval.bashBlacklist} onAdd={() => addListItem(form.approval.bashBlacklist)} onRemove={(i) => removeListItem(form.approval.bashBlacklist, i)} />
+    </div>
+  </details>
+
+  <details class="settings-card rounded-xl border border-border p-4" data-settings-group="tools">
+    <summary class="cursor-pointer font-medium">
+      <span class="settings-fold-title"><Wrench size={16} class="settings-fold-icon is-tools" aria-hidden="true" /><span>{$t('settings.app.sections.toolsExtensions')}</span></span>
+      <ChevronDown class="settings-fold-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.toolsExtensionsHint')}</p>
+    <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.enablePlanTool')}>
         <SettingsSelect
           bind:value={form.defaults.enablePlanTool}
@@ -929,64 +1000,6 @@
       </SettingsField>
       <SettingsSwitch title={$t('settings.app.enableArtifact')} bind:checked={form.defaults.enableArtifact} />
       <SettingsSwitch title={$t('settings.app.enableACPArtifact')} bind:checked={form.defaults.enableACPArtifact} />
-      <SettingsSwitch title={$t('settings.app.authored')} bind:checked={form.defaults.authored} />
-      <SettingsField label={$t('settings.app.updateCheck')}>
-        <SettingsSelect
-          bind:value={form.defaults.updateCheck}
-          options={[
-            { value: '', label: $t('common.uninitialized') },
-            { value: 'true', label: $t('common.enabled') },
-            { value: 'false', label: $t('common.disabled') }
-          ]}
-        />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.skillsDir')} className="full">
-        <Input bind:value={form.defaults.skillsDir} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.sessionDir')} className="full">
-        <Input bind:value={form.defaults.sessionDir} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.shellPath')} className="full">
-        <Input bind:value={form.defaults.shellPath} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.shellPrefix')} className="full">
-        <Input bind:value={form.defaults.shellCommandPrefix} />
-      </SettingsField>
-    </div>
-  </SettingsSection>
-
-  <SettingsSection title={$t('settings.app.sections.context')} description={$t('settings.app.contextHint')}>
-    <div class="settings-form-grid">
-      <SettingsSwitch title={$t('settings.app.contextFiles')} bind:checked={form.contextFiles.enabled} />
-      <SettingsSwitch title={$t('settings.app.compaction')} bind:checked={form.compaction.enabled} />
-      <SettingsField label={$t('settings.app.reserveTokens')}>
-        <Input type="number" min="0" bind:value={form.compaction.reserveTokens} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.keepRecentTokens')}>
-        <Input type="number" min="0" bind:value={form.compaction.keepRecentTokens} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.tokenizer')}>
-        <Input bind:value={form.compaction.tokenizer} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.tokenizerModel')}>
-        <Input bind:value={form.compaction.tokenizerModel} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.compactionTemplate')} className="full">
-        <textarea class="settings-textarea" bind:value={form.compaction.template}></textarea>
-      </SettingsField>
-      <div class="full">
-        <ListEditor
-          title={$t('settings.app.extraFiles')}
-          list={form.contextFiles.extraFiles}
-          onAdd={() => addListItem(form.contextFiles.extraFiles)}
-          onRemove={(i) => removeListItem(form.contextFiles.extraFiles, i)}
-        />
-      </div>
-    </div>
-  </SettingsSection>
-
-  <SettingsSection title={$t('settings.app.sections.tools')} description={$t('settings.app.toolsHint')}>
-    <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.webSearch')}>
         <SettingsSelect
           bind:value={form.webSearch.enabled}
@@ -1019,24 +1032,7 @@
       <SettingsField label={$t('settings.app.webSearchToken')}>
         <Input type="password" bind:value={form.webSearch.token} placeholder={webSearchTokenPlaceholder} />
       </SettingsField>
-      <SettingsField label={$t('settings.app.toolExecutionMode')}>
-        <SettingsSelect
-          bind:value={form.toolExecution.mode}
-          options={[
-            { value: 'parallel', label: $t('settings.app.toolExecutionMode.parallel') },
-            { value: 'sequential', label: $t('settings.app.toolExecutionMode.sequential') }
-          ]}
-        />
-        <span class="settings-field-hint">{$t('settings.app.toolExecutionModeHint')}</span>
-      </SettingsField>
-      <SettingsField label={$t('settings.app.toolExecutionMaxConcurrency')}>
-        <Input type="number" min="1" step="1" bind:value={form.toolExecution.maxConcurrency} />
-      </SettingsField>
-    </div>
-  </SettingsSection>
-
-  <SettingsSection title={$t('settings.app.sections.imageGeneration')} description={$t('settings.app.imageGenerationHint')}>
-    <div class="settings-form-grid">
+      <p class="full settings-field-label">{$t('settings.app.sections.imageGeneration')}</p>
       <SettingsField label={$t('settings.app.imageGeneration.enabled')}>
         <SettingsSelect
           bind:value={form.imageGeneration.enabled}
@@ -1069,11 +1065,54 @@
       <SettingsField label={$t('settings.app.imageGeneration.model')}>
         <Input bind:value={form.imageGeneration.model} placeholder="gpt-image-1" />
       </SettingsField>
+      <SettingsField label={$t('settings.app.toolExecutionMode')}>
+        <SettingsSelect
+          bind:value={form.toolExecution.mode}
+          options={[
+            { value: 'parallel', label: $t('settings.app.toolExecutionMode.parallel') },
+            { value: 'sequential', label: $t('settings.app.toolExecutionMode.sequential') }
+          ]}
+        />
+        <span class="settings-field-hint">{$t('settings.app.toolExecutionModeHint')}</span>
+      </SettingsField>
+      <SettingsField label={$t('settings.app.toolExecutionMaxConcurrency')}>
+        <Input type="number" min="1" step="1" bind:value={form.toolExecution.maxConcurrency} />
+      </SettingsField>
     </div>
-  </SettingsSection>
+  </details>
 
-  <SettingsSection title={$t('settings.app.sections.runtime')} description={$t('settings.app.runtimeHint')}>
+  <details class="settings-card rounded-xl border border-border p-4" data-settings-group="context">
+    <summary class="cursor-pointer font-medium">
+      <span class="settings-fold-title"><Layers3 size={16} class="settings-fold-icon is-context" aria-hidden="true" /><span>{$t('settings.app.sections.contextRetry')}</span></span>
+      <ChevronDown class="settings-fold-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.contextRetryHint')}</p>
     <div class="settings-form-grid">
+      <SettingsSwitch title={$t('settings.app.contextFiles')} bind:checked={form.contextFiles.enabled} />
+      <SettingsSwitch title={$t('settings.app.compaction')} bind:checked={form.compaction.enabled} />
+      <SettingsField label={$t('settings.app.reserveTokens')}>
+        <Input type="number" min="0" bind:value={form.compaction.reserveTokens} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.keepRecentTokens')}>
+        <Input type="number" min="0" bind:value={form.compaction.keepRecentTokens} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.tokenizer')}>
+        <Input bind:value={form.compaction.tokenizer} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.tokenizerModel')}>
+        <Input bind:value={form.compaction.tokenizerModel} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.compactionTemplate')} className="full">
+        <textarea class="settings-textarea" bind:value={form.compaction.template}></textarea>
+      </SettingsField>
+      <div class="full">
+        <ListEditor
+          title={$t('settings.app.extraFiles')}
+          list={form.contextFiles.extraFiles}
+          onAdd={() => addListItem(form.contextFiles.extraFiles)}
+          onRemove={(i) => removeListItem(form.contextFiles.extraFiles, i)}
+        />
+      </div>
       <SettingsSwitch title={$t('settings.app.retry')} bind:checked={form.retry.enabled} />
       <SettingsField label={$t('settings.app.maxRetries')}>
         <Input type="number" min="0" bind:value={form.retry.maxRetries} />
@@ -1081,36 +1120,20 @@
       <SettingsField label={$t('settings.app.baseDelay')}>
         <Input type="number" min="0" bind:value={form.retry.baseDelayMs} />
       </SettingsField>
-      <SettingsSwitch title={$t('settings.app.statusLine')} bind:checked={form.statusLine.enabled} />
-      <SettingsField label={$t('settings.app.statusLineType')}>
-        <Input bind:value={form.statusLine.type} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.statusLineCommand')}>
-        <Input bind:value={form.statusLine.command} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.statusLineTimeout')}>
-        <Input type="number" min="0" bind:value={form.statusLine.timeoutMs} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.statusLineFallback')}>
-        <Input bind:value={form.statusLine.fallback} />
-      </SettingsField>
     </div>
-  </SettingsSection>
+  </details>
 
-  <details class="settings-card rounded-xl border p-4">
-    <summary class="cursor-pointer font-medium">{$t('settings.app.sections.safety')}</summary>
-    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.safetyHint')}</p>
+  <details class="settings-card rounded-xl border border-border p-4" data-settings-group="paths">
+    <summary class="cursor-pointer font-medium">
+      <span class="settings-fold-title"><FolderTree size={16} class="settings-fold-icon is-paths" aria-hidden="true" /><span>{$t('settings.app.sections.paths')}</span></span>
+      <ChevronDown class="settings-fold-chevron" size={16} aria-hidden="true" />
+    </summary>
+    <p class="my-3 text-sm text-muted-foreground">{$t('settings.app.pathsHint')}</p>
     <div class="settings-form-grid">
-      <SandboxSelect bind:sandbox={form.sandbox} />
-      <SettingsField label={$t('settings.app.bwrapPath')}>
-        <Input bind:value={form.sandbox.bwrapPath} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.tmpSize')}>
-        <Input bind:value={form.sandbox.tmpSize} />
-      </SettingsField>
-      <SettingsField label={$t('settings.app.confirmBeforeWrite')}>
+      <SettingsSwitch title={$t('settings.app.authored')} bind:checked={form.defaults.authored} />
+      <SettingsField label={$t('settings.app.updateCheck')}>
         <SettingsSelect
-          bind:value={form.approval.confirmBeforeWrite}
+          bind:value={form.defaults.updateCheck}
           options={[
             { value: '', label: $t('common.uninitialized') },
             { value: 'true', label: $t('common.enabled') },
@@ -1118,18 +1141,19 @@
           ]}
         />
       </SettingsField>
-    </div>
-    <div class="settings-lists-grid">
-      <ListEditor title={$t('settings.app.allowedRead')} list={form.sandbox.allowedRead} onAdd={() => addListItem(form.sandbox.allowedRead)} onRemove={(i) => removeListItem(form.sandbox.allowedRead, i)} />
-      <ListEditor title={$t('settings.app.allowedWrite')} list={form.sandbox.allowedWrite} onAdd={() => addListItem(form.sandbox.allowedWrite)} onRemove={(i) => removeListItem(form.sandbox.allowedWrite, i)} />
-      <ListEditor title={$t('settings.app.deniedPaths')} list={form.sandbox.deniedPaths} onAdd={() => addListItem(form.sandbox.deniedPaths)} onRemove={(i) => removeListItem(form.sandbox.deniedPaths, i)} />
-      <ListEditor title={$t('settings.app.passEnv')} list={form.sandbox.passEnv} onAdd={() => addListItem(form.sandbox.passEnv)} onRemove={(i) => removeListItem(form.sandbox.passEnv, i)} />
-      <ListEditor title={$t('settings.app.bashWhitelist')} list={form.approval.bashWhitelist} onAdd={() => addListItem(form.approval.bashWhitelist)} onRemove={(i) => removeListItem(form.approval.bashWhitelist, i)} />
-      <ListEditor title={$t('settings.app.bashBlacklist')} list={form.approval.bashBlacklist} onAdd={() => addListItem(form.approval.bashBlacklist)} onRemove={(i) => removeListItem(form.approval.bashBlacklist, i)} />
+      <SettingsField label={$t('settings.app.skillsDir')} className="full">
+        <Input bind:value={form.defaults.skillsDir} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.sessionDir')} className="full">
+        <Input bind:value={form.defaults.sessionDir} />
+      </SettingsField>
+      <SettingsField label={$t('settings.app.shellPath')} className="full">
+        <Input bind:value={form.defaults.shellPath} />
+      </SettingsField>
     </div>
   </details>
 {:else}
-  <SettingsSection class="provider-defaults-section" title={$t('settings.providers.sections.defaults')} description={$t('settings.providers.defaultsHint')}>
+  <SettingsSection class="provider-defaults-section" title={$t('settings.providers.sections.defaults')}>
     <div class="settings-form-grid">
       <SettingsField label={$t('settings.app.defaultProvider')}>
         <SearchSelect
@@ -1172,7 +1196,7 @@
   <Card class="settings-card provider-editor-card">
     <CardHeader>
       <CardTitle>{$t('settings.app.sections.providers')}</CardTitle>
-      {#if !$isMobile}
+      {#if !$isMobile || !form.providers.length}
         <CardAction>
           <Button data-variant="outline" data-size="sm" type="button" onclick={addProvider}>
             <Plus size={14} aria-hidden="true" />

@@ -9,44 +9,37 @@
   import { Plus, Save, Trash2 } from '@lucide/svelte';
   import SettingsSection from './SettingsSection.svelte';
   import SettingsField from './SettingsField.svelte';
+  import { buildWorkdirConfig, workdirFormFromConfig } from '../../lib/workdir-config-form.js';
 
   let defaultWorkDir = '';
   let restrictWorkDirs = false;
   let allowedWorkDirs = [];
+  let loaded = false;
 
   $: parseConfig($serveConfig);
 
   function parseConfig(raw) {
+    if (typeof raw !== 'string' || raw.trim() === '') {
+      loaded = false;
+      defaultWorkDir = '';
+      restrictWorkDirs = false;
+      allowedWorkDirs = [];
+      return;
+    }
     try {
-      const cfg = JSON.parse(raw);
-      defaultWorkDir = readDefaultWorkDir(cfg);
-      const rawDirs = readAllowedWorkDirs(cfg);
-      allowedWorkDirs = Array.isArray(rawDirs) ? rawDirs.map((dir) => String(dir ?? '')) : [];
-      restrictWorkDirs = allowedWorkDirs.some((dir) => dir.trim());
+      const config = JSON.parse(raw);
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('serve config is not an object');
+      const form = workdirFormFromConfig(config);
+      defaultWorkDir = form.defaultWorkDir;
+      restrictWorkDirs = form.restrictWorkDirs;
+      allowedWorkDirs = form.allowedWorkDirs;
+      loaded = true;
     } catch {
+      loaded = false;
       defaultWorkDir = '';
       restrictWorkDirs = false;
       allowedWorkDirs = [];
     }
-  }
-
-  function readDefaultWorkDir(cfg) {
-    for (const source of [cfg, cfg?.api, cfg?.gateway]) {
-      if (!source || typeof source !== 'object') continue;
-      const value = source.defaultWorkDir || source.workDir || source.workingDir;
-      if (value) return value;
-    }
-    return '';
-  }
-
-  function readAllowedWorkDirs(cfg) {
-    for (const source of [cfg, cfg?.api, cfg?.gateway]) {
-      if (!source || typeof source !== 'object') continue;
-      if (Object.prototype.hasOwnProperty.call(source, 'allowedWorkDirs')) {
-        return source.allowedWorkDirs;
-      }
-    }
-    return undefined;
   }
 
   function addAllowed() {
@@ -61,20 +54,12 @@
   async function save() {
     clearBanners();
     try {
-      const cfg = JSON.parse($serveConfig);
-      const nextDefaultWorkDir = defaultWorkDir.trim();
-      if (nextDefaultWorkDir) cfg.defaultWorkDir = nextDefaultWorkDir;
-      else delete cfg.defaultWorkDir;
-      delete cfg.workDir;
-      clearLegacyWorkDirFields(cfg.api);
-      clearLegacyWorkDirFields(cfg.gateway);
-
-      const filtered = allowedWorkDirs.map((d) => d.trim()).filter(Boolean);
-      if (restrictWorkDirs && filtered.length > 0) cfg.allowedWorkDirs = filtered;
-      else delete cfg.allowedWorkDirs;
-      clearAllowedWorkDirs(cfg.api);
-      clearAllowedWorkDirs(cfg.gateway);
-
+      if (!loaded) throw new Error($t('settings.serve.notLoaded'));
+      const cfg = buildWorkdirConfig(JSON.parse($serveConfig), {
+        defaultWorkDir,
+        restrictWorkDirs,
+        allowedWorkDirs
+      });
       const saved = await putJSON('/api/serve/config', cfg);
       serveConfig.set(JSON.stringify(saved, null, 2));
       await refreshAll();
@@ -84,22 +69,10 @@
     }
   }
 
-  function clearLegacyWorkDirFields(source) {
-    if (!source || typeof source !== 'object') return;
-    delete source.defaultWorkDir;
-    delete source.workDir;
-    delete source.workingDir;
-  }
-
-  function clearAllowedWorkDirs(source) {
-    if (!source || typeof source !== 'object') return;
-    delete source.allowedWorkDirs;
-  }
-
   function handleKeydown(event) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      save();
+      if (loaded) save();
     }
   }
 </script>
@@ -110,7 +83,7 @@
       <h2 class="settings-save-title">{$t('settings.workdir.title')}</h2>
       <p class="settings-save-hint">{$t('settings.workdir.mainHint')}</p>
     </div>
-    <Button type="button" data-variant="outline" data-size="sm" onclick={save}>
+    <Button type="button" data-variant="outline" data-size="sm" onclick={save} disabled={!loaded}>
       <Save size={14} aria-hidden="true" />
       <span>{$t('common.save')}</span>
     </Button>
@@ -150,7 +123,6 @@
       {/each}
     </ul>
   {/if}
-  <p class="settings-field-hint">{$t('settings.workdir.arrayHint')}</p>
   <div class="settings-form-actions">
     <Button type="button" data-variant="outline" data-size="sm" onclick={addAllowed}>
       <Plus size={14} aria-hidden="true" />

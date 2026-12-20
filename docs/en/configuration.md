@@ -18,6 +18,16 @@ Project-level configuration overrides global configuration. Providers are merged
 
 Serve reads and saves global settings through `/api/settings`. Project and environment overrides still apply at runtime. Authentication tokens returned by `/api/serve/config` are masked references scoped to the running server process. Reload the configuration before saving after a server restart or token removal.
 
+### Getting started
+
+Configure a provider connection, choose a default model and save. You can now start a new session. We recommend keeping `agent` mode and letting the sandbox follow the mode.
+
+- **Native:** Settings opens **Agent → Provider** by default. Available controls depend on the connected ACP service.
+- **Web UI:** Open **Settings → Providers & models**. Service status and diagnostics are still under **Overview**.
+- **TUI:** Enter `/settings`, configure a provider in the first menu item, then choose a model under **Default model & mode**. Press `Esc` to go back one level.
+
+Adjust the mode and AI review in **Application** (Native), **App Settings** (Web UI) or **Default model & mode** (TUI). Turning off AI review does not disable sandbox isolation. Use **Advanced security** to add `allowedWrite` only if additional directories need write access. For listeners and channels, see [Serve configuration](serve.md#configuration).
+
 ### Legacy Directories
 
 The current release uses `.mothx` for project files and `~/.mothx` (or `%APPDATA%\mothx` on Windows) for global files. Legacy `.vibe` and `.vibecoding` directories are neither read nor migrated. Copy any configuration you still need into the corresponding `.mothx` directory and review paths and fields.
@@ -172,9 +182,9 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `compaction` | object | *(see below)* | Context compaction settings |
 | `sandbox` | object | *(see below)* | Sandbox execution settings |
 | `sessionDir` | string | `"~/.mothx/sessions"` | SQLite session storage directory |
-| `shellPath` | string | `""` (auto) | Custom shell path for Bash tool |
-| `shellCommandPrefix` | string | `""` | Prefix prepended to every shell command |
-| `theme` | string | `"dark"` | UI theme: `"dark"` or `"light"` |
+| `shellPath` | string | `""` (auto) | Default shell for the TUI status line and Serve terminal |
+| `shellCommandPrefix` | string | `""` | Prefix for the external TUI status line command only |
+| `theme` | string | `"dark"` | Style name passed to the external TUI status line |
 | `tuilang` | string | `"auto"` | TUI language: `"auto"`, `"zh"`, or `"en"` |
 | `retry` | object | *(see below)* | API call retry settings |
 | `approval` | object | *(see below)* | Bash command approval settings |
@@ -203,7 +213,7 @@ Other modes ignore this setting entirely, including Serve, Channels, ACP, and pr
 | `padding` | int | `0` | Blank lines appended after the status line output |
 | `refreshInterval` | int | `0` | Optional periodic refresh in seconds; `0` means event-driven only |
 | `timeoutMs` | int | `800` | Per-invocation timeout in milliseconds |
-| `fallback` | string | `"builtin"` | Fallback strategy on failure; keep `"builtin"` |
+| `fallback` | string | `"builtin"` | Legacy field. The built-in footer is used on failure. |
 
 Minimal example:
 
@@ -930,7 +940,7 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
 | `level` | string | `"none"` | Sandbox level: `"none"` or `"standard"`; a legacy `"strict"` is accepted read-only for compatibility |
 | `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
 | `allowNetwork` | bool | `false` | Deprecated. The sandbox preserves host network access. |
-| `allowedRead` | []string | *(platform-specific)* | Paths readable inside the sandbox |
+| `allowedRead` | []string | *(platform-specific)* | Legacy input for path conflict checks, not a read allowlist for Runner |
 | `allowedWrite` | []string | `[]` | Additional paths writable inside the sandbox |
 | `deniedPaths` | []string | *(platform-specific)* | Paths explicitly denied inside the sandbox |
 | `passEnv` | []string | *(platform-specific)* | Additional environment variables on Linux. Windows and macOS inherit the environment. |
@@ -941,12 +951,9 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false,
-    "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl"],
     "allowedWrite": ["/tmp/my-build"],
     "deniedPaths": ["/etc/shadow", "/root"],
-    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH"],
-    "tmpSize": "200m"
+    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH"]
   }
 }
 ```
@@ -1021,7 +1028,7 @@ MothX stores all session metadata and entries in a single, unified `sessions.db`
 
 ### shellPath
 
-Custom shell path for the Bash tool. When empty (default), MothX uses the platform default:
+Sets the shell for external TUI status lines and the Serve terminal when `terminal.shell` is unset. It does not change the Agent Bash tool. When empty, the platform default applies:
 
 | Platform | Default |
 |----------|---------|
@@ -1035,7 +1042,7 @@ Custom shell path for the Bash tool. When empty (default), MothX uses the platfo
 
 ### shellCommandPrefix
 
-A string prepended to every shell command before execution. Useful for setting up environment or activating virtualenvs.
+Prepended only to external TUI status line commands. It does not set up the environment for Agent commands.
 
 ```json
 { "shellCommandPrefix": "source ~/.venv/bin/activate && " }
@@ -1047,12 +1054,7 @@ When empty (default), commands are executed directly.
 
 ### theme
 
-UI color theme for the terminal interface.
-
-| Value | Description |
-|-------|-------------|
-| `"dark"` | Dark background theme (default) |
-| `"light"` | Light background theme |
+The `output_style` name passed to the external TUI status line. Defaults to `dark` and does not control Native or Web UI appearance.
 
 ```json
 { "theme": "dark" }
@@ -1062,7 +1064,7 @@ UI color theme for the terminal interface.
 
 ### retry
 
-API call retry configuration with exponential backoff. Retries apply to transient initial HTTP failures and early SSE read failures before any visible output has been emitted. Once text, thinking, tool calls, or usage have streamed to the client, stream read failures are not retried to avoid duplicate output.
+`retry` controls exponential backoff for model requests, not the total number of task recovery attempts. After partial output, the Agent decides whether it can safely continue and does not blindly replay emitted tool calls.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1593,10 +1595,8 @@ Use `headers` to attach custom HTTP headers to every request for a provider. Hea
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false,
-    "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ssl", "/opt/go"],
-    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH", "GOROOT"],
-    "tmpSize": "200m"
+    "allowedWrite": ["/tmp/my-build"],
+    "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH", "GOROOT"]
   }
 }
 ```

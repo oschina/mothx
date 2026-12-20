@@ -83,7 +83,7 @@
   import ChatMcpModal from './ChatMcpModal.svelte';
   import SubAgentModal from './SubAgentModal.svelte';
   import { Button } from '@ui-sdk/svelte/button';
-  import { RefreshCw } from '@lucide/svelte';
+  import { RefreshCw, BookOpen, ScanSearch, FlaskConical, Bug, Wand2, SlidersHorizontal, FileText, Network, ChevronDown, FolderOpen } from '@lucide/svelte';
 
   // A ChatPane renders exactly one session. The workbench passes an explicit
   // sessionId; the legacy single-chat wrapper passes the focused session (or
@@ -488,14 +488,14 @@
   }
 
   const suggestions = [
-    'chat.suggestion.projectSummary',
-    'chat.suggestion.reviewChanges',
-    'chat.suggestion.addTests',
-    'chat.suggestion.fixTests',
-    'chat.suggestion.refactor',
-    'chat.suggestion.configAudit',
-    'chat.suggestion.readme',
-    'chat.suggestion.multiAgent'
+    { key: 'projectSummary', icon: BookOpen },
+    { key: 'reviewChanges', icon: ScanSearch },
+    { key: 'addTests', icon: FlaskConical },
+    { key: 'fixTests', icon: Bug },
+    { key: 'refactor', icon: Wand2 },
+    { key: 'configAudit', icon: SlidersHorizontal },
+    { key: 'readme', icon: FileText },
+    { key: 'multiAgent', icon: Network }
   ];
 
   // webSearch is MothX's configured local search capability. Provider-native
@@ -916,18 +916,48 @@
     {#if messages.length === 0 && !busy}
       <div class="welcome">
         <h2>{$t('chat.welcome')}</h2>
-        <div class="suggestions">
-          {#each suggestions as key}
-            <button
-              type="button"
-              class="chip"
-              disabled={!apiEnabled || (isNewSession && !workDir.trim())}
-              on:click={() => pick($t(key))}
-            >
-              {$t(key)}
-            </button>
-          {/each}
-        </div>
+        {#if isNewSession && !workDir.trim()}
+          <p class="welcome-workdir-hint">
+            <FolderOpen size={16} strokeWidth={1.8} aria-hidden="true" />
+            <span>{$t('chat.workDirPrompt')}</span>
+          </p>
+        {:else}
+          <p class="welcome-hint">{$t('chat.welcomeHint')}</p>
+          <div class="suggestions suggestions-primary">
+            {#each suggestions.slice(0, 4) as item (item.key)}
+              <button
+                type="button"
+                class="chip suggestion-chip"
+                disabled={!apiEnabled}
+                title={$t(`chat.suggestion.${item.key}`)}
+                on:click={() => pick($t(`chat.suggestion.${item.key}`))}
+              >
+                <svelte:component this={item.icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+                <span>{$t(`chat.suggestionLabel.${item.key}`)}</span>
+              </button>
+            {/each}
+          </div>
+          <details class="suggestion-more">
+            <summary>
+              <span>{$t('chat.suggestion.more')}</span>
+              <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+            </summary>
+            <div class="suggestions suggestions-secondary">
+              {#each suggestions.slice(4) as item (item.key)}
+                <button
+                  type="button"
+                  class="chip suggestion-chip"
+                  disabled={!apiEnabled}
+                  title={$t(`chat.suggestion.${item.key}`)}
+                  on:click={() => pick($t(`chat.suggestion.${item.key}`))}
+                >
+                  <svelte:component this={item.icon} size={15} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{$t(`chat.suggestionLabel.${item.key}`)}</span>
+                </button>
+              {/each}
+            </div>
+          </details>
+        {/if}
       </div>
     {:else}
       <ChatTranscript

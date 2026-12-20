@@ -20,6 +20,9 @@ type rawConfig struct {
 	SystemPromptMode   string                   `json:"systemPromptMode,omitempty"`
 	RequestTimeoutSecs *int                     `json:"requestTimeoutSeconds,omitempty"`
 	MaxConcurrentReqs  *int                     `json:"maxConcurrentRequests,omitempty"`
+	Workflows          *bool                    `json:"workflows,omitempty"`
+	CORS               *rawCORSConfig           `json:"cors,omitempty"`
+	LogLevel           string                   `json:"logLevel,omitempty"`
 	WebSearch          *bool                    `json:"webSearch,omitempty"`
 	Browser            *bool                    `json:"browser,omitempty"`
 	Artifact           *bool                    `json:"artifact,omitempty"`
@@ -34,11 +37,17 @@ type rawConfig struct {
 }
 
 type rawAPIConfig struct {
-	EnableWebSearch *bool `json:"enableWebSearch,omitempty"`
-	EnableBrowser   *bool `json:"enableBrowser,omitempty"`
-	EnableArtifact  *bool `json:"enableArtifact,omitempty"`
-	EnableA2AMaster *bool `json:"enableA2AMaster,omitempty"`
-	EnableWorkflows *bool `json:"enableWorkflows,omitempty"`
+	BackgroundRunMaxSecs *int  `json:"backgroundRunMaxSeconds,omitempty"`
+	EnableWebSearch      *bool `json:"enableWebSearch,omitempty"`
+	EnableBrowser        *bool `json:"enableBrowser,omitempty"`
+	EnableArtifact       *bool `json:"enableArtifact,omitempty"`
+	EnableA2AMaster      *bool `json:"enableA2AMaster,omitempty"`
+	EnableWorkflows      *bool `json:"enableWorkflows,omitempty"`
+}
+
+type rawCORSConfig struct {
+	Enabled      *bool     `json:"enabled,omitempty"`
+	AllowOrigins *[]string `json:"allowOrigins,omitempty"`
 }
 
 type rawFeaturesConfig struct {

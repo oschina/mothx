@@ -201,6 +201,86 @@ func TestServeConfigStateUpdateChannelSerializesConcurrentPatches(t *testing.T) 
 	}
 }
 
+func TestServeConfigStateRoundTripSettings(t *testing.T) {
+	state, path := newTestConfigState(t, "")
+	legacy, err := DecodeConfigBytes([]byte(`{
+		"api":{"enableWorkflows":true,"cors":{"enabled":true,"allowOrigins":["https://example.org"]},"logLevel":"debug"},
+		"agent":{"max_turns":42},"hooks":{"pre_tool_call":"old-hook"},"allowedWorkDirs":[]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Effective = legacy
+	data, err := json.Marshal(MaskServeConfigForAPI(state.Snapshot()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var form map[string]any
+	if err := json.Unmarshal(data, &form); err != nil {
+		t.Fatal(err)
+	}
+	if _, nested := form["api"]; nested {
+		t.Fatal("expected flat Serve settings")
+	}
+	form["listen"] = "127.0.0.1:9999"
+	form["requestTimeoutSeconds"] = 120
+	form["maxConcurrentRequests"] = 7
+	form["session"].(map[string]any)["idleTimeoutSeconds"] = 600
+	form["toolVisibility"].(map[string]any)["mode"] = "sse_event"
+	form["agent"].(map[string]any)["maxTurns"] = 50
+	form["hooks"].(map[string]any)["preToolCall"] = "new-hook"
+	body, err := json.Marshal(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.UpdateFull(body, nil); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadConfigFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for stage, cfg := range map[string]*Config{"effective": state.Snapshot(), "reloaded": reloaded} {
+		api := cfg.API
+		if !api.EnableWorkflows || !api.CORS.Enabled || len(api.CORS.AllowOrigins) != 1 || api.CORS.AllowOrigins[0] != "https://example.org" || api.LogLevel != "debug" {
+			t.Errorf("%s: lost workflows, CORS or log level", stage)
+		}
+		if api.Listen != "127.0.0.1:9999" || api.RequestTimeoutSecs != 120 || api.MaxConcurrentReqs != 7 || api.Session.IdleTimeoutSeconds != 600 || api.ToolVisibility.Mode != "sse_event" || cfg.Agent.MaxTurns != 50 || cfg.Hooks.PreToolCall != "new-hook" {
+			t.Errorf("%s: lost edits to flat configuration", stage)
+		}
+		if api.ValidateWorkDir(t.TempDir()) == nil {
+			t.Errorf("%s: empty allowedWorkDirs must deny overrides", stage)
+		}
+	}
+}
+
+func TestServeConfigExplicitOverrides(t *testing.T) {
+	cfg, err := DecodeConfigBytes([]byte(`{
+		"api":{"enableWorkflows":true,"cors":{"enabled":true,"allowOrigins":["https://example.org"]},"logLevel":"debug"},
+		"workflows":false,"cors":{"enabled":false},"logLevel":"warn"
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.API.EnableWorkflows || cfg.API.CORS.Enabled || cfg.API.LogLevel != "warn" || len(cfg.API.CORS.AllowOrigins) != 1 || cfg.API.CORS.AllowOrigins[0] != "https://example.org" {
+		t.Fatal("flat settings must override only the specified legacy fields")
+	}
+	if err := DecodeConfigBytesInto(cfg, []byte(`{"cors":{"allowOrigins":[]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "serve.json")
+	if err := SaveConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadConfigFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.API.EnableWorkflows || reloaded.API.CORS.Enabled || len(reloaded.API.CORS.AllowOrigins) != 0 || reloaded.API.AllowedWorkDirs != nil {
+		t.Fatal("explicit false, empty origins or unrestricted working directories changed on reload")
+	}
+}
+
 func TestServeConfigStateUpdateFullKeepsRuntimeOverridesEphemeral(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "serve.json")
 	state := &ServeConfigState{

@@ -8,6 +8,7 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/cron"
 )
 
 // Config holds messaging channel runtime configuration.
@@ -122,7 +123,8 @@ func DefaultConfig() *Config {
 			AutoTyping: true,
 		},
 		Cron: CronConfig{
-			Enabled: true,
+			Enabled:  true,
+			Interval: int(cron.DefaultCheckInterval / time.Second),
 		},
 		Memory: MemoryConfig{
 			Enabled: true,

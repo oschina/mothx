@@ -110,7 +110,7 @@ func cloneConfig(cfg *Config) *Config {
 	clone.Auth.Tokens = append([]string(nil), cfg.Auth.Tokens...)
 	clone.CORS.AllowOrigins = append([]string(nil), cfg.CORS.AllowOrigins...)
 	if cfg.AllowedWorkDirs != nil {
-		allowed := append([]string(nil), (*cfg.AllowedWorkDirs)...)
+		allowed := append([]string{}, (*cfg.AllowedWorkDirs)...)
 		clone.AllowedWorkDirs = &allowed
 	}
 	return &clone

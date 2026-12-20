@@ -144,12 +144,11 @@ func TestPatchIncludesEachModifiedSection(t *testing.T) {
 	form.WebSearchEnabled = false
 	form.ImageEnabled = true
 	form.MaxRetries = "5"
-	form.StatusLineEnabled = true
 	form.SandboxLevel = "standard"
 	form.ConfirmWrite = true
 
 	patch := applicationSettingsPatch(view, &form)
-	wantSections := []string{"defaults", "contextFiles", "compaction", "toolExecution", "webSearch", "imageGeneration", "retry", "statusLine", "sandbox", "approval"}
+	wantSections := []string{"defaults", "contextFiles", "compaction", "toolExecution", "webSearch", "imageGeneration", "retry", "sandbox", "approval"}
 	for _, section := range wantSections {
 		if _, ok := patch[section]; !ok {
 			t.Fatalf("patch missing %q: %#v", section, patch)
@@ -226,6 +225,47 @@ func TestWebSearchBackendSwitchClearsEndpointAndToken(t *testing.T) {
 	}
 	if !a.settingsForm.ClearWebSearchToken {
 		t.Error("clearWebSearchToken should be true")
+	}
+}
+
+func TestWebSearchBackendSelectClickClearsEndpointAndToken(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.dark = true
+	a.settingsForm = applicationSettingsForm{
+		WebSearchBackend:    "deepseek",
+		WebSearchBaseURL:    "https://api.deepseek.com",
+		WebSearchToken:      "sk-old",
+		ClearWebSearchToken: false,
+	}
+	render := func() {
+		p := a.applyTheme()
+		a.settingsBackendSelect(p)
+	}
+	tt := ui.NewTester(render, 860, 760)
+	if a.settingsForm.WebSearchBackend != "deepseek" || a.settingsForm.WebSearchBaseURL != "https://api.deepseek.com" || a.settingsForm.WebSearchToken != "sk-old" {
+		t.Fatalf("render changed the draft: %#v", a.settingsForm)
+	}
+	if !tt.HasText("deepseek") {
+		t.Fatalf("select did not show the current backend: %q", tt.Texts())
+	}
+	if err := tt.Click("deepseek"); err != nil {
+		t.Fatalf("click current backend: %v", err)
+	}
+	if err := tt.Click("yuanbao"); err != nil {
+		t.Fatalf("click yuanbao: %v", err)
+	}
+	if a.settingsForm.WebSearchBackend != "yuanbao" {
+		t.Fatalf("backend = %q", a.settingsForm.WebSearchBackend)
+	}
+	if a.settingsForm.WebSearchBaseURL != "" {
+		t.Fatalf("baseUrl = %q", a.settingsForm.WebSearchBaseURL)
+	}
+	if a.settingsForm.WebSearchToken != "" {
+		t.Fatalf("token = %q", a.settingsForm.WebSearchToken)
+	}
+	if !a.settingsForm.ClearWebSearchToken {
+		t.Fatal("clearWebSearchToken should be true")
 	}
 }
 
@@ -313,7 +353,7 @@ func TestLegacyStrictSandboxStaysReadOnlyOnUnrelatedSave(t *testing.T) {
 		t.Fatalf("legacy strict selection = %q", form.SandboxLevel)
 	}
 
-	form.BwrapPath = "/opt/bwrap"
+	form.AllowedWrite = "/srv"
 	form.EnablePlanTool = false
 	patch := applicationSettingsPatch(view, &form)
 	sandbox := patch["sandbox"].(map[string]any)
@@ -322,6 +362,37 @@ func TestLegacyStrictSandboxStaysReadOnlyOnUnrelatedSave(t *testing.T) {
 	}
 	if _, ok := sandbox["enabled"]; ok {
 		t.Fatalf("unrelated save rewrote legacy strict enabled flag: %#v", sandbox)
+	}
+}
+
+func TestPatchOmitsTUIOnlySettings(t *testing.T) {
+	view := fullApplicationSettingsView()
+	view.StatusLine.Enabled = true
+	view.StatusLine.Type = "command"
+	view.StatusLine.Command = "ccstatusline"
+	view.StatusLine.Fallback = "builtin"
+	view.Sandbox.BwrapPath = "/opt/bwrap"
+	view.Sandbox.TmpSize = "200m"
+	view.Sandbox.AllowedRead = []string{"/etc"}
+	form := applicationSettingsFormFromView(view)
+	form.AllowedWrite = "/srv"
+	form.ProtectGit = true
+
+	patch := applicationSettingsPatch(view, &form)
+	if _, ok := patch["statusLine"]; ok {
+		t.Fatalf("TUI-only status line must not be written: %#v", patch)
+	}
+	sandbox, ok := patch["sandbox"].(map[string]any)
+	if !ok {
+		t.Fatalf("sandbox change missing: %#v", patch)
+	}
+	for _, hidden := range []string{"bwrapPath", "tmpSize", "allowedRead"} {
+		if _, present := sandbox[hidden]; present {
+			t.Fatalf("hidden sandbox field %q was rewritten: %#v", hidden, sandbox)
+		}
+	}
+	if sandbox["allowedWrite"] == nil || sandbox["protectGit"] != true {
+		t.Fatalf("visible sandbox fields missing: %#v", sandbox)
 	}
 }
 
@@ -423,7 +494,7 @@ func TestApprovalEntriesKeepTrailingSpaces(t *testing.T) {
 	view := fullApplicationSettingsView()
 	view.Approval.BashWhitelist = []string{"go ", "npm "}
 	view.Approval.BashBlacklist = []string{"git push", "rm "}
-	view.Sandbox.AllowedRead = []string{"/srv/data "}
+	view.Sandbox.AllowedWrite = []string{"/srv/data "}
 	form := applicationSettingsFormFromView(view)
 	if form.BashWhitelist != "go \nnpm " {
 		t.Fatalf("whitelist textarea = %q", form.BashWhitelist)

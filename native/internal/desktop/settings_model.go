@@ -57,21 +57,9 @@ type applicationSettingsForm struct {
 	MaxRetries   string
 	BaseDelay    string
 
-	// statusLine
-	StatusLineEnabled bool
-	StatusType        string
-	StatusCommand     string
-	StatusPadding     string
-	StatusRefresh     string
-	StatusTimeout     string
-	StatusFallback    string
-
 	// sandbox
 	ProtectGit   bool
 	SandboxLevel string
-	BwrapPath    string
-	TmpSize      string
-	AllowedRead  string
 	AllowedWrite string
 	DeniedPaths  string
 
@@ -148,20 +136,9 @@ func applicationSettingsFormFromView(view *applicationSettingsView) applicationS
 	f.MaxRetries = strconv.Itoa(view.Retry.MaxRetries)
 	f.BaseDelay = strconv.Itoa(view.Retry.BaseDelayMs)
 
-	f.StatusLineEnabled = view.StatusLine.Enabled
-	f.StatusType = view.StatusLine.Type
-	f.StatusCommand = view.StatusLine.Command
-	f.StatusPadding = strconv.Itoa(view.StatusLine.Padding)
-	f.StatusRefresh = strconv.Itoa(view.StatusLine.RefreshInterval)
-	f.StatusTimeout = strconv.Itoa(view.StatusLine.TimeoutMs)
-	f.StatusFallback = view.StatusLine.Fallback
-
 	f.SandboxLevel = sandboxSelection(view.Sandbox)
-	f.BwrapPath = view.Sandbox.BwrapPath
-	f.AllowedRead = strings.Join(view.Sandbox.AllowedRead, "\n")
 	f.AllowedWrite = strings.Join(view.Sandbox.AllowedWrite, "\n")
 	f.DeniedPaths = strings.Join(view.Sandbox.DeniedPaths, "\n")
-	f.TmpSize = view.Sandbox.TmpSize
 	f.ProtectGit = view.Sandbox.ProtectGit
 
 	f.ConfirmWrite = view.Approval.ConfirmBeforeWrite
@@ -274,16 +251,6 @@ func retryDirty(view applicationRetryView, form *applicationSettingsForm) bool {
 		view.BaseDelayMs != applicationInt(form.BaseDelay, 0)
 }
 
-func statusLineDirty(view applicationStatusLineView, form *applicationSettingsForm) bool {
-	return view.Enabled != form.StatusLineEnabled ||
-		view.Type != form.StatusType ||
-		view.Command != form.StatusCommand ||
-		view.Padding != applicationInt(form.StatusPadding, 0) ||
-		view.RefreshInterval != applicationInt(form.StatusRefresh, 0) ||
-		view.TimeoutMs != applicationInt(form.StatusTimeout, 0) ||
-		view.Fallback != form.StatusFallback
-}
-
 func sandboxSelection(view applicationSandboxView) string {
 	if !view.Enabled {
 		return "auto"
@@ -296,11 +263,8 @@ func sandboxSelection(view applicationSandboxView) string {
 
 func sandboxDirty(view applicationSandboxView, form *applicationSettingsForm) bool {
 	return sandboxSelection(view) != form.SandboxLevel ||
-		view.BwrapPath != form.BwrapPath ||
-		!applicationStringListsEqual(view.AllowedRead, applicationLines(form.AllowedRead)) ||
 		!applicationStringListsEqual(view.AllowedWrite, applicationLines(form.AllowedWrite)) ||
 		!applicationStringListsEqual(view.DeniedPaths, applicationLines(form.DeniedPaths)) ||
-		view.TmpSize != form.TmpSize ||
 		view.ProtectGit != form.ProtectGit
 }
 
@@ -396,25 +360,10 @@ func applicationSettingsPatch(view *applicationSettingsView, form *applicationSe
 		}
 	}
 
-	if statusLineDirty(view.StatusLine, form) {
-		patch["statusLine"] = map[string]any{
-			"enabled":         form.StatusLineEnabled,
-			"type":            form.StatusType,
-			"command":         form.StatusCommand,
-			"padding":         applicationInt(form.StatusPadding, 0),
-			"refreshInterval": applicationInt(form.StatusRefresh, 0),
-			"timeoutMs":       applicationInt(form.StatusTimeout, 0),
-			"fallback":        form.StatusFallback,
-		}
-	}
-
 	if sandboxDirty(view.Sandbox, form) {
 		security := map[string]any{
-			"bwrapPath":    form.BwrapPath,
-			"allowedRead":  applicationLines(form.AllowedRead),
 			"allowedWrite": applicationLines(form.AllowedWrite),
 			"deniedPaths":  applicationLines(form.DeniedPaths),
-			"tmpSize":      form.TmpSize,
 			"protectGit":   form.ProtectGit,
 		}
 		if form.SandboxLevel != sandboxSelection(view.Sandbox) {

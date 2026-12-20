@@ -257,12 +257,18 @@ func (a *App) authTitle(v authView) string {
 		return a.translator.Text(i18n.MsgAuthTitleExistingProvider)
 	case authViewSettingsRoot:
 		return a.translator.Text(i18n.MsgSettingsTitle)
+	case authViewSettingsTools:
+		return a.translator.Text(i18n.MsgSettingsCategoryTools)
+	case authViewSettingsAdvanced:
+		return a.translator.Text(i18n.MsgSettingsCategoryAdvanced)
+	case authViewSettingsLanguage:
+		return a.translator.Text(i18n.MsgSettingsCategoryLanguage)
 	case authViewSettingsDefaults:
-		return a.translator.Text(i18n.MsgAuthTitleSettingsDefaults)
+		return a.translator.Text(i18n.MsgSettingsCategoryDefaults)
 	case authViewSettingsBehavior:
-		return a.translator.Text(i18n.MsgAuthTitleSettingsBehavior)
+		return a.translator.Text(i18n.MsgSettingsToolsBehavior)
 	case authViewSettingsWebSearch:
-		return a.translator.Text(i18n.MsgAuthTitleSettingsWebSearch)
+		return a.translator.Text(i18n.MsgSettingsToolsWebSearch)
 	case authViewSettingsContextFiles:
 		return a.translator.Text(i18n.MsgAuthTitleSettingsContextFiles)
 	case authViewSettingsStatusLine:

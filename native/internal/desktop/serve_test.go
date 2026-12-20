@@ -31,7 +31,7 @@ func serveTestView() serveConfigView {
 			EnableBrowser:           true,
 			EnableArtifact:          true,
 			EnableA2AMaster:         true,
-			ToolVisibility:          serveToolVisibilityView{Mode: "sse_event", Detail: "expanded"},
+			ToolVisibility:          serveToolVisibilityView{Mode: "content", Detail: "expanded"},
 			SystemPromptMode:        "ignore",
 			RequestTimeoutSeconds:   serveIntPtr(60),
 			BackgroundRunMaxSeconds: serveIntPtr(90),
@@ -103,11 +103,10 @@ func TestServeFormFromViewCoversAllSafeFields(t *testing.T) {
 		{"request timeout", form.RequestTimeout, "60"},
 		{"background run max", form.BackgroundRunMax, "90"},
 		{"max concurrent", form.MaxConcurrent, "4"},
-		{"log level", form.LogLevel, "debug"},
 		{"default mode", form.DefaultMode, "agent"},
 		{"default thinking", form.DefaultThinking, "high"},
 		{"system prompt mode", form.SystemPromptMode, "ignore"},
-		{"tool mode", form.ToolMode, "sse_event"},
+		{"tool mode", form.ToolMode, "content"},
 		{"tool detail", form.ToolDetail, "expanded"},
 		{"cron interval", form.CronInterval, "15"},
 		{"memory path", form.MemoryPath, "/srv/memory.md"},
@@ -118,7 +117,6 @@ func TestServeFormFromViewCoversAllSafeFields(t *testing.T) {
 		{"context threshold", form.ContextThreshold, "0.6"},
 		{"run stale timeout", form.RunStaleTimeout, "120"},
 		{"run max duration", form.RunMaxDuration, "3600"},
-		{"agent background run max", form.AgentBackgroundRunMax, "7200"},
 	}
 	for _, check := range checks {
 		if check.got != check.want {
@@ -132,20 +130,25 @@ func TestServeFormFromViewCoversAllSafeFields(t *testing.T) {
 		!form.EnableBrowser || !form.EnableArtifact || !form.EnableA2AMaster {
 		t.Fatalf("capability switches = %+v", form)
 	}
-	if !form.SmartApprovals || !form.BudgetPressure || !form.ContextPressure || !form.LobsterMode {
+	if !form.SmartApprovals || !form.LobsterMode || !form.LobsterConfigured {
 		t.Fatalf("boolean switches = %+v", form)
 	}
 }
 
 func TestServeFormMissingFieldsKeepDesktopDefaults(t *testing.T) {
 	form := serveFormFromView(&serveConfigView{})
-	if form.RequestTimeout != "1" || form.BackgroundRunMax != "1" || form.MaxConcurrent != "0" ||
-		form.LogLevel != "info" || form.DefaultMode != "agent" || form.DefaultThinking != "medium" ||
-		form.SystemPromptMode != "append" || form.ToolMode != "content" || form.ToolDetail != "collapsed" ||
-		form.CronInterval != "1" || form.IdleTimeout != "1800" || form.MaxSessions != "0" ||
-		form.MaxTurns != "1" || form.BudgetThreshold != "0.2" || form.ContextThreshold != "0.55" ||
-		form.RunStaleTimeout != "1" || form.RunMaxDuration != "1" || form.AgentBackgroundRunMax != "1" {
+	if form.RequestTimeout != "" || form.BackgroundRunMax != "" || form.MaxConcurrent != "" ||
+		form.CronInterval != "" || form.IdleTimeout != "" || form.MaxSessions != "" ||
+		form.MaxTurns != "" || form.BudgetThreshold != "" || form.ContextThreshold != "" ||
+		form.RunStaleTimeout != "" || form.RunMaxDuration != "" {
+		t.Fatalf("missing numeric fields must stay blank: %+v", form)
+	}
+	if form.DefaultMode != "agent" || form.DefaultThinking != "medium" ||
+		form.SystemPromptMode != "append" || form.ToolMode != "content" || form.ToolDetail != "collapsed" {
 		t.Fatalf("default form = %+v", form)
+	}
+	if form.LobsterConfigured {
+		t.Fatalf("lobster must stay hidden when the loaded config is off: %+v", form)
 	}
 }
 
@@ -171,8 +174,8 @@ func TestServePatchCoversAllSafeFields(t *testing.T) {
 		t.Fatalf("patch sections = %d, want 8: %#v", len(patch), patch)
 	}
 	api := patch["api"].(map[string]any)
-	if len(api) != 16 {
-		t.Fatalf("api patch fields = %d, want 16: %#v", len(api), api)
+	if len(api) != 15 {
+		t.Fatalf("api patch fields = %d, want 15: %#v", len(api), api)
 	}
 	for key, want := range map[string]any{
 		"listen":                  "127.0.0.1:7872",
@@ -188,14 +191,16 @@ func TestServePatchCoversAllSafeFields(t *testing.T) {
 		"requestTimeoutSeconds":   float64(60),
 		"backgroundRunMaxSeconds": float64(90),
 		"maxConcurrentRequests":   float64(4),
-		"logLevel":                "debug",
 	} {
 		if api[key] != want {
 			t.Errorf("api.%s = %#v, want %#v", key, api[key], want)
 		}
 	}
+	if _, present := api["logLevel"]; present {
+		t.Fatalf("hidden log level was sent: %#v", api)
+	}
 	toolVisibility := api["toolVisibility"].(map[string]any)
-	if toolVisibility["mode"] != "sse_event" || toolVisibility["detail"] != "expanded" {
+	if toolVisibility["mode"] != "content" || toolVisibility["detail"] != "expanded" {
 		t.Fatalf("toolVisibility = %#v", toolVisibility)
 	}
 	session := api["session"].(map[string]any)
@@ -225,10 +230,10 @@ func TestServePatchCoversAllSafeFields(t *testing.T) {
 		t.Fatalf("security = %#v", security)
 	}
 	agent := patch["agent"].(map[string]any)
-	if len(agent) != 8 || agent["maxTurns"] != float64(8) || agent["budgetPressure"] != true ||
-		agent["contextPressure"] != true || agent["budgetPressureThreshold"] != 0.25 ||
+	if len(agent) != 5 || agent["maxTurns"] != float64(8) ||
+		agent["budgetPressureThreshold"] != 0.25 ||
 		agent["contextPressureThreshold"] != 0.6 || agent["runStaleTimeoutSeconds"] != float64(120) ||
-		agent["runMaxDurationSeconds"] != float64(3600) || agent["backgroundRunMaxSecs"] != float64(7200) {
+		agent["runMaxDurationSeconds"] != float64(3600) {
 		t.Fatalf("agent = %#v", agent)
 	}
 	if patch["lobsterMode"] != true {
@@ -263,6 +268,37 @@ func TestServePatchTrimsEditablePaths(t *testing.T) {
 	}
 }
 
+func TestServePatchClearsMemoryPathOnlyWhileEnabled(t *testing.T) {
+	form := serveTestViewForm()
+	form.MemoryFeature = true
+	form.MemoryPath = "   "
+	request, err := buildServePatch(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory := request["patch"].(map[string]any)["memory"].(map[string]any)
+	if memory["enabled"] != true {
+		t.Fatalf("memory enabled = %#v", memory["enabled"])
+	}
+	if memory["path"] != "" {
+		t.Fatalf("memory path = %#v, want empty path", memory["path"])
+	}
+
+	form.MemoryFeature = false
+	form.MemoryPath = "  /srv/memory.md  "
+	request, err = buildServePatch(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory = request["patch"].(map[string]any)["memory"].(map[string]any)
+	if memory["enabled"] != false {
+		t.Fatalf("memory enabled = %#v", memory["enabled"])
+	}
+	if _, ok := memory["path"]; ok {
+		t.Fatalf("disabled memory must not send a path: %#v", memory)
+	}
+}
+
 func TestServeFormValidation(t *testing.T) {
 	base := validServeForm()
 	cases := []struct {
@@ -274,7 +310,6 @@ func TestServeFormValidation(t *testing.T) {
 		{"empty webui dir", func(f *serveForm) { f.WebUIDir = "" }, "Web UI 目录"},
 		{"invalid mode", func(f *serveForm) { f.DefaultMode = "turbo" }, "默认模式"},
 		{"invalid thinking", func(f *serveForm) { f.DefaultThinking = "ultra" }, "默认思考级别"},
-		{"invalid log level", func(f *serveForm) { f.LogLevel = "trace" }, "日志级别"},
 		{"invalid system prompt mode", func(f *serveForm) { f.SystemPromptMode = "replace" }, "系统提示模式"},
 		{"invalid tool mode", func(f *serveForm) { f.ToolMode = "json" }, "工具可见模式"},
 		{"invalid tool detail", func(f *serveForm) { f.ToolDetail = "full" }, "工具详情级别"},
@@ -282,7 +317,7 @@ func TestServeFormValidation(t *testing.T) {
 		{"non numeric request timeout", func(f *serveForm) { f.RequestTimeout = "soon" }, "请求超时"},
 		{"zero background run max", func(f *serveForm) { f.BackgroundRunMax = "0" }, "后台运行上限"},
 		{"negative max concurrent", func(f *serveForm) { f.MaxConcurrent = "-1" }, "最大并发请求数"},
-		{"zero cron interval", func(f *serveForm) { f.CronInterval = "0" }, "Cron 检查间隔"},
+		{"zero cron interval", func(f *serveForm) { f.CronFeature = true; f.CronInterval = "0" }, "Cron 检查间隔"},
 		{"zero idle timeout", func(f *serveForm) { f.IdleTimeout = "0" }, "会话空闲超时"},
 		{"negative max sessions", func(f *serveForm) { f.MaxSessions = "-1" }, "最大会话数"},
 		{"zero max turns", func(f *serveForm) { f.MaxTurns = "0" }, "最大轮次"},
@@ -293,7 +328,6 @@ func TestServeFormValidation(t *testing.T) {
 		{"context threshold too high", func(f *serveForm) { f.ContextThreshold = "2" }, "上下文压力阈值"},
 		{"zero run stale timeout", func(f *serveForm) { f.RunStaleTimeout = "0" }, "运行停滞超时"},
 		{"zero run max duration", func(f *serveForm) { f.RunMaxDuration = "0" }, "运行最长时长"},
-		{"zero agent background run max", func(f *serveForm) { f.AgentBackgroundRunMax = "0" }, "Agent 后台运行上限"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -322,6 +356,32 @@ func TestServeFormValidation(t *testing.T) {
 	}
 	if err := validateServeForm(nil); err == nil {
 		t.Fatal("nil form must be rejected")
+	}
+
+	hidden := base
+	hidden.CronFeature = false
+	hidden.CronInterval = "not-a-number"
+	hidden.ToolMode = "sse_event"
+	hidden.ToolDetail = "full"
+	if err := validateServeForm(&hidden); err != nil {
+		t.Fatalf("hidden fields must not block saving: %v", err)
+	}
+	request, err := buildServePatch(hidden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := request["patch"].(map[string]any)
+	if _, present := patch["cron"].(map[string]any)["interval"]; present {
+		t.Fatalf("disabled cron sent an interval: %#v", patch)
+	}
+	if _, present := patch["api"].(map[string]any)["toolVisibility"].(map[string]any)["detail"]; present {
+		t.Fatalf("hidden tool detail was sent: %#v", patch)
+	}
+
+	content := base
+	content.ToolDetail = "full"
+	if err := validateServeForm(&content); err == nil {
+		t.Fatal("visible tool detail must still be validated")
 	}
 }
 
@@ -425,7 +485,7 @@ func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 3200)
 	for _, want := range []string{
 		"运行时 / API", "监听地址", "Web UI 目录", "请求超时（秒）",
-		"后台运行最大时长（秒）", "最大并发请求数", "日志级别", "默认模式",
+		"后台运行最大时长（秒）", "最大并发请求数", "默认模式",
 		"默认思考等级", "系统提示词模式",
 		"功能开关", "OpenAI API", "Subagent",
 		"能力开关", "启用工作流", "启用 Web 搜索", "启用浏览器",
@@ -434,9 +494,9 @@ func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 		"自动化与记忆", "启用 Cron", "Cron 检查间隔（秒）", "启用 Memory", "Memory 文件路径",
 		"安全", "渠道按风险审批",
 		"会话限制", "空闲超时（秒）", "最大会话数",
-		"Agent 行为", "最大回合数", "预算压力", "上下文压力",
+		"Agent 行为", "最大回合数",
 		"预算压力阈值（0-1）", "上下文压力阈值（0-1）",
-		"运行无事件超时（秒）", "运行最大时长（秒）", "后台运行最大时长（秒）",
+		"运行无事件超时（秒）", "运行最大时长（秒）",
 		"Lobster 模式", "保存 Serve 配置", "重新加载",
 		"这些设置仅保存到全局 serve.json",
 	} {
@@ -449,6 +509,85 @@ func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 	}
 	if tt.HasText("该设置项由 ACP-backed 服务管理") {
 		t.Fatalf("serve panel still rendered the managed placeholder: %q", tt.Texts())
+	}
+	for _, hidden := range []string{"日志级别", "预算压力", "上下文压力"} {
+		if hasExactText(tt, hidden) {
+			t.Fatalf("serve panel still rendered hidden field %q: %q", hidden, tt.Texts())
+		}
+	}
+}
+
+func hasExactText(tt *ui.Tester, want string) bool {
+	for _, text := range tt.Texts() {
+		if text == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestServePanelHidesInactiveSettings(t *testing.T) {
+	a := serveTestApp(t, map[string]bool{"manageServeConfig": true})
+	a.serve.Form.CronFeature = false
+	a.serve.Form.MemoryFeature = false
+	a.serve.Form.ToolMode = "sse_event"
+	a.serve.Form.LobsterMode = false
+	a.serve.Form.LobsterConfigured = false
+	tt := ui.NewTester(a.view, 1180, 3200)
+	for _, hidden := range []string{"Cron 检查间隔（秒）", "Memory 文件路径", "工具详情", "Lobster 模式"} {
+		if hasExactText(tt, hidden) {
+			t.Fatalf("inactive serve setting %q is still visible: %q", hidden, tt.Texts())
+		}
+	}
+	if !tt.HasText("启用 Cron") || !tt.HasText("启用 Memory") {
+		t.Fatalf("automation toggles must stay visible: %q", tt.Texts())
+	}
+}
+
+func TestServeFormTreatsZeroAsUnset(t *testing.T) {
+	view := serveTestView()
+	zero := 0
+	view.API.RequestTimeoutSeconds = &zero
+	view.API.BackgroundRunMaxSeconds = &zero
+	view.API.Session.IdleTimeoutSeconds = &zero
+	view.API.Session.MaxSessions = &zero
+	view.Cron.Interval = &zero
+	view.Agent.MaxTurns = &zero
+	view.Agent.RunStaleTimeoutSeconds = &zero
+	view.Agent.RunMaxDurationSeconds = &zero
+	view.Agent.BackgroundRunMaxSecs = &zero
+	form := serveFormFromView(&view)
+	if form.RequestTimeout != "" || form.BackgroundRunMax != "" || form.IdleTimeout != "" ||
+		form.CronInterval != "" || form.MaxTurns != "" ||
+		form.RunStaleTimeout != "" || form.RunMaxDuration != "" {
+		t.Fatalf("zero means automatic, not 1: %+v", form)
+	}
+	if err := validateServeForm(&form); err != nil {
+		t.Fatalf("automatic values must not block saving: %v", err)
+	}
+	request, err := buildServePatch(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := request["patch"].(map[string]any)
+	api := patch["api"].(map[string]any)
+	if _, present := api["requestTimeoutSeconds"]; present {
+		t.Fatalf("unset request timeout was sent: %#v", api)
+	}
+	if _, present := patch["cron"].(map[string]any)["interval"]; present {
+		t.Fatalf("unset cron interval was sent: %#v", patch["cron"])
+	}
+}
+
+func TestServeFormReadsAPIThenAgentBackgroundRunMax(t *testing.T) {
+	view := serveTestView()
+	view.API.BackgroundRunMaxSeconds = nil
+	if got := serveFormFromView(&view).BackgroundRunMax; got != "7200" {
+		t.Fatalf("agent fallback background run max = %q", got)
+	}
+	view.API.BackgroundRunMaxSeconds = serveIntPtr(90)
+	if got := serveFormFromView(&view).BackgroundRunMax; got != "90" {
+		t.Fatalf("api background run max = %q", got)
 	}
 }
 

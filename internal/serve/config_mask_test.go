@@ -180,6 +180,45 @@ func TestMCPConfigMasksAndPreservesSecrets(t *testing.T) {
 	}
 }
 
+func TestHandleSettingsModeAndReviewEditsStayIndependent(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Chdir(t.TempDir())
+	initial := `{"approval":{"aiAutoReview":false,"bashWhitelist":["go "],"bashBlacklist":["rm "],"confirmBeforeWrite":true},"sandbox":{"enabled":true,"level":"strict"}}`
+	if err := os.WriteFile(config.GlobalSettingsPath(), []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handler := (&channelRuntime{}).handleSettings(nil)
+	put := func(body string) *config.Settings {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(body)))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("PUT status = %d: %s", recorder.Code, recorder.Body.String())
+		}
+		saved, err := config.LoadGlobalSettingsSparse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.DefaultMode != "yolo" || !saved.Sandbox.Enabled || saved.Sandbox.Level != "strict" {
+			t.Fatalf("mode = %q, sandbox = %+v", saved.DefaultMode, saved.Sandbox)
+		}
+		return saved
+	}
+	saved := put(`{"defaultMode":"yolo"}`)
+	if saved.Approval.AIAutoReview || saved.EnablePlanTool != nil || len(saved.Providers) != 0 {
+		t.Fatal("mode change replaced explicit false or persisted unrelated defaults")
+	}
+	review := put(`{"approval":{"aiAutoReview":true}}`).Approval
+	if !review.AIAutoReview || review.ConfirmBeforeWrite == nil || !*review.ConfirmBeforeWrite ||
+		len(review.BashWhitelist) != 1 || review.BashWhitelist[0] != "go " || len(review.BashBlacklist) != 1 || review.BashBlacklist[0] != "rm " {
+		t.Fatalf("review edit replaced other rules: %+v", review)
+	}
+	cleared := put(`{"approval":{"bashWhitelist":[],"confirmBeforeWrite":null}}`).Approval
+	if !cleared.AIAutoReview || cleared.ConfirmBeforeWrite != nil || len(cleared.BashWhitelist) != 0 || len(cleared.BashBlacklist) != 1 || cleared.BashBlacklist[0] != "rm " {
+		t.Fatalf("clearing individual rules: %+v", cleared)
+	}
+}
+
 func TestHandleSettingsPUTIsSparseAndPreservesUnknownFields(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MOTHX_DIR", dir)

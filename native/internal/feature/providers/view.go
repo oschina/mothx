@@ -104,7 +104,7 @@ func (p *Panel) statusBanner(pal kit.Palette) {
 }
 
 func (p *Panel) defaultsCard(h host.Base, pal kit.Palette) {
-	kit.SettingsCard(pal, "默认供应商与模型", "影响新会话、运行时模型选择以及默认思考级别。", func() {
+	kit.SettingsCard(pal, "默认供应商与模型", "选择默认供应商和模型，保存后用于新会话。", func() {
 		if p.SettingsErr != "" {
 			ui.Text(i18n.T(p.SettingsErr)).Style(s.FontSize(10.5), s.TextColor(pal.T.Danger)).Selectable()
 		}

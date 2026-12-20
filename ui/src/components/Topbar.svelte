@@ -50,7 +50,7 @@
   {/if}
   <div class="tb-title">
     <h1>{title}</h1>
-    {#if subtitle}<span>{subtitle}</span>{/if}
+    {#if subtitle && $route.section !== 'settings'}<span>{subtitle}</span>{/if}
   </div>
   {#if $route.section === 'chat' && session}
     <div class="topbar-session-binding" title={session.channelId || ''}>

@@ -12,18 +12,28 @@ const (
 	MsgSettingsCategoryPaths        MessageID = "settings.category.paths"
 	MsgSettingsCategoryRetry        MessageID = "settings.category.retry"
 	MsgSettingsCategoryApproval     MessageID = "settings.category.approval"
+	MsgSettingsCategoryTools        MessageID = "settings.category.tools"
+	MsgSettingsCategoryAdvanced     MessageID = "settings.category.advanced"
+	MsgSettingsCategoryLanguage     MessageID = "settings.category.language"
 
-	MsgSettingsSummaryProviders    MessageID = "settings.summary.providers"
-	MsgSettingsSummaryDefaults     MessageID = "settings.summary.defaults"
-	MsgSettingsSummaryBehavior     MessageID = "settings.summary.behavior"
-	MsgSettingsSummaryWebSearch    MessageID = "settings.summary.web_search"
-	MsgSettingsSummaryContextFiles MessageID = "settings.summary.context_files"
-	MsgSettingsSummaryStatusLine   MessageID = "settings.summary.status_line"
-	MsgSettingsSummaryCompaction   MessageID = "settings.summary.compaction"
-	MsgSettingsSummarySandbox      MessageID = "settings.summary.sandbox"
-	MsgSettingsSummaryPaths        MessageID = "settings.summary.paths"
-	MsgSettingsSummaryRetry        MessageID = "settings.summary.retry"
-	MsgSettingsSummaryApproval     MessageID = "settings.summary.approval"
+	MsgSettingsSummaryProviders          MessageID = "settings.summary.providers"
+	MsgSettingsSummaryDefaults           MessageID = "settings.summary.defaults"
+	MsgSettingsSummaryBehavior           MessageID = "settings.summary.behavior"
+	MsgSettingsSummaryWebSearch          MessageID = "settings.summary.web_search"
+	MsgSettingsSummaryContextFiles       MessageID = "settings.summary.context_files"
+	MsgSettingsSummaryStatusLine         MessageID = "settings.summary.status_line"
+	MsgSettingsSummaryCompaction         MessageID = "settings.summary.compaction"
+	MsgSettingsSummarySandbox            MessageID = "settings.summary.sandbox"
+	MsgSettingsSummaryPaths              MessageID = "settings.summary.paths"
+	MsgSettingsSummaryRetry              MessageID = "settings.summary.retry"
+	MsgSettingsSummaryApproval           MessageID = "settings.summary.approval"
+	MsgSettingsSummaryTools              MessageID = "settings.summary.tools"
+	MsgSettingsSummaryAdvanced           MessageID = "settings.summary.advanced"
+	MsgSettingsSummaryLanguage           MessageID = "settings.summary.language"
+	MsgSettingsToolsBehavior             MessageID = "settings.tools.behavior"
+	MsgSettingsToolsBehaviorDescription  MessageID = "settings.tools.behavior.description"
+	MsgSettingsToolsWebSearch            MessageID = "settings.tools.web_search"
+	MsgSettingsToolsWebSearchDescription MessageID = "settings.tools.web_search.description"
 
 	MsgSettingsFieldDefaultModel       MessageID = "settings.field.default_model"
 	MsgSettingsFieldDefaultThinking    MessageID = "settings.field.default_thinking"
@@ -160,8 +170,8 @@ func init() {
 		MsgSettingsFieldTmpSize:            {"Tmp Size", "临时目录大小"},
 		MsgSettingsFieldSessionDir:         {"Session Dir", "会话目录"},
 		MsgSettingsFieldSkillsDir:          {"Skills Dir", "Skill 目录"},
-		MsgSettingsFieldShellPath:          {"Shell Path", "Shell 路径"},
-		MsgSettingsFieldShellCommandPrefix: {"Shell Command Prefix", "Shell 命令前缀"},
+		MsgSettingsFieldShellPath:          {"Shell Path (status line / Serve terminal)", "Shell 路径（状态行 / Serve 终端）"},
+		MsgSettingsFieldShellCommandPrefix: {"Status Line Shell Prefix", "状态行命令前缀"},
 		MsgSettingsFieldMaxRetries:         {"Max Retries", "最大重试次数"},
 		MsgSettingsFieldBaseDelay:          {"Base Delay", "基础延迟"},
 		MsgSettingsFieldConfirmBeforeWrite: {"Confirm Before Write", "写入前确认"},
@@ -169,15 +179,25 @@ func init() {
 		MsgSettingsAIReviewHint:            {"Agent mode only · AI decides; F2 takes over; a failed review rejects this operation; off = you approve", "仅 Agent 模式生效 · AI 自动决定，F2 可接管；审查失败即拒绝本次操作；关闭后由你审批"},
 		MsgSettingsFieldBashWhitelist:      {"Bash Whitelist", "Bash 白名单"},
 		MsgSettingsFieldBashBlacklist:      {"Bash Blacklist", "Bash 黑名单"},
-		MsgSettingsCategoryProviders:       {"Providers", "Provider"}, MsgSettingsCategoryDefaults: {"Defaults", "默认值"}, MsgSettingsCategoryBehavior: {"Behavior", "行为"}, MsgSettingsCategoryWebSearch: {"MothX Local Web Search", "MothX 本地 Web 搜索"}, MsgSettingsCategoryContextFiles: {"Context Files", "上下文文件"}, MsgSettingsCategoryStatusLine: {"Status Line", "状态栏"}, MsgSettingsCategoryCompaction: {"Compaction", "上下文压缩"}, MsgSettingsCategorySandbox: {"Sandbox", "沙箱"}, MsgSettingsCategoryPaths: {"Paths", "路径"}, MsgSettingsCategoryRetry: {"Retry", "重试"}, MsgSettingsCategoryApproval: {"Approval", "审批"},
-		MsgSettingsSummaryProviders: {"%d provider(s), default %s / %s", "%d 个 Provider，默认 %s / %s"}, MsgSettingsSummaryDefaults: {"mode=%s  thinking=%s", "模式=%s  思考=%s"}, MsgSettingsSummaryBehavior: {"theme=%s  planTool=%s", "主题=%s  计划工具=%s"}, MsgSettingsSummaryWebSearch: {"enabled=%s  backend=%s", "启用=%s  后端=%s"}, MsgSettingsSummaryContextFiles: {"enabled=%s  extra=%d", "启用=%s  额外文件=%d"}, MsgSettingsSummaryStatusLine: {"enabled=%s  type=%s", "启用=%s  类型=%s"}, MsgSettingsSummaryCompaction: {"enabled=%s  reserve=%s  keep=%s", "启用=%s  预留=%s  保留=%s"}, MsgSettingsSummarySandbox: {"enabled=%s  level=%s", "启用=%s  级别=%s"}, MsgSettingsSummaryPaths: {"sessions=%s", "会话=%s"}, MsgSettingsSummaryRetry: {"enabled=%s  max=%d  base=%dms", "启用=%s  最大次数=%d  基础延迟=%dms"}, MsgSettingsSummaryApproval: {"write=%s  whitelist=%d  blacklist=%d", "写入=%s  白名单=%d  黑名单=%d"},
+		MsgSettingsCategoryProviders:       {"Providers", "供应商"}, MsgSettingsCategoryDefaults: {"Default model & mode", "默认模型与模式"}, MsgSettingsCategoryBehavior: {"Behavior", "行为"}, MsgSettingsCategoryWebSearch: {"MothX Local Web Search", "MothX 本地 Web 搜索"}, MsgSettingsCategoryContextFiles: {"Context Files", "上下文文件"}, MsgSettingsCategoryStatusLine: {"Status Line", "状态栏"}, MsgSettingsCategoryCompaction: {"Compaction", "上下文压缩"}, MsgSettingsCategorySandbox: {"Sandbox", "沙箱"}, MsgSettingsCategoryPaths: {"Paths", "路径"}, MsgSettingsCategoryRetry: {"Retry", "重试"}, MsgSettingsCategoryApproval: {"Approval", "审批"},
+		MsgSettingsSummaryProviders: {"%d provider(s), default %s / %s", "%d 个 Provider，默认 %s / %s"}, MsgSettingsSummaryDefaults: {"model=%s · mode=%s · AI review=%s", "模型=%s · 模式=%s · AI 代审=%s"}, MsgSettingsSummaryBehavior: {"theme=%s  planTool=%s", "主题=%s  计划工具=%s"}, MsgSettingsSummaryWebSearch: {"enabled=%s  backend=%s", "启用=%s  后端=%s"}, MsgSettingsSummaryContextFiles: {"enabled=%s  extra=%d", "启用=%s  额外文件=%d"}, MsgSettingsSummaryStatusLine: {"enabled=%s  type=%s", "启用=%s  类型=%s"}, MsgSettingsSummaryCompaction: {"enabled=%s  reserve=%s  keep=%s", "启用=%s  预留=%s  保留=%s"}, MsgSettingsSummarySandbox: {"enabled=%s  level=%s", "启用=%s  级别=%s"}, MsgSettingsSummaryPaths: {"sessions=%s", "会话=%s"}, MsgSettingsSummaryRetry: {"enabled=%s  max=%d  base=%dms", "启用=%s  最大次数=%d  基础延迟=%dms"}, MsgSettingsSummaryApproval: {"write=%s  whitelist=%d  blacklist=%d", "写入=%s  白名单=%d  黑名单=%d"},
 		MsgSettingsToolExecutionLocalOnly: {"local only; provider may batch", "仅本地；provider 仍可能批量返回"},
-		MsgSettingsPromptTheme:            {"Enter theme:", "输入主题："}, MsgSettingsPromptMaxContextTokens: {"Enter max context tokens (0 = unset):", "输入最大上下文 Token（0 = 未设置）："}, MsgSettingsPromptWebProvider: {"Enter credential provider for web search:", "输入 Web 搜索凭证 Provider："}, MsgSettingsPromptWebProviderType: {"Enter web search provider type:", "输入 Web 搜索 Provider 类型："}, MsgSettingsPromptWebModel: {"Enter web search model (empty = unset):", "输入 Web 搜索模型（留空 = 未设置）："}, MsgSettingsPromptWebSearchBaseURL: {"Enter web search backend base URL:", "输入 Web 搜索后端 Base URL："}, MsgSettingsPromptWebSearchToken: {"Enter web search API token or ${ENV_VAR}:", "输入 Web 搜索 API Token 或 ${ENV_VAR}："}, MsgSettingsPromptImageProvider: {"Enter image generation provider:", "输入图片生成 Provider："}, MsgSettingsPromptImageAPIType: {"Enter image generation API type (openai-images/openai-responses):", "输入图片生成 API 类型（openai-images/openai-responses）："}, MsgSettingsPromptImageBaseURL: {"Enter image generation base URL:", "输入图片生成 Base URL："}, MsgSettingsPromptImageToken: {"Enter image generation token or ${ENV_VAR}:", "输入图片生成 Token 或 ${ENV_VAR}："}, MsgSettingsPromptImageModel: {"Enter image generation model:", "输入图片生成模型："}, MsgSettingsPromptExtraFiles: {"Enter extra context files, comma or newline separated:", "输入额外上下文文件，以逗号或换行分隔："}, MsgSettingsPromptStatusLineType: {"Enter status line type:", "输入状态栏类型："}, MsgSettingsPromptStatusLineCommand: {"Enter status line command:", "输入状态栏命令："}, MsgSettingsPromptStatusLinePadding: {"Enter status line padding:", "输入状态栏填充："}, MsgSettingsPromptRefreshInterval: {"Enter refresh interval seconds (0 = event-driven):", "输入刷新间隔秒数（0 = 事件驱动）："}, MsgSettingsPromptTimeoutMS: {"Enter timeout in milliseconds:", "输入超时毫秒数："}, MsgSettingsPromptStatusLineFallback: {"Enter status line fallback:", "输入状态栏回退方式："}, MsgSettingsPromptReserveTokens: {"Enter reserve tokens:", "输入预留 Token："}, MsgSettingsPromptKeepRecentTokens: {"Enter keep recent tokens:", "输入保留最近 Token 数："}, MsgSettingsPromptTokenizer: {"Enter tokenizer (empty = auto):", "输入 Tokenizer（留空 = 自动）："}, MsgSettingsPromptTokenizerModel: {"Enter tokenizer model (empty = auto):", "输入 Tokenizer 模型（留空 = 自动）："}, MsgSettingsPromptTemplate: {"Enter compaction template (empty = default):", "输入压缩模板（留空 = 默认）："}, MsgSettingsPromptBwrapPath: {"Enter bwrap path (empty = auto):", "输入 bwrap 路径（留空 = 自动）："}, MsgSettingsPromptListValues: {"Enter values, comma or newline separated:", "输入值，以逗号或换行分隔："}, MsgSettingsPromptTmpSize: {"Enter tmp size:", "输入临时目录大小："}, MsgSettingsPromptSessionDir: {"Enter session directory:", "输入会话目录："}, MsgSettingsPromptSkillsDir: {"Enter skills directory:", "输入 Skill 目录："}, MsgSettingsPromptShellPath: {"Enter shell path (empty = default shell):", "输入 Shell 路径（留空 = 默认 Shell）："}, MsgSettingsPromptShellPrefix: {"Enter shell command prefix (empty = none):", "输入 Shell 命令前缀（留空 = 无）："}, MsgSettingsPromptMaxRetries: {"Enter max retries:", "输入最大重试次数："}, MsgSettingsPromptBaseDelay: {"Enter base delay in milliseconds:", "输入基础延迟毫秒数："}, MsgSettingsPromptApprovalPrefixes: {"Enter one command prefix per line. Trailing spaces are significant:", "每行输入一个命令前缀。尾随空格具有实际意义："},
+		MsgSettingsPromptTheme:            {"Enter theme:", "输入主题："}, MsgSettingsPromptMaxContextTokens: {"Enter max context tokens (0 = unset):", "输入最大上下文 Token（0 = 未设置）："}, MsgSettingsPromptWebProvider: {"Enter credential provider for web search:", "输入 Web 搜索凭证 Provider："}, MsgSettingsPromptWebProviderType: {"Enter web search provider type:", "输入 Web 搜索 Provider 类型："}, MsgSettingsPromptWebModel: {"Enter web search model (empty = unset):", "输入 Web 搜索模型（留空 = 未设置）："}, MsgSettingsPromptWebSearchBaseURL: {"Enter web search backend base URL:", "输入 Web 搜索后端 Base URL："}, MsgSettingsPromptWebSearchToken: {"Enter web search API token or ${ENV_VAR}:", "输入 Web 搜索 API Token 或 ${ENV_VAR}："}, MsgSettingsPromptImageProvider: {"Enter image generation provider:", "输入图片生成 Provider："}, MsgSettingsPromptImageAPIType: {"Enter image generation API type (openai-images/openai-responses):", "输入图片生成 API 类型（openai-images/openai-responses）："}, MsgSettingsPromptImageBaseURL: {"Enter image generation base URL:", "输入图片生成 Base URL："}, MsgSettingsPromptImageToken: {"Enter image generation token or ${ENV_VAR}:", "输入图片生成 Token 或 ${ENV_VAR}："}, MsgSettingsPromptImageModel: {"Enter image generation model:", "输入图片生成模型："}, MsgSettingsPromptExtraFiles: {"Enter extra context files, comma or newline separated:", "输入额外上下文文件，以逗号或换行分隔："}, MsgSettingsPromptStatusLineType: {"Enter status line type:", "输入状态栏类型："}, MsgSettingsPromptStatusLineCommand: {"Enter status line command:", "输入状态栏命令："}, MsgSettingsPromptStatusLinePadding: {"Enter status line padding:", "输入状态栏填充："}, MsgSettingsPromptRefreshInterval: {"Enter refresh interval seconds (0 = event-driven):", "输入刷新间隔秒数（0 = 事件驱动）："}, MsgSettingsPromptTimeoutMS: {"Enter timeout in milliseconds:", "输入超时毫秒数："}, MsgSettingsPromptStatusLineFallback: {"Enter status line fallback:", "输入状态栏回退方式："}, MsgSettingsPromptReserveTokens: {"Enter reserve tokens:", "输入预留 Token："}, MsgSettingsPromptKeepRecentTokens: {"Enter keep recent tokens:", "输入保留最近 Token 数："}, MsgSettingsPromptTokenizer: {"Enter tokenizer (empty = auto):", "输入 Tokenizer（留空 = 自动）："}, MsgSettingsPromptTokenizerModel: {"Enter tokenizer model (empty = auto):", "输入 Tokenizer 模型（留空 = 自动）："}, MsgSettingsPromptTemplate: {"Enter compaction template (empty = default):", "输入压缩模板（留空 = 默认）："}, MsgSettingsPromptBwrapPath: {"Enter bwrap path (empty = auto):", "输入 bwrap 路径（留空 = 自动）："}, MsgSettingsPromptListValues: {"Enter values, comma or newline separated:", "输入值，以逗号或换行分隔："}, MsgSettingsPromptTmpSize: {"Enter tmp size:", "输入临时目录大小："}, MsgSettingsPromptSessionDir: {"Enter session directory:", "输入会话目录："}, MsgSettingsPromptSkillsDir: {"Enter skills directory:", "输入 Skill 目录："}, MsgSettingsPromptShellPath: {"Enter shell path for the status line and Serve terminal (empty = default shell):", "输入状态行与 Serve 终端使用的 Shell 路径（留空 = 默认 Shell）："}, MsgSettingsPromptShellPrefix: {"Enter shell command prefix for the TUI status line (empty = none):", "输入 TUI 状态行的命令前缀（留空 = 无）："}, MsgSettingsPromptMaxRetries: {"Enter max retries:", "输入最大重试次数："}, MsgSettingsPromptBaseDelay: {"Enter base delay in milliseconds:", "输入基础延迟毫秒数："}, MsgSettingsPromptApprovalPrefixes: {"Enter one command prefix per line. Trailing spaces are significant:", "每行输入一个命令前缀。尾随空格具有实际意义："},
 		MsgSettingsErrorNonNegativeInteger: {"Invalid non-negative integer", "无效的非负整数"}, MsgSettingsRuntimeReloadNote: {"Note: /reload may be needed for this setting to fully affect existing tools or sessions.", "注意：可能需要执行 /reload，此设置才能完全影响已有工具或会话。"},
 	}
 	entries[MsgSettingsFieldToolExecutionMode] = [2]string{"Tool Execution Mode", "工具执行模式"}
 	entries[MsgSettingsFieldToolMaxConcurrency] = [2]string{"Max Concurrent Tools", "最大并行工具数"}
 	entries[MsgSettingsPromptToolMaxConcurrency] = [2]string{"Enter maximum concurrent tools:", "输入最大并行工具数："}
+	entries[MsgSettingsCategoryTools] = [2]string{"Tools & extensions", "工具与扩展"}
+	entries[MsgSettingsSummaryTools] = [2]string{"plan, artifacts, search, images, tool execution", "计划、制品、搜索、图像生成与工具执行"}
+	entries[MsgSettingsCategoryAdvanced] = [2]string{"Advanced settings", "高级设置"}
+	entries[MsgSettingsSummaryAdvanced] = [2]string{"context, compaction, retry, paths, status line", "上下文、压缩、重试、路径与状态栏"}
+	entries[MsgSettingsCategoryLanguage] = [2]string{"Language", "语言"}
+	entries[MsgSettingsSummaryLanguage] = [2]string{"display language and save scope", "显示语言与保存范围"}
+	entries[MsgSettingsToolsBehavior] = [2]string{"Behavior & tools", "行为与工具"}
+	entries[MsgSettingsToolsBehaviorDescription] = [2]string{"Plan, artifacts, attribution, updates, and tool execution.", "计划、制品、署名、更新与工具执行。"}
+	entries[MsgSettingsToolsWebSearch] = [2]string{"Web search & image generation", "Web 搜索与图像生成"}
+	entries[MsgSettingsToolsWebSearchDescription] = [2]string{"Search backend, token, and image generation connection.", "搜索后端、Token 与图像生成连接。"}
 	for id, values := range entries {
 		en[id], zh[id] = values[0], values[1]
 	}

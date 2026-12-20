@@ -60,7 +60,7 @@ func TestSettingsStandaloneThreePaneView(t *testing.T) {
 		"分类", "条目",
 		"外观", "Agent", "集成", "自动化", "系统",
 		"应用", "供应商", "知识库", "技能", "SkillHub", "主角团", "环境变量",
-		"返回对话", "应用设置", "默认行为", "保存", "取消",
+		"返回对话", "应用设置", "默认模式与审批", "保存", "取消",
 	} {
 		if !textPresent(tt, want) {
 			t.Fatalf("settings page missing %q; texts = %q", want, tt.Texts())
@@ -123,7 +123,7 @@ func TestSettingsCapabilityGatesAndFallbacks(t *testing.T) {
 	for _, sec := range a.enabledSections(agent) {
 		enabledIDs = append(enabledIDs, sec.ID)
 	}
-	if len(enabledIDs) != 2 || enabledIDs[0] != "application" || enabledIDs[1] != "providers" {
+	if len(enabledIDs) != 2 || enabledIDs[0] != "providers" || enabledIDs[1] != "application" {
 		t.Fatalf("enabled agent sections = %v", enabledIDs)
 	}
 
@@ -132,7 +132,7 @@ func TestSettingsCapabilityGatesAndFallbacks(t *testing.T) {
 	a.settingsCategory = "agent"
 	a.settingsTab = "knowledge"
 	a.ensureSettingsTabVisible()
-	if a.settingsCategory != "agent" || a.settingsTab != "application" {
+	if a.settingsCategory != "agent" || a.settingsTab != "providers" {
 		t.Fatalf("capability fallback = category %q tab %q", a.settingsCategory, a.settingsTab)
 	}
 

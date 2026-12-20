@@ -308,6 +308,9 @@ type nativeApp struct {
 	settingsView           *applicationSettingsView
 	settingsForm           applicationSettingsForm
 	settingsSecurityOpen   bool
+	settingsToolsOpen      bool
+	settingsContextOpen    bool
+	settingsOtherOpen      bool
 
 	providers providers.Panel
 	mcp       mcp.Panel

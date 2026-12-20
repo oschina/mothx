@@ -51,6 +51,7 @@ func DefaultConfig() *Config {
 	gw := openaiapi.DefaultConfig()
 	gw.Listen = "127.0.0.1:7872"
 	h := channels.DefaultConfig()
+	gw.BackgroundRunMaxSecs = h.Agent.BackgroundRunMaxSecs
 	return &Config{
 		API: *gw,
 		Features: FeatureConfig{
@@ -138,12 +139,16 @@ func normalize(cfg *Config) {
 		cfg.WebUI.Dir = "ui/dist"
 	}
 	normalizeTerminalConfig(&cfg.Terminal)
+	if cfg.Cron.Interval <= 0 {
+		cfg.Cron.Interval = channels.DefaultConfig().Cron.Interval
+	}
 	if cfg.Agent.MaxTurns == 0 {
-		cfg.Agent = channels.DefaultConfig().Agent
+		cfg.Agent.MaxTurns = channels.DefaultConfig().Agent.MaxTurns
 	}
-	if cfg.API.BackgroundRunMaxSecs <= 0 {
-		cfg.API.BackgroundRunMaxSecs = cfg.Agent.BackgroundRunMaxSecs
+	if cfg.Agent.BackgroundRunMaxSecs <= 0 {
+		cfg.Agent.BackgroundRunMaxSecs = channels.DefaultConfig().Agent.BackgroundRunMaxSecs
 	}
+	cfg.API.BackgroundRunMaxSecs = cfg.Agent.BackgroundRunMaxSecs
 	if cfg.LobsterMode {
 		cfg.API.DefaultMode = "yolo"
 		cfg.API.Sandbox.Enabled = false

@@ -596,6 +596,31 @@ func TestSettingsFeatureGateFallsBackWhenApplicationUnavailable(t *testing.T) {
 	}
 }
 
+func TestSettingsOpenStartsWithProvidersAndFallsBack(t *testing.T) {
+	cases := []struct {
+		name     string
+		features map[string]bool
+		category string
+		tab      string
+	}{
+		{name: "providers", features: map[string]bool{"manageProviders": true}, category: "agent", tab: "providers"},
+		{name: "settings", features: map[string]bool{"manageSettings": true}, category: "agent", tab: "providers"},
+		{name: "application only", features: map[string]bool{"manageApplicationSettings": true}, category: "agent", tab: "application"},
+		{name: "providers before application", features: map[string]bool{"manageProviders": true, "manageApplicationSettings": true}, category: "agent", tab: "providers"},
+		{name: "none", features: map[string]bool{"sessionListAll": true}, category: "appearance", tab: "appearance"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp()
+			a.setFeatures(tc.features)
+			a.openSettings()
+			if a.settingsCategory != tc.category || a.settingsTab != tc.tab {
+				t.Fatalf("open settings = category %q tab %q, want %q/%q", a.settingsCategory, a.settingsTab, tc.category, tc.tab)
+			}
+		})
+	}
+}
+
 func TestSaveApplicationSettingsWithoutChangesShowsNoDirtyMessage(t *testing.T) {
 	a := testApp()
 	a.setFeatures(map[string]bool{"manageApplicationSettings": true})
@@ -624,12 +649,8 @@ func TestSettingsPageRendersNativeApplicationForm(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	want := []string{
 		"应用设置",
-		"默认行为", "默认模式", "启用 Plan 工具", "启用 TUI/CLI 制品发布", "启用 Desktop (ACP) 制品发布", "使用作者模式", "启动时检查更新",
-		"上下文与压缩", "加载上下文文件", "启用上下文压缩", "预留 Tokens", "保留最近 Tokens", "Tokenizer", "额外上下文文件（每行一个）", "压缩模板",
-		"工具与搜索", "启用 Web 搜索", "搜索后端", "搜索 API Token", "工具执行方式", "工具最大并发数",
-		"图像生成", "启用图像生成", "图像 API Token",
-		"运行时行为", "启用重试", "启用状态行",
-		"高级安全设置",
+		"默认模式与审批", "默认模式", "高级安全设置",
+		"工具与扩展", "上下文与重试", "其他",
 		"保存", "取消",
 	}
 	for _, text := range want {
@@ -637,14 +658,90 @@ func TestSettingsPageRendersNativeApplicationForm(t *testing.T) {
 			t.Fatalf("settings page missing %q: %q", text, tt.Texts())
 		}
 	}
-	if tt.HasText("沙箱级别") || tt.HasText("Agent AI 自动审批") {
-		t.Fatal("advanced controls or Agent review shown by default")
+	if tt.HasText("启用 Plan 工具") || tt.HasText("沙箱级别") || tt.HasText("Agent AI 自动审批") {
+		t.Fatal("collapsed controls or Agent review shown by default")
 	}
 	a.settingsForm.DefaultMode = "agent"
 	a.settingsForm.HasAIReview = true
+	repaintAll()
+	tt.Frame()
+	if !tt.HasText("Agent AI 自动审批") {
+		t.Fatalf("Agent review missing: %q", tt.Texts())
+	}
+	if tt.HasText("沙箱级别") || tt.HasText("启用 Plan 工具") {
+		t.Fatal("security and group controls must stay collapsed by default")
+	}
+	if err := tt.Click("展开 · 工具与扩展"); err != nil {
+		t.Fatalf("expand tools group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	for _, text := range []string{
+		"启用 Plan 工具", "启用 TUI/CLI 制品发布", "启用 Desktop (ACP) 制品发布",
+		"启用 Web 搜索", "工具执行方式", "清除已保存的 Token", "搜索后端", "工具最大并发数",
+		"启用图像生成", "图像 API Token",
+	} {
+		if !tt.HasText(text) {
+			t.Fatalf("expanded tools missing %q: %q", text, tt.Texts())
+		}
+	}
+	a.settingsForm.ExtraFiles = "draft.md"
+	a.settingsForm.EnablePlanTool = true
+	if err := tt.Click("收起 · 工具与扩展"); err != nil {
+		t.Fatalf("collapse tools group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	if a.settingsForm.ExtraFiles != "draft.md" || !a.settingsForm.EnablePlanTool {
+		t.Fatalf("collapsing a group lost the draft")
+	}
+	if tt.HasText("启用 Plan 工具") {
+		t.Fatal("collapsed tools controls are still visible")
+	}
+	if err := tt.Click("展开 · 工具与扩展"); err != nil {
+		t.Fatalf("re-expand tools group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	if !tt.HasText("启用 Plan 工具") {
+		t.Fatal("re-expanded tools controls are not available")
+	}
+	if err := tt.Click("收起 · 工具与扩展"); err != nil {
+		t.Fatalf("collapse tools group again: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	if err := tt.Click("展开 · 上下文与重试"); err != nil {
+		t.Fatalf("expand context group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	for _, text := range []string{
+		"加载上下文文件", "启用上下文压缩", "重试模型请求", "额外上下文文件（每行一个）", "模型请求最大重试次数",
+	} {
+		if !tt.HasText(text) {
+			t.Fatalf("expanded context settings missing %q: %q", text, tt.Texts())
+		}
+	}
+	if err := tt.Click("收起 · 上下文与重试"); err != nil {
+		t.Fatalf("collapse context group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	if err := tt.Click("展开 · 其他"); err != nil {
+		t.Fatalf("expand other group: %v", err)
+	}
+	repaintAll()
+	tt.Frame()
+	for _, text := range []string{"使用作者模式", "启动时检查更新"} {
+		if !tt.HasText(text) {
+			t.Fatalf("expanded other settings missing %q: %q", text, tt.Texts())
+		}
+	}
 	a.settingsSecurityOpen = true
-	tt = ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("沙箱级别") || !tt.HasText("写入前要求确认") || !tt.HasText("Agent AI 自动审批") || tt.HasText("允许网络访问") {
+	repaintAll()
+	tt.Frame()
+	if !tt.HasText("沙箱级别") || !tt.HasText("写入前要求确认") || tt.HasText("允许网络访问") {
 		t.Fatalf("unexpected security controls: %q", tt.Texts())
 	}
 }
@@ -742,6 +839,7 @@ func TestSettingsProvidersPanelIsReal(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, want := range []string{
 		"供应商目录", "默认供应商与模型", "保存默认值",
+		"选择默认供应商和模型，保存后用于新会话。",
 		"新建供应商", "保存供应商", "测试连接", "连接", "模型", "高级", "API 密钥",
 	} {
 		if !tt.HasText(want) {

@@ -22,7 +22,6 @@ import (
 var (
 	serveModes             = []string{"yolo", "agent", "os"}
 	serveThinkingLevels    = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-	serveLogLevels         = []string{"debug", "info", "warn", "error"}
 	serveSystemPromptModes = []string{"append", "ignore"}
 	serveToolModes         = []string{"content", "sse_event", "none"}
 	serveToolDetails       = []string{"collapsed", "expanded"}
@@ -122,7 +121,6 @@ type Form struct {
 	RequestTimeout   string
 	BackgroundRunMax string
 	MaxConcurrent    string
-	LogLevel         string
 	DefaultMode      string
 	DefaultThinking  string
 	SystemPromptMode string
@@ -157,58 +155,46 @@ type Form struct {
 	MaxSessions string
 
 	// agent
-	MaxTurns              string
-	BudgetPressure        bool
-	ContextPressure       bool
-	BudgetThreshold       string
-	ContextThreshold      string
-	RunStaleTimeout       string
-	RunMaxDuration        string
-	AgentBackgroundRunMax string
+	MaxTurns         string
+	BudgetThreshold  string
+	ContextThreshold string
+	RunStaleTimeout  string
+	RunMaxDuration   string
 
 	// top level
-	LobsterMode bool
+	LobsterMode       bool
+	LobsterConfigured bool
 }
 
 func NewForm() Form {
 	return Form{
-		RequestTimeout:        "1",
-		BackgroundRunMax:      "1",
-		MaxConcurrent:         "0",
-		LogLevel:              "info",
-		DefaultMode:           "agent",
-		DefaultThinking:       "medium",
-		SystemPromptMode:      "append",
-		ToolMode:              "content",
-		ToolDetail:            "collapsed",
-		CronInterval:          "1",
-		IdleTimeout:           "1800",
-		MaxSessions:           "0",
-		MaxTurns:              "1",
-		BudgetThreshold:       "0.2",
-		ContextThreshold:      "0.55",
-		RunStaleTimeout:       "1",
-		RunMaxDuration:        "1",
-		AgentBackgroundRunMax: "1",
+		DefaultMode:      "agent",
+		DefaultThinking:  "medium",
+		SystemPromptMode: "append",
+		ToolMode:         "content",
+		ToolDetail:       "collapsed",
 	}
 }
 
-func IntString(value *int, fallback int) string {
-	if value != nil {
-		return strconv.Itoa(*value)
+// optionalIntString leaves unset or non-positive values blank so an older ACP
+// projection (where 0 means automatic) never turns into a fabricated 1.
+func optionalIntString(value *int, min int) string {
+	if value == nil || *value < min {
+		return ""
 	}
-	return strconv.Itoa(fallback)
+	return strconv.Itoa(*value)
 }
 
-func FloatString(value *float64, fallback float64) string {
-	if value != nil {
-		return strconv.FormatFloat(*value, 'f', -1, 64)
+func optionalFloatString(value *float64) string {
+	if value == nil {
+		return ""
 	}
-	return strconv.FormatFloat(fallback, 'f', -1, 64)
+	return strconv.FormatFloat(*value, 'f', -1, 64)
 }
 
-// FormFromView mirrors the Desktop ServePanel defaults: missing numeric
-// or enumeration fields fall back to the same values the Desktop form uses.
+// FormFromView reuses the ACP projection. Missing optional numbers stay
+// blank (automatic) instead of inventing a local default; the ACP server keeps
+// the effective values.
 func FormFromView(view *ConfigView) Form {
 	form := NewForm()
 	if view == nil {
@@ -217,9 +203,6 @@ func FormFromView(view *ConfigView) Form {
 
 	form.Listen = view.API.Listen
 	form.WebUIDir = view.WebUI.Dir
-	if view.API.LogLevel != "" {
-		form.LogLevel = view.API.LogLevel
-	}
 	if view.API.DefaultMode != "" {
 		form.DefaultMode = view.API.DefaultMode
 	}
@@ -235,11 +218,15 @@ func FormFromView(view *ConfigView) Form {
 	if view.API.ToolVisibility.Detail != "" {
 		form.ToolDetail = view.API.ToolVisibility.Detail
 	}
-	form.RequestTimeout = IntString(view.API.RequestTimeoutSeconds, 1)
-	form.BackgroundRunMax = IntString(view.API.BackgroundRunMaxSeconds, 1)
-	form.MaxConcurrent = IntString(view.API.MaxConcurrentRequests, 0)
-	form.IdleTimeout = IntString(view.API.Session.IdleTimeoutSeconds, 1800)
-	form.MaxSessions = IntString(view.API.Session.MaxSessions, 0)
+	backgroundRunMax := view.API.BackgroundRunMaxSeconds
+	if backgroundRunMax == nil || *backgroundRunMax <= 0 {
+		backgroundRunMax = view.Agent.BackgroundRunMaxSecs
+	}
+	form.RequestTimeout = optionalIntString(view.API.RequestTimeoutSeconds, 1)
+	form.BackgroundRunMax = optionalIntString(backgroundRunMax, 1)
+	form.MaxConcurrent = optionalIntString(view.API.MaxConcurrentRequests, 0)
+	form.IdleTimeout = optionalIntString(view.API.Session.IdleTimeoutSeconds, 1)
+	form.MaxSessions = optionalIntString(view.API.Session.MaxSessions, 0)
 
 	form.WebUI = view.Features.WebUI
 	form.OpenAIAPI = view.Features.OpenAIAPI
@@ -258,19 +245,17 @@ func FormFromView(view *ConfigView) Form {
 	form.EnableArtifact = view.API.EnableArtifact
 	form.EnableA2AMaster = view.API.EnableA2AMaster
 
-	form.CronInterval = IntString(view.Cron.Interval, 1)
+	form.CronInterval = optionalIntString(view.Cron.Interval, 1)
 	form.MemoryPath = view.Memory.Path
 	form.SmartApprovals = view.Security.SmartApprovals
 
-	form.MaxTurns = IntString(view.Agent.MaxTurns, 1)
-	form.BudgetPressure = view.Agent.BudgetPressure
-	form.ContextPressure = view.Agent.ContextPressure
-	form.BudgetThreshold = FloatString(view.Agent.BudgetPressureThreshold, 0.2)
-	form.ContextThreshold = FloatString(view.Agent.ContextPressureThreshold, 0.55)
-	form.RunStaleTimeout = IntString(view.Agent.RunStaleTimeoutSeconds, 1)
-	form.RunMaxDuration = IntString(view.Agent.RunMaxDurationSeconds, 1)
-	form.AgentBackgroundRunMax = IntString(view.Agent.BackgroundRunMaxSecs, 1)
+	form.MaxTurns = optionalIntString(view.Agent.MaxTurns, 1)
+	form.BudgetThreshold = optionalFloatString(view.Agent.BudgetPressureThreshold)
+	form.ContextThreshold = optionalFloatString(view.Agent.ContextPressureThreshold)
+	form.RunStaleTimeout = optionalIntString(view.Agent.RunStaleTimeoutSeconds, 1)
+	form.RunMaxDuration = optionalIntString(view.Agent.RunMaxDurationSeconds, 1)
 	form.LobsterMode = view.LobsterMode
+	form.LobsterConfigured = view.LobsterMode
 
 	return form
 }
@@ -300,19 +285,40 @@ func ParseFloat(label, raw string, min, max float64) (float64, error) {
 	return value, nil
 }
 
+func parseOptionalInt(label, raw string, min int) (*int, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	value, err := ParseInt(label, raw, min)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func parseOptionalFloat(label, raw string, min, max float64) (*float64, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	value, err := ParseFloat(label, raw, min, max)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
 type Numbers struct {
-	requestTimeout        int
-	backgroundRunMax      int
-	maxConcurrent         int
-	cronInterval          int
-	idleTimeout           int
-	maxSessions           int
-	maxTurns              int
-	budgetThreshold       float64
-	contextThreshold      float64
-	runStaleTimeout       int
-	runMaxDuration        int
-	agentBackgroundRunMax int
+	requestTimeout   *int
+	backgroundRunMax *int
+	maxConcurrent    *int
+	cronInterval     *int
+	idleTimeout      *int
+	maxSessions      *int
+	maxTurns         *int
+	budgetThreshold  *float64
+	contextThreshold *float64
+	runStaleTimeout  *int
+	runMaxDuration   *int
 }
 
 // ParseForm validates the whole editor and converts its numeric strings
@@ -335,54 +341,52 @@ func ParseForm(form *Form) (Numbers, error) {
 	if !OptionAllowed(serveThinkingLevels, strings.TrimSpace(form.DefaultThinking)) {
 		return numbers, i18n.LocalizedErrorf("默认思考级别必须是以下值之一：%s", strings.Join(serveThinkingLevels, "、"))
 	}
-	if !OptionAllowed(serveLogLevels, strings.TrimSpace(form.LogLevel)) {
-		return numbers, i18n.LocalizedErrorf("日志级别必须是以下值之一：%s", strings.Join(serveLogLevels, "、"))
-	}
 	if !OptionAllowed(serveSystemPromptModes, strings.TrimSpace(form.SystemPromptMode)) {
 		return numbers, i18n.LocalizedErrorf("系统提示模式必须是以下值之一：%s", strings.Join(serveSystemPromptModes, "、"))
 	}
 	if !OptionAllowed(serveToolModes, strings.TrimSpace(form.ToolMode)) {
 		return numbers, i18n.LocalizedErrorf("工具可见模式必须是以下值之一：%s", strings.Join(serveToolModes, "、"))
 	}
-	if !OptionAllowed(serveToolDetails, strings.TrimSpace(form.ToolDetail)) {
-		return numbers, i18n.LocalizedErrorf("工具详情级别必须是以下值之一：%s", strings.Join(serveToolDetails, "、"))
+	if strings.TrimSpace(form.ToolMode) == "content" && strings.TrimSpace(form.ToolDetail) != "" {
+		if !OptionAllowed(serveToolDetails, strings.TrimSpace(form.ToolDetail)) {
+			return numbers, i18n.LocalizedErrorf("工具详情级别必须是以下值之一：%s", strings.Join(serveToolDetails, "、"))
+		}
 	}
 
 	var err error
-	if numbers.requestTimeout, err = ParseInt("请求超时", form.RequestTimeout, 1); err != nil {
+	if numbers.requestTimeout, err = parseOptionalInt("请求超时", form.RequestTimeout, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.backgroundRunMax, err = ParseInt("后台运行上限", form.BackgroundRunMax, 1); err != nil {
+	if numbers.backgroundRunMax, err = parseOptionalInt("后台运行上限", form.BackgroundRunMax, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.maxConcurrent, err = ParseInt("最大并发请求数", form.MaxConcurrent, 0); err != nil {
+	if numbers.maxConcurrent, err = parseOptionalInt("最大并发请求数", form.MaxConcurrent, 0); err != nil {
 		return numbers, err
 	}
-	if numbers.cronInterval, err = ParseInt("Cron 检查间隔", form.CronInterval, 1); err != nil {
+	if form.CronFeature {
+		if numbers.cronInterval, err = parseOptionalInt("Cron 检查间隔", form.CronInterval, 1); err != nil {
+			return numbers, err
+		}
+	}
+	if numbers.idleTimeout, err = parseOptionalInt("会话空闲超时", form.IdleTimeout, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.idleTimeout, err = ParseInt("会话空闲超时", form.IdleTimeout, 1); err != nil {
+	if numbers.maxSessions, err = parseOptionalInt("最大会话数", form.MaxSessions, 0); err != nil {
 		return numbers, err
 	}
-	if numbers.maxSessions, err = ParseInt("最大会话数", form.MaxSessions, 0); err != nil {
+	if numbers.maxTurns, err = parseOptionalInt("最大轮次", form.MaxTurns, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.maxTurns, err = ParseInt("最大轮次", form.MaxTurns, 1); err != nil {
+	if numbers.budgetThreshold, err = parseOptionalFloat("预算压力阈值", form.BudgetThreshold, 0, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.budgetThreshold, err = ParseFloat("预算压力阈值", form.BudgetThreshold, 0, 1); err != nil {
+	if numbers.contextThreshold, err = parseOptionalFloat("上下文压力阈值", form.ContextThreshold, 0, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.contextThreshold, err = ParseFloat("上下文压力阈值", form.ContextThreshold, 0, 1); err != nil {
+	if numbers.runStaleTimeout, err = parseOptionalInt("运行停滞超时", form.RunStaleTimeout, 1); err != nil {
 		return numbers, err
 	}
-	if numbers.runStaleTimeout, err = ParseInt("运行停滞超时", form.RunStaleTimeout, 1); err != nil {
-		return numbers, err
-	}
-	if numbers.runMaxDuration, err = ParseInt("运行最长时长", form.RunMaxDuration, 1); err != nil {
-		return numbers, err
-	}
-	if numbers.agentBackgroundRunMax, err = ParseInt("Agent 后台运行上限", form.AgentBackgroundRunMax, 1); err != nil {
+	if numbers.runMaxDuration, err = parseOptionalInt("运行最长时长", form.RunMaxDuration, 1); err != nil {
 		return numbers, err
 	}
 	return numbers, nil
@@ -393,76 +397,104 @@ func ValidateForm(form *Form) error {
 	return err
 }
 
-// BuildPatch projects the full editor into the ACP patch envelope. Every
-// writable and ACP-safe serve field is included, matching the Desktop panel;
-// secrets, hooks, CORS origins, and allowed work directories are never part of
-// this contract.
+// BuildPatch projects the editor into the ACP patch envelope. Visible fields
+// are included; hidden fields and unset optional values are omitted so the
+// client never re-invents backend policy. Secrets, hooks, CORS origins, and
+// allowed work directories are never part of this contract.
 func BuildPatch(form Form) (map[string]any, error) {
 	numbers, err := ParseForm(&form)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"patch": map[string]any{
-			"api": map[string]any{
-				"listen":               strings.TrimSpace(form.Listen),
-				"defaultMode":          strings.TrimSpace(form.DefaultMode),
-				"defaultThinkingLevel": strings.TrimSpace(form.DefaultThinking),
-				"enableSubAgents":      form.MultiAgent,
-				"enableWorkflows":      form.EnableWorkflows,
-				"enableWebSearch":      form.EnableWebSearch,
-				"enableBrowser":        form.EnableBrowser,
-				"enableArtifact":       form.EnableArtifact,
-				"enableA2AMaster":      form.EnableA2AMaster,
-				"toolVisibility": map[string]any{
-					"mode":   strings.TrimSpace(form.ToolMode),
-					"detail": strings.TrimSpace(form.ToolDetail),
-				},
-				"systemPromptMode":        strings.TrimSpace(form.SystemPromptMode),
-				"requestTimeoutSeconds":   numbers.requestTimeout,
-				"backgroundRunMaxSeconds": numbers.backgroundRunMax,
-				"maxConcurrentRequests":   numbers.maxConcurrent,
-				"logLevel":                strings.TrimSpace(form.LogLevel),
-				"session": map[string]any{
-					"idleTimeoutSeconds": numbers.idleTimeout,
-					"maxSessions":        numbers.maxSessions,
-				},
-			},
-			"features": map[string]any{
-				"webUI":      form.WebUI,
-				"openAIAPI":  form.OpenAIAPI,
-				"multiAgent": form.MultiAgent,
-				"cron":       form.CronFeature,
-				"memory":     form.MemoryFeature,
-			},
-			"webUI": map[string]any{
-				"enabled": form.WebUI,
-				"dir":     strings.TrimSpace(form.WebUIDir),
-			},
-			"cron": map[string]any{
-				"enabled":  form.CronFeature,
-				"interval": numbers.cronInterval,
-			},
-			"memory": map[string]any{
-				"enabled": form.MemoryFeature,
-				"path":    strings.TrimSpace(form.MemoryPath),
-			},
-			"security": map[string]any{
-				"smartApprovals": form.SmartApprovals,
-			},
-			"agent": map[string]any{
-				"maxTurns":                 numbers.maxTurns,
-				"budgetPressure":           form.BudgetPressure,
-				"contextPressure":          form.ContextPressure,
-				"budgetPressureThreshold":  numbers.budgetThreshold,
-				"contextPressureThreshold": numbers.contextThreshold,
-				"runStaleTimeoutSeconds":   numbers.runStaleTimeout,
-				"runMaxDurationSeconds":    numbers.runMaxDuration,
-				"backgroundRunMaxSecs":     numbers.agentBackgroundRunMax,
-			},
-			"lobsterMode": form.LobsterMode,
+
+	api := map[string]any{
+		"listen":               strings.TrimSpace(form.Listen),
+		"defaultMode":          strings.TrimSpace(form.DefaultMode),
+		"defaultThinkingLevel": strings.TrimSpace(form.DefaultThinking),
+		"enableSubAgents":      form.MultiAgent,
+		"enableWorkflows":      form.EnableWorkflows,
+		"enableWebSearch":      form.EnableWebSearch,
+		"enableBrowser":        form.EnableBrowser,
+		"enableArtifact":       form.EnableArtifact,
+		"enableA2AMaster":      form.EnableA2AMaster,
+		"toolVisibility":       map[string]any{"mode": strings.TrimSpace(form.ToolMode)},
+		"systemPromptMode":     strings.TrimSpace(form.SystemPromptMode),
+	}
+	if strings.TrimSpace(form.ToolMode) == "content" && strings.TrimSpace(form.ToolDetail) != "" {
+		api["toolVisibility"].(map[string]any)["detail"] = strings.TrimSpace(form.ToolDetail)
+	}
+	if numbers.requestTimeout != nil {
+		api["requestTimeoutSeconds"] = *numbers.requestTimeout
+	}
+	if numbers.backgroundRunMax != nil {
+		api["backgroundRunMaxSeconds"] = *numbers.backgroundRunMax
+	}
+	if numbers.maxConcurrent != nil {
+		api["maxConcurrentRequests"] = *numbers.maxConcurrent
+	}
+	session := map[string]any{}
+	if numbers.idleTimeout != nil {
+		session["idleTimeoutSeconds"] = *numbers.idleTimeout
+	}
+	if numbers.maxSessions != nil {
+		session["maxSessions"] = *numbers.maxSessions
+	}
+	if len(session) > 0 {
+		api["session"] = session
+	}
+
+	cron := map[string]any{"enabled": form.CronFeature}
+	if form.CronFeature && numbers.cronInterval != nil {
+		cron["interval"] = *numbers.cronInterval
+	}
+	memory := map[string]any{"enabled": form.MemoryFeature}
+	if form.MemoryFeature {
+		memory["path"] = strings.TrimSpace(form.MemoryPath)
+	}
+
+	agent := map[string]any{}
+	if numbers.maxTurns != nil {
+		agent["maxTurns"] = *numbers.maxTurns
+	}
+	if numbers.budgetThreshold != nil {
+		agent["budgetPressureThreshold"] = *numbers.budgetThreshold
+	}
+	if numbers.contextThreshold != nil {
+		agent["contextPressureThreshold"] = *numbers.contextThreshold
+	}
+	if numbers.runStaleTimeout != nil {
+		agent["runStaleTimeoutSeconds"] = *numbers.runStaleTimeout
+	}
+	if numbers.runMaxDuration != nil {
+		agent["runMaxDurationSeconds"] = *numbers.runMaxDuration
+	}
+
+	patch := map[string]any{
+		"api": api,
+		"features": map[string]any{
+			"webUI":      form.WebUI,
+			"openAIAPI":  form.OpenAIAPI,
+			"multiAgent": form.MultiAgent,
+			"cron":       form.CronFeature,
+			"memory":     form.MemoryFeature,
 		},
-	}, nil
+		"webUI": map[string]any{
+			"enabled": form.WebUI,
+			"dir":     strings.TrimSpace(form.WebUIDir),
+		},
+		"cron":   cron,
+		"memory": memory,
+		"security": map[string]any{
+			"smartApprovals": form.SmartApprovals,
+		},
+	}
+	if len(agent) > 0 {
+		patch["agent"] = agent
+	}
+	if form.LobsterConfigured {
+		patch["lobsterMode"] = form.LobsterMode
+	}
+	return map[string]any{"patch": patch}, nil
 }
 
 type State struct {
@@ -590,6 +622,11 @@ func (p *Panel) Save(h host.Base) {
 		return
 	}
 	if p.Loading || p.Saving {
+		return
+	}
+	if !p.Loaded {
+		p.Status = "尚未加载 Serve 配置，无法保存。"
+		p.StatusIsError = true
 		return
 	}
 	request, err := BuildPatch(p.Form)

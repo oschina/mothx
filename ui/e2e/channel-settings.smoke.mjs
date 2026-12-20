@@ -18,6 +18,8 @@ const state = {
   lastToolBody: null,
   serveConfigPutCount: 0,
   lastServeConfigBody: null,
+  settingsPutCount: 0,
+  lastSettingsBody: null,
   settings: {
     defaultMode: 'agent',
     sandbox: { enabled: false, level: 'strict', allowNetwork: true },
@@ -107,7 +109,14 @@ const server = createServer(async (req, res) => {
     return json(res, 200, config);
   }
   if (url.pathname === '/api/settings') {
-    if (req.method === 'PUT') state.settings = JSON.parse(await body(req));
+    if (req.method === 'PUT') {
+      state.settingsPutCount += 1;
+      state.lastSettingsBody = JSON.parse(await body(req));
+      for (const [key, value] of Object.entries(state.lastSettingsBody)) {
+        if (key === 'approval') state.settings.approval = { ...state.settings.approval, ...(value || {}) };
+        else state.settings[key] = value;
+      }
+    }
     return json(res, 200, state.settings);
   }
   if (url.pathname === '/api/memory') return json(res, 200, { enabled: false, content: '' });
@@ -247,7 +256,25 @@ try {
   await cdp.call('Page.enable');
   await cdp.call('Runtime.enable');
   await cdp.call('Log.enable');
+  await cdp.call('Emulation.setDeviceMetricsOverride', { width: 1310, height: 900, deviceScaleFactor: 1, mobile: false });
   await waitFor(cdp, `document.querySelector('.channel-settings-grid') !== null`);
+
+  await evaluate(cdp, `window.location.hash = '#/chat'`);
+  await waitFor(cdp, `document.querySelector('.wb-empty-cta') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.wb-empty')?.textContent.includes('开始一项新任务')`), true, 'empty workbench should show the start page');
+  await evaluate(cdp, `document.querySelector('.wb-empty-history').click()`);
+  await waitFor(cdp, `document.querySelector('.sessions-page') !== null`);
+  assert.equal(await evaluate(cdp, `location.hash.startsWith('#/sessions')`), true, 'history shortcut should open the sessions view');
+
+  await evaluate(cdp, `window.location.hash = '#/chat'`);
+  await waitFor(cdp, `document.querySelector('.wb-empty-cta') !== null`);
+  await evaluate(cdp, `document.querySelector('.wb-empty-cta').click()`);
+  await waitFor(cdp, `document.querySelector('.welcome-workdir-hint') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.suggestions-primary')`), null, 'suggestions must stay hidden until a workdir is selected');
+  assert.equal(await evaluate(cdp, `document.querySelector('.workdir-pill.primary')?.textContent.includes('选择工作目录')`), true, 'the existing workdir action should be the highlighted entry');
+  assert.equal(await evaluate(cdp, `document.querySelector('.wb-empty')`), null, 'new task should leave the empty workbench');
+
+  await evaluate(cdp, `window.location.hash = '#/settings/channels'`);
   await waitFor(cdp, `document.body.innerText.includes('下一次运行生效')`);
   await waitFor(cdp, `[...document.querySelectorAll('button')].some((button) => button.textContent.includes('保存工具') && !button.disabled)`);
   await evaluate(cdp, `(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('保存工具') && !button.disabled).click())()`);
@@ -292,10 +319,35 @@ try {
   assert.equal(state.lastServeConfigBody.api?.sandbox, undefined);
   assert.equal(state.lastServeConfigBody.security.smartApprovals, false);
 
+  await evaluate(cdp, `window.location.hash = '#/settings'`);
+  await waitFor(cdp, `document.querySelector('.settings-save-title')?.textContent.includes('供应商与模型')`);
+  await waitFor(cdp, `document.querySelector('.provider-defaults-section') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelectorAll('.settings-nav-group').length`), 3, 'desktop settings nav should group by purpose');
+  assert.equal(await evaluate(cdp, `document.querySelector('[data-nav-group="common"] .settings-nav-group-title')?.textContent.trim()`), '常用');
+  assert.equal(await evaluate(cdp, `document.querySelector('.settings-nav-group .settings-nav-item')?.textContent.includes('供应商与模型')`), true, 'providers should lead the settings nav');
+  assert.equal(await evaluate(cdp, `document.querySelector('.overview-page')`), null, '#/settings should open provider and model settings');
+  assert.equal(await evaluate(cdp, `document.querySelector('[aria-label="默认模型"]') !== null`), true);
+
+  await evaluate(cdp, `window.location.hash = '#/settings/providers'`);
+  await waitFor(cdp, `document.querySelector('.provider-defaults-section') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.overview-page')`), null, '#/settings/providers should stay reachable');
+
+  await evaluate(cdp, `window.location.hash = '#/settings/overview'`);
+  await waitFor(cdp, `document.querySelector('.overview-page') !== null`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.overview-card')?.textContent.includes('供应商与模型')`), true, 'overview should lead with provider and model settings');
+  assert.equal(await evaluate(cdp, `document.querySelector('.overview-status-card') !== null`), true, 'overview diagnostics should stay available');
+
   await evaluate(cdp, `window.location.hash = '#/settings/app'`);
   const review = `document.querySelector('[role="switch"][aria-label*="AI 自动审批"]')`;
   await waitFor(cdp, `${review}?.getAttribute('aria-checked') === 'true'`);
-  assert.equal(await evaluate(cdp, `document.querySelector('details.settings-card').open`), false);
+  await waitFor(cdp, `document.querySelectorAll('details.settings-card').length >= 4`);
+  assert.equal(await evaluate(cdp, `[...document.querySelectorAll('details.settings-card')].every((item) => !item.open)`), true, 'advanced groups should start collapsed');
+  await evaluate(cdp, `document.querySelector('[data-settings-group="tools"] summary').click()`);
+  await waitFor(cdp, `document.querySelector('[data-settings-group="tools"]').open === true`);
+  await waitFor(cdp, `document.querySelector('[data-settings-group="tools"]')?.textContent.includes('Plan 工具')`);
+  await evaluate(cdp, `document.querySelector('[data-settings-group="tools"] summary').click()`);
+  await waitFor(cdp, `document.querySelector('[data-settings-group="tools"]').open === false`);
+  assert.equal(await evaluate(cdp, `document.querySelector('[data-settings-group="safety"]').open`), false);
   assert.equal(await evaluate(cdp, `document.querySelector('[aria-label="允许网络"]')`), null);
   await evaluate(cdp, `document.querySelector('[aria-label="默认模式"]').click()`);
   await waitFor(cdp, `[...document.querySelectorAll('[role="option"]')].some(item => item.textContent.trim() === 'Yolo')`);
@@ -308,13 +360,34 @@ try {
   await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
   for (let attempt = 0; attempt < 100 && state.settings.defaultMode !== 'yolo'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(state.settings.defaultMode, 'yolo');
+  assert.deepEqual(state.lastSettingsBody, { defaultMode: 'yolo' }, 'mode-only save must submit a sparse patch');
+  assert.equal(state.settings.retry, undefined, 'untouched retry group was written');
+  assert.equal(state.settings.contextFiles, undefined, 'untouched context group was written');
+  assert.equal(state.settings.compaction, undefined, 'untouched compaction group was written');
+  assert.equal(state.settings.toolExecution, undefined, 'untouched tool execution group was written');
+  assert.equal(state.settings.imageGeneration, undefined, 'untouched image generation group was written');
+  assert.equal(state.settings.webSearch, undefined, 'untouched web search group was written');
+  assert.equal(state.settings.enablePlanTool, undefined, 'untouched plan tool was written');
+  assert.equal(state.settings.enableArtifact, undefined, 'untouched artifact settings were written');
+  assert.equal(state.settings.authored, undefined, 'untouched authored settings were written');
+  assert.equal(state.settings.skillsDir, undefined, 'untouched path settings were written');
   assert.deepEqual(state.settings.sandbox, { enabled: false, level: 'strict', allowNetwork: true });
   assert.deepEqual(state.settings.approval, { aiAutoReview: true, bashWhitelist: ['go '], bashBlacklist: ['rm '] });
+  await waitFor(cdp, `document.body.innerText.includes('应用设置已保存')`);
+  await evaluate(cdp, `(${review}).click()`);
+  await waitFor(cdp, `${review}?.getAttribute('aria-checked') === 'false'`);
+  state.lastSettingsBody = null;
+  await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
+  for (let attempt = 0; attempt < 100 && state.settings.approval.aiAutoReview !== false; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(state.lastSettingsBody, { approval: { aiAutoReview: false } }, 'AI review toggle must send only the changed approval sub-key');
+  assert.deepEqual(state.settings.approval, { aiAutoReview: false, bashWhitelist: ['go '], bashBlacklist: ['rm '] }, 'approval prefixes must survive an AI review toggle');
   await waitFor(cdp, `document.body.innerText.includes('应用设置已保存')`);
   await evaluate(cdp, `document.querySelector('[aria-label="沙盒等级"]').click()`);
   await waitFor(cdp, `[...document.querySelectorAll('[role="option"]')].some(item => item.textContent.trim() === 'Standard')`);
   await evaluate(cdp, `[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === 'Standard').click()`);
   await waitFor(cdp, `document.querySelector('[aria-label="沙盒等级"]').textContent.includes('Standard')`);
+  await evaluate(cdp, `document.querySelector('[data-settings-group="safety"] summary').click()`);
+  await waitFor(cdp, `document.querySelector('[data-settings-group="safety"]').open === false`);
   await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);
   for (let attempt = 0; attempt < 100 && !state.settings.sandbox.enabled; attempt += 1) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(state.settings.sandbox, { enabled: true, level: 'standard', allowNetwork: true });
@@ -341,6 +414,54 @@ try {
   assert.equal(state.deleteCount, 2, 'partial-failure branch did not attempt delete');
   await waitFor(cdp, `document.body.innerText.includes('已解绑，但删除失败')`);
   await waitFor(cdp, `document.querySelector('.session-action-delete') !== null`);
+
+  await cdp.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  try {
+    await evaluate(cdp, `window.location.hash = '#/settings/providers'`);
+    await waitFor(cdp, `document.querySelector('.settings-save-title')?.textContent.includes('供应商与模型')`);
+    await waitFor(cdp, `document.querySelector('.provider-editor-card') !== null`);
+    const headerAdd = `document.querySelector('.provider-editor-card [data-slot="card-header"] button')`;
+    await waitFor(cdp, `${headerAdd}?.textContent.trim() === '添加' && ${headerAdd}.getBoundingClientRect().width > 0`);
+    assert.equal(await evaluate(cdp, `document.querySelector('.provider-detail') === null`), true, 'empty mobile provider list should not open an editor');
+    const settingsPutsBeforeAdd = state.settingsPutCount;
+    await evaluate(cdp, `(${headerAdd}).click()`);
+    await waitFor(cdp, `document.querySelector('.provider-mobile-shell') !== null`);
+    await waitFor(cdp, `document.querySelector('.provider-detail') !== null`);
+    assert.equal(state.settingsPutCount, settingsPutsBeforeAdd, 'adding an unsaved provider draft must not submit settings');
+    assert.equal(await evaluate(cdp, `Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) <= window.innerWidth + 1`), true, 'mobile settings must not overflow horizontally');
+
+    for (const viewport of [
+      { width: 1050, mobile: false },
+      { width: 901, mobile: false },
+      { width: 1310, mobile: false },
+      { width: 390, mobile: true }
+    ]) {
+      await cdp.call('Emulation.setDeviceMetricsOverride', {
+        width: viewport.width,
+        height: viewport.mobile ? 844 : 900,
+        deviceScaleFactor: viewport.mobile ? 2 : 1,
+        mobile: viewport.mobile
+      });
+      const shell = viewport.mobile ? '.provider-mobile-shell' : '.provider-editor';
+      await waitFor(cdp, `document.querySelector('${shell}') !== null && document.querySelector('.provider-detail') !== null`);
+      const layout = await evaluate(cdp, `(() => {
+        const detail = document.querySelector('.provider-detail');
+        const body = document.querySelector('.settings-body');
+        return {
+          detailWidth: detail.clientWidth,
+          detailScrollWidth: detail.scrollWidth,
+          bodyWidth: body.clientWidth,
+          bodyScrollWidth: body.scrollWidth
+        };
+      })()`);
+      assert.ok(layout.detailWidth >= 260, `provider detail is ${layout.detailWidth}px wide at ${viewport.width}px`);
+      assert.ok(layout.detailScrollWidth <= layout.detailWidth + 1, `provider detail overflows at ${viewport.width}px`);
+      assert.ok(layout.bodyScrollWidth <= layout.bodyWidth + 1, `settings body overflows horizontally at ${viewport.width}px`);
+    }
+    assert.equal(state.settingsPutCount, settingsPutsBeforeAdd, 'resizing the provider editor must not write the draft');
+  } finally {
+    await cdp.call('Emulation.clearDeviceMetricsOverride');
+  }
 } finally {
   if (cdp) {
     cdp.socket.close();

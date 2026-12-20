@@ -44,18 +44,17 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 
 ```json
 {
-  "api": {
-    "listen": "127.0.0.1:7872",
-    "auth": {
-      "enabled": true,
-      "tokens": ["your-secret-token"]
-    },
-    "defaultWorkDir": "/path/to/project"
+  "listen": "127.0.0.1:7872",
+  "auth": {
+    "enabled": true,
+    "tokens": ["your-secret-token"]
   },
+  "defaultWorkDir": "/path/to/project",
   "features": {
-    "multiAgent": true,
-    "workflows": true
+    "multiAgent": true
   },
+  "workflows": true,
+  "cors": { "enabled": false },
   "artifact": false,
   "sandbox": {
     "enabled": false
@@ -85,23 +84,29 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 
 通过 Web UI 保存设置后，Serve 会自动热重载 provider/model 配置，无需重启服务。
 
+- 在 Web UI 的「Serve 配置」页修改监听地址、最大并发、会话池限制或 CORS 后，请重启 Serve。微信和飞书的连接设置在「通道」页修改。
+- Native 通过 ACP 保存全局 `serve.json`，供下次启动 Serve 使用，不会改动当前桌面运行时。项目文件和启动参数仍可覆盖全局值。
+- 默认每 30 秒检查一次定时任务。后台轮询上限 `agent.backgroundRunMaxSeconds` 与渠道无事件超时、渠道运行时长上限相互独立。
+
+旧配置的 `api.enableWorkflows`、`api.cors` 和 `api.logLevel` 仍可读取。保存后使用顶层 `workflows`、`cors` 和 `logLevel`。
+
 ## 网络访问
 
 如果需要允许其他机器访问，把 Serve 绑定到外部网卡，例如 `--port 0.0.0.0:8080`，或在 `serve.json` 中设置 `"listen": "0.0.0.0:8080"`。对外暴露前应开启 Bearer token 认证。仅在可信本地网络中，可以使用 `--unsafe` 临时关闭认证，并把 loopback/default 监听地址绑定到 `0.0.0.0`。
 
-当 `api.auth.enabled` 为 `true` 时，Web UI 会显示登录页。输入 `api.auth.tokens` 中任意一个 Token 作为密码即可登录。登录成功后浏览器会保存 HttpOnly、SameSite=Strict 的认证 Cookie；API 客户端仍可照常使用 `Authorization: Bearer <token>`。
+当 `auth.enabled` 为 `true` 时，Web UI 会显示登录页。输入 `auth.tokens` 中任意一个 Token 作为密码即可登录。登录成功后浏览器会保存 HttpOnly、SameSite=Strict 的认证 Cookie；API 客户端仍可照常使用 `Authorization: Bearer <token>`。
 
 ## 安全
 
 安全配置由以下三层独立控制：
 
-1. **Bearer Token 认证**：`api.token` 或 `security.token`
-2. **工作目录白名单**：`api.allowedWorkDirs`
-3. **沙箱隔离**：`sandbox.enabled`（bwrap）
+1. **身份认证**：用 `auth.enabled` 和 `auth.tokens` 控制谁可以访问服务。
+2. **工作目录**：`allowedWorkDirs` 只允许选择所列目录及其子目录。设为 `[]` 会禁止浏览和覆盖工作目录；不设置此项则不施加这层限制。
+3. **沙盒隔离**：默认跟随执行模式。需要在所有模式下强制隔离时，将 `sandbox.enabled` 设为 `true`，`sandbox.level` 设为 `standard`。
 
 ## Web UI
 
-访问 `http://127.0.0.1:7872` 打开 Web UI。启用认证时，先使用 `api.auth.tokens` 中的 Token 登录。Web UI 提供：
+访问 `http://127.0.0.1:7872` 打开 Web UI。启用认证时，先使用 `auth.tokens` 中的 Token 登录。Web UI 提供：
 
 - **聊天界面**：优先通过 WebSocket 接收事件，连接中断后可通过 SSE 从上次收到的记录继续。界面以 50 毫秒为窗口合并连续的正文或思考更新。展开活动摘要可按顺序查看模型提供的思考内容和工具调用。服务端确认运行成功并保存回复后，界面会标记最终回答。支持计划卡片，以及将当前模型与 `plan`/`agent`/`yolo`/`os` 模式、Work/Code 显示模式合并的 composer 配置面板。提交的运行会保留持久化会话历史；支持在 run 中传入图片、会话工具开关、技能和显式模式。运行时模式和能力修改会立即采用服务端返回的权威状态，会话列表刷新则作为尽力而为的后台同步；重连后输入区会正确反映服务端排队/运行状态。
 - **动态工作台**：`/chat` 支持会话标签、最多 4 个窗格分屏、菜单/拖拽分屏、布局记忆与移动端单窗格投影；每个 pane 拥有独立 composer、模型选择、草稿、审批和轨迹视图。各 pane 直接渲染 canonical `sessionRunStates` 投影，标签溢出时可通过“全部标签”菜单访问所有会话；工作台工具条还提供只读 Plan dock，从焦点会话的最新 `plan` 消息派生，不新增存储、工具或后端端点。旧的单会话回退及其设置/查询开关已移除；事件流始终由同一个 `session-stream` 调度器消费。

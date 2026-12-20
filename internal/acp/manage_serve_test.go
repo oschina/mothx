@@ -190,6 +190,12 @@ func TestManageServeConfigPatchRoundTripKeepsSecrets(t *testing.T) {
 	// GET returns the same updated view.
 	output.Reset()
 	result2 := manageFixtureResult(t, callManageFixture(t, srv, output, 2, "mothx/manage/serve/get", map[string]any{}))
+	for _, view := range []map[string]any{result, result2} {
+		api := view["api"].(map[string]any)
+		if api["enableWorkflows"] != true || api["logLevel"] != "debug" || api["backgroundRunMaxSeconds"] != float64(18000) {
+			t.Fatal("patch response and subsequent GET must reflect persisted Serve settings")
+		}
+	}
 	if result2["api"].(map[string]any)["listen"] != "127.0.0.1:7873" {
 		t.Fatalf("GET did not reflect patch: %#v", result2["api"])
 	}

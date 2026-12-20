@@ -43,18 +43,11 @@ func (a *App) authSettingsRootOptions() []authOption {
 	s := a.effectiveSettings()
 	return []authOption{
 		{Title: a.translator.Text(i18n.MsgSettingsCategoryProviders), Description: a.translator.Text(i18n.MsgSettingsSummaryProviders, len(s.Providers), valueOrDefault(s.DefaultProvider, a.translator.Text(i18n.MsgAuthValueUnset)), valueOrDefault(s.DefaultModel, a.translator.Text(i18n.MsgAuthValueUnset))), Value: "providers"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryDefaults), Description: a.translator.Text(i18n.MsgSettingsSummaryDefaults, valueOrDefault(s.DefaultMode, config.DefaultExecutionMode), valueOrDefault(s.DefaultThinkingLevel, "medium")), Value: "defaults"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryBehavior), Description: a.translator.Text(i18n.MsgSettingsSummaryBehavior, valueOrDefault(s.Theme, "dark"), a.boolPtrSummary(s.EnablePlanTool, true)), Value: "behavior"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryWebSearch), Description: a.translator.Text(i18n.MsgSettingsSummaryWebSearch, a.boolPtrSummary(s.WebSearch.Enabled, false), valueOrDefault(s.WebSearch.Backend, config.WebSearchBackendDeepSeek)), Value: "webSearch"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryContextFiles), Description: a.translator.Text(i18n.MsgSettingsSummaryContextFiles, a.boolYesNo(s.ContextFiles.Enabled), len(s.ContextFiles.ExtraFiles)), Value: "contextFiles"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryStatusLine), Description: a.translator.Text(i18n.MsgSettingsSummaryStatusLine, a.boolYesNo(s.StatusLine.Enabled), valueOrDefault(s.StatusLine.Type, "command")), Value: "statusLine"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryCompaction), Description: a.translator.Text(i18n.MsgSettingsSummaryCompaction, a.boolYesNo(s.Compaction.Enabled), authItoa(s.Compaction.ReserveTokens), authItoa(s.Compaction.KeepRecentTokens)), Value: "compaction"},
+		{Title: a.translator.Text(i18n.MsgSettingsCategoryDefaults), Description: a.translator.Text(i18n.MsgSettingsSummaryDefaults, valueOrDefault(s.DefaultModel, a.translator.Text(i18n.MsgAuthValueUnset)), valueOrDefault(s.DefaultMode, config.DefaultExecutionMode), a.boolPtrSummary(&s.Approval.AIAutoReview, false)), Value: "defaults"},
 		{Title: a.translator.Text(i18n.MsgSettingsAdvancedSecurity), Description: a.translator.Text(i18n.MsgSettingsSummaryApproval, a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, false), len(s.Approval.BashWhitelist), len(s.Approval.BashBlacklist)), Value: "sandbox"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryPaths), Description: a.translator.Text(i18n.MsgSettingsSummaryPaths, a.shortSettingValue(s.SessionDir)), Value: "paths"},
-		{Title: a.translator.Text(i18n.MsgSettingsCategoryRetry), Description: a.translator.Text(i18n.MsgSettingsSummaryRetry, a.boolYesNo(s.Retry.Enabled), s.Retry.MaxRetries, s.Retry.BaseDelayMs), Value: "retry"},
-		{Title: a.translator.Text(i18n.MsgSettingsLanguage), Description: a.translator.Text(i18n.MsgSettingsLanguageDescription, valueOrDefault(s.TUILang, "auto"), a.translator.Language(), a.tuiLangOffset, a.languageSourceLabel()), Value: "tuilang"},
-		{Title: a.translator.Text(i18n.MsgSettingsLanguageScope), Description: a.translator.Text(i18n.MsgSettingsLanguageScopeDescription, a.languageScopeLabel()), Value: "tuilang.scope"},
-		{Title: a.translator.Text(i18n.MsgSettingsLanguageSave), Description: a.translator.Text(i18n.MsgSettingsLanguageSaveDescription), Value: "tuilang.save"},
+		{Title: a.translator.Text(i18n.MsgSettingsCategoryTools), Description: a.translator.Text(i18n.MsgSettingsSummaryTools), Value: "tools"},
+		{Title: a.translator.Text(i18n.MsgSettingsCategoryAdvanced), Description: a.translator.Text(i18n.MsgSettingsSummaryAdvanced), Value: "advanced"},
+		{Title: a.translator.Text(i18n.MsgSettingsCategoryLanguage), Description: a.translator.Text(i18n.MsgSettingsSummaryLanguage), Value: "language"},
 	}
 }
 
@@ -64,22 +57,66 @@ func (a *App) selectSettingsRoot(value string) {
 		a.pushAuthView(authViewExistingProvider)
 	case "defaults":
 		a.pushAuthView(authViewSettingsDefaults)
+	case "sandbox":
+		a.pushAuthView(authViewSettingsSandbox)
+	case "tools":
+		a.pushAuthView(authViewSettingsTools)
+	case "advanced":
+		a.pushAuthView(authViewSettingsAdvanced)
+	case "language":
+		a.pushAuthView(authViewSettingsLanguage)
+	}
+}
+
+func (a *App) authSettingsGroupOptions(v authView) []authOption {
+	s := a.effectiveSettings()
+	tr := a.translator.Text
+	var opts []authOption
+	switch v {
+	case authViewSettingsTools:
+		opts = []authOption{
+			{Title: tr(i18n.MsgSettingsToolsBehavior), Description: tr(i18n.MsgSettingsToolsBehaviorDescription), Value: "behavior"},
+			{Title: tr(i18n.MsgSettingsToolsWebSearch), Description: tr(i18n.MsgSettingsToolsWebSearchDescription), Value: "webSearch"},
+		}
+	case authViewSettingsAdvanced:
+		opts = []authOption{
+			{Title: tr(i18n.MsgSettingsCategoryContextFiles), Description: tr(i18n.MsgSettingsSummaryContextFiles, a.boolYesNo(s.ContextFiles.Enabled), len(s.ContextFiles.ExtraFiles)), Value: "contextFiles"},
+			{Title: tr(i18n.MsgSettingsCategoryCompaction), Description: tr(i18n.MsgSettingsSummaryCompaction, a.boolYesNo(s.Compaction.Enabled), authItoa(s.Compaction.ReserveTokens), authItoa(s.Compaction.KeepRecentTokens)), Value: "compaction"},
+			{Title: tr(i18n.MsgSettingsCategoryRetry), Description: tr(i18n.MsgSettingsSummaryRetry, a.boolYesNo(s.Retry.Enabled), s.Retry.MaxRetries, s.Retry.BaseDelayMs), Value: "retry"},
+			{Title: tr(i18n.MsgSettingsCategoryPaths), Description: tr(i18n.MsgSettingsSummaryPaths, a.shortSettingValue(s.SessionDir)), Value: "paths"},
+			{Title: tr(i18n.MsgSettingsCategoryStatusLine), Description: tr(i18n.MsgSettingsSummaryStatusLine, a.boolYesNo(s.StatusLine.Enabled), valueOrDefault(s.StatusLine.Type, "command")), Value: "statusLine"},
+		}
+	case authViewSettingsLanguage:
+		opts = []authOption{
+			{Title: tr(i18n.MsgSettingsLanguage), Description: tr(i18n.MsgSettingsLanguageDescription, valueOrDefault(s.TUILang, "auto"), a.translator.Language(), a.tuiLangOffset, a.languageSourceLabel()), Value: "tuilang"},
+			{Title: tr(i18n.MsgSettingsLanguageScope), Description: tr(i18n.MsgSettingsLanguageScopeDescription, a.languageScopeLabel()), Value: "tuilang.scope"},
+			{Title: tr(i18n.MsgSettingsLanguageSave), Description: tr(i18n.MsgSettingsLanguageSaveDescription), Value: "tuilang.save"},
+		}
+	}
+	return append(opts, authOption{Title: tr(i18n.MsgSettingsDone), Description: tr(i18n.MsgSettingsReturn), Value: "done"})
+}
+
+func (a *App) selectSettingsGroup(value string) {
+	a.auth.Error = ""
+	if value == "done" {
+		a.popAuthView()
+		return
+	}
+	switch value {
 	case "behavior":
 		a.pushAuthView(authViewSettingsBehavior)
 	case "webSearch":
 		a.pushAuthView(authViewSettingsWebSearch)
 	case "contextFiles":
 		a.pushAuthView(authViewSettingsContextFiles)
-	case "statusLine":
-		a.pushAuthView(authViewSettingsStatusLine)
 	case "compaction":
 		a.pushAuthView(authViewSettingsCompaction)
-	case "sandbox":
-		a.pushAuthView(authViewSettingsSandbox)
-	case "paths":
-		a.pushAuthView(authViewSettingsPaths)
 	case "retry":
 		a.pushAuthView(authViewSettingsRetry)
+	case "paths":
+		a.pushAuthView(authViewSettingsPaths)
+	case "statusLine":
+		a.pushAuthView(authViewSettingsStatusLine)
 	case "tuilang", "tuilang.scope", "tuilang.save":
 		a.selectSettingsFieldValue(value)
 	}
@@ -100,7 +137,6 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 	case authViewSettingsBehavior:
 		toolExecution := effectiveToolExecutionSettings(s)
 		opts = []authOption{
-			{Title: tr(i18n.MsgSettingsFieldTheme), Description: valueOrDefault(s.Theme, "dark"), Value: "theme"},
 			{Title: tr(i18n.MsgSettingsFieldEnablePlanTool), Description: a.boolPtrSummary(s.EnablePlanTool, true), Value: "enablePlanTool"},
 			{Title: tr(i18n.MsgSettingsFieldEnableArtifact), Description: a.boolPtrSummary(s.EnableArtifact, false), Value: "enableArtifact"},
 			{Title: tr(i18n.MsgSettingsFieldAuthored), Description: a.boolYesNo(s.Authored), Value: "authored"},
@@ -137,12 +173,12 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 	case authViewSettingsStatusLine:
 		opts = []authOption{
 			{Title: tr(i18n.MsgAuthLabelEnabled), Description: a.boolYesNo(s.StatusLine.Enabled), Value: "statusLine.enabled"},
-			{Title: tr(i18n.MsgAuthLabelType), Description: valueOrDefault(s.StatusLine.Type, "command"), Value: "statusLine.type"},
+			{Title: tr(i18n.MsgSettingsFieldTheme), Description: valueOrDefault(s.Theme, "dark"), Value: "theme"},
 			{Title: tr(i18n.MsgAuthLabelCommand), Description: a.shortSettingValue(valueOrDefault(s.StatusLine.Command, "ccstatusline")), Value: "statusLine.command"},
+			{Title: tr(i18n.MsgSettingsFieldShellCommandPrefix), Description: valueOrDefault(s.ShellCommandPrefix, tr(i18n.MsgAuthValueNone)), Value: "shellCommandPrefix"},
 			{Title: tr(i18n.MsgAuthLabelPadding), Description: authItoa(s.StatusLine.Padding), Value: "statusLine.padding"},
 			{Title: tr(i18n.MsgAuthLabelRefreshInterval), Description: fmt.Sprintf("%ds", s.StatusLine.RefreshInterval), Value: "statusLine.refreshInterval"},
 			{Title: tr(i18n.MsgAuthLabelTimeout), Description: fmt.Sprintf("%dms", s.StatusLine.TimeoutMs), Value: "statusLine.timeoutMs"},
-			{Title: tr(i18n.MsgAuthLabelFallback), Description: valueOrDefault(s.StatusLine.Fallback, "builtin"), Value: "statusLine.fallback"},
 		}
 	case authViewSettingsCompaction:
 		opts = []authOption{
@@ -165,19 +201,15 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgSettingsFieldConfirmBeforeWrite), Description: a.boolPtrSummary(s.Approval.ConfirmBeforeWrite, false), Value: "approval.confirmBeforeWrite"},
 			{Title: tr(i18n.MsgSettingsFieldBashWhitelist), Description: a.listSummary(s.Approval.BashWhitelist), Value: "approval.bashWhitelist"},
 			{Title: tr(i18n.MsgSettingsFieldBashBlacklist), Description: a.listSummary(s.Approval.BashBlacklist), Value: "approval.bashBlacklist"},
-			{Title: tr(i18n.MsgSettingsFieldBwrapPath), Description: valueOrDefault(s.Sandbox.BwrapPath, tr(i18n.MsgAuthValueAuto)), Value: "sandbox.bwrapPath"},
-			{Title: tr(i18n.MsgSettingsFieldAllowedRead), Description: a.listSummary(s.Sandbox.AllowedRead), Value: "sandbox.allowedRead"},
 			{Title: tr(i18n.MsgSettingsFieldAllowedWrite), Description: a.listSummary(s.Sandbox.AllowedWrite), Value: "sandbox.allowedWrite"},
 			{Title: tr(i18n.MsgSettingsFieldDeniedPaths), Description: a.listSummary(s.Sandbox.DeniedPaths), Value: "sandbox.deniedPaths"},
 			{Title: tr(i18n.MsgSettingsFieldPassEnv), Description: a.listSummary(s.Sandbox.PassEnv), Value: "sandbox.passEnv"},
-			{Title: tr(i18n.MsgSettingsFieldTmpSize), Description: valueOrDefault(s.Sandbox.TmpSize, "100m"), Value: "sandbox.tmpSize"},
 		}
 	case authViewSettingsPaths:
 		opts = []authOption{
 			{Title: tr(i18n.MsgSettingsFieldSessionDir), Description: a.shortSettingValue(s.SessionDir), Value: "sessionDir"},
 			{Title: tr(i18n.MsgSettingsFieldSkillsDir), Description: a.shortSettingValue(s.SkillsDir), Value: "skillsDir"},
 			{Title: tr(i18n.MsgSettingsFieldShellPath), Description: valueOrDefault(s.ShellPath, tr(i18n.MsgAuthValueDefaultShell)), Value: "shellPath"},
-			{Title: tr(i18n.MsgSettingsFieldShellCommandPrefix), Description: valueOrDefault(s.ShellCommandPrefix, tr(i18n.MsgAuthValueNone)), Value: "shellCommandPrefix"},
 		}
 	case authViewSettingsRetry:
 		opts = []authOption{
@@ -378,8 +410,6 @@ func (a *App) authSettingsInputPrompt() string {
 		id = i18n.MsgSettingsPromptImageModel
 	case "contextFiles.extraFiles":
 		id = i18n.MsgSettingsPromptExtraFiles
-	case "statusLine.type":
-		id = i18n.MsgSettingsPromptStatusLineType
 	case "statusLine.command":
 		id = i18n.MsgSettingsPromptStatusLineCommand
 	case "statusLine.padding":
@@ -388,8 +418,6 @@ func (a *App) authSettingsInputPrompt() string {
 		id = i18n.MsgSettingsPromptRefreshInterval
 	case "statusLine.timeoutMs":
 		id = i18n.MsgSettingsPromptTimeoutMS
-	case "statusLine.fallback":
-		id = i18n.MsgSettingsPromptStatusLineFallback
 	case "compaction.reserveTokens":
 		id = i18n.MsgSettingsPromptReserveTokens
 	case "compaction.keepRecentTokens":
@@ -400,12 +428,8 @@ func (a *App) authSettingsInputPrompt() string {
 		id = i18n.MsgSettingsPromptTokenizerModel
 	case "compaction.template":
 		id = i18n.MsgSettingsPromptTemplate
-	case "sandbox.bwrapPath":
-		id = i18n.MsgSettingsPromptBwrapPath
-	case "sandbox.allowedRead", "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv":
+	case "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv":
 		id = i18n.MsgSettingsPromptListValues
-	case "sandbox.tmpSize":
-		id = i18n.MsgSettingsPromptTmpSize
 	case "sessionDir":
 		id = i18n.MsgSettingsPromptSessionDir
 	case "skillsDir":
@@ -453,8 +477,6 @@ func (a *App) authSettingsInputValue() string {
 		return s.ImageGeneration.Model
 	case "contextFiles.extraFiles":
 		return strings.Join(s.ContextFiles.ExtraFiles, ", ")
-	case "statusLine.type":
-		return s.StatusLine.Type
 	case "statusLine.command":
 		return s.StatusLine.Command
 	case "statusLine.padding":
@@ -463,8 +485,6 @@ func (a *App) authSettingsInputValue() string {
 		return intInputValue(s.StatusLine.RefreshInterval)
 	case "statusLine.timeoutMs":
 		return intInputValue(s.StatusLine.TimeoutMs)
-	case "statusLine.fallback":
-		return s.StatusLine.Fallback
 	case "compaction.reserveTokens":
 		return intInputValue(s.Compaction.ReserveTokens)
 	case "compaction.keepRecentTokens":
@@ -475,18 +495,12 @@ func (a *App) authSettingsInputValue() string {
 		return s.Compaction.TokenizerModel
 	case "compaction.template":
 		return s.Compaction.Template
-	case "sandbox.bwrapPath":
-		return s.Sandbox.BwrapPath
-	case "sandbox.allowedRead":
-		return strings.Join(s.Sandbox.AllowedRead, ", ")
 	case "sandbox.allowedWrite":
 		return strings.Join(s.Sandbox.AllowedWrite, ", ")
 	case "sandbox.deniedPaths":
 		return strings.Join(s.Sandbox.DeniedPaths, ", ")
 	case "sandbox.passEnv":
 		return strings.Join(s.Sandbox.PassEnv, ", ")
-	case "sandbox.tmpSize":
-		return s.Sandbox.TmpSize
 	case "sessionDir":
 		return s.SessionDir
 	case "skillsDir":
@@ -561,10 +575,6 @@ func (a *App) authSettingsSubmitInput() error {
 	case "contextFiles.extraFiles":
 		next.ContextFiles.ExtraFiles = parseSettingsList(value)
 		updates["contextFiles"] = next.ContextFiles
-	case "statusLine.type":
-		next.StatusLine.Type = value
-		normalizeStatusLineDefaults(&next.StatusLine)
-		updates["statusLine"] = next.StatusLine
 	case "statusLine.command":
 		next.StatusLine.Command = value
 		normalizeStatusLineDefaults(&next.StatusLine)
@@ -590,10 +600,6 @@ func (a *App) authSettingsSubmitInput() error {
 		}
 		next.StatusLine.TimeoutMs = v
 		updates["statusLine"] = next.StatusLine
-	case "statusLine.fallback":
-		next.StatusLine.Fallback = value
-		normalizeStatusLineDefaults(&next.StatusLine)
-		updates["statusLine"] = next.StatusLine
 	case "compaction.reserveTokens":
 		v, err := a.parseNonNegativeInt(value)
 		if err != nil {
@@ -617,9 +623,7 @@ func (a *App) authSettingsSubmitInput() error {
 	case "compaction.template":
 		next.Compaction.Template = value
 		updates["compaction"] = next.Compaction
-	case "sandbox.bwrapPath", "sandbox.tmpSize":
-		updates["sandbox"] = config.SettingsSectionPatch{strings.TrimPrefix(field, "sandbox."): value}
-	case "sandbox.allowedRead", "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv":
+	case "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv":
 		updates["sandbox"] = config.SettingsSectionPatch{strings.TrimPrefix(field, "sandbox."): parseSettingsList(value)}
 	case "sessionDir":
 		next.SessionDir = value

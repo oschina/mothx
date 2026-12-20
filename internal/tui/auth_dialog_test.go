@@ -269,6 +269,63 @@ func TestOpenSettingsDialogShowsRootMenu(t *testing.T) {
 	}
 }
 
+func TestSettingsRootMenuHasSixEntries(t *testing.T) {
+	a := &App{settings: config.DefaultSettings(), translator: i18n.New(i18n.LanguageEN), auth: authDialogState{Open: true, View: authViewSettingsRoot, Mode: "settings"}}
+	opts := a.authSettingsRootOptions()
+	want := []string{"providers", "defaults", "sandbox", "tools", "advanced", "language"}
+	if len(opts) != len(want) {
+		t.Fatalf("root options = %d, want %d: %#v", len(opts), len(want), opts)
+	}
+	for i, value := range want {
+		if opts[i].Value != value {
+			t.Fatalf("root option %d = %q, want %q", i, opts[i].Value, value)
+		}
+	}
+	defaults := a.authSettingsTopLevelOptions(authViewSettingsDefaults)
+	for _, key := range []string{"defaults.modelPicker", "defaultMode", "approval.aiAutoReview"} {
+		if !slices.ContainsFunc(defaults, func(option authOption) bool { return option.Value == key }) {
+			t.Fatalf("defaults missing %q: %#v", key, defaults)
+		}
+	}
+	if !slices.ContainsFunc(opts, func(option authOption) bool { return option.Value == "sandbox" }) {
+		t.Fatal("advanced security is not a direct root entry")
+	}
+	tools := a.authSettingsGroupOptions(authViewSettingsTools)
+	if !slices.ContainsFunc(tools, func(option authOption) bool { return option.Value == "webSearch" }) {
+		t.Fatalf("tools group missing web search: %#v", tools)
+	}
+	advanced := a.authSettingsGroupOptions(authViewSettingsAdvanced)
+	for _, key := range []string{"contextFiles", "compaction", "retry", "paths", "statusLine"} {
+		if !slices.ContainsFunc(advanced, func(option authOption) bool { return option.Value == key }) {
+			t.Fatalf("advanced group missing %q: %#v", key, advanced)
+		}
+	}
+	language := a.authSettingsGroupOptions(authViewSettingsLanguage)
+	for _, key := range []string{"tuilang", "tuilang.scope", "tuilang.save"} {
+		if !slices.ContainsFunc(language, func(option authOption) bool { return option.Value == key }) {
+			t.Fatalf("language group missing %q: %#v", key, language)
+		}
+	}
+}
+
+func TestSettingsGroupKeyboardBack(t *testing.T) {
+	a := &App{
+		settings:   config.DefaultSettings(),
+		translator: i18n.New(i18n.LanguageEN),
+		width:      80,
+		input:      editor.New(80),
+		auth:       authDialogState{Open: true, View: authViewSettingsRoot, Mode: "settings"},
+	}
+	a.selectSettingsRoot("advanced")
+	if a.auth.View != authViewSettingsAdvanced {
+		t.Fatalf("view = %v, want authViewSettingsAdvanced", a.auth.View)
+	}
+	handled, _ := a.handleAuthKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if !handled || a.auth.View != authViewSettingsRoot {
+		t.Fatalf("Esc handled=%v view=%v, want root", handled, a.auth.View)
+	}
+}
+
 func TestSettingsRootProvidersBranchReturnsToRoot(t *testing.T) {
 	a := &App{
 		settings: config.DefaultSettings(),
@@ -1578,6 +1635,16 @@ func TestSettingsModeControls(t *testing.T) {
 	if has(app.authSettingsRootOptions(), "approval") || has(advanced, "sandbox.enabled") || !has(advanced, "approval.bashBlacklist") || !has(advanced, "sandbox.level") {
 		t.Fatal("expected one advanced security menu")
 	}
+	direct := app.authSettingsRootOptions()
+	if !has(direct, "sandbox") {
+		t.Fatal("advanced security must stay a direct root entry")
+	}
+	defaults := app.authSettingsTopLevelOptions(authViewSettingsDefaults)
+	for _, key := range []string{"defaults.modelPicker", "defaultMode", "approval.aiAutoReview"} {
+		if !has(defaults, key) {
+			t.Fatalf("defaults lost %q", key)
+		}
+	}
 }
 
 func TestSettingsLegacyStrictSandboxIsReadOnly(t *testing.T) {
@@ -1599,7 +1666,7 @@ func TestSettingsLegacyStrictSandboxIsReadOnly(t *testing.T) {
 func TestAuthSettingsOptionsLocalized(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SessionDir = ""
-	settings.Sandbox.AllowedRead = []string{"/src", "/docs"}
+	settings.Sandbox.AllowedWrite = []string{"/src", "/docs"}
 
 	tests := []struct {
 		name           string
@@ -1612,7 +1679,7 @@ func TestAuthSettingsOptionsLocalized(t *testing.T) {
 		wantInvalidInt string
 	}{
 		{name: "english", language: i18n.LanguageEN, wantRootTitle: "Providers", wantFieldTitle: "Enable Plan Tool", wantEmpty: "(unset)", wantEntries: "2 entries", wantPrompt: "Enter max context tokens (0 = unset):", wantInvalidInt: "Invalid non-negative integer"},
-		{name: "chinese", language: i18n.LanguageZH, wantRootTitle: "Provider", wantFieldTitle: "启用计划工具", wantEmpty: "（未设置）", wantEntries: "2 项", wantPrompt: "输入最大上下文 Token（0 = 未设置）：", wantInvalidInt: "无效的非负整数"},
+		{name: "chinese", language: i18n.LanguageZH, wantRootTitle: "供应商", wantFieldTitle: "启用计划工具", wantEmpty: "（未设置）", wantEntries: "2 项", wantPrompt: "输入最大上下文 Token（0 = 未设置）：", wantInvalidInt: "无效的非负整数"},
 	}
 
 	for _, tt := range tests {
@@ -1623,7 +1690,11 @@ func TestAuthSettingsOptionsLocalized(t *testing.T) {
 				t.Fatalf("root title = %q, want %q", got, tt.wantRootTitle)
 			}
 			behavior := a.authSettingsTopLevelOptions(authViewSettingsBehavior)
-			if got := behavior[1].Title; got != tt.wantFieldTitle {
+			fieldIndex := slices.IndexFunc(behavior, func(option authOption) bool { return option.Value == "enablePlanTool" })
+			if fieldIndex < 0 {
+				t.Fatal("missing enablePlanTool")
+			}
+			if got := behavior[fieldIndex].Title; got != tt.wantFieldTitle {
 				t.Fatalf("field title = %q, want %q", got, tt.wantFieldTitle)
 			}
 			paths := a.authSettingsTopLevelOptions(authViewSettingsPaths)
@@ -1631,9 +1702,9 @@ func TestAuthSettingsOptionsLocalized(t *testing.T) {
 				t.Fatalf("empty summary = %q, want %q", got, tt.wantEmpty)
 			}
 			sandbox := a.authSettingsTopLevelOptions(authViewSettingsSandbox)
-			index := slices.IndexFunc(sandbox, func(option authOption) bool { return option.Value == "sandbox.allowedRead" })
+			index := slices.IndexFunc(sandbox, func(option authOption) bool { return option.Value == "sandbox.allowedWrite" })
 			if index < 0 {
-				t.Fatal("missing sandbox.allowedRead")
+				t.Fatal("missing sandbox.allowedWrite")
 			}
 			if got := sandbox[index].Description; got != tt.wantEntries {
 				t.Fatalf("list summary = %q, want %q", got, tt.wantEntries)
@@ -1646,6 +1717,53 @@ func TestAuthSettingsOptionsLocalized(t *testing.T) {
 				t.Fatalf("invalid integer error = %v, want %q", err, tt.wantInvalidInt)
 			}
 		})
+	}
+}
+
+func TestSettingsHideUnusedTUIOnlyOptions(t *testing.T) {
+	settings := config.DefaultSettings()
+	app := &App{settings: settings, translator: i18n.New(i18n.LanguageEN)}
+	has := func(options []authOption, key string) bool {
+		return slices.ContainsFunc(options, func(option authOption) bool { return option.Value == key })
+	}
+
+	status := app.authSettingsTopLevelOptions(authViewSettingsStatusLine)
+	for _, hidden := range []string{"statusLine.type", "statusLine.fallback"} {
+		if has(status, hidden) {
+			t.Fatalf("status line still exposes %q", hidden)
+		}
+	}
+	for _, kept := range []string{"statusLine.enabled", "statusLine.command", "shellCommandPrefix", "statusLine.padding", "statusLine.refreshInterval", "statusLine.timeoutMs"} {
+		if !has(status, kept) {
+			t.Fatalf("status line lost effective option %q", kept)
+		}
+	}
+	if !has(status, "theme") {
+		t.Fatal("theme belongs with the status line")
+	}
+	behavior := app.authSettingsTopLevelOptions(authViewSettingsBehavior)
+	if has(behavior, "theme") {
+		t.Fatal("behavior still exposes theme as a skin switch")
+	}
+
+	sandbox := app.authSettingsTopLevelOptions(authViewSettingsSandbox)
+	for _, hidden := range []string{"sandbox.bwrapPath", "sandbox.tmpSize", "sandbox.allowedRead"} {
+		if has(sandbox, hidden) {
+			t.Fatalf("sandbox still exposes %q", hidden)
+		}
+	}
+	for _, kept := range []string{"sandbox.level", "approval.confirmBeforeWrite", "sandbox.allowedWrite", "sandbox.deniedPaths", "sandbox.passEnv"} {
+		if !has(sandbox, kept) {
+			t.Fatalf("sandbox lost effective option %q", kept)
+		}
+	}
+
+	paths := app.authSettingsTopLevelOptions(authViewSettingsPaths)
+	if has(paths, "shellCommandPrefix") {
+		t.Fatal("shellCommandPrefix must live with the status line, not paths")
+	}
+	if !has(paths, "shellPath") {
+		t.Fatal("shellPath is still configurable")
 	}
 }
 

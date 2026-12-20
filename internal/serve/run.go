@@ -629,9 +629,6 @@ func (rt *channelRuntime) setupCronScheduler(hCfg *channels.Config) {
 		return
 	}
 	interval := time.Duration(hCfg.Cron.Interval) * time.Second
-	if interval <= 0 {
-		interval = 30 * time.Second
-	}
 	rt.cronScheduler = cron.NewSchedulerWithSessionDirAndHandler(rt.cronStore, rt.dispatcher.AgentManager(), interval, rt.sessionDir, rt.runKnowledgeBaseCronJob)
 	rt.cronScheduler.SetMaintenancePolicy(cronMaintenancePolicy())
 	rt.cronScheduler.SetCompletionObserver(rt.pushBoundSessionResult)
@@ -721,9 +718,6 @@ func (rt *channelRuntime) syncCronRuntime() {
 	}
 	if rt.cronScheduler == nil || !rt.cronScheduler.IsRunning() {
 		interval := time.Duration(hCfg.Cron.Interval) * time.Second
-		if interval <= 0 {
-			interval = 30 * time.Second
-		}
 		rt.cronScheduler = cron.NewSchedulerWithSessionDirAndHandler(rt.cronStore, rt.dispatcher.AgentManager(), interval, rt.sessionDir, rt.runKnowledgeBaseCronJob)
 		rt.cronScheduler.SetMaintenancePolicy(cronMaintenancePolicy())
 		rt.cronScheduler.SetCompletionObserver(rt.pushBoundSessionResult)

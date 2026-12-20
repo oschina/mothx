@@ -8,9 +8,9 @@
   import { Server, Boxes, Settings2, Brain, Radio, ArrowRight } from '@lucide/svelte';
 
   const links = [
-    { key: 'serve', title: 'settings.tabs.serve', desc: 'settings.overview.serve.desc', icon: Server },
     { key: 'providers', title: 'settings.tabs.providers', desc: 'settings.overview.providers.desc', icon: Boxes },
     { key: 'app', title: 'settings.tabs.app', desc: 'settings.overview.app.desc', icon: Settings2 },
+    { key: 'serve', title: 'settings.tabs.serve', desc: 'settings.overview.serve.desc', icon: Server },
     { key: 'memory', title: 'settings.tabs.memory', desc: 'settings.overview.memory.desc', icon: Brain },
     { key: 'channels', title: 'settings.tabs.channels', desc: 'settings.overview.channels.desc', icon: Radio }
   ];

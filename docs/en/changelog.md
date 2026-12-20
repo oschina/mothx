@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+- The Web UI workbench now offers shortcuts to start a task or reopen a conversation. New chats prompt you to select a working directory before showing suggested tasks. Settings are grouped by purpose, with consistent buttons and selection highlights in both themes.
 - Fixed the background preview overflowing its card and sliders losing track of the pointer during a drag in Native appearance settings. Backgrounds retain the original image colors at 100% opacity, 100% brightness, and zero blur.
 - Upgraded MyGo in the Native desktop client from `v1.0.0-beta.12` to `v1.0.0-beta.14`. Chat now lets you quote selected Markdown in the composer and makes reasoning and activity toggles easier to click. Sidebar and History searches highlight matching text.
 - Web UI and Native chat now group consecutive reasoning and tool calls in expandable summaries. Web UI batches streaming updates, resumes long conversations after a disconnect and marks the saved final reply for each successful run.
+- Fixed Serve settings reverting after a Web UI save or restart, including workflows and CORS. An empty working directory allowlist continues to block overrides.
+- Native and Web UI settings now open on providers and models. TUI `/settings` groups less common options in submenus while keeping Advanced security at the top level. Configure the terminal status line under Advanced settings in the TUI, and WeChat and Feishu on the Channels page.
 - Fixed duplicate approval events, missing run IDs and stale requests on reconnect in Serve. When clients answer concurrently, only the first successfully committed answer takes effect.
 - TUI, Native and Web UI now show read-only permissions for the active run and distinguish its mode from the next selection. ACP exposes the same summary through the discoverable `runPermissions` extension.
 - Fixed one-time Git write grants remaining valid after a linked worktree registration file or a protected nested repository directory was replaced at the same path. Unverified Git layouts no longer qualify for ordinary repository grants.

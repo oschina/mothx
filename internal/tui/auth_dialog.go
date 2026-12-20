@@ -57,6 +57,9 @@ const (
 	authViewSettingsSandbox
 	authViewSettingsPaths
 	authViewSettingsRetry
+	authViewSettingsTools
+	authViewSettingsAdvanced
+	authViewSettingsLanguage
 )
 
 type authOption struct {
@@ -419,6 +422,8 @@ func (a *App) selectAuthOption() tea.Cmd {
 		return a.selectSettingsDetail(opt.Value)
 	case authViewSettingsRoot:
 		a.selectSettingsRoot(opt.Value)
+	case authViewSettingsTools, authViewSettingsAdvanced, authViewSettingsLanguage:
+		a.selectSettingsGroup(opt.Value)
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
 		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
@@ -659,6 +664,8 @@ func (a *App) authOptions() []authOption {
 		return a.authSettingsDetailOptions()
 	case authViewSettingsRoot:
 		return a.authSettingsRootOptions()
+	case authViewSettingsTools, authViewSettingsAdvanced, authViewSettingsLanguage:
+		return a.authSettingsGroupOptions(a.auth.View)
 	case authViewSettingsDefaults, authViewSettingsBehavior, authViewSettingsWebSearch,
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
 		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:

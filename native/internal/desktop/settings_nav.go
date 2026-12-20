@@ -54,8 +54,8 @@ func settingsCategories() []settingsCategory {
 		{
 			ID: "agent", Label: "Agent", Icon: iconCpu,
 			Sections: []settingsSection{
-				{ID: "application", Label: "应用", Description: "全局应用设置与默认行为", Icon: iconSettings, Feature: "manageApplicationSettings"},
 				{ID: "providers", Label: "供应商", Description: "模型供应商与连接配置", Icon: iconCpu, Feature: "manageProviders"},
+				{ID: "application", Label: "应用", Description: "全局应用设置与默认行为", Icon: iconSettings, Feature: "manageApplicationSettings"},
 				{ID: "knowledge", Label: "知识库", Description: "知识库索引与 MCP 接入", Icon: iconBook, Feature: "manageKnowledgeBases"},
 				{ID: "skills", Label: "技能", Description: "本地与全局技能开关", Icon: iconSpark, Feature: "manageSkills"},
 				{ID: "skillhub", Label: "SkillHub", Description: "技能市场与订阅", Icon: iconShop, Feature: "manageSkillHub"},
@@ -458,12 +458,16 @@ func (a *nativeApp) openSettings() {
 	a.closeWorktreePanel()
 	a.settingsOpen = true
 	a.settingsCategory = "agent"
-	a.settingsTab = "application"
+	a.settingsTab = "providers"
 	a.settingsErr = ""
 	a.settingsStatus = ""
 	a.settingsView = nil
 	a.settingsSaving = false
 	a.settingsLoading = false
+	a.settingsSecurityOpen = false
+	a.settingsToolsOpen = false
+	a.settingsContextOpen = false
+	a.settingsOtherOpen = false
 	a.ensureSettingsTabVisible()
 	a.maybeLoadActiveSettingsTab()
 }
