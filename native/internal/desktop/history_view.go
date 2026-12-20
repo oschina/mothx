@@ -189,6 +189,10 @@ func (a *nativeApp) historySearchRow(p palette) {
 }
 
 func (a *nativeApp) historyRow(p palette, s listedSession) {
+	// Each MyGo TextHighlight belongs to exactly one element, so the title and
+	// meta line get their own mark instead of sharing one match counter.
+	titleHL := a.historyTextHighlight()
+	metaHL := a.historyTextHighlight()
 	ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(8, 10), style.Radius(10), style.Margin(0, 0, 6, 0), style.Background(p.T.Background), style.BorderWidth(1), style.BorderColor(p.T.Border)).Children(func() {
 		main := ui.ButtonBase().Key("history:"+s.SessionID).Style(style.Grow(1), style.Padding(2, 4), style.Align(style.Center), style.Gap(10))
 		main.Style(style.Hover(style.Background(p.Hover)))
@@ -200,7 +204,7 @@ func (a *nativeApp) historyRow(p palette, s listedSession) {
 					title = T("未命名会话")
 				}
 				ui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-					ui.Text(title).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true))
+					ui.Text(title).Style(style.FontSize(12), style.FontWeight(600), style.SingleLine(true)).HighlightText(titleHL)
 					if s.Meta.Pinned {
 						ui.Icon(iconPin).Style(style.FontSize(11), style.TextColor(p.T.Accent))
 					}
@@ -212,7 +216,7 @@ func (a *nativeApp) historyRow(p palette, s listedSession) {
 					}
 				})
 				meta := strings.Join([]string{s.Cwd, strings.Trim(strings.Join([]string{s.Provider, s.Model}, " / "), " / "), relativeTime(s.UpdatedAt)}, " · ")
-				ui.Text(meta).Style(style.FontSize(10), style.TextColor(p.T.TextMuted), style.SingleLine(true))
+				ui.Text(meta).Style(style.FontSize(10), style.TextColor(p.T.TextMuted), style.SingleLine(true)).HighlightText(metaHL)
 			})
 			statusPill(p, historySessionStatus(s))
 		})

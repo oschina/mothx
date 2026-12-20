@@ -506,7 +506,7 @@ func TestTranscriptExportIncludesSubagentAndPlanMeta(t *testing.T) {
 const onePixelPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 // solidImage encodes a flat color so paint-order regressions can probe exact
-// pixels: a white background makes a missing veil or an image painted above
+// pixels: a white background makes a missing image or a layer painted above
 // the shell unmistakable.
 func solidImage(t *testing.T, c color.RGBA) ui.ImageSource {
 	t.Helper()
@@ -542,15 +542,15 @@ func assertPixelNear(t *testing.T, img *image.RGBA, x, y int, want [3]uint8, tol
 }
 
 // TestBackgroundLayersPaintUnderShell pins the acceptance result: the user
-// image and its veil paint below the shell (negative ZIndex), never above it.
+// image paints below the shell (negative ZIndex), never above it.
 // MyGo paints absolute children over flow siblings by default, so a missing
 // ZIndex would hide the whole UI behind the image.
 func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	white := solidImage(t, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	// Dark theme background #191a1f under a 0.66 veil over white.
-	veilWant := [3]uint8{103, 104, 107}
-	// User bubble #2a2c34 at 0.82 over that veil.
-	bubbleWant := [3]uint8{53, 55, 62}
+	// At full opacity and brightness the white image itself is the background.
+	backgroundWant := [3]uint8{255, 255, 255}
+	// User bubble #2a2c34 at 0.82 over the white image.
+	bubbleWant := [3]uint8{80, 82, 89}
 
 	a := testApp()
 	a.themeMode = "dark"
@@ -559,15 +559,15 @@ func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	a.home.backgroundScope = "app"
 	a.home.backgroundOpacity = 1
 	a.currentSession = "s1"
-	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "veil probe", Done: true}}
+	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "background probe", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0]}
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.SetSystemMenus(true)
-	assertPixelNear(t, tt.Image(), 600, 300, veilWant, 8)
+	assertPixelNear(t, tt.Image(), 600, 300, backgroundWant, 8)
 	var label ui.Rect
 	ok := false
 	for _, n := range tt.AccessAll() {
-		if n.Name == "veil probe" && n.Role == ui.RoleText {
+		if n.Name == "background probe" && n.Role == ui.RoleText {
 			label = ui.Rect{X: n.Bounds.X, Y: n.Bounds.Y, W: n.Bounds.W, H: n.Bounds.H}
 			ok = true
 			break
@@ -578,29 +578,30 @@ func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	}
 	assertPixelNear(t, tt.Image(), int(label.X)-6, int(label.Y+label.H/2), bubbleWant, 8)
 
-	// Home scope veils only the home region, still below its content.
+	// Home scope paints only the home region, still below its content.
 	a.home.backgroundScope = "home"
 	a.currentSession = ""
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	tt = ui.NewTester(a.view, 1180, 760)
-	assertPixelNear(t, tt.Image(), 300, 150, veilWant, 8)
+	assertPixelNear(t, tt.Image(), 300, 150, backgroundWant, 8)
 	if !textPresent(tt, "MothX") {
 		t.Fatalf("home content missing over background: %q", tt.Texts())
 	}
 }
 
 // TestHomeBackgroundCoversComposer pins the home-scope coverage: the image
-// and its veil span the whole Home body (empty state and composer), so the
-// band below the composer shows the veiled image instead of the flat shell
-// background, and the input box itself keeps the translucent over-image
-// surface it has in the app-wide scope.
+// spans the whole Home body (empty state and composer), so the band below the
+// composer shows the image instead of the flat shell background, and the input
+// box itself keeps the translucent over-image surface it has in the app-wide
+// scope.
 func TestHomeBackgroundCoversComposer(t *testing.T) {
 	white := solidImage(t, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	// Dark theme background #191a1f under a 0.66 veil over white.
-	veilWant := [3]uint8{103, 104, 107}
-	// The veiled composer surface #202127 at 0.82 over that veil.
-	composerWant := [3]uint8{45, 46, 51}
+	// At full opacity and brightness the white image itself shows in the band
+	// below the composer.
+	backgroundWant := [3]uint8{255, 255, 255}
+	// The composer surface #202127 at 0.82 over the white image.
+	composerWant := [3]uint8{72, 73, 78}
 	for _, page := range []string{"", "home"} {
 		a := testApp()
 		a.themeMode = "dark"
@@ -613,7 +614,7 @@ func TestHomeBackgroundCoversComposer(t *testing.T) {
 		tt.SetSystemMenus(true)
 		// The composer's bottom padding band proves the background reaches the
 		// window bottom instead of stopping above the input box.
-		assertPixelNear(t, tt.Image(), 600, 752, veilWant, 8)
+		assertPixelNear(t, tt.Image(), 600, 752, backgroundWant, 8)
 		// Inside the input box's own padding ring the veiled composer surface
 		// sits over the image, not over an opaque band.
 		hint, ok := tt.Find(T("Enter 发送 · Shift + Enter 换行"))

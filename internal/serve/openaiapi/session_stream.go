@@ -3,6 +3,7 @@ package openaiapi
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"net/http"
 	"strconv"
 	"sync"
@@ -160,27 +161,7 @@ func (s *Server) publishToolEvent(sessionID string, event ToolStatusEvent) {
 }
 
 func (s *Server) publishTranscriptEvent(sessionID string, evt TranscriptStreamEvent) {
-	if sessionID == "" {
-		return
-	}
-	if evt.XSessionID == "" {
-		evt.XSessionID = sessionID
-	}
-	if evt.RunID == "" {
-		evt.RunID = s.activeRunIDForSession(sessionID)
-	}
-	if evt.Timestamp == "" {
-		evt.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	broker := s.getEventBroker()
-	if broker != nil {
-		broker.PublishTranscriptEvent(sessionID, evt.RunID, evt)
-	}
-	// Also publish to legacy hub
-	hub := s.getSessionStreamHub()
-	if hub != nil {
-		hub.publish(sessionID, sessionStreamEvent{Name: "transcript", Data: evt})
-	}
+	s.writeTranscriptEvent(nil, sessionID, evt)
 }
 
 func (s *Server) writeTranscriptEvent(sse *SSEWriter, sessionID string, evt TranscriptStreamEvent) {
@@ -196,7 +177,18 @@ func (s *Server) writeTranscriptEvent(sse *SSEWriter, sessionID string, evt Tran
 	if sse != nil {
 		sse.WriteTranscriptEvent(evt)
 	}
-	s.publishTranscriptEvent(sessionID, evt)
+	if sessionID == "" {
+		return
+	}
+	broker := s.getEventBroker()
+	if broker != nil {
+		broker.PublishTranscriptEvent(sessionID, evt.RunID, evt)
+	}
+	// Also publish to legacy hub
+	hub := s.getSessionStreamHub()
+	if hub != nil {
+		hub.publish(sessionID, sessionStreamEvent{Name: "transcript", Data: evt})
+	}
 }
 
 func (s *Server) publishSessionStreamDone(sessionID, runID, status string) {
@@ -238,48 +230,32 @@ func (s *Server) PublishExternalSessionUpdate(sessionID string) {
 	if broker == nil {
 		return
 	}
-	for {
-		items, err := session.ListSessionMessagesAfter(sessionDir, sessionID, cursor.EntrySeq, 500)
-		if err != nil {
-			provider.DebugLogf("sync external session %q messages after %d: %v", sessionID, cursor.EntrySeq, err)
-			return
-		}
-		for _, item := range items {
-			for _, entry := range providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID) {
-				evt := messageTranscriptEvent(entry)
-				evt.XSessionID = sessionID
-				broker.PublishTranscriptEvent(sessionID, s.activeRunIDForSession(sessionID), evt)
-				if hub := s.getSessionStreamHub(); hub != nil {
-					hub.publish(sessionID, sessionStreamEvent{Name: "transcript", Data: evt})
-				}
-			}
-			if item.Seq > cursor.EntrySeq {
-				cursor.EntrySeq = item.Seq
+	hub := s.getSessionStreamHub()
+	activeRunID := sync.OnceValue(func() string { return s.activeRunIDForSession(sessionID) })
+	err := replayPages(sessionDir, sessionID, &cursor.EntrySeq, session.ListSessionMessagesAfter, func(item session.SequencedMessage) (int64, error) {
+		for evt := range transcriptProjections(sessionID, item) {
+			broker.PublishTranscriptEvent(sessionID, activeRunID(), evt)
+			if hub != nil {
+				hub.publish(sessionID, sessionStreamEvent{Name: "transcript", Data: evt})
 			}
 		}
-		if len(items) < 500 {
-			break
-		}
+		return item.Seq, nil
+	})
+	if err != nil {
+		provider.DebugLogf("sync external session %q messages after %d: %v", sessionID, cursor.EntrySeq, err)
+		return
 	}
-	for {
-		items, err := session.ListSessionRunEventsAfter(sessionDir, sessionID, cursor.RunSeq, 500)
-		if err != nil {
-			provider.DebugLogf("sync external session %q run events after %d: %v", sessionID, cursor.RunSeq, err)
-			return
+	err = replayPages(sessionDir, sessionID, &cursor.RunSeq, session.ListSessionRunEventsAfter, func(item session.SequencedSessionRunEvent) (int64, error) {
+		entry := sessionRunEventToEntry(item.Event, item.Seq)
+		broker.PublishRunEvent(sessionID, item.Event.RunID, entry)
+		if hub != nil {
+			hub.publish(sessionID, sessionStreamEvent{Name: "run_event", Data: entry})
 		}
-		for _, item := range items {
-			entry := sessionRunEventToEntry(item.Event, item.Seq)
-			broker.PublishRunEvent(sessionID, item.Event.RunID, entry)
-			if hub := s.getSessionStreamHub(); hub != nil {
-				hub.publish(sessionID, sessionStreamEvent{Name: "run_event", Data: entry})
-			}
-			if item.Seq > cursor.RunSeq {
-				cursor.RunSeq = item.Seq
-			}
-		}
-		if len(items) < 500 {
-			break
-		}
+		return item.Seq, nil
+	})
+	if err != nil {
+		provider.DebugLogf("sync external session %q run events after %d: %v", sessionID, cursor.RunSeq, err)
+		return
 	}
 	s.externalCursors[sessionID] = cursor
 }
@@ -329,8 +305,9 @@ func (s *Server) StreamSession(w http.ResponseWriter, r *http.Request, id string
 	broker := s.getEventBroker()
 	events, cancel := broker.Subscribe(id)
 	defer cancel()
+	flusher.Flush()
 
-	if _, err := s.replaySessionStream(w, flusher, id, &cursor, true); err != nil {
+	if err := s.replaySessionStream(w, flusher, id, &cursor, true); err != nil {
 		return
 	}
 	if !s.isSessionRunActive(id) {
@@ -352,7 +329,7 @@ func (s *Server) StreamSession(w http.ResponseWriter, r *http.Request, id string
 				return
 			}
 			if evt.Event == "done" {
-				if _, err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
+				if err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
 					provider.DebugLogf("replay session %q before done event: %v", id, err)
 					return
 				}
@@ -366,12 +343,12 @@ func (s *Server) StreamSession(w http.ResponseWriter, r *http.Request, id string
 				return
 			}
 		case <-poll.C:
-			if _, err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
+			if err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
 				provider.DebugLogf("poll replay for session %q: %v", id, err)
 				return
 			}
 			if !s.isSessionRunActive(id) {
-				if _, err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
+				if err := s.replaySessionStream(w, flusher, id, &cursor, false); err != nil {
 					provider.DebugLogf("final replay for session %q: %v", id, err)
 					return
 				}
@@ -389,65 +366,87 @@ func (s *Server) StreamSession(w http.ResponseWriter, r *http.Request, id string
 	}
 }
 
-func (s *Server) replaySessionStream(w http.ResponseWriter, flusher http.Flusher, sessionID string, cursor *sessionStreamCursor, includeMessages bool) (bool, error) {
-	if s == nil || s.settings == nil || cursor == nil {
-		return false, nil
+// A single assistant entry can expand to several frames. Clients can only
+// acknowledge its sequence after receiving the last one.
+func transcriptProjections(sessionID string, item session.SequencedMessage) iter.Seq[TranscriptStreamEvent] {
+	return func(yield func(TranscriptStreamEvent) bool) {
+		entries := providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID)
+		for i, entry := range entries {
+			evt := messageTranscriptEvent(entry)
+			evt.XSessionID = sessionID
+			evt.MoreForSeq = i+1 < len(entries)
+			if !yield(evt) {
+				return
+			}
+		}
 	}
-	sessionDir := s.settings.GetSessionDir()
-	changed := false
+}
 
+func (s *Server) replaySessionStream(w http.ResponseWriter, flusher http.Flusher, sessionID string, cursor *sessionStreamCursor, includeMessages bool) error {
+	var writeErr error
+	err := s.replaySessionHistory(sessionID, cursor, includeMessages, func(frame BrokerEvent) error {
+		writeErr = writeSessionSSE(w, flusher, frame.Event, frame.Data)
+		return writeErr
+	})
+	if err != nil && writeErr == nil {
+		_ = writeSessionSSEFailure(w, flusher, err, agentruntime.PhasePersistence)
+	}
+	return err
+}
+
+// Both transports resume from the same three persisted cursors. A poll of
+// an already open SSE stream only needs Run and capability changes.
+func (s *Server) replaySessionHistory(id string, cursor *sessionStreamCursor, includeMessages bool, write func(BrokerEvent) error) error {
+	dir := s.settings.GetSessionDir()
 	if includeMessages {
-		messages, err := session.ListSessionMessagesAfter(sessionDir, sessionID, cursor.EntrySeq, 200)
-		if err != nil {
-			_ = writeSessionSSEFailure(w, flusher, err, agentruntime.PhasePersistence)
-			return changed, err
-		}
-		for _, item := range messages {
-			for _, entry := range providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID) {
-				evt := messageTranscriptEvent(entry)
-				evt.XSessionID = sessionID
-				if err := writeSessionSSE(w, flusher, "transcript", evt); err != nil {
-					return changed, err
+		err := replayPages(dir, id, &cursor.EntrySeq, session.ListSessionMessagesAfter, func(item session.SequencedMessage) (int64, error) {
+			for evt := range transcriptProjections(id, item) {
+				if err := write(BrokerEvent{SessionID: id, Stream: "transcript", Event: "transcript", Seq: item.Seq, Data: evt}); err != nil {
+					return 0, err
 				}
-				changed = true
 			}
-			if item.Seq > cursor.EntrySeq {
-				cursor.EntrySeq = item.Seq
+			return item.Seq, nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	err := replayPages(dir, id, &cursor.RunSeq, session.ListSessionRunEventsAfter, func(item session.SequencedSessionRunEvent) (int64, error) {
+		return item.Seq, write(BrokerEvent{
+			SessionID: id, RunID: item.Event.RunID, Stream: "run", Event: "run_event",
+			Seq: item.Seq, Data: sessionRunEventToEntry(item.Event, item.Seq),
+		})
+	})
+	if err != nil {
+		return err
+	}
+	return replayPages(dir, id, &cursor.CapabilitySeq, session.ListSessionCapabilityEventsAfter, func(item session.SequencedSessionCapabilityEvent) (int64, error) {
+		return item.Seq, write(BrokerEvent{
+			SessionID: id, RunID: item.Event.RunID, Stream: "capability", Event: "capability_event",
+			Seq: item.Seq, Data: sessionCapabilityEventToEntry(item.Event, item.Seq),
+		})
+	})
+}
+
+func replayPages[T any](dir, id string, cursor *int64, load func(string, string, int64, int) ([]T, error), write func(T) (int64, error)) error {
+	const pageSize = 500
+	for {
+		before := *cursor
+		items, err := load(dir, id, before, pageSize)
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			seq, err := write(item)
+			if err != nil {
+				return err
 			}
+			*cursor = max(*cursor, seq)
+		}
+		if len(items) < pageSize || *cursor == before {
+			return nil
 		}
 	}
-
-	runEvents, err := session.ListSessionRunEventsAfter(sessionDir, sessionID, cursor.RunSeq, 200)
-	if err != nil {
-		_ = writeSessionSSEFailure(w, flusher, err, agentruntime.PhasePersistence)
-		return changed, err
-	}
-	for _, item := range runEvents {
-		if err := writeSessionSSE(w, flusher, "run_event", sessionRunEventToEntry(item.Event, item.Seq)); err != nil {
-			return changed, err
-		}
-		if item.Seq > cursor.RunSeq {
-			cursor.RunSeq = item.Seq
-		}
-		changed = true
-	}
-
-	capabilityEvents, err := session.ListSessionCapabilityEventsAfter(sessionDir, sessionID, cursor.CapabilitySeq, 200)
-	if err != nil {
-		_ = writeSessionSSEFailure(w, flusher, err, agentruntime.PhasePersistence)
-		return changed, err
-	}
-	for _, item := range capabilityEvents {
-		if err := writeSessionSSE(w, flusher, "capability_event", sessionCapabilityEventToEntry(item.Event, item.Seq)); err != nil {
-			return changed, err
-		}
-		if item.Seq > cursor.CapabilitySeq {
-			cursor.CapabilitySeq = item.Seq
-		}
-		changed = true
-	}
-
-	return changed, nil
 }
 
 func (s *Server) isSessionRunActive(id string) bool {

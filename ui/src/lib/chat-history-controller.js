@@ -10,7 +10,7 @@ import {
 import {
   viewFromSessionState,
   sessionStateWithView,
-  normalizeSessionMessage,
+  normalizeSessionMessages,
   mergeLoadedSessionMessages,
   reduceRunEvent,
   maxSeq
@@ -81,7 +81,8 @@ export function createChatHistoryController(deps = {}) {
     try {
       const { messages: msgs, hasMore } = await deps.loadLatest(id, 50);
       if (isStale(id, requestRunLifecycleVersion, loadVersion)) return;
-      const normalized = (msgs || []).map((msg) => normalizeSessionMessage(msg, tr())).filter(Boolean);
+      const normalized = (msgs || []).flatMap((msg) => normalizeSessionMessages(msg, tr()));
+      const restEntrySeq = maxSeq(normalized);
       updateSessionState(id, (state) => ({
         ...state,
         messages: mergeLoadedSessionMessages(normalized, state.messages),
@@ -97,7 +98,7 @@ export function createChatHistoryController(deps = {}) {
         ...state,
         historyLoaded: true,
         cursor: {
-          entrySeq: maxSeq(state.messages),
+          entrySeq: Math.max(restEntrySeq, Number(state.cursor?.entrySeq || 0)),
           runSeq: maxSeq(state.runEvents),
           capabilitySeq: maxSeq(state.capabilityEvents)
         }
@@ -127,7 +128,7 @@ export function createChatHistoryController(deps = {}) {
       const scrollEl = deps.scrollElement?.();
       const beforeScrollHeight = scrollEl?.scrollHeight || 0;
       const beforeScrollTop = scrollEl?.scrollTop || 0;
-      const normalized = (older || []).map((msg) => normalizeSessionMessage(msg, tr())).filter(Boolean);
+      const normalized = (older || []).flatMap((msg) => normalizeSessionMessages(msg, tr()));
       let prepended = 0;
       updateSessionState(id, (current) => {
         // The runs WebSocket replays persisted transcripts on subscribe and may

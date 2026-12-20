@@ -90,7 +90,7 @@ test('runs socket advances only the persisted cursor for each event stream', () 
   runEvents.set([]);
 
   socket.onmessage({ data: JSON.stringify({
-    type: 'session_event', sessionId: 's1', stream: 'transcript', seq: 900, data: { seq: 4 }
+    type: 'session_event', sessionId: 's1', stream: 'transcript', seq: 900, data: { type: 'message', message: { seq: 4 } }
   }) });
   socket.onmessage({ data: JSON.stringify({
     type: 'session_event', sessionId: 's1', stream: 'capability', seq: 901, data: { seq: 2 }
@@ -99,7 +99,7 @@ test('runs socket advances only the persisted cursor for each event stream', () 
     type: 'run_state', sessionId: 's1', stream: 'run', seq: 902, data: { seq: 7 }
   }) });
   socket.onmessage({ data: JSON.stringify({
-    type: 'session_event', sessionId: 's1', stream: 'transcript', seq: 903, data: { seq: 3 }
+    type: 'session_event', sessionId: 's1', stream: 'transcript', seq: 903, data: { type: 'message', message: { seq: 3 } }
   }) });
   socket.onmessage({ data: JSON.stringify({
     type: 'session_event', sessionId: 's2', stream: 'transcript', seq: 904, data: {}
@@ -110,6 +110,28 @@ test('runs socket advances only the persisted cursor for each event stream', () 
   });
   assert.equal(get(runEvents).length, 5, 'live broker events should still reach consumers');
   assert.deepEqual(get(runEvents).map((event) => event.wsSeq), [1, 2, 3, 4, 5]);
+});
+
+test('replayed run/capability envelopes use the canonical dispatcher event names', () => {
+  const socket = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+  runEvents.set([]);
+
+  socket.onmessage({ data: JSON.stringify({
+    type: 'session_event', sessionId: 's1', stream: 'run', event: 'finished', seq: 11,
+    data: { eventType: 'finished', seq: 11, status: 'completed' }
+  }) });
+  socket.onmessage({ data: JSON.stringify({
+    type: 'session_event', sessionId: 's1', stream: 'capability', event: 'tools_changed', seq: 12,
+    data: { eventType: 'tools_changed', seq: 12 }
+  }) });
+  socket.onmessage({ data: JSON.stringify({
+    type: 'session_event', sessionId: 's1', stream: 'runtime', event: 'runtime_event', seq: 13,
+    data: { execution: { running: false } }
+  }) });
+
+  const events = get(runEvents).map((item) => item.event);
+  assert.deepEqual(events, ['run_event', 'capability_event', 'runtime_event']);
+  assert.equal(get(runEvents)[2].stream, 'runtime', 'runtime frames keep their own event name');
 });
 
 test('a rejected run subscription can be retried without reconnecting', () => {

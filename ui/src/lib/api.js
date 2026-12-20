@@ -171,11 +171,39 @@ function retryAfterMilliseconds(value) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
 }
 
+export function isEventStreamContentType(value) {
+  const mediaType = String(value || '').split(';')[0].trim().toLowerCase();
+  return mediaType === 'text/event-stream';
+}
+
 // Consume an SSE body and emit parsed events. Callers own the abort controller.
-export async function readSSE(body, onEvent) {
+// idleTimeoutMs guards the gap between bytes; a stalled stream is a failed
+// attempt, not a successful completion.
+export async function readSSE(body, onEvent, options = {}) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  const idleTimeoutMs = Number(options.idleTimeoutMs || 0);
   let buffer = '';
+
+  const readChunk = async () => {
+    if (!(idleTimeoutMs > 0)) return reader.read();
+    let timer = 0;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`SSE stream idle for ${idleTimeoutMs}ms`);
+        error.name = 'TimeoutError';
+        // Reject before cancelling: cancel resolves the pending read with
+        // done=true, which would otherwise win the race and look like EOF.
+        reject(error);
+        reader.cancel().catch(() => {});
+      }, idleTimeoutMs);
+    });
+    try {
+      return await Promise.race([reader.read(), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 
   const flush = (final = false) => {
     // A streamed chunk may end between CR and LF. Preserve that trailing CR
@@ -203,7 +231,7 @@ export async function readSSE(body, onEvent) {
 
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await readChunk();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       flush();
@@ -211,7 +239,7 @@ export async function readSSE(body, onEvent) {
     buffer += decoder.decode();
     flush(true);
   } finally {
-    reader.releaseLock();
+    try { reader.releaseLock(); } catch { /* already cancelled by the idle timeout */ }
   }
 }
 

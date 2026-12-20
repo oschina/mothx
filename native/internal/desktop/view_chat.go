@@ -18,15 +18,13 @@ func (a *nativeApp) mainView(p palette) {
 	// stay in the tree whenever an image is configured (invisible while
 	// inactive) so the header/composer keep their structural identity.
 	homeBG := a.homeBackgroundActive() && len(a.messages) == 0
-	var veil s.Color
 	body := p
 	if homeBG {
-		veil = p.T.Background.Alpha(a.homeVeilAlpha())
 		body = p.Veiled()
 	}
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 		if a.home.backgroundImage != nil {
-			a.backgroundLayer(veil, homeBG, nativeChatHeaderHeight)
+			a.backgroundLayer(homeBG, nativeChatHeaderHeight)
 		}
 		a.header(p)
 		if len(a.messages) == 0 {
@@ -73,6 +71,7 @@ func (a *nativeApp) header(p palette) {
 }
 
 func (a *nativeApp) emptyState(p palette) {
+	overImage := a.appBackgroundActive() || a.homeBackgroundActive()
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
 			if a.conn == connFailed {
@@ -86,24 +85,43 @@ func (a *nativeApp) emptyState(p palette) {
 					mothxLogoView(58)
 				}
 			}
-			ui.Row().Style(s.Align(s.Center), s.Gap(9), s.Margin(10, 0, 0, 0)).Children(func() {
+			title := ui.Row().Style(s.Align(s.Center), s.Gap(9), s.Margin(10, 0, 0, 0))
+			if overImage {
+				title.Style(overImageText(p))
+			}
+			title.Children(func() {
 				ui.Text("MothX").Style(s.FontSize(26), s.FontWeight(650))
 				ui.Text(T(" : Make OSCHINA Tokens Harness eXecution")).Style(s.FontSize(14), s.FontWeight(500), s.TextColor(p.T.TextMuted))
 			})
-			ui.Text(T(nativeChineseSlogan)).Style(s.FontSize(12.5), s.LetterSpacing(0.2), s.TextColor(p.T.TextMuted), s.Margin(4, 0, 0, 0))
+			slogan := ui.Text(T(nativeChineseSlogan)).Style(s.FontSize(12.5), s.LetterSpacing(0.2), s.TextColor(p.T.TextMuted), s.Margin(4, 0, 0, 0))
+			if overImage {
+				slogan.Style(overImageText(p))
+			}
 			if slogan := a.homeConnectionSlogan(); slogan != "" {
-				ui.Text(slogan).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted), s.Margin(2, 0, 0, 0))
+				hint := ui.Text(slogan).Style(s.FontSize(11.5), s.TextColor(p.T.TextMuted), s.Margin(2, 0, 0, 0))
+				if overImage {
+					hint.Style(overImageText(p))
+				}
 			}
 			a.homePresetTabs(p)
 			preset := homePresetByID(a.home.preset)
 			locale := CurrentLocale()
-			ui.Text(T(preset.sub(locale))).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.T.Text), s.Margin(10, 0, 0, 0))
-			ui.Text(T(preset.desc(locale))).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.MaxWidth(620), s.LineHeight(1.4), s.Margin(2, 0, 0, 0))
+			sub := ui.Text(T(preset.sub(locale))).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(p.T.Text), s.Margin(10, 0, 0, 0))
+			if overImage {
+				sub.Style(overImageText(p))
+			}
+			desc := ui.Text(T(preset.desc(locale))).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.MaxWidth(620), s.LineHeight(1.4), s.Margin(2, 0, 0, 0))
+			if overImage {
+				desc.Style(overImageText(p))
+			}
 			a.homePresetPrompts(p, preset)
 			if a.workspaceName() != "" {
 				ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Margin(12, 0, 0, 0)).Children(func() {
 					ui.Icon(iconFolder).Style(s.FontSize(12), s.TextColor(p.T.TextMuted))
-					ui.Text(a.workspaceName()).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted))
+					name := ui.Text(a.workspaceName()).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted))
+					if overImage {
+						name.Style(overImageText(p))
+					}
 				})
 			}
 		})

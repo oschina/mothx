@@ -103,7 +103,7 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 
 访问 `http://127.0.0.1:7872` 打开 Web UI。启用认证时，先使用 `api.auth.tokens` 中的 Token 登录。Web UI 提供：
 
-- **聊天界面**：SSE 流式输出，工具调用/结果渲染，计划卡片，以及将当前模型与 `plan`/`agent`/`yolo`/`os` 模式、Work/Code 显示模式合并的 composer 配置面板。提交的运行会保留持久化会话历史；支持在 run 中传入图片、会话工具开关、技能和显式模式。运行时模式和能力修改会立即采用服务端返回的权威状态，会话列表刷新则作为尽力而为的后台同步；重连后输入区会正确反映服务端排队/运行状态。
+- **聊天界面**：优先通过 WebSocket 接收事件，连接中断后可通过 SSE 从上次收到的记录继续。界面以 50 毫秒为窗口合并连续的正文或思考更新。展开活动摘要可按顺序查看模型提供的思考内容和工具调用。服务端确认运行成功并保存回复后，界面会标记最终回答。支持计划卡片，以及将当前模型与 `plan`/`agent`/`yolo`/`os` 模式、Work/Code 显示模式合并的 composer 配置面板。提交的运行会保留持久化会话历史；支持在 run 中传入图片、会话工具开关、技能和显式模式。运行时模式和能力修改会立即采用服务端返回的权威状态，会话列表刷新则作为尽力而为的后台同步；重连后输入区会正确反映服务端排队/运行状态。
 - **动态工作台**：`/chat` 支持会话标签、最多 4 个窗格分屏、菜单/拖拽分屏、布局记忆与移动端单窗格投影；每个 pane 拥有独立 composer、模型选择、草稿、审批和轨迹视图。各 pane 直接渲染 canonical `sessionRunStates` 投影，标签溢出时可通过“全部标签”菜单访问所有会话；工作台工具条还提供只读 Plan dock，从焦点会话的最新 `plan` 消息派生，不新增存储、工具或后端端点。旧的单会话回退及其设置/查询开关已移除；事件流始终由同一个 `session-stream` 调度器消费。
 - **交互终端**：当 `/api/status` 的 `features.terminal` 为 true 时，工作台工具条可为当前会话 cwd 打开交互式 PTY（xterm.js + WebSocket）。终端等价于 serve 进程用户权限的本地 shell，不受 sandbox 保护，并完整继承 serve 进程环境变量；它不创建 Run、不写 transcript、不占 Runtime lease。只有回环监听、或已启用 auth 且配置了 token 的非回环监听可用；未认证的非回环监听返回 `terminal_unsafe`。`--unsafe` 会同时绑定所有网卡并关闭 auth，因此也会关闭终端；开发时请使用回环监听（`make ui-dev` 的后端现在绑定 `127.0.0.1:7872` 且不再传 `--unsafe`），或配置 auth token。
 - **Git 变更面板**：工作台工具条可为焦点标签打开可拖宽的右侧变更面板——会话标签解析其持久化 cwd，草稿标签使用所选目录。它通过只读的 `GET /api/git/changes` 与 `GET /api/git/diff`（`sessionId` 或 `path` 参数）投影分支、已暂存/未暂存/未跟踪分组、每文件 `+/-` 统计与单文件 unified diff。面板仅执行 `git status`/`git diff`：不创建 Run、不 stage、不 commit、不修改仓库，并在 run 进入终态后自动重读。

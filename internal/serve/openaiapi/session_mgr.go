@@ -2934,6 +2934,14 @@ func validRawMessage(raw json.RawMessage) json.RawMessage {
 func cloneContentBlocks(blocks []provider.ContentBlock) []provider.ContentBlock {
 	cloned := make([]provider.ContentBlock, len(blocks))
 	for i, block := range blocks {
+		// Signatures and opaque redacted payloads only belong to provider replay.
+		if block.Type == "thinking" || block.Type == "redacted_thinking" {
+			cloned[i].Type = block.Type
+			if block.Type == "thinking" {
+				cloned[i].Thinking = block.Thinking
+			}
+			continue
+		}
 		cloned[i] = block
 		if block.Image != nil {
 			image := *block.Image

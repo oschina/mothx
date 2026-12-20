@@ -281,27 +281,6 @@ func (a *nativeApp) clearHomeBackground() {
 	a.saveNativePreferences()
 }
 
-// homeVeilAlpha scales the theme-colored scrim in front of the user image.
-// Brightness 100% keeps the designed readability veil; above 100% thins the
-// scrim toward the bare image, below 100% thickens it toward opaque.
-func (a *nativeApp) homeVeilAlpha() float32 {
-	brightness := a.home.backgroundBrightness
-	if brightness < 0 {
-		brightness = 0
-	}
-	if brightness > 2 {
-		brightness = 2
-	}
-	alpha := float32(nativeBackgroundVeilAlpha * (2 - brightness))
-	if alpha < 0 {
-		return 0
-	}
-	if alpha > 1 {
-		return 1
-	}
-	return alpha
-}
-
 func (a *nativeApp) homeFit() ui.Fit {
 	switch strings.ToLower(a.home.backgroundFit) {
 	case "contain":
@@ -453,13 +432,6 @@ func (a *nativeApp) initQuickStartWorkspace() {
 }
 
 // --- App-wide background ----------------------------------------------------
-
-// nativeBackgroundVeilAlpha is the theme-colored scrim over a user background
-// at 100% background brightness. Acceptance renders over a busy photo-like
-// image showed 0.52 left transcript text under-contrasted on bright regions;
-// 0.66 keeps the image visible while body text stays readable in both themes.
-// homeVeilAlpha scales this scrim as the user lowers or raises brightness.
-const nativeBackgroundVeilAlpha = 0.66
 
 // appBackgroundActive reports whether the user background paints the whole
 // shell (Desktop's homeBackgroundScope=app) instead of only the Home view.

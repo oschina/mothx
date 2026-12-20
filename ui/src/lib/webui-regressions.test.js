@@ -100,3 +100,26 @@ test('ChatComposer command trigger list explicitly depends on $t', () => {
   assert.doesNotMatch(composer, /function slashCommandItems\(\)/);
   assert.doesNotMatch(composer, /function esmCommandItems\(\)/);
 });
+
+test('ChatTranscript uses the named accessible Collapsible for activity summaries', () => {
+  const source = read('components/chat/ChatTranscript.svelte');
+  const { warnings } = compile(source, { filename: 'ChatTranscript.svelte', generate: 'client' });
+
+  // The trigger is the SDK's native-button part, so Enter/Space and
+  // aria-expanded/focus behavior stay in the accessible primitive.
+  assert.match(source, /import \{ Collapsible, CollapsibleTrigger, CollapsiblePanel \} from '@ui-sdk\/svelte\/collapsible'/);
+  assert.match(source, /<Collapsible\s/);
+  assert.match(source, /<CollapsibleTrigger[^>]*aria-label=/);
+  assert.match(source, /<CollapsiblePanel>/);
+  assert.match(source, /onOpenChange=\{\(open\) => setActivityOpen\(row\.key, open\)\}/);
+  assert.match(source, /open=\{row\.open\}/);
+  assert.match(source, /activityDefaultOpen\(row, runtimeDisplayMode, activityOpenOverrides\)/);
+  assert.match(source, /\{#each row\.items as item/, 'expanded activity renders its items in transcript order');
+  assert.match(source, /data-final-response=\{row\.final \? 'true' : undefined\}/);
+  assert.match(source, /activityOpenOverrides = \{\}/, 'switching sessions resets overrides');
+  assert.doesNotMatch(source, /work-tool-group/, 'the old bottom-wide tool summary is gone');
+
+  const style = read('style.css');
+  assert.match(style, /\.activity-trigger[^{]*:focus-visible/);
+  assert.equal(warnings.filter((warning) => String(warning.code).startsWith('a11y')).length, 0);
+});

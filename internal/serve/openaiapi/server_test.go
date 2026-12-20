@@ -1307,6 +1307,36 @@ func TestHostedItemEventUsesSafeProjection(t *testing.T) {
 	}
 }
 
+func TestChatAnswerExcludesReasoningAndChildDeltas(t *testing.T) {
+	srv := &Server{cfg: &Config{}}
+	stream := make(chan agent.Event, 5)
+	stream <- agent.Event{Type: agent.EventThinkDelta, ThinkDelta: "main thought"}
+	stream <- agent.Event{Type: agent.EventThinkDelta, AgentID: "child", ThinkDelta: "child thought"}
+	stream <- agent.Event{Type: agent.EventTextDelta, AgentID: "child", TextDelta: "child text"}
+	stream <- agent.Event{Type: agent.EventTextDelta, TextDelta: "answer"}
+	stream <- agent.Event{Type: agent.EventDone}
+	close(stream)
+	w := httptest.NewRecorder()
+	srv.handleStreamingResponse(w, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil), stream, "model", "session", false)
+	body := w.Body.String()
+	if strings.Contains(body, "thought") || strings.Contains(body, "child") || !strings.Contains(body, "answer") {
+		t.Fatalf("unexpected completion content: %s", body)
+	}
+
+	events, cancel := srv.getEventBroker().Subscribe("session")
+	defer cancel()
+	srv.writeAgentDelta(nil, "session", "run", agent.Event{Type: agent.EventThinkDelta, AgentID: "child", ThinkDelta: "child thought"})
+	select {
+	case frame := <-events:
+		evt := frame.Data.(TranscriptStreamEvent)
+		if evt.Type != "thinking_delta" || evt.RunID != "run" || evt.Message.AgentID != "child" || evt.Message.Content != "child thought" || evt.isAnswerDelta() {
+			t.Fatalf("unexpected child transcript: %+v", evt)
+		}
+	default:
+		t.Fatal("missing child transcript")
+	}
+}
+
 func TestStreamingResponsePublishesToolEventsToSessionStream(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()

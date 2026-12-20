@@ -3,6 +3,7 @@ package desktop
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 	"github.com/oschina/mothx/native/internal/kit"
 )
 
@@ -138,20 +139,17 @@ func (a *nativeApp) viewBody(bar ui.TitleBar, progress *ui.Animated) {
 	// reset the settings detail pane's scroll to the top when the opacity slider
 	// crossed zero (or the scope changed back to the app-wide background).
 	shellBackground := a.home.backgroundImage != nil
-	var veil s.Color
-	if appBackground {
-		veil = p.T.Background.Alpha(a.homeVeilAlpha())
-		p = p.Veiled()
-	}
+	// The root keeps the opaque theme color: it is the base the user image
+	// blends with at partial opacity. Veiled chrome surfaces sit above it on
+	// their own translucent layers, so removing the old full-surface scrim
+	// never exposes the window's black/transparent backing.
 	rootBackground := p.T.Background
 	if appBackground {
-		// The image + veil layer below is the shell surface; an opaque root
-		// would hide it entirely.
-		rootBackground = s.Color{}
+		p = p.Veiled()
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(rootBackground)).Children(func() {
 		if shellBackground {
-			a.backgroundLayer(veil, appBackground, 0)
+			a.backgroundLayer(appBackground, 0)
 		}
 		a.titleBar(p, bar)
 		ui.Row().Style(s.Grow(1)).Children(func() {
@@ -193,13 +191,52 @@ func (a *nativeApp) viewBody(bar ui.TitleBar, progress *ui.Animated) {
 	a.toastView(p)
 }
 
-// backgroundLayer paints the user background across its parent with a
-// theme-colored veil, mirroring Desktop's homeBackgroundScope: the app scope
-// paints it at the shell root (top 0), the home scope paints it over the Home
-// surface body (empty state and composer) below the chat header. top skips a
-// fixed chrome band that stays opaque above the image. It is presentation
-// only and never intercepts input.
-func (a *nativeApp) backgroundLayer(veil s.Color, active bool, top float32) {
+// overImageText keeps text painted directly on a user background readable
+// without a full-surface scrim. A thin glyph outline in the theme base color
+// gives light text a dark halo on the dark theme and dark text a light one on
+// the light theme, even when the picture has the text's own color. The
+// attribute inherits into child text, so one heading row carries it.
+func overImageText(p palette) s.Attr {
+	return ui.TextStroke(1.5, p.T.Background)
+}
+
+// backgroundBrightnessAmount returns the image's RGB multiplier, in [0,2],
+// and whether the tint effect is needed: 100% leaves the picture untouched.
+func backgroundBrightnessAmount(brightness float64) (float32, bool) {
+	if brightness < 0 {
+		brightness = 0
+	}
+	if brightness > 2 {
+		brightness = 2
+	}
+	if brightness == 1 {
+		return 1, false
+	}
+	return float32(brightness), true
+}
+
+// nativeBackgroundBrightness is compiled once. It scales the picture's
+// premultiplied RGB and clamps it to the alpha, so a brightened semi-transparent
+// pixel never gains more opacity than it had.
+var nativeBackgroundBrightness = shader.MustCompile(`package main
+
+var Amount float
+
+func ColorEffect(pos vec2, color vec4) vec4 {
+	return vec4(min(color.r*Amount, color.a), min(color.g*Amount, color.a), min(color.b*Amount, color.a), color.a)
+}
+`)
+
+// backgroundLayer paints the user background across its parent, mirroring
+// Desktop's homeBackgroundScope: the app scope paints it at the shell root (top
+// 0), the home scope paints it over the Home surface body (empty state and
+// composer) below the chat header. top skips a fixed chrome band that stays
+// opaque above the image. The image's opacity is its real alpha over the opaque
+// theme root; there is no extra full-surface veil. Brightness scales the image
+// colors and blur remains independent, on separate layers because MyGo's Effect
+// and Blur share one element layer. It is presentation only and never intercepts
+// input.
+func (a *nativeApp) backgroundLayer(active bool, top float32) {
 	opacity := float32(a.home.backgroundOpacity)
 	if !active {
 		opacity = 0
@@ -210,13 +247,35 @@ func (a *nativeApp) backgroundLayer(veil s.Color, active bool, top float32) {
 	if opacity > 1 {
 		opacity = 1
 	}
+	blur := float32(a.home.backgroundBlur)
+	if blur < 0 {
+		blur = 0
+	}
+	amount, tinted := backgroundBrightnessAmount(a.home.backgroundBrightness)
 	x, y := a.homeObjectPosition()
+	noHit := func(x, y float32, r ui.Rect) bool { return false }
 	// MyGo paints absolute children above flow siblings; a negative ZIndex
-	// puts the veil under the shell while staying above the root
-	// background, so the chrome renders on top of it.
-	ui.Image(func() ui.ImageSource { return a.home.backgroundImage }).
-		Fit(a.homeFit()).ObjectPosition(x, y).Style(s.Position(s.Absolute), s.Left(0), s.Top(top), s.Right(0), s.Bottom(0), s.Opacity(opacity), s.ZIndex(-2)).Blur(float32(a.home.backgroundBlur)).
-		HitTest(func(x, y float32, r ui.Rect) bool { return false })
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(top), s.Right(0), s.Bottom(0), s.Background(veil), s.ZIndex(-1)).
-		HitTest(func(x, y float32, r ui.Rect) bool { return false })
+	// puts the image under the shell while staying above the root background,
+	// so the chrome renders on top of it.
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(top), s.Right(0), s.Bottom(0), s.Opacity(opacity), s.ZIndex(-2)).
+		HitTest(noHit).Children(func() {
+		// The effect and the blur live on separate nodes: MyGo keeps one layer
+		// per element, so Effect and Blur on the same node would exclude each
+		// other. The middle layer is always present to keep the background
+		// subtree's structure stable across slider changes.
+		layer := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).HitTest(noHit)
+		if tinted {
+			layer = layer.Effect(nativeBackgroundBrightness.Effect(shader.Options{
+				Uniforms: map[string]any{"Amount": amount},
+			}))
+		}
+		layer.Children(func() {
+			image := ui.Image(func() ui.ImageSource { return a.home.backgroundImage }).
+				Fit(a.homeFit()).ObjectPosition(x, y).
+				Style(s.Width(s.Fill), s.Height(s.Fill)).HitTest(noHit)
+			if blur > 0 {
+				image = image.Blur(blur)
+			}
+		})
+	})
 }

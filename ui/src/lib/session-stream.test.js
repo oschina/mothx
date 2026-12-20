@@ -27,6 +27,34 @@ test("dispatches interleaved transcript events once per wsSeq", () => {
 	stopSessionStreamDispatcher();
 });
 
+test("unpersisted deltas from a superseded run are ignored while replay still applies", () => {
+	stopSessionStreamDispatcher();
+	sessionRunStates.set({
+		s1: {
+			sessionId: "s1",
+			messages: [],
+			toolEvents: [],
+			runEvents: [],
+			capabilityEvents: [],
+			cursor: { entrySeq: 0, runSeq: 0, capabilitySeq: 0 },
+			currentRunId: "r2"
+		}
+	});
+	runEvents.set([]);
+	resetSessionStreamCursor(0);
+	startSessionStreamDispatcher();
+	runEvents.set([
+		event(1, "s1", "transcript", { type: "assistant_delta", runId: "r1", message: { role: "assistant", content: "old run" } }),
+		event(2, "s1", "transcript", { type: "assistant_delta", runId: "r2", message: { role: "assistant", content: "current run" } }),
+		event(3, "s1", "transcript", { type: "message", runId: "r1", message: { id: "replay-1", seq: 3, role: "assistant", content: "replayed" } })
+	]);
+	const state = getSessionState("s1");
+	assert.equal(state.messages.some((message) => message.content === "old run"), false, "an old live delta must not append");
+	assert.equal(state.messages.some((message) => message.content === "current run"), true);
+	assert.equal(state.messages.some((message) => message.id === "replay-1"), true, "persisted replay is not run-gated");
+	stopSessionStreamDispatcher();
+});
+
 test("done increments history reload and stats effects", () => {
 	stopSessionStreamDispatcher();
 	sessionRunStates.set({});

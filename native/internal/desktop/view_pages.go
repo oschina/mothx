@@ -92,14 +92,12 @@ func (a *nativeApp) homePage(p palette) {
 	// state and composer — so the input box sits on the image exactly like it
 	// does over the app-wide background (same veiled surface palette).
 	homeBG := a.homeBackgroundActive()
-	var veil s.Color
 	if homeBG {
-		veil = p.T.Background.Alpha(a.homeVeilAlpha())
 		p = p.Veiled()
 	}
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
 		if a.home.backgroundImage != nil {
-			a.backgroundLayer(veil, homeBG, 0)
+			a.backgroundLayer(homeBG, 0)
 		}
 		a.emptyState(p)
 		a.composer(p)

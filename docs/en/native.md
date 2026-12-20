@@ -42,9 +42,17 @@ make native-dist-windows # windows/amd64
 
 - **Tasks:** project/recent/ungrouped sidebar with per-session menus, cursor
   pagination, pinning, project grouping, rename, fork, delete, and workdir
-  changes; a paginated History view with search and scope filters.
-- **Chat:** streaming markdown, reasoning with a live preview while collapsed,
-  tool cards with input/diff/output, plan cards and a plan progress side panel
+  changes. Sidebar search highlights matches in session titles and project
+  names as you type. In the paginated History view, click **Search** to
+  highlight matches in titles, workspaces, providers, and models within the
+  selected scope.
+- **Chat:** streaming Markdown and collapsible summaries of consecutive reasoning
+  and tool calls. A collapsed summary previews the latest reasoning as it arrives
+  and shows elapsed thinking time when available. Expand it to review the steps
+  in order. Select text in a reply or expanded reasoning, right-click, and
+  choose **Quote in composer** to add a Markdown quote to the current draft.
+  Chat also includes tool cards with input, diffs, and output, plan cards,
+  and a plan progress side panel
   (including the Runtime-provided plan title/note), inline approval/question
   cards with deadlines (multi-property elicitation forms render one field per
   schema property and answer as content keyed by property name), inline
@@ -64,6 +72,9 @@ make native-dist-windows # windows/amd64
   local Appearance (theme, language, home preset/logo/background with an
   app-wide or home-only scope), Runtime (connection, doctor, logs, binary
   choice), and About.
+  Under **Appearance → Home background**, set opacity and brightness to 100%
+  and blur to 0 to preserve the image's colors and detail. Lower opacity to
+  let the theme background show through. Brightness and blur adjust independently.
 - **Collaboration:** isolated git worktrees and the read-only sub-agent
   roster/transcript.
 - **Shell:** light/dark/system theme, Chinese/English UI, toasts, background

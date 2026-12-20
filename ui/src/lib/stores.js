@@ -4,6 +4,8 @@
 import { writable, derived, readable, get } from 'svelte/store';
 import { request, jsonBody } from './api.js';
 import { emptyTrajectoryState } from './trajectory/reducer.js';
+import { applyRunCursorPatch } from './run-cursors.js';
+import { createStreamEventCoalescer } from './stream-coalesce.js';
 
 // Reactive media-query store: true when viewport is mobile-width.
 export const isMobile = readable(false, (set) => {
@@ -158,6 +160,7 @@ let logsClosing = false;
 let runsReconnectTimer = 0;
 let runsReconnectAttempt = 0;
 let runsClosing = false;
+let runsCoalescer = null;
 export const runsConnected = writable(false);
 export const runEvents = writable([]);
 export const runCursors = writable({});
@@ -225,6 +228,33 @@ function reportRunsSocketDiagnostic(message) {
   }
 }
 
+// WebSocket durable replay carries the specific run/capability event name in
+// the envelope. The dispatcher expects the canonical event names, while live
+// broker frames already use them. Normalizing here keeps both transports on
+// the same projection path without touching transcript/runtime frames.
+export function normalizeRunSocketEvent(item) {
+  if (!item || item.type !== "session_event") return item;
+  if (!(Number(item.seq || 0) > 0)) return item;
+  if (!item.data || typeof item.data !== "object") return item;
+  const eventType = String(item.data.eventType || "").trim();
+  if (!eventType) return item;
+  if (item.stream === "run" && item.event !== "run_event") {
+    return { ...item, event: "run_event" };
+  }
+  if (item.stream === "capability" && item.event !== "capability_event") {
+    return { ...item, event: "capability_event" };
+  }
+  return item;
+}
+
+function emitCoalescedRunEvent(item) {
+  runEvents.update((prev) => [...prev.slice(-999), item]);
+  if (item.type === 'session_event' && item.event === 'runtime_event') {
+    applyRuntimeSnapshotToSession(item.sessionId, item.data);
+  }
+  runCursors.update((all) => applyRunCursorPatch(all, item));
+}
+
 export function connectRuns() {
   if (runsSocket || typeof window === 'undefined') return;
   runsClosing = false;
@@ -235,6 +265,7 @@ export function connectRuns() {
     reportRunsSocketDiagnostic(`connected to ${runsSocket.url}`);
     runsReconnectAttempt = 0;
     subscribedRunSessions.clear();
+    runsCoalescer = createStreamEventCoalescer({ emit: emitCoalescedRunEvent });
     runsSocket.send(JSON.stringify({ type: 'hello', protocol: 1, clientId: `webui-${Date.now()}` }));
     sendRunSubscriptionBatch(runSubscriptions());
   };
@@ -244,39 +275,31 @@ export function connectRuns() {
       if (item.type === 'error' && item.sessionId) {
         // The server rejected this subscription — clear the dedupe mark so
         // the next sync retries instead of skipping the session forever.
+        runsCoalescer?.flush();
         subscribedRunSessions.delete(item.sessionId);
         console.warn('runs subscription rejected:', item.sessionId, item.data);
         return;
       }
       if (item.type === 'subscribed' || item.type === 'ready') return;
       if (item.type === 'session_event' && item.event === 'title_updated') {
+        runsCoalescer?.flush();
         const title = String(item.data?.title || '').trim();
         if (item.sessionId && title) upsertSession({ id: item.sessionId, title });
         return;
       }
       if (item.type === 'session_event' || item.type === 'run_state') {
         wsEventSeq += 1;
-        runEvents.update((prev) => [...prev.slice(-999), { ...item, wsSeq: wsEventSeq }]);
-        if (item.type === 'session_event' && item.event === 'runtime_event') {
-          applyRuntimeSnapshotToSession(item.sessionId, item.data);
-        }
-        // Reconnect cursors address SQLite tables, not the EventBroker. Only
-        // persisted/replayed frames carry the relevant table cursor in data.seq;
-        // using item.seq here would mix in-memory broker sequence IDs with
-        // SQLite sequence IDs and could skip durable history after reconnect.
-        const persistedSeq = Number(item.data?.seq || 0);
-        if (item.sessionId && persistedSeq > 0) {
-          runCursors.update((all) => {
-            const current = all[item.sessionId] || { entrySeq: 0, runSeq: 0, capabilitySeq: 0 };
-            const key = item.stream === 'transcript' ? 'entrySeq' : item.stream === 'capability' ? 'capabilitySeq' : 'runSeq';
-            return { ...all, [item.sessionId]: { ...current, [key]: Math.max(current[key] || 0, persistedSeq) } };
-          });
-        }
+        // Coalescing happens before the global runEvents update so token-rate
+        // assistant/thinking deltas do not re-render every subscribed session.
+        // The dispatcher still owns wsSeq dedupe and session projection.
+        runsCoalescer?.push({ ...normalizeRunSocketEvent(item), wsSeq: wsEventSeq });
       }
     } catch {}
   };
   runsSocket.onclose = (event) => {
     reportRunsSocketDiagnostic(`closed (code=${event?.code ?? 'unknown'}, reason=${event?.reason || 'none'}); reconnecting`);
+    runsCoalescer?.flush();
+    runsCoalescer = null;
     runsConnected.set(false);
     runsSocket = null;
     subscribedRunSessions.clear();
@@ -294,6 +317,8 @@ export function disconnectRuns() {
     clearTimeout(runsReconnectTimer);
     runsReconnectTimer = 0;
   }
+  runsCoalescer?.flush();
+  runsCoalescer = null;
   if (runsSocket) runsSocket.close();
   runsSocket = null;
   runsConnected.set(false);

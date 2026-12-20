@@ -4,7 +4,7 @@
 
 import { updateSessionState } from './session-runs.js';
 import { mergeMessageLists, mergeSubAgents } from './chat-session-summary.js';
-import { normalizeSessionMessage } from './session-view.js';
+import { normalizeSessionMessages } from './session-view.js';
 import { errorDisplayMessage, normalizeErrorInfo } from './run-error.js';
 
 export function createChatSubAgentsController(deps = {}) {
@@ -38,7 +38,7 @@ export function createChatSubAgentsController(deps = {}) {
     try {
       const msgs = await deps.loadMessages(sessionId, agentID);
       if (agentID !== getSelectedAgentID()) return;
-      const normalized = (msgs || []).map((msg) => normalizeSessionMessage(msg, tr())).filter(Boolean);
+      const normalized = (msgs || []).flatMap((msg) => normalizeSessionMessages(msg, tr()));
       const live = getTranscripts()[agentID] || [];
       setModalMessages(mergeMessageLists(normalized, live));
     } catch (err) {

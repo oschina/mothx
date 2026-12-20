@@ -83,7 +83,7 @@
                 <strong>{item.role === 'assistant' ? 'assistant' : item.role}</strong>
                 {#if item.toolName}<span>{item.toolName}</span>{/if}
               </div>
-              {#if item.role === 'assistant'}
+              {#if item.role === 'assistant' || item.role === 'thinking'}
                 <div class="markdown" use:codeBlockControls>{@html markdownToHTML(item.content || '')}</div>
               {:else if item.role === 'user'}
                 <p>{item.content}</p>

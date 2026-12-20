@@ -167,21 +167,11 @@ func (e *RunExecutor) Execute(ctx context.Context, sess *APISession, a *agent.Ag
 				})
 			}
 
-		case agent.EventTextDelta:
-			if e.server != nil {
-				evt := assistantDeltaTranscriptEvent(ev.TextDelta, ev.AgentID, ev)
-				if transcript {
-					e.server.publishTranscriptEvent(sess.ID, evt)
-				} else {
-					// Always publish to the EventBroker for SSE subscribers.
-					if broker := e.broker; broker != nil {
-						runID := ""
-						if e.run != nil {
-							runID = e.run.ID
-						}
-						broker.PublishTranscriptEvent(sess.ID, runID, evt)
-					}
-				}
+		case agent.EventThinkDelta, agent.EventTextDelta:
+			if transcript && e.server != nil {
+				e.server.writeAgentDelta(nil, sess.ID, result.RunID, ev)
+			} else if ev.Type == agent.EventTextDelta && e.broker != nil {
+				e.broker.PublishTranscriptEvent(sess.ID, result.RunID, assistantDeltaTranscriptEvent(ev.TextDelta, ev.AgentID, ev))
 			}
 
 		case agent.EventToolCall:

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/agentruntime"
-	"github.com/oschina/mothx/internal/session"
 	"golang.org/x/net/websocket"
 )
 
@@ -140,7 +139,7 @@ func (s *Server) runWebSocketLoop(ws *websocket.Conn) {
 					// leave the client waiting forever with no prompt.
 					s.writeRunWebSocketRuntimeSnapshot(write, item.SessionID)
 				}
-				go s.forwardRunWebSocketEvents(write, item.SessionID, events, &cursor, replayBoundary)
+				go s.forwardRunWebSocketEvents(write, events, replayBoundary)
 				_ = write(runWebSocketEvent{Type: "subscribed", SessionID: item.SessionID})
 			}
 		case "unsubscribe":
@@ -216,80 +215,26 @@ func (s *Server) writeRunWebSocketReplay(write func(any) error, sessionID string
 	} else if !found {
 		return ErrSessionNotFound
 	}
-	sessionDir := s.settings.GetSessionDir()
-	const pageSize = 500
-	for {
-		messages, err := session.ListSessionMessagesAfter(sessionDir, sessionID, cursor.EntrySeq, pageSize)
-		if err != nil {
-			return err
+	return s.replaySessionHistory(sessionID, cursor, true, func(ev BrokerEvent) error {
+		// WebSocket replay carries the specific event type in the envelope.
+		switch data := ev.Data.(type) {
+		case SessionRunEventEntry:
+			ev.Event = data.EventType
+		case SessionCapabilityEventEntry:
+			ev.Event = data.EventType
 		}
-		if len(messages) == 0 {
-			break
-		}
-		advanced := false
-		for _, item := range messages {
-			for _, entry := range providerMessageToSessionEntries(item.Message, item.Seq, item.EntryID) {
-				if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, Stream: "transcript", Event: "transcript", Seq: item.Seq, Data: messageTranscriptEvent(entry)}); err != nil {
-					return err
-				}
-			}
-			if item.Seq > cursor.EntrySeq {
-				cursor.EntrySeq = item.Seq
-				advanced = true
-			}
-		}
-		if len(messages) < pageSize || !advanced {
-			break
-		}
-	}
-	for {
-		runEvents, err := session.ListSessionRunEventsAfter(sessionDir, sessionID, cursor.RunSeq, pageSize)
-		if err != nil {
-			return err
-		}
-		if len(runEvents) == 0 {
-			break
-		}
-		advanced := false
-		for _, item := range runEvents {
-			if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "run", Event: item.Event.EventType, Seq: item.Seq, Data: sessionRunEventToEntry(item.Event, item.Seq)}); err != nil {
-				return err
-			}
-			if item.Seq > cursor.RunSeq {
-				cursor.RunSeq = item.Seq
-				advanced = true
-			}
-		}
-		if len(runEvents) < pageSize || !advanced {
-			break
-		}
-	}
-	for {
-		capEvents, err := session.ListSessionCapabilityEventsAfter(sessionDir, sessionID, cursor.CapabilitySeq, pageSize)
-		if err != nil {
-			return err
-		}
-		if len(capEvents) == 0 {
-			break
-		}
-		advanced := false
-		for _, item := range capEvents {
-			if err := write(runWebSocketEvent{Type: "session_event", SessionID: sessionID, RunID: item.Event.RunID, Stream: "capability", Event: item.Event.EventType, Seq: item.Seq, Data: sessionCapabilityEventToEntry(item.Event, item.Seq)}); err != nil {
-				return err
-			}
-			if item.Seq > cursor.CapabilitySeq {
-				cursor.CapabilitySeq = item.Seq
-				advanced = true
-			}
-		}
-		if len(capEvents) < pageSize || !advanced {
-			break
-		}
-	}
-	return nil
+		return write(websocketSessionEvent(ev))
+	})
 }
 
-func (s *Server) forwardRunWebSocketEvents(write func(any) error, sessionID string, events <-chan BrokerEvent, cursor *sessionStreamCursor, replayBoundary int64) {
+func websocketSessionEvent(ev BrokerEvent) runWebSocketEvent {
+	return runWebSocketEvent{
+		Type: "session_event", SessionID: ev.SessionID, RunID: ev.RunID,
+		Stream: ev.Stream, Event: ev.Event, Seq: ev.Seq, Data: ev.Data,
+	}
+}
+
+func (s *Server) forwardRunWebSocketEvents(write func(any) error, events <-chan BrokerEvent, replayBoundary int64) {
 	for ev := range events {
 		// Skip events that were already covered by the SQLite replay.
 		// replayBoundary is the EventBroker seq captured before subscribing.
@@ -298,15 +243,7 @@ func (s *Server) forwardRunWebSocketEvents(write func(any) error, sessionID stri
 		if replayBoundary > 0 && ev.Seq <= replayBoundary {
 			continue
 		}
-		if err := write(runWebSocketEvent{
-			Type:      "session_event",
-			SessionID: ev.SessionID,
-			RunID:     ev.RunID,
-			Stream:    ev.Stream,
-			Event:     ev.Event,
-			Seq:       ev.Seq,
-			Data:      ev.Data,
-		}); err != nil {
+		if err := write(websocketSessionEvent(ev)); err != nil {
 			return
 		}
 	}

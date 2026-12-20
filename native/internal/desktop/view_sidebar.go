@@ -34,8 +34,11 @@ func (a *nativeApp) sidebarView(p palette) {
 			a.navRow(p, "search", iconSearch, "搜索会话", a.searching, func() {
 				a.searching = !a.searching
 				a.history = false
-				if !a.searching {
+				if a.searching {
+					a.searchFocusPending = true
+				} else {
 					a.search = ""
+					a.searchFocusPending = false
 				}
 			})
 			// Navigation order mirrors Desktop's canonical sidebar projection:
@@ -61,11 +64,22 @@ func (a *nativeApp) sidebarView(p palette) {
 			a.navRow(p, "settings", iconSettings, "应用设置", a.settingsOpen, a.openSettings)
 			ui.Box().Style(style.Height(1), style.Background(p.T.Border), style.Margin(10, 2, 8, 2))
 			if a.searching {
-				kit.StringInput(&a.search).
+				search := ui.NewSignal(a.search)
+				input := kit.StringInput(&a.search).
 					Placeholder(T("搜索会话或工作区")).Key("session-search").Label(T("搜索会话")).
-					Style(style.FontSize(12), style.Height(30), style.Padding(0, 8), style.Margin(2, 2, 6, 2), style.Background(p.Chip), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border)).AutoFocus()
+					Style(style.FontSize(12), style.Height(30), style.Padding(0, 8), style.Margin(2, 2, 6, 2), style.Background(p.Chip), style.Radius(8), style.BorderWidth(1), style.BorderColor(p.T.Border))
+				if a.searchFocusPending {
+					a.searchFocusPending = false
+					input.AutoFocus()
+				}
+				// The task tree filters from a.search while typing. The field's own
+				// binding runs first; this signal then refreshes only the list, so the
+				// key handler keeps its focus instead of rebuilding the shell.
+				input.OnChange(func() { search.Set(a.search) })
+				ui.DynamicOn(search.Get, func(string) { a.sessionList(p) })
+			} else {
+				a.sessionList(p)
 			}
-			a.sessionList(p)
 			a.sidebarFooter(p)
 		})
 	})
@@ -277,7 +291,7 @@ func (a *nativeApp) projectBranchRow(p palette, branch sidebarProjectBranch) {
 				// of swapping glyphs, so the arrow follows the branch's motion.
 				ui.Icon(iconChevronRight).Style(style.FontSize(11), style.TextColor(p.T.TextMuted)).Style(style.Rotate(90 * progress))
 				ui.Icon(iconFolder).Style(style.FontSize(14), style.TextColor(p.T.TextMuted))
-				ui.Text(project.Name).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.T.Text), style.SingleLine(true), style.Grow(1))
+				ui.Text(project.Name).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.T.Text), style.SingleLine(true), style.Grow(1)).HighlightText(a.sidebarTextHighlight())
 				count := len(branch.Sessions)
 				if project.SessionCount != nil {
 					count = *project.SessionCount
@@ -383,7 +397,10 @@ func (a *nativeApp) sessionRow(p palette, s listedSession, scope string) {
 			if active {
 				textColor = p.T.Accent
 			}
-			ui.Text(title).Style(style.FontSize(12), style.TextColor(textColor), style.SingleLine(true), style.Grow(1))
+			// Mark the title where it is shown: the row button skips its own
+			// label, so a mark on the row would leave MyGo's nested button text
+			// plain.
+			ui.Text(title).Style(style.FontSize(12), style.TextColor(textColor), style.SingleLine(true), style.Grow(1)).HighlightText(a.sidebarTextHighlight())
 			if s.Meta.Pinned {
 				ui.Icon(iconPin).Style(style.FontSize(10.5), style.TextColor(p.T.TextMuted))
 			}

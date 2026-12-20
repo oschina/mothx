@@ -1,7 +1,8 @@
 import { get } from "svelte/store";
 import { t } from "./preferences.js";
 import { runEvents, runsConnected, refreshSessions, refreshStatsSummary, getResponsesRun, reconnectResponsesRun, getSessionRuntime, setVisibleRunSessions } from "./stores.js";
-import { readSSE } from "./api.js";
+import { readSSE, isEventStreamContentType } from "./api.js";
+import { createStreamEventCoalescer } from "./stream-coalesce.js";
 import {
 	sessionRunStates,
 	getSessionState,
@@ -35,6 +36,8 @@ let unsubscribe = null;
 let stateUnsubscribe = null;
 let connectionUnsubscribe = null;
 let connected = false;
+const SESSION_STREAM_OPEN_TIMEOUT_MS = 30000;
+const SESSION_STREAM_IDLE_TIMEOUT_MS = 45000;
 const visibleSessionIds = new Set();
 const observers = new Map();
 const observerRetryTimers = new Map();
@@ -133,33 +136,68 @@ async function startObserver(sessionId, state) {
 	const controller = new AbortController();
 	observers.set(sessionId, controller);
 	registerObserver(sessionId, controller);
+	const coalescer = createStreamEventCoalescer({
+		emit: (frame) => applySessionStreamEvent(frame)
+	});
+	// Abort may land while readSSE is still awaiting the next chunk. Stop the
+	// pending window immediately so a superseded stream cannot emit late frames
+	// after the reconnect has already applied newer state.
+	const stopCoalescer = () => coalescer.stop();
+	controller.signal.addEventListener("abort", stopCoalescer, { once: true });
 	const cursorValue = state?.cursor || {};
 	const params = new URLSearchParams();
 	if (cursorValue.entrySeq > 0) params.set("after_entry_seq", String(cursorValue.entrySeq));
 	if (cursorValue.runSeq > 0) params.set("after_run_seq", String(cursorValue.runSeq));
 	if (cursorValue.capabilitySeq > 0) params.set("after_capability_seq", String(cursorValue.capabilitySeq));
 	const query = params.toString();
+	let openTimer = 0;
 	try {
+		openTimer = setTimeout(() => {
+			const reason = new Error("session stream open timed out");
+			reason.name = "TimeoutError";
+			controller.abort(reason);
+		}, SESSION_STREAM_OPEN_TIMEOUT_MS);
 		const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/stream${query ? `?${query}` : ""}`, { signal: controller.signal });
+		if (openTimer) {
+			clearTimeout(openTimer);
+			openTimer = 0;
+		}
 		if (!res.ok || !res.body) {
-			const text = await res.text();
-			throw new Error(text || `${res.status} ${res.statusText}`);
+			res.body?.cancel().catch(() => {});
+			throw new Error(`session stream failed: ${res.status} ${res.statusText} (${res.headers.get("content-type") || "missing content-type"})`);
+		}
+		if (!isEventStreamContentType(res.headers.get("content-type"))) {
+			res.body?.cancel().catch(() => {});
+			throw new Error(`unexpected session stream content-type: ${res.headers.get("content-type") || "missing"} (${res.status} ${res.statusText})`);
 		}
 		await readSSE(res.body, (event) => {
 			if (controller.signal.aborted) return;
-			// Any frame, including a heartbeat, proves the stream is healthy;
-			// restart backoff from the initial delay on the next reconnect.
-			observerRetryAttempts.delete(sessionId);
 			const name = event?.event || "";
-			if (!name || name === "heartbeat") return;
+			if (!name) return;
+			// Heartbeats/pings only prove the connection is alive; they are not
+			// transcript/run events and must not mark a run successful.
+			if (name === "heartbeat" || name === "ping") {
+				observerRetryAttempts.delete(sessionId);
+				return;
+			}
+			if (String(event?.data ?? "").trim() === "[DONE]") {
+				coalescer.flush();
+				return;
+			}
+			// Any real frame restarts backoff from the initial delay on the next
+			// reconnect; EOF, [DONE], and idle timeouts never count as success.
+			observerRetryAttempts.delete(sessionId);
 			const normalized = ["started", "finished", "failed", "canceled", "cancelled", "retrying", "run_retrying", "timed_out", "incomplete"].includes(name)
 				? "run_event"
 				: name;
-			applySessionStreamEvent({ type: "session_event", sessionId, event: normalized, data: event.data });
-		});
+			coalescer.push({ type: "session_event", sessionId, event: normalized, data: event.data });
+		}, { idleTimeoutMs: SESSION_STREAM_IDLE_TIMEOUT_MS });
 	} catch (err) {
 		if (err?.name !== "AbortError") console.warn(`[session stream] ${sessionId}: ${err?.message || err}`);
 	} finally {
+		if (openTimer) clearTimeout(openTimer);
+		controller.signal.removeEventListener("abort", stopCoalescer);
+		coalescer.stop();
 		const wasCurrent = observers.get(sessionId) === controller;
 		if (wasCurrent) {
 			observers.delete(sessionId);
@@ -300,6 +338,11 @@ function applySessionStreamEvent(item) {
 		if (!payload || !belongsToSession(sessionId, payload)) return;
 		const seq = Number(payload?.message?.seq || 0);
 		if (seq > 0 && isOlderThanLoadedHistory(state, seq)) return;
+		// Unpersisted live deltas carry an explicit run id; never let a superseded
+		// run keep appending into the current transcript. Persisted replay frames
+		// (seq > 0) stay authoritative and are not gated here.
+		const isDelta = payload?.type === "assistant_delta" || payload?.type === "thinking_delta";
+		if (seq === 0 && isDelta && !payload?.message?.agentId && !belongs(state, payload)) return;
 		reduce(sessionId, (view) => reduceTranscriptEvent(view, payload, get(t)), { scroll: true, subAgent: true });
 		return;
 	}
@@ -330,7 +373,7 @@ function applySessionStreamEvent(item) {
 	if (event === "done") {
 		const payload = parsePayload(item.data);
 		if (payload && (!belongsToSession(sessionId, payload) || !belongs(state, payload))) return;
-		reduce(sessionId, (view) => reduceStreamDone(view), { historyReload: true, stats: true });
+		reduce(sessionId, (view) => reduceStreamDone(view, payload?.timestamp || ''), { historyReload: true, stats: true });
 		refreshSessions().catch(() => {});
 		refreshStatsSummary().catch(() => {});
 		return;
@@ -456,7 +499,7 @@ function parsePayload(data) {
 }
 
 function belongsToSession(sessionId, payload) {
-	const bound = String(payload?.sessionId || payload?.sessionID || "").trim();
+	const bound = String(payload?.sessionId || payload?.sessionID || payload?.x_session_id || "").trim();
 	return !bound || bound === sessionId;
 }
 

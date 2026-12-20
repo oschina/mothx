@@ -58,10 +58,14 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 				}
 			})
 			if m.Text != "" {
+				var reply *markdown.ViewElement
 				if m.Done {
-					markdown.View(m.Text, &a.md)
+					reply = markdown.View(m.Text, &a.md)
 				} else {
-					markdown.Stream(m.Text, m.Done, &a.md)
+					reply = markdown.Stream(m.Text, m.Done, &a.md)
+				}
+				if a.appBackgroundActive() {
+					reply.Style(overImageText(p))
 				}
 			} else if len(m.Images) == 0 && !m.Done {
 				ui.Text(T("正在生成…")).Style(s.FontSize(12), s.TextColor(p.T.TextMuted))
@@ -92,7 +96,7 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 		})
 	case messageThought:
 		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(780), s.Margin(0, s.AutoMargin), s.Gap(3)).Children(func() {
-			b := ui.ButtonBase().Key("thought:"+m.ID).Style(s.Padding(1, 0), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Gap(5))
+			b := ui.ButtonBase().Key("thought:"+m.ID).Style(s.Padding(1, 0), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Gap(5), s.HitSlopY(2)).KeepFocus()
 			b.Children(func() {
 				if m.Collapsed {
 					ui.Icon(iconChevronRight).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
@@ -121,7 +125,7 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 			}
 			if !m.Collapsed {
 				ui.Column().Style(s.Padding(9, 12), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
-					ui.Text(m.Text).Style(s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(p.T.TextMuted)).Selectable()
+					a.activityThoughtBody(p, m)
 				})
 			}
 		})

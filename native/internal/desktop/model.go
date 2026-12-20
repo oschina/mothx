@@ -206,6 +206,7 @@ type decisionOption struct {
 func (a *nativeApp) resetTranscript() {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
+	a.activityOpen = nil
 	a.planMessageID = ""
 	a.planOpen = false
 	a.awaitingUserEcho = false

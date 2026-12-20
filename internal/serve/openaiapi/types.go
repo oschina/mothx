@@ -365,11 +365,12 @@ type ToolStatusEvent struct {
 // TranscriptStreamEvent is a WebUI-oriented SSE event that mirrors the
 // /api/sessions/{id}/messages entry shape while the response is still running.
 type TranscriptStreamEvent struct {
-	Type       string               `json:"type"` // "assistant_delta" or "message"
+	Type       string               `json:"type"` // assistant_delta, thinking_delta, message, attachments, hosted_item, subagent_status
 	XSessionID string               `json:"x_session_id,omitempty"`
 	RunID      string               `json:"runId,omitempty"`
 	Timestamp  string               `json:"timestamp,omitempty"`
 	Message    *SessionMessageEntry `json:"message,omitempty"`
+	MoreForSeq bool                 `json:"moreForSeq,omitempty"` // more projections of this persisted entry follow
 	HostedItem *HostedItemEvent     `json:"hostedItem,omitempty"`
 }
 

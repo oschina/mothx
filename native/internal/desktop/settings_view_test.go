@@ -4,6 +4,8 @@ import (
 	"image/color"
 	"math"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -347,6 +349,184 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	if math.Abs(float64(restored.Y-scrolled.Y)) > 1 {
 		t.Fatalf("non-zero opacity reset the settings scroll: %.1f -> %.1f", scrolled.Y, restored.Y)
 	}
+}
+
+// TestAppearanceBackgroundOpacitySliderDragReachesEnd pins the slider binding:
+// repainting from OnChange while the pointer is down destroyed the window and
+// the pointer capture, so a multi-frame drag stopped at the first frame's
+// value. The release now commits once, with the value the pointer reached.
+func TestAppearanceBackgroundOpacitySliderDragReachesEnd(t *testing.T) {
+	a := testApp()
+	a.themeSet = true
+	a.dark = true
+	a.settingsOpen = true
+	a.settingsCategory = "appearance"
+	a.settingsTab = "appearance"
+	a.prefsPath = filepath.Join(t.TempDir(), nativePreferencesFile)
+	a.home.backgroundImage = reviewImage(t, 8, 8, color.RGBA{R: 40, G: 180, B: 90, A: 255})
+	a.home.backgroundScope = "app"
+	a.home.backgroundOpacity = 0.2
+
+	tt := ui.NewTester(a.view, 1180, 760)
+	t.Cleanup(tt.Close)
+	sliders := scrollToBackgroundSliders(t, tt)
+	opacity := sliders[0]
+	card, ok := tt.Find("首页背景")
+	if !ok {
+		t.Fatalf("appearance page missing background card: %q", tt.Texts())
+	}
+
+	start := sliderPoint(opacity, a.home.backgroundOpacity)
+	tt.Press(start, 0)
+	end := start
+	for i := 1; i <= 6; i++ {
+		end = sliderPoint(opacity, float64(i)/6)
+		tt.MoveTo(end)
+	}
+	tt.Release(end)
+	tt.Frame()
+
+	if math.Abs(a.home.backgroundOpacity-1) > 1e-6 {
+		t.Fatalf("opacity after drag = %v, want 1", a.home.backgroundOpacity)
+	}
+	if !a.appBackgroundActive() {
+		t.Fatal("100% opacity did not activate the app background")
+	}
+	if !textPresent(tt, Tf("%s 100%%", T("不透明度"))) {
+		t.Fatalf("opacity label did not follow the drag: %q", tt.Texts())
+	}
+	prefs, ok := loadNativePreferences(a.prefsPath)
+	if !ok || prefs.HomeBackgroundOpacity == nil || math.Abs(*prefs.HomeBackgroundOpacity-1) > 1e-6 {
+		t.Fatalf("persisted opacity = %+v, want 1", prefs.HomeBackgroundOpacity)
+	}
+	if after, ok := tt.Find("首页背景"); !ok || math.Abs(float64(after.Y-card.Y)) > 1 {
+		t.Fatalf("release reset the settings scroll: %.1f -> %.1f (%v)", card.Y, after.Y, ok)
+	}
+
+	// The keyboard path has no press, so it commits at once instead of waiting
+	// for a release. The slider kept the focus from the drag.
+	tt.Key(0, ui.KeyHome)
+	tt.Frame()
+	if a.home.backgroundOpacity != 0 {
+		t.Fatalf("keyboard Home did not reach 0%%: %v", a.home.backgroundOpacity)
+	}
+	if a.appBackgroundActive() {
+		t.Fatal("0% opacity still paints the app background")
+	}
+	if !textPresent(tt, Tf("%s 0%%", T("不透明度"))) {
+		t.Fatalf("opacity label did not follow the keyboard: %q", tt.Texts())
+	}
+	prefs, ok = loadNativePreferences(a.prefsPath)
+	if !ok || prefs.HomeBackgroundOpacity == nil || *prefs.HomeBackgroundOpacity != 0 {
+		t.Fatalf("persisted opacity after Home = %+v, want 0", prefs.HomeBackgroundOpacity)
+	}
+}
+
+// scrollToBackgroundSliders scrolls the appearance detail pane until the three
+// Home Background sliders show and returns their bounds from top to bottom.
+func scrollToBackgroundSliders(t *testing.T, tt *ui.Tester) []ui.Rect {
+	t.Helper()
+	for step := 0; step <= 8; step++ {
+		if step > 0 {
+			tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 200)
+		}
+		var rects []ui.Rect
+		for _, n := range tt.AccessAll() {
+			if n.Role != ui.RoleSlider {
+				continue
+			}
+			if r := n.Bounds; r.H > 0 && r.Y >= 0 && r.Y+r.H <= 760 {
+				rects = append(rects, r)
+			}
+		}
+		if len(rects) >= 3 {
+			sort.Slice(rects, func(i, j int) bool { return rects[i].Y < rects[j].Y })
+			return rects[:3]
+		}
+	}
+	t.Fatalf("background sliders not visible: %q", tt.Texts())
+	return nil
+}
+
+func sliderPoint(r ui.Rect, fraction float64) ui.Point {
+	return ui.Point{X: r.X + 10 + (r.W-20)*float32(fraction), Y: r.Y + r.H/2}
+}
+
+// TestAppearanceBackgroundPreviewClipsToCardWidth pins the Home Background
+// thumbnail to the card's usable width. A wide picture used to paint with its
+// intrinsic width from the card's left edge to the window edge, covering the
+// controls below it, while portrait and tiny pictures only took their own
+// width. The clipped cover thumbnail fills the card's width at every aspect.
+func TestAppearanceBackgroundPreviewClipsToCardWidth(t *testing.T) {
+	for _, windowW := range []float32{860, 1180} {
+		t.Run(strconv.Itoa(int(windowW)), func(t *testing.T) {
+			var widths []float32
+			for _, tc := range []struct {
+				name string
+				w, h int
+			}{
+				{"wide", 2600, 200},
+				{"portrait", 200, 2600},
+				{"tiny", 40, 30},
+			} {
+				width, right, saveRight := appearanceBackgroundPreview(t, windowW, tc.name, tc.w, tc.h)
+				t.Logf("window %.0f %s preview width=%.1f right=%.1f saveRight=%.1f", windowW, tc.name, width, right, saveRight)
+				if right > saveRight+1 {
+					t.Fatalf("window %.0f %s preview right %.1f overflows the card's right padding (save button right %.1f)", windowW, tc.name, right, saveRight)
+				}
+				widths = append(widths, width)
+			}
+			for i := 1; i < len(widths); i++ {
+				if math.Abs(float64(widths[i]-widths[0])) > 1 {
+					t.Fatalf("window %.0f preview widths differ by aspect ratio: %v", windowW, widths)
+				}
+			}
+		})
+	}
+}
+
+// appearanceBackgroundPreview scrolls the appearance page to the Home
+// Background card and returns the thumbnail's width and right edge together
+// with the right edge of the card's save button (the same right padding line).
+func appearanceBackgroundPreview(t *testing.T, windowW float32, name string, w, h int) (width, right, saveRight float32) {
+	t.Helper()
+	a := testApp()
+	a.themeSet = true
+	a.dark = true
+	a.settingsOpen = true
+	a.settingsCategory = "appearance"
+	a.settingsTab = "appearance"
+	a.home.backgroundImage = reviewImage(t, w, h, color.RGBA{R: 255, G: 0, B: 255, A: 255})
+	a.home.backgroundScope = "home"
+	a.home.backgroundOpacity = 1
+
+	tt := ui.NewTester(a.view, windowW, 760)
+	t.Cleanup(tt.Close)
+	if _, ok := tt.Find("首页背景"); !ok {
+		t.Fatalf("%s: appearance page missing background card: %q", name, tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
+	preview, ok := tt.Find("图片")
+	if !ok {
+		t.Fatalf("%s: background preview missing after scrolling: %q", name, tt.Texts())
+	}
+	save, ok := tt.Find("保存首页外观")
+	if !ok {
+		t.Fatalf("%s: background card save button missing: %q", name, tt.Texts())
+	}
+	// The picture paints inside the preview, and nothing of it reaches past the
+	// card's right padding line.
+	centerY := int(preview.Y + preview.H/2)
+	img := tt.Image()
+	center := img.RGBAAt(int(preview.X+preview.W/2), centerY)
+	if center.R < 230 || center.G > 25 || center.B < 230 {
+		t.Fatalf("%s: preview center is (%d,%d,%d), want the magenta picture", name, center.R, center.G, center.B)
+	}
+	outside := img.RGBAAt(int(save.X+save.W)+6, centerY)
+	if outside.R > 200 && outside.G < 60 && outside.B > 200 {
+		t.Fatalf("%s: picture overflows the card past the padding line: (%d,%d,%d)", name, outside.R, outside.G, outside.B)
+	}
+	return preview.W, preview.X + preview.W, save.X + save.W
 }
 
 func TestSettingsRuntimePageShowsLaunchTimeSelection(t *testing.T) {

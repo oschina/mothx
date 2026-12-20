@@ -158,6 +158,23 @@ export function textFromContents(contents = []) {
     .join('\n');
 }
 
+function sameOptional(left, right) {
+  const a = String(left || '').trim();
+  const b = String(right || '').trim();
+  return !a || !b || a === b;
+}
+
+function isBlankAssistantPlaceholder(message) {
+  return Boolean(message
+    && message.role === 'assistant'
+    && !String(message.content || '')
+    && !message.id
+    && !message.isError
+    && !message.transientError
+    && !message.images?.length
+    && !message.attachments?.length);
+}
+
 // --- tool result parsers ---
 
 export function parseReadResult(content = '') {
@@ -616,7 +633,112 @@ function formatToolResultSummary(toolName, summary, isError = false, tr = (k) =>
   return summary;
 }
 
+// A persisted assistant entry can carry thinking and text blocks in one
+// message. Split them into ordered transcript entries so the renderer can keep
+// reasoning separate from the answer and never paint a thinking-only entry as
+// an empty assistant bubble.
+function assistantMessageParts(message, tr) {
+  const contents = Array.isArray(message.contents) ? message.contents : [];
+  const parts = [];
+  let text = '';
+  const flushText = () => {
+    if (!text) return;
+    parts.push({ kind: 'assistant', content: text });
+    text = '';
+  };
+  for (const block of contents) {
+    if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) {
+      flushText();
+      parts.push({ kind: 'thinking', content: block.thinking });
+    } else if (block?.type === 'text' && typeof block.text === 'string' && block.text) {
+      text += (text ? '\n' : '') + block.text;
+    }
+  }
+  flushText();
+
+  const body = typeof message.content === 'string' ? message.content : '';
+  if (body) {
+    const assistantParts = parts.filter((part) => part.kind === 'assistant');
+    if (assistantParts.length === 0) {
+      parts.push({ kind: 'assistant', content: body });
+    } else if (assistantParts.length === 1) {
+      const only = assistantParts[0];
+      const joined = only.content;
+      // A shorter persisted body that is only a prefix of the richer content
+      // block is not authoritative.
+      if (!(joined.startsWith(body) && joined.length > body.length)) only.content = body;
+    } else {
+      const joined = assistantParts.map((part) => part.content).join('\n');
+      const last = assistantParts[assistantParts.length - 1];
+      if (body.startsWith(joined) && body.length > joined.length) {
+        // The persisted body repeats the earlier segments and appends more text;
+        // keep the earlier parts and extend only the final answer segment.
+        const suffix = body.slice(joined.length).replace(/^\s+/, '');
+        if (suffix) last.content = `${last.content}\n${suffix}`;
+      }
+    }
+  }
+  if (parts.length === 0) parts.push({ kind: 'assistant', content: body });
+  else if (message.attachments?.length && !parts.some((part) => part.kind === 'assistant')) {
+    parts.push({ kind: 'assistant', content: body });
+  }
+
+  const baseID = typeof message.id === 'string' ? message.id : '';
+  const assistantParts = parts.filter((part) => part.kind === 'assistant');
+  const lastAssistantPart = assistantParts[assistantParts.length - 1];
+  const assistantCount = assistantParts.length;
+  let assistantIndex = 0;
+  let thinkingIndex = 0;
+  return parts.map((part) => {
+    const isThinking = part.kind === 'thinking';
+    let id = baseID;
+    if (isThinking) {
+      id = baseID ? `${baseID}:thinking:${thinkingIndex}` : '';
+      thinkingIndex += 1;
+    } else if (assistantCount > 1 && assistantIndex < assistantCount - 1) {
+      id = baseID ? `${baseID}:text:${assistantIndex}` : '';
+      assistantIndex += 1;
+    } else {
+      assistantIndex += 1;
+    }
+    if (isThinking) {
+      return {
+        ...(id ? { id } : {}),
+        ...(message.seq ? { seq: message.seq } : {}),
+        role: 'thinking',
+        ...(message.agentId ? { agentId: message.agentId } : {}),
+        ...(message.runId ? { runId: message.runId } : {}),
+        content: part.content
+      };
+    }
+    // Reuse normalizeSessionMessage for the segment shape, but only the final
+    // answer segment receives the persisted images/attachments. Earlier text
+    // segments stay independent so one attachment is not painted repeatedly.
+    const isLast = part === lastAssistantPart;
+    const normalized = normalizeSessionMessage({
+      ...(id ? { id } : {}),
+      ...(message.seq ? { seq: message.seq } : {}),
+      role: 'assistant',
+      ...(message.agentId ? { agentId: message.agentId } : {}),
+      ...(message.runId ? { runId: message.runId } : {}),
+      content: part.content,
+      isError: Boolean(message.isError),
+      ...(isLast && Array.isArray(message.contents) ? { contents: message.contents } : {}),
+      ...(isLast ? { attachments: message.attachments } : {})
+    }, tr);
+    return normalized;
+  });
+}
+
+export function normalizeSessionMessages(message, tr = (k) => k) {
+  if (!message?.role) return [];
+  if (message.role === 'assistant') return assistantMessageParts(message, tr);
+  const normalized = normalizeSessionMessage(message, tr);
+  return normalized ? [normalized] : [];
+}
+
 export function normalizeSessionMessage(message, tr = (k) => k) {
+  if (!message?.role) return null;
   if (message.role === 'toolCall') {
     const args = normalizeJSONValue(message.arguments);
     const plan = normalizePlan(message.plan || (message.toolName === 'plan' ? args : null));
@@ -687,6 +809,27 @@ function messageContentLength(message) {
   return String(message?.content || '').length;
 }
 
+// Duplicate replay payloads may only collapse within the current user turn.
+// An identical answer from an earlier turn is a new message, not a replay.
+function hasSameTurnMessage(list, item) {
+  if (!item) return false;
+  let start = 0;
+  if (item.role === 'user') {
+    start = Math.max(0, list.length - 1);
+  } else {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i]?.role === 'user') {
+        start = i + 1;
+        break;
+      }
+    }
+  }
+  for (let i = start; i < list.length; i += 1) {
+    if (sameMessagePayload(list[i], item)) return true;
+  }
+  return false;
+}
+
 function sameMessagePayload(left, right) {
   if (!left || !right || left.role !== right.role) return false;
   if (left.toolCallId || right.toolCallId) return left.toolCallId === right.toolCallId;
@@ -707,7 +850,37 @@ function mergeMessagePayload(existing, next) {
   if ((existing?.images?.length || 0) > (next?.images?.length || 0)) merged.images = existing.images;
   if ((existing?.attachments?.length || 0) > (next?.attachments?.length || 0)) merged.attachments = existing.attachments;
   if (existing?.isError && !next?.isError) merged.isError = true;
+  // A persisted REST snapshot does not carry live presentation timing or the
+  // stable streaming key. Keep them so grouping and duration do not jump when
+  // the history snapshot merges into the streaming tail.
+  if (!merged.streamKey && existing?.streamKey) merged.streamKey = existing.streamKey;
+  if (!merged.startedAt && existing?.startedAt) merged.startedAt = existing.startedAt;
+  if (!merged.completedAt && existing?.completedAt) merged.completedAt = existing.completedAt;
   return merged;
+}
+
+function mergePayloadTextCompatible(existing, item) {
+  const currentText = String(existing?.content || '');
+  const nextText = String(item?.content || '');
+  return !currentText || !nextText || currentText === nextText
+    || currentText.startsWith(nextText) || nextText.startsWith(currentText);
+}
+
+function findLiveMergeIndex(merged, item) {
+  if (!item || (item.role !== 'assistant' && item.role !== 'thinking')) return -1;
+  for (let i = merged.length - 1; i >= 0; i -= 1) {
+    const existing = merged[i];
+    // A user turn closes the previous live merge window: identical text from a
+    // new turn must not fold back into the previous answer.
+    if (existing?.role === 'user') break;
+    if (existing?.role !== item.role) continue;
+    if (!sameOptional(existing.agentId, item.agentId)) continue;
+    if (!sameOptional(existing.runId, item.runId)) continue;
+    if (existing.id && item.id && existing.id !== item.id) continue;
+    if (!mergePayloadTextCompatible(existing, item)) continue;
+    return i;
+  }
+  return -1;
 }
 
 // Merge a server history snapshot into the current view without dropping a
@@ -725,7 +898,7 @@ export function mergeLoadedSessionMessages(loaded = [], current = []) {
       const index = merged.findIndex((candidate) => candidate?.id === item.id);
       if (index >= 0) {
         const existing = merged[index];
-        if (contentLength > messageContentLength(existing)
+        if (contentLength >= messageContentLength(existing)
           || (item.attachments?.length || 0) > (existing.attachments?.length || 0)
           || (item.images?.length || 0) > (existing.images?.length || 0)) {
           merged[index] = mergeMessagePayload(existing, item);
@@ -736,32 +909,22 @@ export function mergeLoadedSessionMessages(loaded = [], current = []) {
       continue;
     }
 
-    // Optimistic user messages and streaming assistant messages do not have a
-    // durable id yet. Avoid duplicating them when the snapshot already caught
-    // up, and prefer the richer assistant text when it only contains a prefix.
-    if (item.role === 'assistant' && hasLiveContent) {
-      let assistantIndex = -1;
-      for (let i = merged.length - 1; i >= 0; i -= 1) {
-        if (merged[i]?.role === 'assistant') {
-          assistantIndex = i;
-          break;
-        }
+    // Optimistic user messages and streaming thinking/assistant messages do
+    // not have a durable id yet. Avoid duplicating them when the snapshot
+    // already caught up, and prefer the richer live text when it only contains
+    // a prefix. Thinking and answer entries merge independently so a persisted
+    // entry split in history stays aligned with the live reasoning stream.
+    const mergeIndex = findLiveMergeIndex(merged, item);
+    if (mergeIndex >= 0) {
+      const existing = merged[mergeIndex];
+      if (contentLength >= messageContentLength(existing)
+        || (item.attachments?.length || 0) > (existing.attachments?.length || 0)
+        || (item.images?.length || 0) > (existing.images?.length || 0)) {
+        merged[mergeIndex] = mergeMessagePayload(existing, item);
       }
-      if (assistantIndex >= 0) {
-        const existing = merged[assistantIndex];
-        const existingText = String(existing.content || '');
-        const currentText = String(item.content || '');
-        if (!existingText || existingText === currentText
-          || existingText.startsWith(currentText) || currentText.startsWith(existingText)) {
-          if (messageContentLength(item) > messageContentLength(existing)
-            || (item.attachments?.length || 0) > (existing.attachments?.length || 0)) {
-            merged[assistantIndex] = mergeMessagePayload(existing, item);
-          }
-          continue;
-        }
-      }
+      continue;
     }
-    if (merged.some((candidate) => sameMessagePayload(candidate, item))) continue;
+    if (hasSameTurnMessage(merged, item)) continue;
     if (hasLiveContent || item.role === 'user') merged = [...merged, item];
   }
   return merged;
@@ -860,7 +1023,9 @@ function mergeOrInsertReplayMessage(view, next) {
   for (let i = insertAt; i < view.messages.length; i++) {
     const candidate = view.messages[i];
     if (Number(candidate?.seq || 0) > 0) break;
-    if (!candidate?.id && candidate?.role === next.role) {
+    if (!candidate?.id && candidate?.role === next.role
+      && sameOptional(candidate.agentId, next.agentId)
+      && sameOptional(candidate.runId, next.runId)) {
       const merged = mergeMessagePayload(candidate, next);
       if (shallowEqualMessage(candidate, merged)) return view;
       const messages = [...view.messages];
@@ -916,9 +1081,9 @@ function upsertTranscriptToolResultInView(view, next) {
   return { ...view, messages: [...messages, next] };
 }
 
-export function upsertTranscriptMessageInView(view, next) {
+export function upsertTranscriptMessageInView(view, next, options = {}) {
   if (!next) return view;
-  view = bumpCursorFromSeq(view, 'entrySeq', next.seq);
+  if (options.advanceCursor !== false) view = bumpCursorFromSeq(view, 'entrySeq', next.seq);
   if (next.id) {
     const existing = view.messages.findIndex((m) => m.id === next.id);
     if (existing >= 0) {
@@ -943,16 +1108,66 @@ export function upsertTranscriptMessageInView(view, next) {
   return { ...view, messages: [...view.messages, next] };
 }
 
-export function appendAssistantDeltaToView(view, delta) {
-  if (!delta) return view;
-  const messages = [...view.messages];
-  const last = messages[messages.length - 1];
-  if (!last || last.role !== 'assistant') {
-    messages.push({ role: 'assistant', content: delta });
-  } else {
-    messages[messages.length - 1] = { ...last, content: `${last.content || ''}${delta}` };
+function appendStreamDelta(messages, role, delta, meta = {}) {
+  if (!delta) return messages;
+  const runId = String(meta.runId || '').trim();
+  const agentId = String(meta.agentId || '').trim();
+  const messageId = String(meta.messageId || '').trim();
+  let next = [...messages];
+  let last = next[next.length - 1];
+  if (role === 'thinking' && isBlankAssistantPlaceholder(last) && sameOptional(last.runId, runId)) {
+    next.pop();
+    last = next[next.length - 1];
   }
-  return { ...view, messages };
+  const sameRun = !runId || !last?.runId || last.runId === runId;
+  const sameMessage = !messageId || !last?.id || last.id === messageId;
+  if (last?.role === role
+    && sameRun
+    && sameMessage
+    && sameOptional(last.agentId, agentId)) {
+    next[next.length - 1] = {
+      ...last,
+      content: `${last.content || ''}${delta}`,
+      ...(runId && !last.runId ? { runId } : {}),
+      ...(agentId && !last.agentId ? { agentId } : {}),
+      ...(messageId && !last.id ? { id: messageId } : {})
+    };
+    return next;
+  }
+  next.push({
+    role,
+    content: delta,
+    ...(messageId ? { id: messageId } : {}),
+    ...(runId ? { runId } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(meta.timestamp ? { startedAt: meta.timestamp } : {}),
+    streamKey: `${role}:${runId}:${agentId}:${meta.timestamp || ''}:${next.length}`
+  });
+  return next;
+}
+
+export function appendAssistantDeltaToView(view, delta, meta = {}) {
+  if (!delta) return view;
+  return { ...view, messages: appendStreamDelta(view.messages, 'assistant', delta, meta) };
+}
+
+export function appendThinkingDeltaToView(view, delta, meta = {}) {
+  if (!delta) return view;
+  return { ...view, messages: appendStreamDelta(view.messages, 'thinking', delta, meta) };
+}
+
+export function closeThinkingInView(view, timestamp = '') {
+  // Only the still-open reasoning tail can be closed. Scanning the whole
+  // transcript on every token would rewrite already-finished segments and is
+  // needlessly expensive during a long streaming run.
+  const messages = view.messages;
+  const last = messages[messages.length - 1];
+  if (last?.role !== 'thinking' || last.completedAt) return view;
+  const completedAt = String(timestamp || '');
+  if (!completedAt) return view;
+  const next = [...messages];
+  next[next.length - 1] = { ...last, completedAt };
+  return { ...view, messages: next };
 }
 
 // --- sub-agents ---
@@ -991,22 +1206,21 @@ function reduceSubAgentTranscriptMessage(view, message, type, tr) {
   if (!agentID) return view;
   let subAgents = ensureSubAgentInList(view.subAgents, agentID, { status: 'running' });
   const current = view.subAgentTranscripts[agentID] || [];
-  if (type === 'assistant_delta') {
+  if (type === 'assistant_delta' || type === 'thinking_delta') {
     const delta = message.content || '';
     if (!delta) return { ...view, subAgents };
-    const next = [...current];
-    const last = next[next.length - 1];
-    if (last?.role === 'assistant') {
-      next[next.length - 1] = { ...last, content: `${last.content || ''}${delta}` };
-    } else {
-      next.push({ role: 'assistant', agentId: agentID, content: delta });
-    }
+    const role = type === 'thinking_delta' ? 'thinking' : 'assistant';
+    const next = appendStreamDelta(current, role, delta, { agentId: agentID, runId: message.runId || '' });
     subAgents = ensureSubAgentInList(subAgents, agentID, { status: 'running', messageCount: next.length });
     return { ...view, subAgents, subAgentTranscripts: { ...view.subAgentTranscripts, [agentID]: next } };
   }
-  const normalized = normalizeSessionMessage(message, tr);
-  if (!normalized) return { ...view, subAgents };
-  const next = upsertMessageInList(current, normalized);
+  const normalized = normalizeSessionMessages(message, tr).map((item) => ({
+    ...item,
+    ...(agentID && !item.agentId ? { agentId: agentID } : {})
+  }));
+  if (!normalized.length) return { ...view, subAgents };
+  let next = current;
+  for (const item of normalized) next = upsertMessageInList(next, item);
   subAgents = ensureSubAgentInList(subAgents, agentID, { status: 'running', messageCount: next.length });
   return { ...view, subAgents, subAgentTranscripts: { ...view.subAgentTranscripts, [agentID]: next } };
 }
@@ -1082,6 +1296,15 @@ function reduceSubAgentToolStatus(view, item, tr) {
 // message, subagent_status) to the view.
 export function reduceTranscriptEvent(view, item, tr = (k) => k) {
   const effects = { scroll: true, forceScroll: false, subAgentRefresh: false, subAgentTranscriptAgent: '' };
+  // Multiple transcript projections can share one persisted entry sequence.
+  // Acknowledge the entry only after the last projection (no moreForSeq flag),
+  // otherwise a disconnect would replay from the last frame with its earlier
+  // tool projections omitted.
+  const advanceEntrySeq = item?.moreForSeq !== true;
+  const advanceEntryCursor = (next) => {
+    const seq = Number(item?.message?.seq || 0);
+    return advanceEntrySeq && seq > 0 ? bumpCursorFromSeq(next, 'entrySeq', seq) : next;
+  };
 	if (item?.type === 'hosted_item' && item.hostedItem) {
 		const incoming = { ...item.hostedItem };
 		const existing = view.hostedItems || [];
@@ -1102,10 +1325,29 @@ export function reduceTranscriptEvent(view, item, tr = (k) => k) {
     return { view: reduceSubAgentTranscriptMessage(view, message, item.type, tr), effects };
   }
   if (item.type === 'attachments') {
-    return { view: mergeAssistantAttachments(view, message.attachments), effects };
+    const next = mergeAssistantAttachments(view, message.attachments);
+    return { view: advanceEntryCursor(next), effects };
+  }
+  if (item.type === 'thinking_delta') {
+    const next = appendThinkingDeltaToView(view, message.content || '', {
+      runId: item.runId || message.runId || '',
+      agentId: message.agentId || '',
+      messageId: message.id || '',
+      timestamp: item.timestamp || ''
+    });
+    return { view: next, effects };
   }
   if (item.type === 'assistant_delta') {
-    return { view: appendAssistantDeltaToView(view, message.content || ''), effects };
+    const next = closeThinkingInView(view, item.timestamp || '');
+    return {
+      view: appendAssistantDeltaToView(next, message.content || '', {
+        runId: item.runId || message.runId || '',
+        agentId: message.agentId || '',
+        messageId: message.id || '',
+        timestamp: item.timestamp || ''
+      }),
+      effects
+    };
   }
   if (item.type === 'message') {
     if (message.role === 'user') {
@@ -1118,12 +1360,21 @@ export function reduceTranscriptEvent(view, item, tr = (k) => k) {
     } else if (message.role === 'toolCall' && isSubAgentTool(message.toolName)) {
       effects.subAgentRefresh = true;
     }
-    const normalized = normalizeSessionMessage(message, tr);
-    next = upsertTranscriptMessageInView(next, normalized);
-    if (normalized?.role === 'assistant' && normalized.isError && normalized.content) {
-      effects.forceScroll = true;
+    const normalized = normalizeSessionMessages(message, tr).map((entry) => ({
+      ...entry,
+      ...(item.runId && !entry.runId ? { runId: item.runId } : {})
+    }));
+    for (const entry of normalized) {
+      // The entry cursor advances once for the projection below; bumping inside
+      // each normalized segment would re-apply the same shared entry seq.
+      next = upsertTranscriptMessageInView(next, entry, { advanceCursor: false });
+      if (entry.role === 'assistant' && entry.isError && entry.content) {
+        effects.forceScroll = true;
+      }
     }
-    return { view: next, effects };
+    // A final projection may carry no displayable content (for example a
+    // filtered tool-only projection). It still acknowledges the entry.
+    return { view: advanceEntryCursor(next), effects };
   }
   return { view, effects: {} };
 }
@@ -1157,6 +1408,7 @@ export function reduceToolStatusEvent(view, item, tr = (k) => k) {
   if (item?.agentId) {
     return { view: reduceSubAgentToolStatus(next, item, tr), effects };
   }
+  next = closeThinkingInView(next, item?.timestamp || '');
   if (!item?.tool || !item?.status) return { view: next, effects };
   if (item.status === 'running') {
     const normalized = normalizeSessionMessage({
@@ -1262,9 +1514,11 @@ export function reduceRunEvent(view, event) {
     return clearTransientStreamErrors({ ...next, retry: null, lastError: null });
   }
   if (isCompletedRunEvent(eventType, normalizedEvent.status)) {
+    next = closeThinkingInView(next, normalizedEvent.timestamp || '');
     return clearTransientStreamErrors({ ...next, retry: null, lastError: null });
   }
   if (isFailedRunEvent(eventType, normalizedEvent.status) && error) {
+    next = closeThinkingInView(next, normalizedEvent.timestamp || '');
     return { ...next, retry: null, lastError: error };
   }
   return next;
@@ -1287,8 +1541,8 @@ export function reduceRuntimeSnapshot(view, snapshot) {
 }
 
 // reduceStreamDone marks the stream as completed.
-export function reduceStreamDone(view) {
-  return { ...view, streamCompleted: true };
+export function reduceStreamDone(view, timestamp = '') {
+  return { ...closeThinkingInView(view, timestamp), streamCompleted: true };
 }
 
 // reduceStreamError projects one Runtime ErrorInfo as a transient error card.

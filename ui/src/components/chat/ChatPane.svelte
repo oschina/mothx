@@ -213,7 +213,6 @@
   let subAgentModalError = '';
   let newSessionMode = '';
   let runtimeDisplayMode = 'work';
-  let workToolsExpanded = false;
   let runtimeUpdating = false;
   let approvalHistory = [];
   let runEventCursor = 0;
@@ -604,12 +603,6 @@
   $: effectiveNewSessionMode = newSessionMode || serverDefaultMode;
   $: runtimeMode = sessionRuntimeValue?.mode || activeSession?.mode || (!sessionID ? effectiveNewSessionMode : serverDefaultMode);
   $: activeRunPermissions = projectRunPermissions(effectiveSessionRuntime, selectedRunState, runtimeMode);
-  $: toolMessageCount = messages.filter((message) => message.role === 'toolCall' || message.role === 'toolResult').length;
-  $: workToolNames = [...new Set(messages
-    .filter((message) => message.role === 'toolCall' || message.role === 'toolResult')
-    .map((message) => message.toolName)
-    .filter(Boolean))];
-  $: firstToolMessageIndex = messages.findIndex((message) => message.role === 'toolCall' || message.role === 'toolResult');
   $: pendingApprovalCount = (sessionRuntimeValue?.pendingApprovals || []).length;
   $: pendingQuestions = sessionRuntimeValue?.pendingQuestions || [];
   $: pendingQuestionCount = pendingQuestions.length;
@@ -943,9 +936,8 @@
               {retryProgress}
               {retrySubmitting}
               {runtimeDisplayMode}
-              {workToolsExpanded}
-              {workToolNames}
-              {toolMessageCount}
+              sessionKey={sessionID || draftKey || ''}
+              runEvents={sessionRunEvents}
               {persistentRunError}
               {persistentRunErrorMessage}
               {hostedItems}
@@ -958,7 +950,6 @@
               onRetryRun={retryRun}
               onReloadRunStatus={reloadRunStatus}
               onLoadToolResultDetail={loadToolResultDetail}
-              onWorkToolsToggle={(open) => (workToolsExpanded = open)}
       />
       {#if sessionRuntimeValue?.planVersion && !busy && !loadingHistory}
         <div class="suggestions" role="group" aria-label={$t('chat.command.plan')}>
@@ -1015,7 +1006,6 @@
     onApplyTeam={applyTeamSelection}
     onModeChange={(mode) => runtimeManager.setMode(mode)}
     onDisplayModeChange={(mode) => {
-      if (mode === 'work') workToolsExpanded = false;
       if (mode === 'code' || mode === 'work') runtimeDisplayMode = mode;
       runtimeManager.setDisplayMode(mode);
     }}

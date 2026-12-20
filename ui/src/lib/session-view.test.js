@@ -10,6 +10,9 @@ import {
   shouldRenderAssistantMessage,
   upsertTranscriptMessageInView,
   appendAssistantDeltaToView,
+  appendThinkingDeltaToView,
+  closeThinkingInView,
+  normalizeSessionMessages,
   reduceTranscriptEvent,
   reduceToolStatusEvent,
   reduceRunEvent,
@@ -523,4 +526,266 @@ test('replayed tool messages without a live match insert in seq order before the
   assert.equal(view.messages.length, 3);
   assert.equal(view.messages[1].id, 'tc9');
   assert.equal(view.messages[2].content, 'streaming…');
+});
+
+test('thinking and answer deltas stay separate and preserve their order', () => {
+  let view = emptySessionView();
+  view = appendThinkingDeltaToView(view, 'check ', { runId: 'r1', timestamp: '2026-12-20T00:00:00Z' });
+  view = appendThinkingDeltaToView(view, 'files', { runId: 'r1', timestamp: '2026-12-20T00:00:00Z' });
+  view = appendAssistantDeltaToView(closeThinkingInView(view, '2026-12-20T00:00:02Z'), 'answer', { runId: 'r1' });
+  assert.equal(view.messages.length, 2);
+  assert.equal(view.messages[0].role, 'thinking');
+  assert.equal(view.messages[0].content, 'check files');
+  assert.equal(view.messages[0].completedAt, '2026-12-20T00:00:02Z');
+  assert.equal(view.messages[1].role, 'assistant');
+  assert.equal(view.messages[1].content, 'answer');
+  assert.equal(view.messages[1].runId, 'r1');
+});
+
+test('history thinking blocks split by content order and never become blank assistant bubbles', () => {
+  const message = {
+    id: 'run-assistant-r1:assistant',
+    seq: 4,
+    role: 'assistant',
+    contents: [
+      { type: 'thinking', thinking: 'inspect the package' },
+      { type: 'text', text: 'final answer' }
+    ]
+  };
+  const parts = normalizeSessionMessages(message, tr);
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].role, 'thinking');
+  assert.equal(parts[0].id, 'run-assistant-r1:assistant:thinking:0');
+  assert.equal(parts[0].content, 'inspect the package');
+  assert.equal(parts[1].role, 'assistant');
+  assert.equal(parts[1].id, 'run-assistant-r1:assistant');
+  assert.equal(parts[1].content, 'final answer');
+  assert.equal(shouldRenderAssistantMessage({ id: parts[0].id, role: 'thinking', content: 'inspect the package' }, 1, 1, true), false);
+});
+
+test('replaying a thinking-and-answer entry is idempotent', () => {
+  const frame = {
+    type: 'message',
+    runId: 'r1',
+    message: {
+      id: 'run-assistant-r1:assistant',
+      seq: 9, role: 'assistant',
+      contents: [{ type: 'thinking', thinking: 'reason' }, { type: 'text', text: 'answer' }]
+    }
+  };
+  let view = emptySessionView();
+  ({ view } = reduceTranscriptEvent(view, frame, tr));
+  assert.equal(view.messages.length, 2);
+  const first = view;
+  ({ view } = reduceTranscriptEvent(view, frame, tr));
+  assert.equal(view, first);
+});
+
+test('history snapshot merges live thinking and answer without duplicating them', () => {
+  const loaded = normalizeSessionMessages({
+    id: 'run-assistant-r1:assistant',
+    seq: 5,
+    role: 'assistant',
+    contents: [{ type: 'thinking', thinking: 'live reasoning' }, { type: 'text', text: 'live answer' }]
+  }, tr);
+  const current = [
+    { role: 'thinking', content: 'live reasoning', runId: 'r1' },
+    { role: 'assistant', content: 'live answer', runId: 'r1' }
+  ];
+  const merged = mergeLoadedSessionMessages(loaded, current);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].role, 'thinking');
+  assert.equal(merged[1].role, 'assistant');
+  assert.equal(merged[1].id, 'run-assistant-r1:assistant');
+});
+
+test('streamed deltas never bleed into another run', () => {
+  let view = { ...emptySessionView(), messages: [
+    { role: 'assistant', content: 'first run', runId: 'r1' },
+    { role: 'thinking', content: 'first thought', runId: 'r1' }
+  ] };
+  view = appendAssistantDeltaToView(view, ' next', { runId: 'r2' });
+  assert.equal(view.messages.length, 3);
+  assert.equal(view.messages[2].content, ' next');
+  assert.equal(view.messages[2].runId, 'r2');
+  assert.equal(view.messages[0].content, 'first run');
+});
+
+test('sub-agent thinking stays in its own transcript', () => {
+  let view = emptySessionView();
+  ({ view } = reduceTranscriptEvent(view, {
+    type: 'thinking_delta',
+    runId: 'r1',
+    message: { role: 'assistant', agentId: 'a1', content: 'child reasoning' }
+  }, tr));
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.subAgents.length, 1);
+  assert.equal(view.subAgentTranscripts.a1[0].role, 'thinking');
+  assert.equal(view.subAgentTranscripts.a1[0].content, 'child reasoning');
+});
+
+test('moreForSeq projections acknowledge the entry only after the final frame', () => {
+  let view = emptySessionView();
+  const first = {
+    type: 'message',
+    moreForSeq: true,
+    message: {
+      id: 'run-assistant-r1:assistant',
+      seq: 7,
+      role: 'assistant',
+      contents: [
+        { type: 'thinking', thinking: 'look up the file' },
+        { type: 'text', text: 'answer' }
+      ]
+    }
+  };
+  const last = {
+    type: 'message',
+    message: { id: 'tc1', seq: 7, role: 'toolCall', toolName: 'read', toolCallId: 'c1', arguments: { path: 'x' } }
+  };
+  ({ view } = reduceTranscriptEvent(view, first, tr));
+  assert.equal(view.cursor.entrySeq, 0, 'first projection must not acknowledge the shared entry seq');
+  ({ view } = reduceTranscriptEvent(view, last, tr));
+  assert.equal(view.cursor.entrySeq, 7, 'final projection acknowledges the entry');
+
+  const complete = view;
+  ({ view } = reduceTranscriptEvent(view, first, tr));
+  assert.equal(view, complete, 'replaying the first projection must not duplicate its reasoning or answer');
+  ({ view } = reduceTranscriptEvent(view, last, tr));
+  assert.equal(view, complete, 'replaying the final tool projection must remain idempotent');
+});
+
+test('closeThinkingInView closes only the open tail once', () => {
+  const finished = { role: 'thinking', content: 'first', completedAt: '2026-12-20T00:00:01Z' };
+  const open = { role: 'thinking', content: 'second' };
+  let view = { ...emptySessionView(), messages: [finished, open] };
+  view = closeThinkingInView(view, '2026-12-20T00:00:03Z');
+  assert.equal(view.messages[0], finished, 'a finished segment must not be rewritten');
+  assert.equal(view.messages[1].completedAt, '2026-12-20T00:00:03Z');
+  const closed = view;
+  view = closeThinkingInView(view, '2026-12-20T00:00:04Z');
+  assert.equal(view, closed, 'a closed tail must not be rewritten again');
+  view = appendAssistantDeltaToView({ ...view, messages: [closeThinkingInView(view, '').messages[0], { role: 'assistant', content: 'body' }] }, ' more', { runId: 'r1' });
+  assert.equal(closeThinkingInView(view, '2026-12-20T00:00:05Z'), view, 'an answer tail cannot re-close earlier reasoning');
+});
+
+test('live merge never crosses a user turn or a different persisted id', () => {
+  const loaded = [
+    { id: 'a1', role: 'assistant', content: 'same answer' },
+    { id: 'u2', role: 'user', content: 'next question' }
+  ];
+  const merged = mergeLoadedSessionMessages(loaded, [{ role: 'assistant', content: 'same answer' }]);
+  assert.equal(merged.length, 3, 'new-turn text must not fold back into the previous answer');
+  assert.equal(merged[2].content, 'same answer');
+
+  const another = mergeLoadedSessionMessages(
+    [{ id: 'a1', role: 'assistant', content: 'same answer' }],
+    [{ id: 'a2', role: 'assistant', content: 'same answer' }]
+  );
+  assert.equal(another.length, 2, 'two different persisted ids stay separate');
+});
+
+test('stream deltas respect message id and run boundaries', () => {
+  let view = {
+    ...emptySessionView(),
+    messages: [{ id: 'a1', role: 'assistant', content: 'first', runId: 'r1' }]
+  };
+  view = appendAssistantDeltaToView(view, ' tail', { runId: 'r1', messageId: 'a1' });
+  assert.equal(view.messages.length, 1, 'same id and run keeps appending');
+  assert.equal(view.messages[0].content, 'first tail');
+
+  view = appendAssistantDeltaToView(view, ' other', { runId: 'r2', messageId: 'a1' });
+  assert.equal(view.messages.length, 2, 'a new run starts a new segment');
+  assert.equal(view.messages[1].content, ' other');
+
+  view = appendAssistantDeltaToView(view, ' next', { runId: 'r2', messageId: 'a2' });
+  assert.equal(view.messages.length, 3, 'a different persisted id starts a new segment');
+  assert.equal(view.messages[2].id, 'a2');
+});
+
+test('assistant content blocks do not duplicate the last answer or attachments', () => {
+  const message = {
+    id: 'run-assistant-r1:assistant',
+    seq: 4,
+    role: 'assistant',
+    content: 'AB',
+    contents: [
+      { type: 'text', text: 'A' },
+      { type: 'thinking', thinking: 'reason' },
+      { type: 'text', text: 'B' },
+      { type: 'image', image: { data: 'aGVsbG8=', mimeType: 'image/png', bytes: 5 } }
+    ],
+    attachments: [{ kind: 'file', providerRef: 'file_1', name: 'report.md' }]
+  };
+  const parts = normalizeSessionMessages(message, tr);
+  const answers = parts.filter((part) => part.role === 'assistant');
+  assert.deepEqual(parts.map((part) => part.content), ['A', 'reason', 'B']);
+  assert.equal(answers.length, 2);
+  assert.equal(answers[0].images.length, 0, 'earlier text segment must not repeat images');
+  assert.equal(answers[1].images.length, 1);
+  assert.equal(answers[0].attachments.length, 0, 'earlier text segment must not repeat attachments');
+  assert.equal(answers[1].attachments.length, 1);
+
+  const historyLine = normalizeSessionMessages({ ...message, content: 'A\nB' }, tr);
+  assert.deepEqual(historyLine.map((part) => part.content), ['A', 'reason', 'B']);
+});
+
+test('a reasoning-only entry keeps its attachments on the trailing assistant segment', () => {
+  const parts = normalizeSessionMessages({
+    id: 'run-assistant-r2:assistant',
+    seq: 6,
+    role: 'assistant',
+    contents: [{ type: 'thinking', thinking: 'reason' }],
+    attachments: [{ kind: 'file', providerRef: 'file_2', name: 'out.md' }]
+  }, tr);
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].role, 'thinking');
+  assert.equal(parts[1].role, 'assistant');
+  assert.equal(parts[1].attachments.length, 1);
+});
+
+test('REST merge keeps live timing and the stable stream key', () => {
+  const loaded = [{ id: 'a1', role: 'assistant', content: 'partial' }];
+  const live = [{ id: 'a1', role: 'assistant', content: 'partial answer', startedAt: '2026-12-20T00:00:00Z', streamKey: 'assistant:r1::t:0' }];
+  const merged = mergeLoadedSessionMessages(loaded, live);
+  assert.equal(merged[0].content, 'partial answer');
+  assert.equal(merged[0].startedAt, '2026-12-20T00:00:00Z');
+  assert.equal(merged[0].streamKey, 'assistant:r1::t:0');
+});
+
+test('equal REST content still keeps live timing and the stable stream key', () => {
+  const loaded = [{ id: 'a1', seq: 4, role: 'assistant', content: 'same answer' }];
+  const live = [{
+    id: 'a1',
+    role: 'assistant',
+    content: 'same answer',
+    startedAt: '2026-12-20T00:00:00Z',
+    completedAt: '2026-12-20T00:00:02Z',
+    streamKey: 'assistant:r1::t:0'
+  }];
+  const merged = mergeLoadedSessionMessages(loaded, live);
+  assert.equal(merged[0].id, 'a1');
+  assert.equal(merged[0].seq, 4);
+  assert.equal(merged[0].content, 'same answer');
+  assert.equal(merged[0].startedAt, '2026-12-20T00:00:00Z');
+  assert.equal(merged[0].completedAt, '2026-12-20T00:00:02Z');
+  assert.equal(merged[0].streamKey, 'assistant:r1::t:0');
+
+  const liveOnly = mergeLoadedSessionMessages(
+    [{ role: 'assistant', content: 'same answer' }],
+    [{ role: 'assistant', content: 'same answer', startedAt: '2026-12-20T00:00:00Z', streamKey: 'assistant:r1::t:1' }]
+  );
+  assert.equal(liveOnly.length, 1);
+  assert.equal(liveOnly[0].startedAt, '2026-12-20T00:00:00Z');
+  assert.equal(liveOnly[0].streamKey, 'assistant:r1::t:1');
+});
+
+test('a final projection without displayable content still advances the entry cursor', () => {
+  let view = emptySessionView();
+  ({ view } = reduceTranscriptEvent(view, {
+    type: 'message',
+    message: { id: 'plan-result', seq: 8, role: 'toolResult', toolName: 'plan', summary: '' }
+  }, tr));
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.cursor.entrySeq, 8);
 });

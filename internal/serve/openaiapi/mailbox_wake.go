@@ -103,8 +103,8 @@ func (s *Server) projectMailboxWakeEvent(sess *APISession, run agentruntime.Mail
 		if ev.HostedItem != nil {
 			s.publishTranscriptEvent(sess.ID, TranscriptStreamEvent{Type: "hosted_item", HostedItem: hostedItemEvent(ev.HostedItem)})
 		}
-	case agent.EventTextDelta:
-		s.publishTranscriptEvent(sess.ID, assistantDeltaTranscriptEvent(ev.TextDelta, ev.AgentID, ev))
+	case agent.EventThinkDelta, agent.EventTextDelta:
+		s.writeAgentDelta(nil, sess.ID, run.RunID, ev)
 	case agent.EventToolCall:
 		name, callID := resolveToolEvent(ev)
 		s.publishToolEvent(sess.ID, ToolStatusEvent{

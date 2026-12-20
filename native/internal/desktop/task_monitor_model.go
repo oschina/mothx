@@ -255,13 +255,16 @@ func (a *nativeApp) jumpToDigestTurn(userID string) bool {
 	if userID == "" {
 		return false
 	}
-	for index, m := range a.messages {
-		if m != nil && m.ID == userID && m.Kind == messageUser {
-			if a.list != nil {
+	for _, m := range a.messages {
+		if m == nil || m.Kind != messageUser || m.ID != userID {
+			continue
+		}
+		if a.list != nil {
+			if index := a.transcriptRowIndex(a.transcriptRows(), m); index >= 0 {
 				a.list.ScrollTo(index, s.Start)
 			}
-			return true
 		}
+		return true
 	}
 	return false
 }

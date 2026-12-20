@@ -113,6 +113,38 @@ test('loadSessionMessages loads transcript, events, runtime, and marks history r
   assert.ok(state.messages.some((message) => message.role === 'user' && message.content === 'pending'));
 });
 
+test('history load advances the entry cursor without acknowledging an in-flight projection', async (t) => {
+  const id = 'history-half-frame';
+  removeSessionState(id);
+  t.after(() => removeSessionState(id));
+  updateSessionState(id, (state) => ({
+    ...state,
+    cursor: { ...state.cursor, entrySeq: 5 }
+  }));
+  let injected = false;
+  const { controller } = makeController({
+    currentSession: () => id,
+    loadRunEvents: async () => {
+      if (!injected) {
+        injected = true;
+        // A following moreForSeq projection may already be rendered, but its
+        // shared entry seq is not acknowledged until the final projection.
+        updateSessionState(id, (state) => ({
+          ...state,
+          messages: [...state.messages, { id: 'half-frame', seq: 9, role: 'toolCall', toolName: 'read', toolCallId: 'c1' }]
+        }));
+      }
+      return [];
+    }
+  });
+
+  await controller.loadSessionMessages(id, 1);
+
+  const state = getSessionState(id);
+  assert.equal(state.cursor.entrySeq, 5, 'the confirmed cursor wins over an unconfirmed half-frame seq');
+  assert.ok(state.messages.some((message) => message.id === 'm2'));
+});
+
 test('invalidate drops an in-flight history load without applying stale data', async (t) => {
   const id = 'history-stale';
   removeSessionState(id);

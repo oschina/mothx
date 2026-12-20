@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ApiError, postJSON, readSSE, request } from './api.js';
+import { ApiError, isEventStreamContentType, postJSON, readSSE, request } from './api.js';
 
 function mockFetch(t, implementation) {
   const original = globalThis.fetch;
@@ -161,4 +161,24 @@ test('readSSE handles chunk boundaries, CRLF, comments, and a final unterminated
     assert.deepEqual(events, expected, `incorrect events when split at byte ${split}`);
     assert.equal(body.locked, false, 'the stream reader should always release its lock');
   }
+});
+
+test('SSE idle timeout rejects a stalled stream instead of completing it', async () => {
+  // A reader that never produces a chunk is an idle timeout, not EOF/success.
+  const body = new ReadableStream({ pull() { return new Promise(() => {}); } });
+  await assert.rejects(
+    readSSE(body, () => {}, { idleTimeoutMs: 10 }),
+    (error) => error?.name === 'TimeoutError'
+  );
+  assert.equal(body.locked, false, 'the timeout path releases the reader');
+});
+
+test('session streams require the event-stream content type', () => {
+  assert.equal(isEventStreamContentType('text/event-stream'), true);
+  assert.equal(isEventStreamContentType('text/event-stream; charset=utf-8'), true);
+  assert.equal(isEventStreamContentType('Text/Event-Stream ;charset=utf-8'), true);
+  assert.equal(isEventStreamContentType('application/json'), false);
+  assert.equal(isEventStreamContentType('text/event-stream-fake'), false);
+  assert.equal(isEventStreamContentType('text/event-streaming'), false);
+  assert.equal(isEventStreamContentType(''), false);
 });

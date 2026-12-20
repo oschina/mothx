@@ -532,7 +532,7 @@ func (s *Server) handleStreamingViaBroker(w http.ResponseWriter, r *http.Request
 				if tsEv, ok := ev.Data.(TranscriptStreamEvent); ok {
 					if tsEv.Type == "hosted_item" && tsEv.HostedItem != nil {
 						sse.WriteHostedItem(tsEv.HostedItem)
-					} else if tsEv.Message != nil && tsEv.Message.AgentID == "" {
+					} else if tsEv.isAnswerDelta() {
 						sse.WriteContentDelta(tsEv.Message.Content)
 					}
 				}
@@ -605,11 +605,11 @@ func (s *Server) handleStreamingResponseWithAgent(w http.ResponseWriter, r *http
 					sse.WriteHostedItem(item)
 				}
 			}
-		case agent.EventTextDelta:
+		case agent.EventThinkDelta, agent.EventTextDelta:
 			if transcript {
-				s.writeTranscriptEvent(sse, sessionID, assistantDeltaTranscriptEvent(ev.TextDelta, ev.AgentID, ev))
+				s.writeAgentDelta(sse, sessionID, "", ev)
 			}
-			if ev.AgentID == "" {
+			if ev.Type == agent.EventTextDelta && ev.AgentID == "" {
 				sse.WriteContentDelta(ev.TextDelta)
 			}
 
@@ -843,6 +843,25 @@ func assistantDeltaTranscriptEvent(text string, agentID agentpkg.AgentID, member
 	}
 }
 
+func (s *Server) writeAgentDelta(sse *SSEWriter, sessionID, runID string, ev agent.Event) {
+	kind, text := "assistant_delta", ev.TextDelta
+	if ev.Type == agent.EventThinkDelta {
+		kind, text = "thinking_delta", ev.ThinkDelta
+	}
+	if text == "" {
+		return
+	}
+	delta := assistantDeltaTranscriptEvent(text, ev.AgentID, ev)
+	delta.Type = kind
+	delta.RunID = runID
+	s.writeTranscriptEvent(sse, sessionID, delta)
+}
+
+// Only main-agent answer text belongs in OpenAI-compatible completion content.
+func (evt TranscriptStreamEvent) isAnswerDelta() bool {
+	return evt.Type == "assistant_delta" && evt.Message != nil && evt.Message.AgentID == ""
+}
+
 func assistantAttachmentsTranscriptEvent(items []provider.Attachment, agentID agentpkg.AgentID) TranscriptStreamEvent {
 	return TranscriptStreamEvent{
 		Type: "attachments",
@@ -1042,7 +1061,7 @@ func (s *Server) handleNonStreamingViaBroker(ctx context.Context, w http.Respons
 			switch ev.Event {
 			case "transcript":
 				if tsEv, ok := ev.Data.(TranscriptStreamEvent); ok {
-					if tsEv.Message != nil && tsEv.Message.AgentID == "" {
+					if tsEv.isAnswerDelta() {
 						sb.WriteString(tsEv.Message.Content)
 					}
 				}

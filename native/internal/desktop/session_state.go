@@ -52,7 +52,21 @@ type sessionSnapshot struct {
 	AvailableModes []sessionMode
 	RunPermissions *runPermissions
 	Commands       []command
-	List           *ui.ListElement[*chatMessage, string]
+	List           *ui.ListElement[transcriptRow, string]
+	// ActivityOpen carries the presentation expansion of this session's
+	// activity groups so switching tasks cannot inherit another session's state.
+	ActivityOpen map[string]bool
+}
+
+func cloneActivityOpen(src map[string]bool) map[string]bool {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]bool, len(src))
+	for key, value := range src {
+		dst[key] = value
+	}
+	return dst
 }
 
 func (a *nativeApp) snapshotSession() sessionSnapshot {
@@ -93,6 +107,7 @@ func (a *nativeApp) snapshotSession() sessionSnapshot {
 		RunPermissions:        a.runPermissions,
 		Commands:              a.commands,
 		List:                  a.list,
+		ActivityOpen:          cloneActivityOpen(a.activityOpen),
 	}
 }
 
@@ -141,6 +156,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.runPermissions = s.RunPermissions
 	a.commands = s.Commands
 	a.list = s.List
+	a.activityOpen = cloneActivityOpen(s.ActivityOpen)
 }
 
 func (a *nativeApp) clearSessionState(id string) {
@@ -177,6 +193,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.runPermissions = nil
 	a.commands = nil
 	a.list = nil
+	a.activityOpen = nil
 }
 
 // saveActiveSession stores the visible task before switching away. A draft

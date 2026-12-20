@@ -139,10 +139,15 @@ type nativeApp struct {
 	// history is replayed through the live reducer.
 	replayingHistory bool
 	localMessageSeq  int
-	list             *ui.ListElement[*chatMessage, string]
-	settingsScroll   *ui.ScrollState
-	tmDigestHover    bool
-	md               markdown.Options
+	list             *ui.ListElement[transcriptRow, string]
+	// activityOpen remembers which projected activity groups the person
+	// expanded. It is transient presentation state keyed by the group's first
+	// canonical block, carried with each session snapshot so switching tasks
+	// never shares another session's expansion, and never persisted.
+	activityOpen   map[string]bool
+	settingsScroll *ui.ScrollState
+	tmDigestHover  bool
+	md             markdown.Options
 
 	running            bool
 	creatingSession    bool
@@ -185,15 +190,19 @@ type nativeApp struct {
 	// create an empty session by itself.
 	draftConfig map[string]string
 
-	search       string
-	searching    bool
-	history      bool
-	historyOpen  bool
-	historyQuery string
-	page         string
-	historyPanel historyState
-	worktree     worktreePanelState
-	subagent     subagentPanelState
+	search    string
+	searching bool
+	// searchFocusPending asks the next sidebar build to focus the search field
+	// once, when the press that opened it happens. Every later shell rebuild
+	// must leave the focus alone, so typing elsewhere is not interrupted.
+	searchFocusPending bool
+	history            bool
+	historyOpen        bool
+	historyQuery       string
+	page               string
+	historyPanel       historyState
+	worktree           worktreePanelState
+	subagent           subagentPanelState
 	// subagentRosters is the per-session live child projection keyed by
 	// session ID (background teams keep reporting). It is reconciled by
 	// mothx/subagent/list and never becomes canonical state.
@@ -355,7 +364,7 @@ func newNativeApp() *nativeApp {
 		worktree:         newWorktreePanelState(),
 		subagentRosters:  make(map[string][]subagentInfoView),
 	}
-	a.md = markdown.Options{WrapCode: true, PreserveLineBreaks: true}
+	a.md = markdown.Options{WrapCode: true, PreserveLineBreaks: true, Menu: a.quoteMenu}
 
 	a.transcriptOlderArmed = true
 	// Both management panels notify the dock after a successful write so its

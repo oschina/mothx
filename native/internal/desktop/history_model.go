@@ -154,6 +154,7 @@ func (a *nativeApp) openHistory() {
 	a.historyOpen = true
 	a.page = ""
 	a.searching = false
+	a.searchFocusPending = false
 	a.search = ""
 	if !a.historyPanel.Loaded && !a.historyPanel.Loading {
 		a.startHistoryLoad(false)

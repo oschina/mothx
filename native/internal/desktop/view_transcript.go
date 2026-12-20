@@ -41,7 +41,8 @@ func (a *nativeApp) transcript(p palette) {
 		pending := false
 		active := true
 		ui.OnCleanup(func() { active = false })
-		a.list = ui.List(a.messages, func(m *chatMessage) string { return m.ID }, func(m *chatMessage, _ ui.ListRow) {
+		rows := a.transcriptRows()
+		a.list = ui.List(rows, func(row transcriptRow) string { return row.Key }, func(row transcriptRow, _ ui.ListRow) {
 			if active && !pending && a.transcriptNextCursor != "" {
 				pending = true
 				ctx.Post(func() {
@@ -51,7 +52,7 @@ func (a *nativeApp) transcript(p palette) {
 					}
 				})
 			}
-			a.messageRow(p, m)
+			a.transcriptRow(p, row)
 		}).FollowEnd().FollowAnimation(ui.Smooth).Style(s.Grow(1), s.Padding(22, 24, 10, 24), s.Gap(18))
 	})
 	// Reaching the top of the loaded transcript is the request for older

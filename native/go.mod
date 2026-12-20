@@ -4,7 +4,7 @@ go 1.27.5
 
 tool github.com/egoist/mygo/cmd/mygo
 
-require github.com/egoist/mygo v1.0.0-beta.12
+require github.com/egoist/mygo v1.0.0-beta.14
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2 // indirect

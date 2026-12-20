@@ -17,9 +17,8 @@ import (
 	"golang.org/x/net/websocket"
 )
 
-// scriptedToolProvider emits a deterministic sequence: text delta, a read
-// tool call, then on the second call a final text delta. Used to verify the
-// WebSocket event order matches the agent emission order.
+// scriptedToolProvider emits reasoning and text on either side of a read
+// tool call so the test can verify WebSocket ordering across the boundary.
 type scriptedToolProvider struct {
 	mu     sync.Mutex
 	calls  int
@@ -34,6 +33,7 @@ func newScriptedToolProvider() *scriptedToolProvider {
 	p.script = func(call int, ch chan provider.StreamEvent) {
 		if call == 1 {
 			ch <- provider.StreamEvent{Type: provider.StreamStart}
+			ch <- provider.StreamEvent{Type: provider.StreamThinkDelta, ThinkDelta: "查看文件"}
 			ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "第一部分。"}
 			args, _ := json.Marshal(map[string]any{"path": "note.txt"})
 			ch <- provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "c1", Name: "read", Arguments: args}}
@@ -41,6 +41,7 @@ func newScriptedToolProvider() *scriptedToolProvider {
 			return
 		}
 		ch <- provider.StreamEvent{Type: provider.StreamStart}
+		ch <- provider.StreamEvent{Type: provider.StreamThinkDelta, ThinkDelta: "整理结果"}
 		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "总结。"}
 		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"}
 	}
@@ -114,8 +115,13 @@ func TestSubmitRunWebSocketEventOrder(t *testing.T) {
 	if err := websocket.JSON.Send(ws, subscribe); err != nil {
 		t.Fatalf("send subscribe: %v", err)
 	}
-	// Give the server a moment to register the subscription before the run starts.
-	time.Sleep(100 * time.Millisecond)
+	if err := ws.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var subscribed runWebSocketEvent
+	if err := websocket.JSON.Receive(ws, &subscribed); err != nil || subscribed.Type != "subscribed" {
+		t.Fatalf("subscription: %#v, err=%v", subscribed, err)
+	}
 
 	// Submit the run.
 	req := httptest.NewRequest(http.MethodPost, "/api/sessions/"+sessionID+"/runs", strings.NewReader(`{"message":"hi","transcript":true}`))
@@ -144,6 +150,9 @@ func TestSubmitRunWebSocketEventOrder(t *testing.T) {
 		switch ev.Event {
 		case "transcript":
 			if m, ok := ev.Data.(map[string]any); ok {
+				if m["type"] == "thinking_delta" && (ev.RunID == "" || m["runId"] != ev.RunID || m["x_session_id"] != sessionID || m["timestamp"] == nil) {
+					t.Fatalf("missing thought identity or timestamp: %#v", ev)
+				}
 				summary = fmt.Sprintf("%v/%v", m["type"], transcriptContent(m))
 			}
 		case "tool_event":
@@ -165,8 +174,6 @@ func TestSubmitRunWebSocketEventOrder(t *testing.T) {
 	}
 	t.Logf("frame order: %v", order)
 
-	// Verify relative order: first text delta, then tool running, then tool
-	// completed, then final text delta.
 	idx := func(match string) int {
 		for i, s := range order {
 			if strings.Contains(s, match) {
@@ -175,15 +182,14 @@ func TestSubmitRunWebSocketEventOrder(t *testing.T) {
 		}
 		return -1
 	}
-	intro := idx("第一部分")
+	firstThought := idx("thinking_delta/查看文件")
+	intro := idx("assistant_delta/第一部分")
 	toolRunning := idx("read:running")
 	toolCompleted := idx("read:completed")
-	final := idx("总结")
-	if intro < 0 || toolRunning < 0 || toolCompleted < 0 || final < 0 {
-		t.Fatalf("missing frames: intro=%d running=%d completed=%d final=%d order=%v", intro, toolRunning, toolCompleted, final, order)
-	}
-	if !(intro < toolRunning && toolRunning < toolCompleted && toolCompleted < final) {
-		t.Fatalf("frames out of order: intro=%d running=%d completed=%d final=%d order=%v", intro, toolRunning, toolCompleted, final, order)
+	lastThought := idx("thinking_delta/整理结果")
+	final := idx("assistant_delta/总结")
+	if !(0 <= firstThought && firstThought < intro && intro < toolRunning && toolRunning < toolCompleted && toolCompleted < lastThought && lastThought < final) {
+		t.Fatalf("missing or out-of-order thinking, text and tool frames: %v", order)
 	}
 }
 
@@ -236,6 +242,9 @@ func TestSubmitRunPersistsFinalAssistantMessage(t *testing.T) {
 			}
 			for _, message := range messages {
 				if message.Role == "assistant" && strings.Contains(message.Content, "总结") {
+					if event.Data["assistantEntryId"] != strings.TrimSuffix(message.ID, ":assistant") || len(message.Contents) == 0 || message.Contents[0].Thinking != "整理结果" {
+						t.Fatalf("final entry identity or thought missing: message=%#v event=%#v", message, event)
+					}
 					return
 				}
 			}

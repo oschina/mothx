@@ -788,6 +788,47 @@ func (a *nativeApp) settingsManagedPane(p palette, sec settingsSection) {
 	})
 }
 
+// appearanceBackgroundSlider binds one of the Home Background sliders to its
+// preference. kit.FloatSlider already writes the pointed value in its own
+// OnChange; this helper only decides when to persist and rebuild the window.
+// A repaint while the pointer is down destroys the window and with it the
+// slider's pointer capture, so a drag used to stop at the value reached by the
+// first frame. OnPress reports the press before the built-in value update and
+// the release after it, so the release commits the value the pointer reached;
+// keyboard and other unpressed changes commit at once. The value is persisted
+// only when it actually changed.
+func (a *nativeApp) appearanceBackgroundSlider(value *float64, lo, hi float64) ui.Element {
+	last := *value
+	held := false
+	commit := func() {
+		if *value == last {
+			return
+		}
+		last = *value
+		a.saveNativePreferences()
+		a.repaint()
+	}
+	slider := kit.FloatSlider(value, lo, hi).Style(style.Width(180))
+	slider.OnPress(func(down bool) {
+		if down {
+			held = true
+			last = *value
+			return
+		}
+		held = false
+		commit()
+	})
+	slider.OnChange(func() {
+		if held {
+			// The slider redraws itself as the pointer drags; keeping the
+			// window intact keeps the pointer capture until Release.
+			return
+		}
+		commit()
+	})
+	return slider
+}
+
 func (a *nativeApp) settingsAppearancePane(p palette) {
 	a.settingsCard(p, "语言", "切换 Native 界面语言；选择由 shell 保存，重启后保持。", func() {
 		groupRows(p, func() {
@@ -844,8 +885,14 @@ func (a *nativeApp) settingsAppearancePane(p palette) {
 	})
 	a.settingsCard(p, "首页背景", "背景图可作用于整个应用或仅新会话首页；作用范围与图片一起保存。", func() {
 		if a.home.backgroundImage != nil {
+			// The preview fills the card instead of taking the picture's intrinsic
+			// width: a wide panorama used to paint past the card's right edge and
+			// cover the controls below it. The clipping box owns the rounded border
+			// and a fixed height; the image itself fills it in cover mode.
 			ui.Column().Style(style.Padding(14, 14, 0, 14)).Children(func() {
-				ui.Image(func() ui.ImageSource { return a.home.backgroundImage }).Fit(ui.Cover).Style(style.Height(96), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.T.Border))
+				ui.Box().Style(style.Width(style.Fill), style.Height(96), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.T.Border), style.Overflow(style.Clip)).Children(func() {
+					ui.Image(func() ui.ImageSource { return a.home.backgroundImage }).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(T("图片"))
+				})
 			})
 		}
 		bgDesc := T("当前没有首页背景图。")
@@ -880,29 +927,17 @@ func (a *nativeApp) settingsAppearancePane(p palette) {
 			},
 			func() {
 				settingRow(p, iconSliders, Tf("%s %d%%", T("不透明度"), int(a.home.backgroundOpacity*100)), "", func() {
-					slider := kit.FloatSlider(&a.home.backgroundOpacity, 0, 1).Style(style.Width(180))
-					slider.OnChange(func() {
-						a.saveNativePreferences()
-						a.repaint()
-					})
+					a.appearanceBackgroundSlider(&a.home.backgroundOpacity, 0, 1)
 				})
 			},
 			func() {
 				settingRow(p, iconSun, Tf("%s %d%%", T("亮度"), int(a.home.backgroundBrightness*100)), "", func() {
-					slider := kit.FloatSlider(&a.home.backgroundBrightness, 0, 2).Style(style.Width(180))
-					slider.OnChange(func() {
-						a.saveNativePreferences()
-						a.repaint()
-					})
+					a.appearanceBackgroundSlider(&a.home.backgroundBrightness, 0, 2)
 				})
 			},
 			func() {
 				settingRow(p, iconCpu, Tf("%s %.1f", T("模糊"), a.home.backgroundBlur), "", func() {
-					slider := kit.FloatSlider(&a.home.backgroundBlur, 0, 20).Style(style.Width(180))
-					slider.OnChange(func() {
-						a.saveNativePreferences()
-						a.repaint()
-					})
+					a.appearanceBackgroundSlider(&a.home.backgroundBlur, 0, 20)
 				})
 			},
 			func() {
