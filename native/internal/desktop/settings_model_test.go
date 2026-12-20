@@ -3,6 +3,8 @@ package desktop
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func fullApplicationSettingsView() *applicationSettingsView {
@@ -462,9 +464,13 @@ func TestApprovalEntriesKeepTrailingSpaces(t *testing.T) {
 
 func TestApplicationSettingsAIReview(t *testing.T) {
 	view := fullApplicationSettingsView()
+	view.Defaults.DefaultMode = "os"
 	disabled := false
 	view.Approval.AIAutoReview = &disabled
 	form := applicationSettingsFormFromView(view)
+	if form.DefaultMode != "os" {
+		t.Fatalf("test must exercise a non-agent default mode, got %q", form.DefaultMode)
+	}
 	if !form.HasAIReview || form.AIAutoReview || approvalDirty(view.Approval, &form) {
 		t.Fatal("invalid initial review preference")
 	}
@@ -472,5 +478,24 @@ func TestApplicationSettingsAIReview(t *testing.T) {
 	patch := applicationSettingsPatch(view, &form)
 	if approval, _ := patch["approval"].(map[string]any); approval["aiAutoReview"] != true {
 		t.Fatal("AI review toggle missing from patch")
+	}
+}
+
+func TestApplicationSettingsShowsAIReviewOutsideAgentMode(t *testing.T) {
+	app := testApp()
+	app.dark = true
+	app.setFeatures(map[string]bool{"manageApplicationSettings": true})
+	app.settingsOpen = true
+	app.settingsCategory = "agent"
+	app.settingsTab = "application"
+	view := fullApplicationSettingsView()
+	view.Defaults.DefaultMode = "os"
+	enabled := true
+	view.Approval.AIAutoReview = &enabled
+	app.settingsView = view
+	app.settingsForm = applicationSettingsFormFromView(view)
+	tester := ui.NewTester(app.view, 1180, 760)
+	if !tester.HasText("Agent AI 自动审批") {
+		t.Fatalf("AI review switch missing outside Agent mode: %q", tester.Texts())
 	}
 }

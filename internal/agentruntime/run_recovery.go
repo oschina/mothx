@@ -293,9 +293,7 @@ func recoverOrphanedRun(ctx context.Context, sessionDir string, run session.Sess
 	if len(facts.ActiveRuns) == 0 {
 		return "", nil
 	}
-	if len(facts.ActiveRuns) != 1 || facts.ActiveRuns[0].ID != run.ID || facts.Lease == nil || !facts.Lease.Valid ||
-		facts.Lease.Purpose != session.RuntimeLeasePurposeRecovery || facts.Lease.RunID != run.ID ||
-		facts.Lease.OwnerInstanceID != binding.OwnerInstanceID || facts.Lease.TokenHash != binding.TokenHash || facts.Lease.Epoch != binding.Epoch {
+	if !matchesRecoveryLease(facts, run.ID, binding) {
 		return "", fmt.Errorf("recover orphaned run %s: %w", run.ID, session.ErrRuntimeLeaseRunMismatch)
 	}
 	run = facts.ActiveRuns[0]
@@ -314,7 +312,9 @@ func recoverOrphanedRun(ctx context.Context, sessionDir string, run session.Sess
 		return "", failRunRecoveryAttemptContext(ctx, sessionDir, run, recovery.Attempt, err)
 	}
 	action := defaultRunRecoveryAction(facts)
-	if policy != nil {
+	if facts.HasUnconfirmedResponseTool {
+		reason += "; tool side effects are unknown. Check the target before explicitly requesting recovery."
+	} else if policy != nil {
 		action = policy(run)
 	}
 	if action == RecoveryKeepRemote {
@@ -335,9 +335,22 @@ func recoverOrphanedRun(ctx context.Context, sessionDir string, run session.Sess
 	if err != nil {
 		return "", failRunRecoveryAttemptContext(ctx, sessionDir, run, recovery.Attempt, fmt.Errorf("resolve recovery decisions: %w", err))
 	}
-	data, err := json.Marshal(map[string]string{"reason": reason, "code": reasonCode})
+	payload := map[string]any{"reason": reason, "code": reasonCode}
+	if facts.HasUnconfirmedResponseTool {
+		payload["retrySafe"] = false
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", failRunRecoveryAttemptContext(ctx, sessionDir, run, recovery.Attempt, fmt.Errorf("marshal recovery reason: %w", err))
+	}
+	if facts.HasUnconfirmedResponseTool {
+		info := ErrorInfo{
+			Code: "tool_execution_interrupted", Type: "tool_error", FailureClass: FailureTool, Phase: PhaseTool,
+			Message: reason, RetryMode: RetryDecisionRequired, Retryable: true, SideEffectState: SideEffectUnknown,
+			RunID: run.ID, IntentID: run.IntentID, Attempt: run.Attempt,
+		}
+		run.ErrorInfo = marshalErrorInfo(info)
+		data = withTerminalErrorInfo(data, info)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", failRunRecoveryAttemptContext(ctx, sessionDir, run, recovery.Attempt, err)
@@ -415,16 +428,89 @@ func recoveryDecisionResolutionEvents(ctx context.Context, sessionDir string, ru
 	return result, nil
 }
 
+func matchesRecoveryLease(facts session.SessionExecutionFacts, runID string, binding session.RuntimeLeaseBinding) bool {
+	lease := facts.Lease
+	return len(facts.ActiveRuns) == 1 && facts.ActiveRuns[0].ID == runID && lease != nil && lease.Valid &&
+		lease.Purpose == session.RuntimeLeasePurposeRecovery && lease.RunID == runID &&
+		lease.OwnerInstanceID == binding.OwnerInstanceID && lease.TokenHash == binding.TokenHash && lease.Epoch == binding.Epoch
+}
+
 func defaultRunRecoveryAction(facts session.SessionExecutionFacts) RecoveryAction {
-	if len(facts.ActiveRuns) != 1 || facts.RemoteRun == nil {
-		return RecoveryFailLocal
-	}
-	run := facts.ActiveRuns[0]
-	remote := facts.RemoteRun
-	if run.Source != "responses_background" || remote.SessionID != run.SessionID || remote.ResponseID == "" || remote.Provider == "" || remote.API != "openai-responses" {
+	if _, ok := responsesRecoveryFromFacts(facts); !ok {
 		return RecoveryFailLocal
 	}
 	return RecoveryKeepRemote
+}
+
+type ResponsesRecovery struct {
+	Run                session.SessionRun
+	Response           session.ResponseRun
+	ConversationTurnID string
+	PollOnly           bool
+	EndpointID         string
+}
+
+func (target ResponsesRecovery) ValidateExecution(ctx context.Context, sessionDir string) error {
+	return session.ValidateRuntimeLeaseContext(ctx, sessionDir, target.Run.SessionID, target.Run.ID, session.RuntimeLeasePurposeExecution)
+}
+
+func responsesRecoveryFromFacts(facts session.SessionExecutionFacts) (ResponsesRecovery, bool) {
+	remote := facts.RemoteRun
+	if len(facts.ActiveRuns) != 1 || remote == nil || facts.HasUnconfirmedResponseTool {
+		return ResponsesRecovery{}, false
+	}
+	run := facts.ActiveRuns[0]
+	if remote.SessionID != run.SessionID || remote.LocalRunID == "" || remote.ResponseID == "" || remote.Provider == "" || remote.API != "openai-responses" {
+		return ResponsesRecovery{}, false
+	}
+	if run.Source == "responses_background" {
+		return ResponsesRecovery{Run: run, Response: *remote, ConversationTurnID: remote.LocalTurnID}, true
+	}
+	if run.Source != string(SourceWebUI) || run.Status != "running" || run.IntentID == "" || run.WorkDir == "" || run.Model == "" || run.Mode == "" ||
+		facts.ResponseTurnID != "turn-"+run.IntentID || facts.HasResponseTools || remote.LocalTurnID != run.ID ||
+		remote.CancelRequested || (remote.State != "queued" && remote.State != "in_progress") {
+		return ResponsesRecovery{}, false
+	}
+	event := facts.ResponseEvent
+	if event == nil || event.EventType != "remote_started" || event.Status != "running" || event.RunID != run.ID ||
+		event.SessionID != run.SessionID || event.Source != run.Source || event.Model != run.Model || event.Mode != run.Mode {
+		return ResponsesRecovery{}, false
+	}
+	var started struct {
+		LocalRunID string `json:"responseRunId"`
+		ResponseID string `json:"responseId"`
+		Provider   string `json:"provider"`
+		EndpointID string `json:"endpointId"`
+	}
+	if json.Unmarshal(event.Data, &started) != nil || started.LocalRunID != remote.LocalRunID || started.ResponseID != remote.ResponseID ||
+		started.Provider != remote.Provider || started.EndpointID == "" {
+		return ResponsesRecovery{}, false
+	}
+	return ResponsesRecovery{Run: run, Response: *remote, ConversationTurnID: facts.ResponseTurnID, PollOnly: true, EndpointID: started.EndpointID}, true
+}
+
+func ResolveResponsesRecovery(ctx context.Context, sessionDir, sessionID, runID string, guard *session.RuntimeLeaseGuard) (ResponsesRecovery, error) {
+	facts, err := session.ReadSessionExecutionFactsContext(ctx, sessionDir, sessionID)
+	if err != nil {
+		return ResponsesRecovery{}, err
+	}
+	if guard == nil || !matchesRecoveryLease(facts, runID, guard.Binding()) {
+		return ResponsesRecovery{}, session.ErrRuntimeLeaseRunMismatch
+	}
+	if facts.HasUnconfirmedResponseTool {
+		return ResponsesRecovery{}, session.ErrUnconfirmedResponseTool
+	}
+	recovery, ok := responsesRecoveryFromFacts(facts)
+	if !ok {
+		return ResponsesRecovery{}, session.ErrSessionRecoveryNotNeeded
+	}
+	return recovery, nil
+}
+
+func FailDetachedResponsesRun(ctx context.Context, sessionDir string, run session.SessionRun) error {
+	_, err := recoverOrphanedRun(ctx, sessionDir, run, func(session.SessionRun) RecoveryAction { return RecoveryFailLocal }, nil,
+		"admission", "remote_recovery_unavailable", "The original Responses task could not be safely reattached.", RunStateFailed)
+	return err
 }
 
 func failRunRecoveryAttempt(sessionDir string, run session.SessionRun, attempt int, cause error) error {

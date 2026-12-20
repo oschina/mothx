@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/dao"
 	"github.com/oschina/mothx/internal/session"
@@ -161,6 +162,23 @@ func TestACPStdioProcessInitializeNewPromptClose(t *testing.T) {
 	notifications := assertACPResponseIDCollecting(t, reader, 5)
 	if !containsACPNotification(notifications, "session/update", "agent_message_chunk", "ACP smoke response") {
 		t.Fatalf("prompt notifications missing assistant message: %#v", notifications)
+	}
+	runs, err := agentruntime.ListLatestDurableRunsBySessions(t.Context(), settings.SessionDir, []string{sessionID})
+	if err != nil || runs[sessionID].IntentID == "" {
+		t.Fatalf("missing ACP run intent: %v", err)
+	}
+	intent, err := (agentruntime.RunStore{SessionDir: settings.SessionDir}).GetIntent(runs[sessionID].IntentID)
+	if err != nil || intent == nil {
+		t.Fatalf("read ACP intent: %v", err)
+	}
+	var policy struct {
+		Sandbox struct {
+			agentruntime.PolicySandboxSnapshot
+			Enabled *bool `json:"enabled"`
+		} `json:"sandbox"`
+	}
+	if err := json.Unmarshal(intent.Policy, &policy); err != nil || policy.Sandbox.Enabled == nil || *policy.Sandbox.Enabled || policy.Sandbox.Level != "none" || policy.Sandbox.WorkDir != workDir {
+		t.Fatalf("unexpected ACP yolo sandbox: %+v, %v", policy.Sandbox, err)
 	}
 	select {
 	case request := <-providerRequests:

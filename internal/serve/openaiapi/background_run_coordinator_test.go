@@ -132,7 +132,7 @@ func TestFinalizeIncompleteBackgroundPreservesOutputAndReason(t *testing.T) {
 	}
 	status := srv.finalizeResponsesBackgroundResult(sess, runID, "test", "agent", &session.ResponseRun{
 		SessionID: sess.ID, LocalRunID: "remote-incomplete", LocalTurnID: runID, ResponseID: "resp-incomplete", State: "incomplete",
-	}, false)
+	}, false, nil)
 	if status != "incomplete" {
 		t.Fatalf("status = %q, want incomplete", status)
 	}
@@ -425,7 +425,13 @@ func TestRecoverResponsesBackgroundFunctionContinuation(t *testing.T) {
 	sess.beginRun(runID)
 	// This test drives the monitor inline rather than through the pool, so both
 	// releases are no-ops; the pooled path is what wires them for real.
-	srv.monitorRecoveredResponsesBackgroundRun(sess, context.Background(), session.SessionRun{ID: runID, SessionID: sess.ID, WorkDir: sess.WorkDir, Source: "responses_background", Model: model.ID, Mode: "yolo"}, &session.ResponseRun{SessionID: sess.ID, LocalRunID: "remote-recovery", LocalTurnID: runID, ResponseID: "resp-recovery", Provider: p.Name(), API: "openai-responses", State: "queued", CreatedAt: time.Now(), UpdatedAt: time.Now()}, model, func() {}, func() {})
+	srv.monitorRecoveredResponsesBackgroundRun(sess, context.Background(), responsesRecoveryTarget{
+		ResponsesRecovery: agentruntime.ResponsesRecovery{
+			Run:                session.SessionRun{ID: runID, SessionID: sess.ID, WorkDir: sess.WorkDir, Source: "responses_background", Model: model.ID, Mode: "yolo"},
+			Response:           session.ResponseRun{SessionID: sess.ID, LocalRunID: "remote-recovery", LocalTurnID: runID, ResponseID: "resp-recovery", Provider: p.Name(), API: "openai-responses", State: "queued", CreatedAt: time.Now(), UpdatedAt: time.Now()},
+			ConversationTurnID: runID,
+		}, driver: srv.responsesRuns, provider: p, providerName: srv.providerName, model: model,
+	}, func() {}, func() {})
 	messages := sess.Manager.GetMessages()
 	if len(messages) == 0 || messageText(messages[len(messages)-1]) != "recovered continuation" {
 		t.Fatalf("recovered messages = %#v", messages)
@@ -991,9 +997,12 @@ func TestRecoveredResponsesBackgroundStopTerminalizesCancelled(t *testing.T) {
 	stop()
 
 	sess.Lock()
-	srv.monitorRecoveredResponsesBackgroundRun(sess, stopCtx, session.SessionRun{
-		ID: runID, SessionID: sess.ID, WorkDir: sess.WorkDir, Source: "responses_background", Model: model.ID, Mode: "yolo",
-	}, &responseRun, model, func() {}, func() {})
+	srv.monitorRecoveredResponsesBackgroundRun(sess, stopCtx, responsesRecoveryTarget{
+		ResponsesRecovery: agentruntime.ResponsesRecovery{
+			Run:      session.SessionRun{ID: runID, SessionID: sess.ID, WorkDir: sess.WorkDir, Source: "responses_background", Model: model.ID, Mode: "yolo"},
+			Response: responseRun, ConversationTurnID: runID,
+		}, driver: srv.responsesRuns, provider: p, providerName: srv.providerName, model: model,
+	}, func() {}, func() {})
 
 	stored, err := session.GetSessionRun(srv.settings.GetSessionDir(), runID)
 	if err != nil {

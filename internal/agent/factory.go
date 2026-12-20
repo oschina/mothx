@@ -160,7 +160,8 @@ type WorktreeSpec struct {
 	Reuse bool
 	// Optional makes a failed resolution fall back to the inherited workspace
 	// instead of failing the agent (for example ESM in a non-git directory).
-	Optional bool
+	Optional     bool
+	StartSandbox func(string) (sandbox.Sandbox, error) `json:"-"`
 }
 
 // WorktreeResolution is the Runtime-owned identity of a materialized worktree.
@@ -222,6 +223,25 @@ type AgentOptions struct {
 	MultiAgent    *bool // optional prompt override
 	Workflows     *bool // optional prompt override
 
+}
+
+func (factory *AgentFactory) sandboxForAgent(mode, directory string) (sandbox.Sandbox, error) {
+	if factory.parentSandboxError != nil {
+		return factory.parentSandbox, factory.parentSandboxError
+	}
+	if factory.resolveSandbox != nil {
+		inherited := sandbox.LevelNone
+		if factory.parentSandbox != nil {
+			inherited = factory.parentSandbox.Level()
+		} else if factory.parentMode == "agent" {
+			inherited = sandbox.LevelStandard
+		}
+		return factory.resolveSandbox(mode, directory, factory.settings, inherited)
+	}
+	if factory.sandboxMgr != nil {
+		return factory.sandboxMgr.GetActive(), nil
+	}
+	return nil, nil
 }
 
 // Create creates a new Agent with per-agent Registry.
@@ -286,22 +306,7 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	}
 
 	// Create per-agent Registry with isolated workDir/sandbox/JobManager
-	var sb sandbox.Sandbox
-	var sandboxErr error
-	if f.parentSandboxError != nil {
-		sb = f.parentSandbox
-		sandboxErr = f.parentSandboxError
-	} else if f.resolveSandbox != nil {
-		inherited := sandbox.LevelNone
-		if f.parentSandbox != nil {
-			inherited = f.parentSandbox.Level()
-		} else if f.parentMode == "agent" {
-			inherited = sandbox.LevelStandard
-		}
-		sb, sandboxErr = f.resolveSandbox(mode, workDir, f.settings, inherited)
-	} else if f.sandboxMgr != nil {
-		sb = f.sandboxMgr.GetActive()
-	}
+	sb, sandboxErr := f.sandboxForAgent(mode, workDir)
 	registry := tools.NewRegistryWithConfig(tools.RegistryConfig{
 		WorkDir:        workDir,
 		Sandbox:        sb,

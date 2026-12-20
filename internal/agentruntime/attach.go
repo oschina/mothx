@@ -29,6 +29,7 @@ type AttachedResources struct {
 	Manager               *session.Manager
 	Registry              *tools.Registry
 	SandboxMgr            *sandbox.Manager
+	SandboxFromSettings   bool
 	SkillsMgr             *skills.Manager
 	MCPClients            []*mcp.Client
 	Providers             ProviderCatalog
@@ -125,7 +126,13 @@ func AttachSessionResources(resources AttachedResources) (*SessionRuntime, error
 	if err != nil {
 		return nil, err
 	}
-	sandboxMgr, err := bindSandboxManagerForWorkDir(resources.SandboxMgr, resources.WorkDir, resources.Settings)
+	sandboxMgr := resources.SandboxMgr
+	if resources.SandboxFromSettings && resources.Settings != nil {
+		sandboxMgr = sandbox.NewManagerWithOptions(resources.WorkDir, resources.Settings.Sandbox.Options())
+		err = sandboxMgr.SetLevel(resources.Settings.Sandbox.EffectiveLevel())
+	} else {
+		sandboxMgr, err = bindSandboxManagerForWorkDir(sandboxMgr, resources.WorkDir, resources.Settings)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +154,10 @@ func AttachSessionResources(resources AttachedResources) (*SessionRuntime, error
 		resourceSettings:    resources.Settings,
 		resourceWorkflows:   resources.Workflows,
 		resourceBrowser:     resources.Browser,
+	}
+	if resources.SandboxFromSettings {
+		floor := sandbox.LevelNone
+		runtime.sandboxFloor = &floor
 	}
 	runtime.Mailbox = agent.NewMemberMailbox()
 	runtime.ExpertCenter = &expert.Center{ProjectDir: resources.WorkDir}

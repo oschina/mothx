@@ -69,7 +69,8 @@ type WorktreeManagerOptions struct {
 	SandboxOptions sandbox.Options
 	// SandboxLevel is the resolved sandbox level for start commands. Nil means
 	// LevelNone (direct execution).
-	SandboxLevel *sandbox.Level
+	SandboxLevel    *sandbox.Level
+	CurrentSettings func() *config.Settings
 }
 
 // CreateWorktreeRequest describes an on-demand worktree creation.
@@ -79,6 +80,7 @@ type CreateWorktreeRequest struct {
 	Detached     bool
 	StartCommand string
 	ProjectID    string
+	startSandbox func(string) (sandbox.Sandbox, error)
 }
 
 // WorktreeManager is the single Runtime owner of managed worktree orchestration:
@@ -93,6 +95,7 @@ type WorktreeManager struct {
 	defaultStartCommand string
 	sandboxOptions      sandbox.Options
 	sandboxLevel        *sandbox.Level
+	currentSettings     func() *config.Settings
 
 	mu         sync.Mutex
 	authorized map[string]struct{}
@@ -120,6 +123,7 @@ func NewWorktreeManager(opts WorktreeManagerOptions) (*WorktreeManager, error) {
 		defaultStartCommand: strings.TrimSpace(opts.DefaultStartCommand),
 		sandboxOptions:      opts.SandboxOptions,
 		sandboxLevel:        opts.SandboxLevel,
+		currentSettings:     opts.CurrentSettings,
 		authorized:          make(map[string]struct{}),
 		locks:               make(map[string]*sync.Mutex),
 	}, nil
@@ -209,12 +213,12 @@ func (m *WorktreeManager) Create(ctx context.Context, req CreateWorktreeRequest)
 			return
 		}
 		defer release()
-		m.populate(record, info)
+		m.populate(record, info, req.startSandbox)
 	}()
 	return record, nil
 }
 
-func (m *WorktreeManager) populate(record session.Worktree, info worktree.Info) {
+func (m *WorktreeManager) populate(record session.Worktree, info worktree.Info, resolve func(string) (sandbox.Sandbox, error)) {
 	// Population is Runtime-owned background work; it must not inherit the
 	// request context, which is cancelled when the caller returns.
 	ctx := context.Background()
@@ -223,7 +227,7 @@ func (m *WorktreeManager) populate(record session.Worktree, info worktree.Info) 
 		m.emit(WorktreeEvent{Type: WorktreeEventFailed, ID: record.ID, Name: info.Name, Branch: info.Branch, Directory: info.Directory, Message: err.Error()})
 		return
 	}
-	if err := m.runStartCommand(ctx, info.Directory, record.StartCommand); err != nil {
+	if err := m.startCommand(ctx, info.Directory, record.StartCommand, resolve); err != nil {
 		_ = session.UpdateWorktreeStatus(m.sessionDir, record.ID, session.WorktreeStatusFailed, err.Error())
 		m.emit(WorktreeEvent{Type: WorktreeEventFailed, ID: record.ID, Name: info.Name, Branch: info.Branch, Directory: info.Directory, Message: err.Error()})
 		return
@@ -239,20 +243,40 @@ func (m *WorktreeManager) populate(record session.Worktree, info worktree.Info) 
 // the directory lock and keep the worktree pending forever; a timeout fails
 // the worktree with a structured event instead.
 func (m *WorktreeManager) runStartCommand(ctx context.Context, directory, command string) error {
+	return m.startCommand(ctx, directory, command, nil)
+}
+
+func (m *WorktreeManager) startSandbox(directory string) (sandbox.Sandbox, error) {
+	if m.currentSettings != nil {
+		settings := m.currentSettings()
+		if settings == nil {
+			return nil, fmt.Errorf("worktree settings unavailable")
+		}
+		return sandbox.NewManagerWithOptions(directory, settings.Sandbox.Options()).GetForLevel(settings.Sandbox.EffectiveLevel())
+	}
+	level := sandbox.LevelNone
+	if m.sandboxLevel != nil {
+		level = *m.sandboxLevel
+	}
+	return sandbox.NewManagerWithOptions(directory, m.sandboxOptions).GetForLevel(level)
+}
+
+func (m *WorktreeManager) startCommand(ctx context.Context, directory, command string, resolve func(string) (sandbox.Sandbox, error)) error {
 	command = strings.TrimSpace(command)
 	if command == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, worktreeStartCommandTimeout)
 	defer cancel()
-	sbMgr := sandbox.NewManagerWithOptions(directory, m.sandboxOptions)
-	level := sandbox.LevelNone
-	if m.sandboxLevel != nil {
-		level = *m.sandboxLevel
+	if resolve == nil {
+		resolve = m.startSandbox
 	}
-	sb, err := sbMgr.GetForLevel(level)
+	sb, err := resolve(directory)
 	if err != nil {
 		return fmt.Errorf("worktree start command sandbox unavailable: %w", err)
+	}
+	if sb == nil || sandbox.Hosted(sb) {
+		return fmt.Errorf("worktree start command requires a local sandbox backend")
 	}
 	var stderr bytes.Buffer
 	var runErr error
@@ -533,6 +557,10 @@ func (m *WorktreeManager) ResolveOrCreate(ctx context.Context, baseCwd, key stri
 // ResolveOrCreateWorktree is ResolveOrCreate with the Runtime-owned identity of
 // the resolved worktree retained for child-history and change-set recording.
 func (m *WorktreeManager) ResolveOrCreateWorktree(ctx context.Context, baseCwd, key string) (session.Worktree, error) {
+	return m.resolveOrCreateWorktree(ctx, baseCwd, key, nil)
+}
+
+func (m *WorktreeManager) resolveOrCreateWorktree(ctx context.Context, baseCwd, key string, resolve func(string) (sandbox.Sandbox, error)) (session.Worktree, error) {
 	repoRoot, err := m.git.RepoRoot(ctx, baseCwd)
 	if err != nil {
 		return session.Worktree{}, err
@@ -554,7 +582,7 @@ func (m *WorktreeManager) ResolveOrCreateWorktree(ctx context.Context, baseCwd, 
 			}
 		}
 	}
-	created, err := m.Create(ctx, CreateWorktreeRequest{BaseCwd: repoRoot, Name: key})
+	created, err := m.Create(ctx, CreateWorktreeRequest{BaseCwd: repoRoot, Name: key, startSandbox: resolve})
 	if err != nil {
 		return session.Worktree{}, err
 	}
@@ -618,13 +646,13 @@ func (p *WorktreeProviderAdapter) ResolveWorktreeMetadata(baseCwd string, spec a
 	defer cancel()
 	var wt session.Worktree
 	if spec.Reuse {
-		resolved, err := p.mgr.ResolveOrCreateWorktree(ctx, baseCwd, spec.Name)
+		resolved, err := p.mgr.resolveOrCreateWorktree(ctx, baseCwd, spec.Name, spec.StartSandbox)
 		if err != nil {
 			return agent.WorktreeResolution{}, err
 		}
 		wt = resolved
 	} else {
-		created, err := p.mgr.Create(ctx, CreateWorktreeRequest{BaseCwd: baseCwd, Name: spec.Name})
+		created, err := p.mgr.Create(ctx, CreateWorktreeRequest{BaseCwd: baseCwd, Name: spec.Name, startSandbox: spec.StartSandbox})
 		if err != nil {
 			return agent.WorktreeResolution{}, err
 		}

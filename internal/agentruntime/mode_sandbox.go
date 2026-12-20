@@ -30,6 +30,10 @@ func (hosting hostingConfig) ssh() bool {
 	return hosting.remote.Name != "" || hosting.remote.Workspace != "" || hosting.sshResident != ""
 }
 
+func (hosting hostingConfig) supportsReadiness() bool {
+	return hosting.executable != "" && !hosting.ssh() && hosting.resident == "" && hosting.pty == ""
+}
+
 func (runtime *SessionRuntime) configureReadiness(ctx context.Context, value, requestedMode string) error {
 	scope, err := tools.ParseReadinessScope(value)
 	if err != nil {
@@ -43,7 +47,7 @@ func (runtime *SessionRuntime) configureReadiness(ctx context.Context, value, re
 		return fmt.Errorf("service readiness requires Agent mode")
 	}
 	hosting := configuredHosting()
-	if runtime.Source != SourceTUI && runtime.Source != SourceCLI || hosting.executable == "" || hosting.ssh() || hosting.resident != "" || hosting.pty != "" {
+	if runtime.Source != SourceTUI && runtime.Source != SourceCLI || !hosting.supportsReadiness() {
 		return fmt.Errorf("service readiness requires a local on-demand MOTHX_EXEC_SERVER without PTY")
 	}
 	backend, err := runtime.resolveSandboxWithHosting(mode, runtime.WorkDir, runtime.resourceSettings, runtime.SandboxMgr, runtime.Registry.GetSandbox(), true, hosting)
@@ -75,6 +79,66 @@ func (runtime *SessionRuntime) clearReadinessLocked() {
 	}
 }
 
+func (runtime *SessionRuntime) SandboxManager() *sandbox.Manager {
+	runtime.mu.RLock()
+	defer runtime.mu.RUnlock()
+	return runtime.SandboxMgr
+}
+
+func (runtime *SessionRuntime) BindSandboxManager(manager *sandbox.Manager, floor sandbox.Level, settings config.SandboxSettings) {
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	if runtime.closed || manager == nil || !sameSandboxProjectDir(runtime.WorkDir, manager.ProjectDir()) {
+		return
+	}
+	if runtime.resourceSettings != nil {
+		updated := *runtime.resourceSettings
+		updated.Sandbox = settings
+		runtime.resourceSettings = &updated
+	}
+	runtime.sandboxFloor = &floor
+	runtime.SandboxMgr = manager
+	if runtime.Registry != nil {
+		runtime.Registry.SetSandbox(manager.GetActive())
+	}
+}
+
+func (runtime *SessionRuntime) syncSandboxLocked() {
+	manager := runtime.SandboxMgr
+	if manager == nil || runtime.Registry == nil {
+		return
+	}
+	level := manager.GetActive().Level()
+	if runtime.sandboxFloor != nil {
+		level = *runtime.sandboxFloor
+	}
+	if runtime.SandboxEnabled {
+		level = min(level, sandbox.LevelStandard)
+	}
+	if settings := runtime.resourceSettings; settings != nil {
+		level = min(level, settings.Sandbox.EffectiveLevel())
+		directory := runtime.Registry.GetWorkDir()
+		if manager.GetActive().Level() != level || !matchesSandboxSettings(manager, directory, settings) {
+			manager = sandbox.NewManagerWithOptions(directory, settings.Sandbox.Options())
+			if err := manager.SetLevel(level); err != nil {
+				runtime.Registry.SetSandbox(manager.FilePolicy(level))
+				return
+			}
+			runtime.SandboxMgr = manager
+		}
+	}
+	backend, err := manager.GetForLevel(level)
+	if err != nil {
+		backend = manager.FilePolicy(level)
+	}
+	runtime.Registry.SetSandbox(backend)
+}
+
+func matchesSandboxSettings(manager *sandbox.Manager, directory string, settings *config.Settings) bool {
+	options, err := sandbox.NormalizeOptions(directory, settings.Sandbox.Options())
+	return err == nil && sameSandboxProjectDir(directory, manager.ProjectDir()) && reflect.DeepEqual(options, manager.Options())
+}
+
 func (runtime *SessionRuntime) resolveRunSandbox(mode, directory string, settings *config.Settings, manager *sandbox.Manager, current sandbox.Sandbox, enabled bool) (sandbox.Sandbox, error) {
 	backend, err := runtime.resolveSandboxWithHosting(mode, directory, settings, manager, current, enabled, configuredHosting())
 	if err == nil && mode == ModeAgent && sandbox.Hosted(backend) {
@@ -100,6 +164,16 @@ func (runtime *SessionRuntime) resolveSandboxWithHosting(mode, directory string,
 	}
 	if level == sandbox.LevelNone && (enabled || mode == ModeAgent || manager != nil && manager.FallbackError() != nil) {
 		level = sandbox.LevelStandard
+	}
+	if level == sandbox.LevelNone && hosting == (hostingConfig{}) {
+		return sandbox.NewNoneSandbox(), nil
+	}
+	if manager != nil && !matchesSandboxSettings(manager, directory, settings) {
+		manager = sandbox.NewManagerWithOptions(directory, settings.Sandbox.Options())
+		if hosting != (hostingConfig{}) {
+			return manager.FilePolicy(min(level, sandbox.LevelStandard)), fmt.Errorf("exec-server workspace or sandbox settings mismatch")
+		}
+		current = nil
 	}
 	if hosting != (hostingConfig{}) {
 		executable, resident := hosting.executable, hosting.resident
@@ -132,10 +206,6 @@ func (runtime *SessionRuntime) resolveSandboxWithHosting(mode, directory string,
 			residence = runtime.execResidence
 			runtime.mu.Unlock()
 		}
-		options, err := sandbox.NormalizeOptions(directory, settings.Sandbox.Options())
-		if err != nil || !sameSandboxProjectDir(directory, manager.ProjectDir()) || !reflect.DeepEqual(options, manager.Options()) {
-			return manager.FilePolicy(min(level, sandbox.LevelStandard)), fmt.Errorf("exec-server workspace or sandbox settings mismatch")
-		}
 		if mode != ModeAgent || level != sandbox.LevelStandard {
 			return manager.FilePolicy(min(level, sandbox.LevelStandard)), fmt.Errorf("exec-server requires Agent mode and standard sandbox")
 		}
@@ -154,9 +224,6 @@ func (runtime *SessionRuntime) resolveSandboxWithHosting(mode, directory string,
 			return manager.FilePolicy(level), fmt.Errorf("local exec-server unavailable: %w", err)
 		}
 		return backend, nil
-	}
-	if level == sandbox.LevelNone {
-		return sandbox.NewNoneSandbox(), nil
 	}
 	if current != nil && current.Level() == level && current.IsAvailable() {
 		return current, nil

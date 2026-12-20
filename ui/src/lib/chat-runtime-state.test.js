@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSessionRuntimeManager, displayModeFromSnapshot } from "./chat-runtime-state.js";
+import { agentModeOptionsFromCapabilities, createSessionRuntimeManager, displayModeFromSnapshot } from "./chat-runtime-state.js";
 
 function harness(overrides = {}) {
 	let runtime = null;
@@ -78,4 +78,42 @@ test("display mode normalization collapses unknown modes to work", () => {
 	assert.equal(displayModeFromSnapshot({ displayMode: "code" }), "code");
 	assert.equal(displayModeFromSnapshot({ displayMode: "work" }), "work");
 	assert.equal(displayModeFromSnapshot(null), "work");
+});
+
+test("agent mode options fall back to the legacy modes only when modes are unavailable", () => {
+	assert.deepEqual(agentModeOptionsFromCapabilities(null), ["agent", "yolo", "os"]);
+	assert.deepEqual(agentModeOptionsFromCapabilities(undefined), ["agent", "yolo", "os"]);
+	assert.deepEqual(agentModeOptionsFromCapabilities({}), ["agent", "yolo", "os"]);
+});
+
+test("agent mode options return an empty list for explicit invalid capability responses", () => {
+	assert.deepEqual(agentModeOptionsFromCapabilities(false), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities(0), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities(""), []);
+});
+
+test("agent mode options preserve server order and remove duplicates", () => {
+	assert.deepEqual(
+		agentModeOptionsFromCapabilities({ modes: ["os", "agent", "os", "yolo"] }),
+		["os", "agent", "yolo"]
+	);
+});
+
+test("agent mode options keep only non-empty string modes", () => {
+	assert.deepEqual(
+		agentModeOptionsFromCapabilities({ modes: ["agent", " yolo ", "", "   ", 7, null, { value: "os" }] }),
+		["agent", "yolo"]
+	);
+});
+
+test("agent mode options keep an explicit empty server list empty", () => {
+	assert.deepEqual(agentModeOptionsFromCapabilities({ modes: [] }), []);
+});
+
+test("agent mode options do not expand permissions for malformed payloads", () => {
+	assert.deepEqual(agentModeOptionsFromCapabilities({ modes: null }), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities({ modes: "agent" }), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities({ modes: { 0: "agent" } }), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities("agent"), []);
+	assert.deepEqual(agentModeOptionsFromCapabilities(["agent"]), []);
 });

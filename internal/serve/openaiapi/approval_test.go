@@ -616,6 +616,23 @@ func TestJobInputApprovalProjection(t *testing.T) {
 	}
 }
 
+func TestWebBashApprovalRespectsOneTimePolicy(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	current := &APISession{WorkDir: test.TempDir()}
+	for _, once := range []bool{true, false} {
+		args := map[string]any{"command": "cat file", "approvalOnce": once}
+		request := server.approvalRequestFromEvent(current, "run", agent.Event{ApprovalTool: "bash", ApprovalArgs: args})
+		want := "approve_once,deny_once"
+		if !once {
+			want += ",remember_command,remember_prefix"
+		}
+		if strings.Join(request.Actions, ",") != want {
+			test.Fatalf("once=%v: actions %v", once, request.Actions)
+		}
+	}
+}
+
 func TestGitApprovalOnlyAllowsOneTimeActions(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()

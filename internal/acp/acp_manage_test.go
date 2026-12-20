@@ -550,6 +550,55 @@ func TestApplyApplicationSettingsSkipsRunningSessions(t *testing.T) {
 	}
 }
 
+func TestSandboxApplicationSettingsRefreshAcrossSessions(test *testing.T) {
+	workspace := test.TempDir()
+	server := newManageFixtureServer(&syncedBuffer{}, workspace)
+	settings := config.DefaultSettings()
+	settings.SessionDir = test.TempDir()
+	settings.Sandbox.Enabled = true
+	server.publishSettings(settings)
+	server.sbMgr = sandbox.NewManagerWithOptions(workspace, settings.Sandbox.Options())
+	if err := server.sbMgr.SetLevel(sandbox.LevelStandard); err != nil {
+		test.Fatal(err)
+	}
+	open := func() *agentruntime.SessionRuntime {
+		manager, err := agentruntime.CreateSession(agentruntime.CreateSessionOptions{WorkDir: workspace, SessionDir: settings.SessionDir})
+		if err != nil {
+			test.Fatal(err)
+		}
+		live, err := agentruntime.AttachSessionResources(agentruntime.AttachedResources{
+			Source: agentruntime.SourceACP, WorkDir: workspace, Manager: manager,
+			Registry: tools.NewRegistry(workspace, server.sbMgr.GetActive()), SandboxMgr: server.sbMgr,
+			Settings: server.currentSettings(), SandboxFromSettings: true,
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(live.Close)
+		server.sessions[live.ID] = &sessionRuntime{id: live.ID, runtime: live}
+		return live
+	}
+	existing := open()
+	changed := *settings
+	changed.Sandbox.DeniedPaths = []string{"private"}
+	server.applyApplicationSettings(&changed)
+	for _, live := range []*agentruntime.SessionRuntime{existing, open()} {
+		if _, err := live.Registry.ResolveToolPath(test.Context(), "private/data", false); err == nil {
+			test.Error("ACP ignored updated path restriction")
+		}
+		if _, err := live.Registry.ResolveToolPath(test.Context(), "main.go", true); err != nil {
+			test.Errorf("ordinary project write: %v", err)
+		}
+	}
+	changed.Sandbox.Enabled = false
+	server.applyApplicationSettings(&changed)
+	for _, live := range []*agentruntime.SessionRuntime{existing, open()} {
+		if live.Registry.GetSandbox().Level() != sandbox.LevelNone || live.SandboxManager().GetActive().Level() != sandbox.LevelNone {
+			test.Error("ACP treated the startup setting as an immutable override")
+		}
+	}
+}
+
 func TestSandboxOverrideSurvivesApplicationSettingsRefresh(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Sandbox.Enabled = false

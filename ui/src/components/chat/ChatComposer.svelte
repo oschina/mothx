@@ -20,7 +20,8 @@
   import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
   import { formatFileSize } from '../../lib/format.js';
   import { compactWorkDir } from '../../lib/chat-session-summary.js';
-  import { setError } from '../../lib/stores.js';
+  import { agentModeOptionsFromCapabilities } from '../../lib/chat-runtime-state.js';
+  import { capabilities, setError } from '../../lib/stores.js';
 
   export let prompt = '';
   export let pendingAttachments = [];
@@ -78,6 +79,7 @@
   let skillPicker;
   let toolMenuBtn;
 
+  $: agentModeOptions = agentModeOptionsFromCapabilities($capabilities);
   $: commandTriggerItems = buildCommandTriggerItems($t);
   $: commandTriggers = [{ char: '/', boundary: 'start', type: 'command', items: commandTriggerItems, insert: (item) => item.insert }];
   $: commandEditor = composerTextarea ? textFieldAdapter(composerTextarea) : undefined;
@@ -218,7 +220,7 @@
         <div class="composer-config-modes">
           <span class="composer-config-label">{$t('chat.runtime.agentMode')}</span>
           <div class="composer-mode-group" role="group" aria-label={$t('chat.runtime.agentMode')}>
-            {#each ['agent', 'yolo', 'os'] as mode}
+            {#each agentModeOptions as mode (mode)}
               <button type="button" class:active={runtimeMode === mode} disabled={runtimeUpdating || busy} on:click={() => onModeChange(mode)}>{mode}</button>
             {/each}
           </div>

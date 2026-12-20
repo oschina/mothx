@@ -3,6 +3,7 @@ package openai
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,6 +27,10 @@ type ResponsesRunManager struct {
 
 func (p *Provider) NewResponsesRunManager(sessionDir string) *ResponsesRunManager {
 	return &ResponsesRunManager{provider: p, sessionDir: sessionDir}
+}
+
+func (manager *ResponsesRunManager) ResponsesEndpointID() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(manager.provider.baseURL)))
 }
 
 func (m *ResponsesRunManager) Start(ctx context.Context, sessionID, localTurnID string, params provider.ChatParams) (*session.ResponseRun, error) {
@@ -63,12 +68,16 @@ func (m *ResponsesRunManager) Start(ctx context.Context, sessionID, localTurnID 
 		return nil, fmt.Errorf("marshal background request: %w", err)
 	}
 
+	providerName := m.provider.Name()
+	if model != nil && strings.TrimSpace(model.Provider) != "" {
+		providerName = model.Provider
+	}
 	now := time.Now()
 	run := session.ResponseRun{
 		SessionID:   sessionID,
 		LocalRunID:  session.GenerateID(),
 		LocalTurnID: localTurnID,
-		Provider:    m.provider.Name(),
+		Provider:    providerName,
 		API:         "openai-responses",
 		State:       "queued",
 		CreatedAt:   now,
@@ -143,6 +152,9 @@ func (m *ResponsesRunManager) Get(ctx context.Context, sessionID, localRunID str
 	response, err := m.doJSON(ctx, http.MethodGet, "/responses/"+url.PathEscape(run.ResponseID), nil, "")
 	if err != nil {
 		return nil, err
+	}
+	if response.ID != run.ResponseID {
+		return nil, fmt.Errorf("background Responses poll returned a different response identity")
 	}
 	applyResponsesRemoteState(run, response)
 	if isResponsesTerminalStatus(run.State) {

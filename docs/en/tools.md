@@ -222,6 +222,8 @@ For `nonzero-exit` results, Bash and `jobs` recognize common Docker and Podman c
 
 A failed hosting handshake reports `backend-unavailable` before the command is sent. If delivery of a hosted command or stdin cannot be confirmed, the diagnostic reports `delivery-unknown` with `retrySafe` set to `false`. The command may have run or the process may have read the input. Check the target workspace and service state before taking further action. Do not resend. A failed write closes the job’s input channel.
 
+**Start confirmed, exit unconfirmed**: If the connection breaks while reading output or waiting for exit status, `delivery-unknown` includes `exitUnconfirmed: true`. Synchronous commands show `unknown` under `[exit_code]`. Received output may be incomplete and does not prove the process stopped. Even if the disconnect happens during the initial `yieldTimeMs` wait, the error includes the `jobId` and cursor. Use `jobs` to read the remaining buffered output, then check the process and file changes on the original target. Do not rerun the command.
+
 If the server confirmed the exit status but did not acknowledge job cleanup, the result keeps the exit code and enforcement details and reports `releaseUnconfirmed: true`. Do not rerun the command because of this warning.
 
 #### Example Payload (Synchronous):
@@ -254,6 +256,8 @@ If the server confirmed the exit status but did not acknowledge job cleanup, the
 
 Use `{}` to list visible `bash` jobs, including those returned by `async` and `yieldTimeMs`. Reading live output by ID does not start a new process.
 
+`exit unconfirmed` means local output collection has stopped. In that state `[more]` only indicates remaining buffered pages. Even if the resident SSH service goes offline, the same Agent in the original run can read local buffers while the target, workspace and policy remain unchanged. Reading does not reconnect. Cleaning up the record discards its buffer.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `jobId` | integer | - | Query status, elapsed time, and one page of stdout and stderr. |
@@ -261,7 +265,9 @@ Use `{}` to list visible `bash` jobs, including those returned by `async` and `y
 | `yieldTimeMs` | integer | - | If caught up, wait for data or completion, 0–30000 ms, default 0. Requires `jobId`. |
 | `cleanup` | boolean | - | Use `true` alone to remove visible finished jobs. |
 
-Example: `{"jobId":1,"cursor":256,"yieldTimeMs":1000}`. Pass the returned `[cursor]` rather than calculating it. Each page contains up to 16 KiB. The two streams share a rolling 1 MiB buffer; `[dropped_bytes]` reports expired bytes if the cursor fell behind. Continue while the job is running or `[more]` is `true`.
+Example: `{"jobId":1,"cursor":256,"yieldTimeMs":1000}`. stdout and stderr share one byte cursor and a rolling buffer holding the last 1 MiB received. Each page contains up to 16 KiB. Live reads wait for a split UTF-8 character to complete on its own stream before showing it.
+
+If the execution host reports a gap, you get the available output before the gap first. On the next page, `[dropped_bytes]` counts bytes skipped between the requested cursor and the start of that page, including both missing host output and expired local data. **Pass the returned `[cursor]` unchanged. Do not add the dropped count.** Continue while the job is running or `[more]` is `true`, even after a short page.
 
 ---
 
@@ -281,7 +287,7 @@ Only the original run and agent under the same policy can write. A closed pipe c
 
 ### kill - Stop Background Job
 
-Forcefully stop (send SIGTERM / SIGKILL) an asynchronous background job started via the `bash` tool.
+Request cancellation of a background job started by `bash`. For a hosted job, check `jobs` for the exit status after requesting cancellation. If a disconnect left the exit status unknown, `kill` cannot confirm termination. Check the process on the original target.
 
 #### Parameters:
 

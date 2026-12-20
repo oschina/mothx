@@ -12,6 +12,7 @@ import (
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 // ManagedAgentStatus captures scheduling state for an agent managed by AgentManager.
@@ -426,6 +427,11 @@ func (m *AgentManager) Create(opts AgentOptions) (agentpkg.Agent, error) {
 			spec := WorktreeSpec{}
 			if opts.Worktree != nil {
 				spec = *opts.Worktree
+			}
+			if factory.resolveSandbox != nil {
+				spec.StartSandbox = func(directory string) (sandbox.Sandbox, error) {
+					return factory.sandboxForAgent(resolvedMode, directory)
+				}
 			}
 			if m.creating == nil {
 				m.creating = make(map[agentpkg.AgentID]int)

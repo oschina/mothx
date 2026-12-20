@@ -194,6 +194,12 @@ func TestReattachDurableRunPromotesRecoveryLeaseAndRegistersLocal(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer lease.Release()
+	if _, err := session.BeginSessionRunRecovery(sessionDir, "snapshot-reattach", "run-reattach", "startup", "owner_lost", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.MarkSessionRunRecoveryDetached(sessionDir, "snapshot-reattach", "run-reattach"); err != nil {
+		t.Fatal(err)
+	}
 
 	execution := &ExecutionRuntime{}
 	execution.SetRunStore(RunStore{SessionDir: sessionDir})
@@ -205,6 +211,13 @@ func TestReattachDurableRunPromotesRecoveryLeaseAndRegistersLocal(t *testing.T) 
 	binding := lease.Binding()
 	if binding.Purpose != session.RuntimeLeasePurposeExecution || binding.RunID != "run-reattach" {
 		t.Fatalf("reattach binding = %+v", binding)
+	}
+	recovery, err := session.GetSessionRunRecovery(sessionDir, "run-reattach")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovery == nil || recovery.State != session.SessionRunRecoveryComplete || recovery.CompletedAt == nil {
+		t.Fatalf("reattached recovery = %+v", recovery)
 	}
 	snapshot, err := InspectSessionExecution(sessionDir, "snapshot-reattach")
 	if err != nil {

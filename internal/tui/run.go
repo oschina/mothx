@@ -229,28 +229,17 @@ func (r *tuiRun) startAdmitted(parent context.Context, a *agent.Agent, input age
 		policySnapshotMap := map[string]any{"source": "tui", "mode": r.mode, "workDir": r.workDir, "approvalPolicy": "runtime", "questionPolicy": "runtime"}
 		if r.runtime != nil {
 			submission := r.policyInput
+			submission.Agent = a
 			submission.Text, submission.Runtime, submission.Execution = input.Text, r.runtime, r.execution
 			snapshotOpts := agentruntime.PolicySnapshotOptions{
 				SessionMode: r.mode, DefaultMode: r.mode, WorkDir: r.workDir, Settings: r.runtime.SettingsSnapshot(),
 				Registry: r.runtime.Registry, Submission: &submission,
 			}
-			if r.runtime.SandboxMgr != nil {
-				snapshotOpts.Backend = r.runtime.SandboxMgr.GetActive()
+			resolved, resolveErr := r.runtime.ResolvePolicySnapshot(snapshotOpts)
+			if resolveErr != nil {
+				return nil, resolveErr
 			}
-			if resolved, resolveErr := r.runtime.ResolvePolicySnapshot(snapshotOpts); resolveErr == nil {
-				policySnapshotMap["source"] = string(resolved.Source)
-				policySnapshotMap["mode"] = resolved.Mode
-				policySnapshotMap["modeReason"] = resolved.ModeReason
-				policySnapshotMap["planning"] = resolved.Planning
-				policySnapshotMap["planningVersion"] = resolved.PlanningVersion
-				policySnapshotMap["approval"] = resolved.Approval
-				policySnapshotMap["reviewer"] = resolved.Approval.Reviewer
-				policySnapshotMap["canAskUser"] = resolved.CanAskUser
-				policySnapshotMap["policyVersion"] = resolved.PolicyVersion
-				policySnapshotMap["policyDigest"] = resolved.Digest
-				policySnapshotMap["tools"] = resolved.Tools.Effective
-				policySnapshotMap["sandbox"] = resolved.Sandbox
-			}
+			policySnapshotMap = resolved.IntentFields()
 		}
 		policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 		if snapshotErr != nil {

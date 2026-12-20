@@ -2,11 +2,11 @@ package serve
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,31 +26,64 @@ func TestRunWiresSubAgentObserverThroughRealServeRuntime(t *testing.T) {
 		t.Fatalf("config dir = %q, want isolated temp dir %q", got, configDir)
 	}
 
-	var providerCalls atomic.Int32
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		call := providerCalls.Add(1)
-		w.Header().Set("Content-Type", "text/event-stream")
-		var payload string
-		switch call {
-		case 1:
-			payload = `{"id":"parent","choices":[{"delta":{"tool_calls":[{"index":0,"id":"spawn-1","type":"function","function":{"name":"subagent_spawn","arguments":"{\"task\":\"inspect\"}"}}]},"finish_reason":null}]}\n` +
-				`{"id":"parent","choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n`
-		case 2:
-			payload = `{"id":"child","choices":[{"delta":{"content":"child result"},"finish_reason":null}]}\n` +
-				`{"id":"child","choices":[{"delta":{},"finish_reason":"stop"}]}\n`
-		default:
-			payload = `{"id":"parent-final","choices":[{"delta":{"content":"parent result"},"finish_reason":null}]}\n` +
-				`{"id":"parent-final","choices":[{"delta":{},"finish_reason":"stop"}]}\n`
+	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var chat struct {
+			Messages []struct {
+				Role       string          `json:"role"`
+				Content    json.RawMessage `json:"content"`
+				ToolCallID string          `json:"tool_call_id"`
+			} `json:"messages"`
 		}
-		for _, line := range strings.Split(payload, "\\n") {
-			if line != "" {
-				fmt.Fprintf(w, "data: %s\n\n", line)
+		if err := json.NewDecoder(request.Body).Decode(&chat); err != nil {
+			t.Errorf("decode chat: %v", err)
+			writer.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var child struct {
+			Handle string `json:"handle"`
+		}
+		var waited, delegated bool
+		for _, message := range chat.Messages {
+			if message.Role == "user" && strings.Contains(string(message.Content), "inspect the project") {
+				delegated = true
+			}
+			if message.Role != "tool" {
+				continue
+			}
+			var content string
+			if err := json.Unmarshal(message.Content, &content); err != nil {
+				t.Errorf("decode tool result: %v", err)
+				writer.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch message.ToolCallID {
+			case "spawn-1":
+				if json.Unmarshal([]byte(content), &child) != nil || child.Handle == "" {
+					t.Errorf("missing child handle: %s", content)
+					writer.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			case "wait-1":
+				var result struct{ Handle, Status string }
+				if json.Unmarshal([]byte(content), &result) != nil || result.Handle != child.Handle || result.Status != "done" {
+					t.Errorf("unexpected wait result: %s", content)
+				}
+				waited = true
 			}
 		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
+		writer.Header().Set("Content-Type", "text/event-stream")
+		switch {
+		case waited:
+			fmt.Fprint(writer, "data: "+`{"id":"parent-final","choices":[{"delta":{"content":"parent result"},"finish_reason":"stop"}]}`+"\n\n")
+		case child.Handle != "":
+			arguments, _ := json.Marshal(child)
+			fmt.Fprintf(writer, "data: "+`{"id":"wait","choices":[{"delta":{"tool_calls":[{"index":0,"id":"wait-1","type":"function","function":{"name":"subagent_wait","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\n", arguments)
+		case delegated:
+			fmt.Fprint(writer, "data: "+`{"id":"child","choices":[{"delta":{"content":"child result"},"finish_reason":"stop"}]}`+"\n\n")
+		default:
+			fmt.Fprint(writer, "data: "+`{"id":"parent","choices":[{"delta":{"tool_calls":[{"index":0,"id":"spawn-1","type":"function","function":{"name":"subagent_spawn","arguments":"{\"task\":\"inspect the project\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
 		}
+		fmt.Fprint(writer, "data: [DONE]\n\n")
 	}))
 	defer provider.Close()
 
@@ -104,14 +137,25 @@ func TestRunWiresSubAgentObserverThroughRealServeRuntime(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for real serve runtime OnReady")
 	}
+	defer func() {
+		close(shutdown)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("serve Run shutdown: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("timed out waiting for serve runtime shutdown")
+		}
+	}()
 	if api == nil || dispatcher == nil {
 		t.Fatal("OnReady did not receive real API and dispatcher")
 	}
 
-	if _, err := dispatcher.HandleMessage(context.Background(), messaging.InboundMessage{
+	if reply, err := dispatcher.HandleMessage(context.Background(), messaging.InboundMessage{
 		Platform: "wechat", UserID: "real-runtime-user", ChatID: "real-runtime-chat", Text: "delegate this",
-	}); err != nil {
-		t.Fatalf("real dispatcher HandleMessage: %v", err)
+	}); err != nil || reply != "parent result" {
+		t.Fatalf("real dispatcher reply %q: %v", reply, err)
 	}
 	channelSession := dispatcher.GetSession("channels/wechat/real-runtime-chat")
 	if channelSession == nil || channelSession.Manager == nil {
@@ -141,17 +185,7 @@ func TestRunWiresSubAgentObserverThroughRealServeRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSessionSubAgentMessages: %v", err)
 	}
-	if len(messages) < 2 || messages[0].Role != "assistant" || messages[len(messages)-1].Role != "status" || messages[len(messages)-1].Content != "done" {
+	if len(messages) < 2 || messages[0].Role != "assistant" || messages[0].Content != "child result" || messages[len(messages)-1].Role != "status" || messages[len(messages)-1].Content != "done" {
 		t.Fatalf("API sink child messages = %#v", messages)
-	}
-
-	close(shutdown)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve Run shutdown: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for serve runtime shutdown")
 	}
 }

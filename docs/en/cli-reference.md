@@ -48,8 +48,7 @@ mothx [flags] [message...]
 
 | Parameter | Description |
 |-----------|-------------|
-| `--sandbox` | Enable sandbox (bubblewrap) |
-| `--no-sandbox` | Disable sandbox (deprecated, disabled by default) |
+| `--sandbox` | Require at least Standard isolation, including in Yolo or OS |
 
 ### Other
 
@@ -512,7 +511,7 @@ In the TUI, startup without `--continue`, `--resume`, or `--session` does not cr
 # Enable sandbox
 mothx --sandbox
 
-# Disable sandbox (default)
+# Follow mode and settings (Agent requires a sandbox)
 mothx
 ```
 

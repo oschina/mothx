@@ -630,7 +630,7 @@ func TestSubmitRunPolicyRecordsReadOnlyPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"/plan inspect", "/plan end", "/plan execute stale"} {
-		data, err := marshalRunPolicySnapshot(srv, sess, submitRunRequest{Message: text}, "webui", "agent")
+		data, _, err := marshalRunPolicySnapshot(srv, sess, submitRunRequest{Message: text}, "webui", "agent", "plan")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -645,12 +645,43 @@ func TestSubmitRunPolicyRecordsReadOnlyPlan(t *testing.T) {
 	}
 }
 
+func TestSubmitRunPolicyRecordsEffectiveSandbox(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	current, err := server.getOrCreateSession("sandbox-snapshot", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, mode := range []string{"agent", "yolo", "os"} {
+		data, _, err := marshalRunPolicySnapshot(server, current, submitRunRequest{Message: "hello"}, "webui", mode, "sandbox")
+		if err != nil {
+			test.Fatal(err)
+		}
+		var stored struct {
+			Sandbox struct {
+				agentruntime.PolicySandboxSnapshot
+				Enabled *bool `json:"enabled"`
+			} `json:"sandbox"`
+		}
+		if err := json.Unmarshal(data, &stored); err != nil {
+			test.Fatal(err)
+		}
+		projected := stored.Sandbox
+		if projected.Enabled == nil || *projected.Enabled != (projected.Level != "none") || projected.WorkDir != current.WorkDir {
+			test.Errorf("%s: incomplete sandbox projection: %+v", mode, projected)
+		}
+		if mode == "agent" && projected.Available && projected.Capabilities == nil {
+			test.Error("available runner lost its capabilities")
+		}
+	}
+}
+
 func TestSubmitRunPolicySnapshotIncludesProviderSelection(t *testing.T) {
-	snapshot, err := marshalRunPolicySnapshot(nil, nil, submitRunRequest{
+	snapshot, _, err := marshalRunPolicySnapshot(nil, nil, submitRunRequest{
 		Message:  "hello",
 		Provider: "anthropic",
 		Model:    "claude-sonnet",
-	}, "webui", "yolo")
+	}, "webui", "yolo", "provider")
 	if err != nil {
 		t.Fatalf("marshalRunPolicySnapshot: %v", err)
 	}

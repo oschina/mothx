@@ -37,6 +37,7 @@ type RemoteStopRequest struct {
 	SessionID   string `json:"sessionId"`
 	RunID       string `json:"runId"`
 	RemoteRunID string `json:"remoteRunId"`
+	EndpointID  string `json:"-"`
 	Provider    string `json:"provider"`
 	State       string `json:"state"`
 }
@@ -222,11 +223,8 @@ func requestDetachedRemoteStop(ctx context.Context, sessionDir string, expected 
 	if err != nil {
 		return SessionStopResult{Code: SessionStopStateUnavailable, Execution: expected}, err
 	}
-	binding := guard.Binding()
-	if len(facts.ActiveRuns) != 1 || facts.ActiveRuns[0].ID != expected.ActiveRun.ID || facts.Lease == nil || !facts.Lease.Valid ||
-		facts.Lease.Purpose != session.RuntimeLeasePurposeRecovery || facts.Lease.RunID != expected.ActiveRun.ID ||
-		facts.Lease.OwnerInstanceID != binding.OwnerInstanceID || facts.Lease.TokenHash != binding.TokenHash || facts.Lease.Epoch != binding.Epoch ||
-		defaultRunRecoveryAction(facts) != RecoveryKeepRemote {
+	target, resumable := responsesRecoveryFromFacts(facts)
+	if !matchesRecoveryLease(facts, expected.ActiveRun.ID, guard.Binding()) || !resumable || target.Response.LocalRunID != expected.RemoteRunID {
 		guard.Release()
 		released = true
 		latest, inspectErr := InspectSessionExecution(sessionDir, expected.SessionID)
@@ -244,7 +242,7 @@ func requestDetachedRemoteStop(ctx context.Context, sessionDir string, expected 
 	remote := facts.RemoteRun
 	err = cancel(ctx, RemoteStopRequest{
 		SessionID: run.SessionID, RunID: run.ID, RemoteRunID: remote.LocalRunID,
-		Provider: remote.Provider, State: remote.State,
+		Provider: remote.Provider, State: remote.State, EndpointID: target.EndpointID,
 	})
 	if errors.Is(err, ErrRemoteStopUnsupported) {
 		_ = session.MarkSessionRunRecoveryDetachedContext(ctx, sessionDir, run.SessionID, run.ID)

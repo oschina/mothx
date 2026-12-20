@@ -41,6 +41,7 @@ type SessionRuntime struct {
 	Attachments  *AttachmentService
 	Registry     *tools.Registry
 	SandboxMgr   *sandbox.Manager
+	sandboxFloor *sandbox.Level
 	SkillsMgr    *skills.Manager
 	MCPClients   []*mcp.Client
 	ExtraContext string
@@ -734,19 +735,7 @@ func (r *SessionRuntime) ConfigureCapabilities(sandboxEnabled, browserEnabled, w
 	r.BrowserEnabled = browserEnabled
 	r.WebSearchEnabled = webSearchEnabled
 	r.resourceBrowser = browserEnabled
-	if r.Registry != nil && r.SandboxMgr != nil {
-		active := r.SandboxMgr.GetActive()
-		if !sandboxEnabled {
-			if none, err := r.SandboxMgr.GetForLevel(sandbox.LevelNone); err == nil {
-				active = none
-			}
-		} else if active == nil || active.Level() == sandbox.LevelNone {
-			if standard, err := r.SandboxMgr.GetForLevel(sandbox.LevelStandard); err == nil {
-				active = standard
-			}
-		}
-		r.Registry.SetSandbox(active)
-	}
+	r.syncSandboxLocked()
 	r.synchronizeCoreToolsLocked(browserEnabled, webSearchEnabled, r.resourceSettings)
 	r.LastUsed = time.Now()
 	r.mu.Unlock()
@@ -822,19 +811,7 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	r.BrowserEnabled = browserEnabled
 	r.WebSearchEnabled = webSearchEnabled
 	r.resourceBrowser = browserEnabled
-	if r.Registry != nil && r.SandboxMgr != nil {
-		active := r.SandboxMgr.GetActive()
-		if !sandboxEnabled {
-			if none, err := r.SandboxMgr.GetForLevel(sandbox.LevelNone); err == nil {
-				active = none
-			}
-		} else if active == nil || active.Level() == sandbox.LevelNone {
-			if standard, err := r.SandboxMgr.GetForLevel(sandbox.LevelStandard); err == nil {
-				active = standard
-			}
-		}
-		r.Registry.SetSandbox(active)
-	}
+	r.syncSandboxLocked()
 	r.synchronizeCoreToolsLocked(browserEnabled, webSearchEnabled, r.resourceSettings)
 	r.LastUsed = time.Now()
 	return nil
@@ -1367,7 +1344,7 @@ func (b Builder) Build(ctx context.Context, opts BuildOptions) (*SessionRuntime,
 	skillsMgr, extraContext := resources.SkillsMgr, resources.ExtraContext
 
 	sandboxMgr := sandbox.NewManagerWithOptions(opts.WorkDir, b.Settings.Sandbox.Options())
-	if err := sandboxMgr.SetLevel(b.SandboxLevel); err != nil {
+	if err := sandboxMgr.SetLevel(min(b.SandboxLevel, b.Settings.Sandbox.EffectiveLevel())); err != nil {
 		return nil, fmt.Errorf("sandbox for work directory: %w", err)
 	}
 	registry, err := BuildRegistry(opts.WorkDir, sandboxMgr, b.Settings, RegistryPolicy{
@@ -1413,6 +1390,7 @@ func (b Builder) Build(ctx context.Context, opts BuildOptions) (*SessionRuntime,
 		Attachments:         attachments,
 		Registry:            registry,
 		SandboxMgr:          sandboxMgr,
+		sandboxFloor:        &b.SandboxLevel,
 		SkillsMgr:           skillsMgr,
 		ExtraContext:        extraContext,
 		baseExtraContext:    extraContext,
@@ -1567,6 +1545,7 @@ func (r *SessionRuntime) RefreshResources(settings *config.Settings, opts Refres
 	r.ExtraContext = extraContext + activeContext
 	r.RuleContent = resources.RuleContent
 	r.resourceSettings = settings
+	r.syncSandboxLocked()
 	r.resourceWorkflows = opts.Workflows
 	r.resourceBrowser = opts.Browser
 	r.BrowserEnabled = opts.Browser
@@ -1746,6 +1725,7 @@ func (r *SessionRuntime) RefreshResourceSettings(settings *config.Settings) {
 		return
 	}
 	r.resourceSettings = settings
+	r.syncSandboxLocked()
 	r.synchronizeCoreToolsLocked(r.BrowserEnabled, r.WebSearchEnabled, settings)
 	r.LastUsed = time.Now()
 }

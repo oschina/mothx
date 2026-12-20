@@ -506,8 +506,8 @@ func TestDoctorJSONWritesOnlyOneJSONResponse(t *testing.T) {
 	}
 	foundServices := false
 	for _, check := range result.Checks {
-		if check.ID == "sandbox.exec_server" {
-			t.Fatal("default doctor probed exec-server")
+		if check.ID == "sandbox.exec_server" || check.ID == "sandbox.readiness" {
+			t.Fatal("default doctor ran an opt-in hosting check")
 		}
 		if check.ID == "sandbox.services" {
 			foundServices = check.Status == "skip" && reflect.DeepEqual(check.Services.Diagnostics, []string{"docker", "podman"}) && reflect.DeepEqual(check.Services.Queries, []string{})
@@ -553,6 +553,44 @@ func TestDoctorProbeHosting(test *testing.T) {
 	cmd.SetArgs([]string{"--probe-hosting", "--exec-server", "/unused"})
 	if err := cmd.Execute(); err == nil {
 		test.Fatal("accepted conflicting probes")
+	}
+}
+
+func TestDoctorCheckReadiness(test *testing.T) {
+	test.Setenv("MOTHX_DIR", test.TempDir())
+	test.Setenv("MOTHX_EXEC_SERVER", "")
+	for _, extra := range [][]string{nil, {"--probe-hosting"}, {"--exec-server", "/unused"}} {
+		cmd := newDoctorCommand()
+		var stdout, stderr bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"--json", "--check-readiness"}, extra...))
+		err := cmd.ExecuteContext(test.Context())
+		if extra != nil {
+			if err == nil || !strings.Contains(err.Error(), "check-readiness") {
+				test.Fatalf("accepted conflicting flags: %v: %v", extra, err)
+			}
+			continue
+		}
+		var report struct {
+			OK     bool
+			Checks []struct {
+				ID, Status, Fix string
+				Readiness       struct{ Code string }
+			}
+		}
+		if err != nil || json.Unmarshal(stdout.Bytes(), &report) != nil || report.OK || stderr.Len() != 0 {
+			test.Fatalf("unexpected doctor response: %v %s %s", err, stdout.String(), stderr.String())
+		}
+		found := false
+		for _, check := range report.Checks {
+			if check.ID == "sandbox.readiness" {
+				found = check.Status == "error" && check.Readiness.Code == "unsupported_host" && check.Fix != ""
+			}
+		}
+		if !found {
+			test.Fatal("missing passive readiness failure")
+		}
 	}
 }
 

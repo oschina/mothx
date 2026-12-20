@@ -32,6 +32,7 @@ type AgentBuildOptions struct {
 	ThinkingLevel          provider.ThinkingLevel
 	SandboxMgr             *sandbox.Manager
 	SandboxEnabled         *bool
+	AdmittedPolicy         *PolicySnapshot
 	ValidateExternalPath   func(string) error
 	MaxTokens              int
 	MaxTokensSet           bool
@@ -168,6 +169,8 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		sandboxMgr = opts.SandboxMgr
 	}
 	sandboxEnabled := r.SandboxEnabled || opts.SandboxEnabled != nil && *opts.SandboxEnabled
+	currentSandbox := registry.GetSandbox()
+	resourceSettings := r.resourceSettings
 	extraContext := r.ExtraContext
 	ruleContent := r.RuleContent
 	expertBinding := r.Expert
@@ -203,6 +206,18 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		}
 	}
 	settings := opts.Settings
+	var admission *admittedPolicy
+	if opts.AdmittedPolicy != nil {
+		admission = opts.AdmittedPolicy.admission
+		if admission == nil || admission.runtime != r || admission.session != manager || admission.registry != registry ||
+			admission.runID != opts.RunID || admission.directory != registry.GetWorkDir() || !admission.used.CompareAndSwap(false, true) {
+			return nil, fmt.Errorf("invalid or already consumed run policy")
+		}
+		settings, opts.Allow = &admission.settings, admission.allow
+	}
+	if settings == nil {
+		settings = resourceSettings
+	}
 	if settings == nil {
 		settings = config.DefaultSettings()
 	}
@@ -246,10 +261,17 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	var backend sandbox.Sandbox
 	var sandboxErr error
-	for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep", tools.ReadinessToolName} {
-		if _, ok := registry.Get(name); ok {
-			backend, sandboxErr = r.resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, registry.GetSandbox(), sandboxEnabled)
-			break
+	if admission != nil {
+		if mode != admission.mode || admission.backend == nil {
+			return nil, fmt.Errorf("run policy no longer matches the execution mode or sandbox")
+		}
+		backend, sandboxErr = admission.backend, admission.failure
+	} else {
+		for _, name := range []string{"bash", "read", "write", "edit", "insert", "ls", "find", "grep", tools.ReadinessToolName} {
+			if _, ok := registry.Get(name); ok {
+				backend, sandboxErr = r.resolveRunSandbox(mode, registry.GetWorkDir(), settings, sandboxMgr, currentSandbox, sandboxEnabled)
+				break
+			}
 		}
 	}
 	policySnapshot, snapshotErr := policy.BuildPolicySnapshot(PolicySnapshotOptions{

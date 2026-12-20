@@ -724,11 +724,8 @@ const interactiveMCPConnectTimeout = 60 * time.Second
 
 func setupAgentRuntime(ctx context.Context, p provider.Provider, providerName string, model *provider.Model, settings *config.Settings, opts runOptions, sessionMgr *session.Manager, sessionID, workDir string) (runtimeSetup, error) {
 	level := sandbox.LevelNone
-	if opts.sandbox || settings.Sandbox.Enabled {
+	if opts.sandbox {
 		level = sandbox.LevelStandard
-		if settings.Sandbox.Level == "strict" {
-			level = sandbox.LevelStrict
-		}
 	}
 	hooks := []agentruntime.RegistryHook{func(runtime *agentruntime.SessionRuntime) error {
 		if !opts.print {

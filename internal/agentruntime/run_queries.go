@@ -15,6 +15,29 @@ func GetDurableRun(ctx context.Context, sessionDir, runID string) (*session.Sess
 	return session.GetSessionRunContext(ctx, sessionDir, runID)
 }
 
+func GetInterruptedResponsesParent(ctx context.Context, sessionDir string, response session.ResponseRun) (*session.SessionRun, error) {
+	runID, _, _ := strings.Cut(response.LocalTurnID, ":")
+	if runID == "" || response.SessionID == "" || response.ResponseID == "" || response.API != "openai-responses" {
+		return nil, nil
+	}
+	parent, err := GetDurableRun(ctx, sessionDir, runID)
+	if err != nil || parent == nil {
+		return nil, err
+	}
+	if parent.SessionID != response.SessionID || parent.IntentID == "" || parent.Source != string(SourceWebUI) || !session.IsTerminalSessionRunStatus(parent.Status) {
+		return nil, nil
+	}
+	recovery, err := session.GetSessionRunRecovery(sessionDir, parent.ID)
+	if err != nil || recovery == nil || recovery.SessionID != parent.SessionID || recovery.State != session.SessionRunRecoveryComplete {
+		return nil, err
+	}
+	intent, err := (RunStore{SessionDir: sessionDir}).GetIntent(parent.IntentID)
+	if err != nil || intent == nil || intent.SessionID != parent.SessionID || intent.Source != parent.Source || intent.WorkDir != parent.WorkDir || intent.Model != parent.Model || intent.Mode != parent.Mode {
+		return nil, err
+	}
+	return parent, nil
+}
+
 // GetActiveDurableRun loads the canonical non-terminal Run for a Session.
 // Callers that need ownership, submit, or cancellation decisions must use
 // InspectSessionExecution instead, since an active row alone does not prove a

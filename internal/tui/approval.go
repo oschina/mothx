@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/tools"
@@ -312,7 +313,7 @@ func (a *App) approveQueuedAllowedBashApprovals() int {
 			kept = append(kept, p)
 			continue
 		}
-		if p.toolName == "bash" && a.allow.MatchBashCommand(approvalCommand(p.args)) {
+		if a.allow.MatchBashCommand(agent.RememberableBashCommand(p.toolName, p.args)) {
 			if err := a.resolveApprovalDecision(p, true); err != nil {
 				a.addCommandError(fmt.Sprintf("Failed to record approval: %v", err))
 			}
@@ -471,7 +472,7 @@ func (a *App) approvalOptions() []approvalOption {
 		{Action: approvalActionDeny, Title: a.translator.Text(i18n.MsgApprovalDeny), Description: a.translator.Text(i18n.MsgApprovalDenyDescription)},
 	}
 	command := a.currentApprovalCommand()
-	if a.currentApproval.toolName != "bash" || a.currentApproval.args["stdin"] == true || a.currentApproval.args["sshTarget"] != nil || strings.TrimSpace(command) == "" {
+	if command == "" {
 		return opts
 	}
 	opts = append(opts,
@@ -490,7 +491,7 @@ func (a *App) approvalOptions() []approvalOption {
 }
 
 func (a *App) currentApprovalCommand() string {
-	return approvalCommand(a.currentApproval.args)
+	return agent.RememberableBashCommand(a.currentApproval.toolName, a.currentApproval.args)
 }
 
 func approvalCommand(args map[string]any) string {

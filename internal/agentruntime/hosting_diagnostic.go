@@ -10,27 +10,48 @@ import (
 )
 
 type HostingDiagnostic struct {
-	Target   string
-	Resident bool
-	PTY      bool
-	Verified bool
+	Target    string
+	Resident  bool
+	PTY       bool
+	Verified  bool
+	Readiness sandbox.ReadinessDiagnostic
+}
+
+type HostingInspection struct {
+	Probe          bool
+	CheckReadiness bool
 }
 
 func InspectHosting(ctx context.Context, directory string, settings *config.Settings, probe bool) (HostingDiagnostic, error) {
+	return InspectHostingWithOptions(ctx, directory, settings, HostingInspection{Probe: probe})
+}
+
+func InspectHostingWithOptions(ctx context.Context, directory string, settings *config.Settings, opts HostingInspection) (HostingDiagnostic, error) {
 	hosting := configuredHosting()
+	result := HostingDiagnostic{}
+	if opts.CheckReadiness {
+		result.Readiness.Code = "unsupported_host"
+		if opts.Probe {
+			return result, errors.New("cannot probe hosting during a passive readiness check")
+		}
+	}
 	if hosting == (hostingConfig{}) {
-		if probe {
+		if opts.Probe {
 			return HostingDiagnostic{}, errors.New("no exec-server configured")
 		}
-		return HostingDiagnostic{}, nil
+		return result, nil
 	}
-	result := HostingDiagnostic{Target: "local", Resident: hosting.resident != "" || hosting.sshResident != ""}
+	result.Target = "local"
+	result.Resident = hosting.resident != "" || hosting.sshResident != ""
 	result.PTY = hosting.pty == "1"
 	if hosting.ssh() {
 		result.Target = "ssh"
 	}
 	if runtime.GOOS != "linux" {
 		return result, errors.New("exec-server hosting requires a Linux client")
+	}
+	if opts.CheckReadiness && hosting.supportsReadiness() {
+		result.Readiness.Code = "hosting_unavailable"
 	}
 	if settings == nil {
 		return result, errors.New("sandbox settings unavailable")
@@ -41,7 +62,10 @@ func InspectHosting(ctx context.Context, directory string, settings *config.Sett
 	if err != nil {
 		return result, err
 	}
-	if probe {
+	if opts.CheckReadiness && hosting.supportsReadiness() {
+		result.Readiness = sandbox.InspectManagedReadiness(backend)
+	}
+	if opts.Probe {
 		if err := sandbox.ProbeHosting(ctx, backend); err != nil {
 			return result, err
 		}

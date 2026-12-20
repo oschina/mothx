@@ -123,6 +123,9 @@ func (jm *JobManager) KillJob(id int) error {
 	defer job.mu.Unlock()
 
 	if job.done {
+		if job.exitUnconfirmed() {
+			return fmt.Errorf("job %d exit unconfirmed; no stop sent. Check the execution target: %w", id, sandbox.ErrDeliveryUnknown)
+		}
 		return fmt.Errorf("job %d already finished", id)
 	}
 
@@ -182,6 +185,10 @@ func (job *BackgroundJob) IsDone() bool {
 	return job.done
 }
 
+func (job *BackgroundJob) exitUnconfirmed() bool {
+	return job.diagnostic != nil && job.diagnostic.ExitUnconfirmed
+}
+
 func (job *BackgroundJob) processLabel() string {
 	if job.owner.agentID != "" {
 		return job.hostLabel
@@ -197,7 +204,9 @@ func (job *BackgroundJob) Status() string {
 	elapsed := time.Since(job.StartTime).Round(time.Second)
 	if job.done {
 		status := "finished"
-		if job.exitCode != 0 {
+		if job.exitUnconfirmed() {
+			status = "exit unconfirmed, do not retry"
+		} else if job.exitCode != 0 {
 			status = fmt.Sprintf("exited with code %d", job.exitCode)
 		}
 		return fmt.Sprintf("[%d] %s (%s, %s, elapsed: %s)", job.ID, status, job.processLabel(), job.Command, elapsed)

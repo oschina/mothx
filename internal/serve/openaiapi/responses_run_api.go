@@ -114,9 +114,9 @@ func (s *Server) HandleResponsesRunAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusAccepted, run)
 	case r.Method == http.MethodPost && action == "reconnect":
-		run, err := manager.Get(r.Context(), sessionID, localRunID)
+		run, err := session.GetResponseRun(s.settings.GetSessionDir(), sessionID, localRunID)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err.Error(), "upstream_error")
+			writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
 			return
 		}
 		if run == nil {
@@ -124,6 +124,12 @@ func (s *Server) HandleResponsesRunAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		parent, err := s.responsesBackgroundParentRun(sessionID, run.LocalTurnID)
+		if err == nil && parent == nil {
+			parent, err = agentruntime.GetActiveDurableRun(r.Context(), s.settings.GetSessionDir(), sessionID)
+			if parent != nil && (parent.Source != string(agentruntime.SourceWebUI) || parent.ID != run.LocalTurnID) {
+				parent = nil
+			}
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
 			return
@@ -134,6 +140,14 @@ func (s *Server) HandleResponsesRunAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		reattached, err := s.reattachResponsesBackgroundRun(*parent, run)
 		if err != nil {
+			if errors.Is(err, session.ErrSessionRecoveryNotNeeded) {
+				writeError(w, http.StatusConflict, "response is not the current recoverable task", "conflict_error")
+				return
+			}
+			if errors.Is(err, session.ErrUnconfirmedResponseTool) {
+				writeError(w, http.StatusConflict, session.ErrUnconfirmedResponseTool.Error(), "conflict_error")
+				return
+			}
 			if errors.Is(err, ErrResponsesRuntimeBusy) {
 				status, info := s.executionAdmissionError(sessionID, err)
 				writeErrorInfo(w, status, info)
@@ -193,6 +207,9 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 	}
 	defer guard.Release()
 	parentRun, err := s.responsesBackgroundParentRun(sessionID, run.LocalTurnID)
+	if err == nil && parentRun == nil {
+		parentRun, err = agentruntime.GetInterruptedResponsesParent(r.Context(), s.settings.GetSessionDir(), *run)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "server_error")
 		return
@@ -221,6 +238,15 @@ func (s *Server) recoverResponsesRun(w http.ResponseWriter, r *http.Request, ses
 	if !session.IsTerminalSessionRunStatus(parentRun.Status) {
 		writeError(w, http.StatusConflict, "parent session run must be terminal before tool recovery", "conflict_error")
 		return
+	}
+	if parentRun.Source == string(agentruntime.SourceWebUI) {
+		s.mu.RLock()
+		activeProvider, providerName := s.provider, s.providerName
+		s.mu.RUnlock()
+		if activeProvider == nil || run.Provider != providerName || run.API != activeProvider.API() || activeProvider.GetModel(parentRun.Model) == nil {
+			writeError(w, http.StatusConflict, "restore the original Responses provider and model before tool recovery", "conflict_error")
+			return
+		}
 	}
 	archivedCalls, err := responsesBackgroundFunctionCallsForRun(s.settings.GetSessionDir(), sessionID, run.LocalTurnID)
 	if err != nil {

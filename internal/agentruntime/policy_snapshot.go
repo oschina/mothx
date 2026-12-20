@@ -8,10 +8,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
 )
 
@@ -63,6 +65,45 @@ type PolicySnapshot struct {
 	CanAskUser      bool                   `json:"canAskUser"`
 	PolicyVersion   string                 `json:"policyVersion"`
 	Digest          string                 `json:"digest"`
+	admission       *admittedPolicy
+}
+
+type admittedPolicy struct {
+	used      atomic.Bool
+	runtime   *SessionRuntime
+	session   *session.Manager
+	registry  *tools.Registry
+	runID     string
+	directory string
+	mode      string
+	settings  config.Settings
+	allow     *config.AllowConfig
+	backend   sandbox.Sandbox
+	failure   error
+}
+
+func (snapshot PolicySnapshot) IntentFields() map[string]any {
+	return map[string]any{
+		"source":          string(snapshot.Source),
+		"mode":            snapshot.Mode,
+		"modeReason":      snapshot.ModeReason,
+		"planning":        snapshot.Planning,
+		"planningVersion": snapshot.PlanningVersion,
+		"workDir":         snapshot.Sandbox.WorkDir,
+		"tools":           snapshot.Tools.Effective,
+		"effectiveTools":  snapshot.Tools.Effective,
+		"approval":        snapshot.Approval,
+		"reviewer":        snapshot.Approval.Reviewer,
+		"canAskUser":      snapshot.CanAskUser,
+		"policyVersion":   snapshot.PolicyVersion,
+		"policyDigest":    snapshot.Digest,
+		"approvalPolicy":  "runtime",
+		"questionPolicy":  "runtime",
+		"sandbox": struct {
+			PolicySandboxSnapshot
+			Enabled bool `json:"enabled"`
+		}{snapshot.Sandbox, snapshot.Sandbox.Level != sandbox.LevelNone.String()},
+	}
 }
 
 // PolicySnapshotOptions carries the per-run facts needed to expand the
@@ -79,9 +120,12 @@ type PolicySnapshotOptions struct {
 	Planning        bool
 	PlanningVersion string
 	Submission      *PolicySubmission
+	admission       *admittedPolicy
 }
 
 type PolicySubmission struct {
+	RunID      string
+	Agent      *agent.Agent
 	Text       string
 	Runtime    *SessionRuntime
 	Execution  *ExecutionRuntime
@@ -124,6 +168,7 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 		Planning:        opts.Planning || turn.ReadOnly || mode == ModePlan,
 		PlanningVersion: version,
 		PolicyVersion:   PolicySchemaVersion,
+		admission:       opts.admission,
 	}
 	snapshot.Sandbox = buildPolicySandboxSnapshot(mode, opts)
 	noTools := opts.Submission != nil && !opts.Submission.Background && turn.ReadOnly && turn.Policy == ""

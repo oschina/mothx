@@ -110,13 +110,29 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 - **文件面板 + 预览**：工作台工具条可打开可拖宽的 Files 侧栏，目标解析与变更面板相同。文件树通过 `GET /api/files/list` 逐目录懒加载（仅接受相对路径，拒绝穿越/符号链接逃逸，上限 2000 条），用 `/api/git/changes` 投影文件变更徽章与祖先目录打点，展开状态按 root 存于 localStorage，并通过 `GET /api/files/content` 在面板内预览文本（2 MiB 上限、二进制/非法 UTF-8 检测、行号）。每行的“打开方式”菜单由 `GET /api/files/openers` 门控，向 `POST /api/files/open` 提交白名单 argv：在系统文件管理器中显示（Finder `open -R` / Explorer `/select,` / `xdg-open`）、在该目录新开系统终端（Terminal.app、Windows Terminal 或检测到的 Linux 终端模拟器）、或在存在对应二进制/App 时打开 VS Code/VSCodium/Cursor。“在 Web 终端中打开”则经由 `POST /api/terminals` 的可选 `cwd` 字段把浏览到的子目录交给现有终端 dock，该 cwd 必须解析在会话 cwd 之内。**外部拉起与终端共享同一传输门控**（`EffectiveTerminalEnabled`）：回环监听可用；非回环需 auth+真实 token；`--unsafe` 同时禁用两者，菜单会显示禁用原因。所有文件列表、预览与外部拉起都是 Runtime 之外的只读投影：不创建 Run、不占 lease，且拉起命令绝不经过 shell 字符串。实现分层：`internal/workspacefiles`（唯一的只读列表/读取与路径包含 owner）、`internal/workspaceopen`（唯一的 launcher 表与 `RootResolver`/`OpenerPolicy` 契约）、serve 仅为薄投影；ACP 未来复用同两包而非复制逻辑（见统一提案迁移债务 #5）。
 - **审批中心**：查看待处理工具审批，一次性批准或拒绝，持久化命令/路径放行规则，并查看会话审批审计历史。
 - **会话管理**：分页浏览，键盘快捷键，历史会话，运行时快照，能力开关及可安全重连恢复的审批状态。历史会话按最后使用时间倒序排列，最新回复的会话位于最上方；会话管理页面会显示最后回复时间。页面刷新后，活动 run 直到进入终态前仍会保持会话忙碌。`GET /api/sessions` 默认有界：未指定 `limit` 时返回前 100 个会话以及 `total`、`limit`、`offset`、`hasMore`；`scope=active` 与 `/api/sessions/active` 只投影内存中的会话池，不再加载全部历史。
-- **Responses 后台运行**：当 `openai-responses` provider 启用 `responses.background` 时，Serve 会将支持的请求提交为远程后台任务，持久化 response lineage 与归档输出，轮询直到完成，在重启后恢复可恢复任务，并执行本地 function/custom tool 调用。经认证的 run API 支持 `GET /api/responses/runs/{localRunID}?session_id={sessionID}` 以及 `cancel`、`reconnect`、`abandon` 操作；详见[配置](configuration.md#responses-字段)。
+- **Responses 后台运行**：当 `openai-responses` provider 启用 `responses.background` 时，Serve 会将支持的请求提交为远程后台任务，持久化 response lineage 与归档输出，轮询直到完成，在重启后恢复可恢复任务，并执行本地 function/custom tool 调用。经认证的 run API 支持 `GET /api/responses/runs/{localRunID}?session_id={sessionID}` 以及 `cancel`、`reconnect`、`abandon`、`recover` 操作；详见[配置](configuration.md#responses-字段)。
 - **设置编辑**：Provider/Model 配置、Defaults、Web 搜索、MCP、上下文文件、压缩、沙箱、重试、审批、Provider 配置。保存 provider、app 或 Serve 配置后，相关状态与工具可用性会立即刷新，无需重启服务。MCP 设置用于编辑全局 `mcp.json`；聊天工具栏可为当前会话编辑项目级 MCP 配置。
 - **DeepSeek Web Search 回退**：启用后，共享 Runtime 会为没有原生托管搜索的 provider 注册本地 `web_search` 工具，后端可通过 `webSearch.backend` 选择 DeepSeek 官方 Search API 或腾讯元宝 SearchPro；DeepSeek 后端还会注册 `web_fetch`。OpenAI Responses 继续保持 provider 原生托管搜索；Anthropic Messages 在 `webSearch` 启用时使用其 provider 原生托管搜索。两者都优先于本地 `web_search` 函数。
 - **通道管理**：微信 QR 登录、飞书配置
 - **WebSocket 流**：`/ws/runs` 和 `/ws/logs` 是 Web UI 使用的 Serve 事件流，不是一个可单独配置的消息通道
 - **设置**：除 provider 和 agent 设置外，还可管理 Memory、WorkDir、Logs、SkillHub、环境变量和 MCP
 - **服务配置**：Features，API，Cron，Memory，Security，Agent，Hooks，Channels，Lobster 模式
+
+### Serve 重启后继续查询远端任务
+
+如果 WebUI 的首个 Responses 后台请求仍在排队（`queued`）或执行（`in_progress`），且尚未调用本地工具，Serve 在接管原 Run 后可以继续查询同一个远端请求。自动恢复和手动 `reconnect` 都要核对原会话、工作目录、执行模式、模型、provider 配置名、API 端点和远端请求 ID。旧记录缺少身份信息、配置不匹配或已请求取消时，不自动续接。
+
+恢复只查询结果，不会重新提交请求。文本回复写回原会话轮次；如果远端任务已过期、响应 ID 不符或需要执行本地工具，原 Run 会失败，不会自动重发提示词、执行命令或使用旧审批。如需继续，请先检查任务状态，再决定是否发起新请求。
+
+### Serve 重启后处理未确认的工具调用
+
+如果 Serve 在本地工具执行期间异常退出，远端 Responses 请求即使显示 `completed`，也不能证明工具已完成。Runtime 接管恢复后，会把属于该 Run 且仍在执行的工具记为 `interrupted`。有副作用未确认时，不自动重连或重发命令。普通 Run 重试未确认副作用会返回 HTTP 409（`retry_confirmation_required`）。
+
+1. 从 `tool_progress` 事件找到 `toolCallId`，先检查目标文件、进程或外部服务。`interrupted` 不代表操作没有生效，也不代表进程已退出。
+2. 如果不需要继续，使用 `abandon` 放弃未确认的调用。该操作不会撤销已产生的副作用。
+3. 如果确需继续，等本地 Run 与远端请求都结束后，向 `POST /api/responses/runs/{localRunID}/recover?session_id={sessionID}` 提交 `{"confirm":true,"toolCallIds":["call-id"]}`。`localRunID` 是对应 Responses 记录的 ID，不是父 Run ID。WebUI 崩溃恢复要求原 provider 和模型仍可用。
+
+确认会新建一个 Run，让 Agent 先核查目标状态，再决定是否需要重做。重复提交同一组确认会返回同一个新 Run，不会重启旧 Run，也不会继承旧审批。外部操作无法保证恰好执行一次。
 
 ### 终端配置
 

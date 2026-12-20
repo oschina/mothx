@@ -3124,7 +3124,8 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	var inputDigest, inputHash string
 	hosted := sandbox.Hosted(a.config.RunSandbox) && (tc.Name == "bash" || tc.Name == "write_stdin" || tc.Name == "jobs" || tc.Name == "kill")
 	if hosted {
-		inputDigest, inputHash = a.ApprovalPolicyDigest(), tools.ExternalArgsHash(params)
+		inputDigest, _ = a.toolPolicy(tc.Name)
+		inputHash = tools.ExternalArgsHash(params)
 	}
 	executionCtx := ctx
 	var readiness *readinessApproval
@@ -3153,6 +3154,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		if remote := sandbox.RemoteTarget(a.config.RunSandbox); remote != nil && tc.Name == "bash" {
 			request = maps.Clone(params)
 			request["sshTarget"], request["workDir"], request["sshScope"] = remote.Name, remote.Workspace, remote.Description()
+		}
+		if tc.Name == "bash" && (approval.HardRisk || approval.Compound || a.isBashBlacklisted(params)) {
+			request = maps.Clone(request)
+			request["approvalOnce"] = true
 		}
 		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, request)
 		if approved && readiness != nil && (!maps.Equal(request, readiness.request()) || !readiness.valid(ctx, a, params)) {
@@ -3269,16 +3274,18 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	var currentDigest string
 	if inputDigest != "" {
 		var environment *tools.HostedCommandEnv
-		currentDigest, environment = a.approvalPolicy()
+		currentDigest, environment = a.toolPolicy(tc.Name)
 		if hosted && environment != nil {
 			toolCtx = sandbox.ContextWithHostedAction(toolCtx, string(a.ID()), inputDigest, tc.ID)
-			toolCtx = environment.Bind(toolCtx)
+			if tc.Name == "bash" {
+				toolCtx = environment.Bind(toolCtx)
+			}
 		}
 	}
 	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
 		err = fmt.Errorf("external operation changed after approval")
 	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
-		err = fmt.Errorf("local exec-server requires a bound operation")
+		err = fmt.Errorf("exec-server requires a bound operation")
 	} else if readiness != nil && (claimed == nil || !readiness.valid(toolCtx, a, params)) {
 		err = fmt.Errorf("service readiness authorization is no longer valid")
 	} else if inputDigest != "" && (inputDigest != currentDigest || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
@@ -3377,8 +3384,8 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // (and therefore the run loop) can reach its terminal event instead of parking
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
-	hostedCommand := toolName == "bash" && sandbox.Hosted(a.config.RunSandbox)
-	if !hostedCommand && toolName != "path_access" && toolName != tools.ReadinessToolName && !isJobInputCall(toolName, args) && a.config.ApprovalDecisionLookup != nil {
+	freshCommand := toolName == "bash" && (sandbox.Hosted(a.config.RunSandbox) || BashApprovalOnce(args))
+	if !freshCommand && toolName != "path_access" && toolName != "git_access" && toolName != tools.ReadinessToolName && toolName != "write_stdin" && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}

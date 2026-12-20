@@ -22,6 +22,19 @@ type ManagedReadiness interface {
 	Bind(Sandbox) ReadinessBackend
 }
 
+type ReadinessDiagnostic struct {
+	Code       string   `json:"code"`
+	Configured []string `json:"configured,omitempty"`
+}
+
+func InspectManagedReadiness(backend Sandbox) ReadinessDiagnostic {
+	host, ok := backend.(interface{ inspectManagedReadiness() ReadinessDiagnostic })
+	if !ok {
+		return ReadinessDiagnostic{Code: "unsupported_host"}
+	}
+	return host.inspectManagedReadiness()
+}
+
 func NegotiateManagedReadiness(ctx context.Context, backend Sandbox) (ManagedReadiness, error) {
 	host, ok := backend.(interface {
 		negotiateManagedReadiness(context.Context) (ManagedReadiness, error)

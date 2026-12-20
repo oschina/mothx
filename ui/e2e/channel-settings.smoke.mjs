@@ -300,7 +300,9 @@ try {
   await evaluate(cdp, `document.querySelector('[aria-label="默认模式"]').click()`);
   await waitFor(cdp, `[...document.querySelectorAll('[role="option"]')].some(item => item.textContent.trim() === 'Yolo')`);
   await evaluate(cdp, `[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === 'Yolo').click()`);
-  await waitFor(cdp, `${review} === null`);
+  await waitFor(cdp, `document.querySelector('[aria-label="默认模式"]').textContent.includes('Yolo')`);
+  assert.equal(await evaluate(cdp, `Boolean(${review})`), true, 'AI review switch must stay visible in non-agent mode');
+  await waitFor(cdp, `${review}?.getAttribute('aria-checked') === 'true'`);
   await evaluate(cdp, `document.querySelector('details.settings-card summary').click()`);
   await waitFor(cdp, `document.querySelector('[aria-label="沙盒等级"]')?.textContent.includes('跟随模式')`);
   await evaluate(cdp, `document.querySelector('.settings-save-card button').click()`);

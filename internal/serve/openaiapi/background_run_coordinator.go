@@ -12,6 +12,7 @@ import (
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
+	serviceruntime "github.com/oschina/mothx/internal/serve/runtime"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -198,7 +199,7 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 		return
 	}
 	if s.runManager != nil {
-		s.attachResponsesBackgroundCancel(runID, sess.ID, run.LocalRunID, func() {
+		s.attachResponsesBackgroundCancel(manager, runID, sess.ID, run.LocalRunID, func() {
 			cancelRun()
 			backgroundAgent.Abort()
 		})
@@ -211,6 +212,8 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 	_ = s.recordSessionRunEvent(sess, runID, "remote_started", "running", "responses_background", model.ID, mode, map[string]any{
 		"responseRunId": run.LocalRunID,
 		"responseId":    run.ResponseID,
+		"provider":      run.Provider,
+		"endpointId":    responsesEndpointID(manager),
 		"state":         run.State,
 	})
 	s.publishSessionRuntime(sess)
@@ -294,7 +297,7 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 				_ = s.recordSessionRunEvent(sess, runID, "remote_continuation", "running", "responses_background", model.ID, mode, map[string]any{"responseRunId": run.LocalRunID, "responseId": run.ResponseID})
 				continue
 			}
-			terminalStatus = s.finalizeResponsesBackgroundResult(sess, runID, model.ID, mode, run, transcript)
+			terminalStatus = s.finalizeResponsesBackgroundResult(sess, runID, model.ID, mode, run, transcript, nil)
 			return
 		}
 		timer := time.NewTimer(responsesBackgroundPollInterval)
@@ -343,6 +346,13 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 		}
 		s.publishSessionRuntime(sess)
 	}
+}
+
+func responsesEndpointID(manager serviceruntime.BackgroundRunDriver) string {
+	if reporter, ok := manager.(interface{ ResponsesEndpointID() string }); ok {
+		return reporter.ResponsesEndpointID()
+	}
+	return ""
 }
 
 func responsesHostedDeadline(active provider.Provider) time.Time {
@@ -566,13 +576,10 @@ func (s *Server) persistResponsesBackgroundToolProgress(sess *APISession, runID,
 	})
 }
 
-func (s *Server) attachResponsesBackgroundCancel(runID, sessionID, localRunID string, localCancel context.CancelFunc) {
+func (s *Server) attachResponsesBackgroundCancel(manager serviceruntime.BackgroundRunDriver, runID, sessionID, localRunID string, localCancel context.CancelFunc) {
 	if s == nil || s.runManager == nil || runID == "" || sessionID == "" || localRunID == "" {
 		return
 	}
-	s.mu.RLock()
-	manager := s.responsesRuns
-	s.mu.RUnlock()
 	if manager == nil {
 		return
 	}
@@ -589,55 +596,58 @@ func (s *Server) attachResponsesBackgroundCancel(runID, sessionID, localRunID st
 // recoverResponsesBackgroundRuns reattaches pending remote Responses tasks
 // after server startup. It deliberately requires the local SessionRun and
 // ResponseRun linkage to agree before it polls a remote response.
-func (s *Server) recoverResponsesBackgroundRuns() error {
-	if s == nil || s.runManager == nil || s.responsesRuns == nil || s.settings == nil {
-		return nil
-	}
-	orphans, err := session.ListOrphanedSessionRuns(s.settings.GetSessionDir())
-	if err != nil {
-		return err
-	}
-	for _, localRun := range orphans {
-		if localRun.Source != "responses_background" {
-			continue
-		}
-		responseRuns, err := session.ListResponseRuns(s.settings.GetSessionDir(), localRun.SessionID, 100)
-		if err != nil {
-			return err
-		}
-		var responseRun *session.ResponseRun
-		for i := range responseRuns {
-			if responseRuns[i].LocalTurnID == localRun.ID || strings.HasPrefix(responseRuns[i].LocalTurnID, localRun.ID+":") {
-				candidate := responseRuns[i]
-				if responseRun == nil || candidate.UpdatedAt.After(responseRun.UpdatedAt) {
-					responseRun = &candidate
-				}
+func (s *Server) recoverResponsesBackgroundRuns(kept []session.SessionRun) error {
+	var failures []error
+	for _, localRun := range kept {
+		if _, err := s.reattachResponsesBackgroundRun(localRun, nil); err != nil && !errors.Is(err, ErrResponsesRuntimeBusy) {
+			if failErr := agentruntime.FailDetachedResponsesRun(context.Background(), s.settings.GetSessionDir(), localRun); failErr != nil {
+				failures = append(failures, failErr)
 			}
 		}
-		if responseRun == nil {
-			_, _ = agentruntime.RecoverOrphanedSessionRun(s.settings.GetSessionDir(), localRun.SessionID, func(session.SessionRun) agentruntime.RecoveryAction {
-				return agentruntime.RecoveryFailLocal
-			}, nil)
-			continue
-		}
-		if _, err := s.reattachResponsesBackgroundRun(localRun, responseRun); err != nil && !errors.Is(err, ErrResponsesRuntimeBusy) {
-			_, _ = agentruntime.RecoverOrphanedSessionRun(s.settings.GetSessionDir(), localRun.SessionID, func(session.SessionRun) agentruntime.RecoveryAction {
-				return agentruntime.RecoveryFailLocal
-			}, nil)
-		}
 	}
-	return nil
+	return errors.Join(failures...)
+}
+
+type responsesRecoveryTarget struct {
+	agentruntime.ResponsesRecovery
+	driver       serviceruntime.BackgroundRunDriver
+	provider     provider.Provider
+	providerName string
+	model        *provider.Model
+}
+
+func (s *Server) responsesRecoveryTarget(recovery agentruntime.ResponsesRecovery) (responsesRecoveryTarget, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	target := responsesRecoveryTarget{ResponsesRecovery: recovery, driver: s.responsesRuns, provider: s.provider, providerName: s.providerName}
+	if target.driver == nil || target.provider == nil {
+		return target, fmt.Errorf("Responses provider is unavailable")
+	}
+	target.model = target.provider.GetModel(recovery.Run.Model)
+	if recovery.PollOnly {
+		reporter, ok := target.provider.(interface{ ResponsesBackgroundEnabled() bool })
+		if !ok || !reporter.ResponsesBackgroundEnabled() || target.providerName != recovery.Response.Provider ||
+			target.provider.API() != recovery.Response.API || responsesEndpointID(target.driver) != recovery.EndpointID {
+			return target, session.ErrSessionRecoveryNotNeeded
+		}
+	} else if target.model == nil {
+		target.model = s.model
+	}
+	if target.model == nil {
+		return target, fmt.Errorf("model for Responses background run is unavailable")
+	}
+	return target, nil
 }
 
 // reattachResponsesBackgroundRun resumes exactly one durable background run.
 // It is shared by startup recovery and the authenticated reconnect endpoint so
 // both paths acquire the same runtime/session locks and construct the same
 // tool/approval-aware monitor.
-func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, responseRun *session.ResponseRun) (bool, error) {
-	if s == nil || s.runManager == nil || s.responsesRuns == nil || s.settings == nil {
+func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, requested *session.ResponseRun) (bool, error) {
+	if s == nil || s.runManager == nil || s.settings == nil {
 		return false, fmt.Errorf("Responses background runtime is unavailable")
 	}
-	if localRun.ID == "" || localRun.SessionID == "" || responseRun == nil || responseRun.SessionID != localRun.SessionID {
+	if localRun.ID == "" || localRun.SessionID == "" || (requested != nil && requested.SessionID != localRun.SessionID) {
 		return false, fmt.Errorf("invalid Responses background run linkage")
 	}
 	if isTerminalSessionRunState(localRun.Status) {
@@ -652,6 +662,21 @@ func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, res
 		return false, ErrResponsesRuntimeBusy
 	}
 	runtimeRelease := recoveryGuard.Release
+	recovery, err := agentruntime.ResolveResponsesRecovery(context.Background(), s.settings.GetSessionDir(), sess.ID, localRun.ID, recoveryGuard)
+	if err != nil {
+		runtimeRelease()
+		return false, err
+	}
+	localRun = recovery.Run
+	if requested != nil && (requested.LocalRunID != recovery.Response.LocalRunID || requested.ResponseID != recovery.Response.ResponseID) {
+		runtimeRelease()
+		return false, session.ErrSessionRecoveryNotNeeded
+	}
+	target, err := s.responsesRecoveryTarget(recovery)
+	if err != nil {
+		runtimeRelease()
+		return false, err
+	}
 	if !sess.TryLock() {
 		runtimeRelease()
 		return false, ErrResponsesRuntimeBusy
@@ -660,15 +685,6 @@ func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, res
 		sess.Unlock()
 		runtimeRelease()
 		return false, fmt.Errorf("reload session before Responses recovery: %w", err)
-	}
-	model := s.provider.GetModel(localRun.Model)
-	if model == nil {
-		model = s.model
-	}
-	if model == nil {
-		sess.Unlock()
-		runtimeRelease()
-		return false, fmt.Errorf("model for Responses background run is unavailable")
 	}
 	fallbackSource := localRun.Source
 	if fallbackSource == "" {
@@ -680,8 +696,14 @@ func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, res
 		runtimeRelease()
 		return false, fmt.Errorf("resolve mode for Responses recovery: %w", err)
 	}
+	if recovery.PollOnly && (runSource != localRun.Source || mode != localRun.Mode || !sameWorkDir(sess.WorkDir, localRun.WorkDir)) {
+		sess.Unlock()
+		runtimeRelease()
+		return false, session.ErrSessionRecoveryNotNeeded
+	}
 	localRun.Source = runSource
 	localRun.Mode = mode
+	target.Run = localRun
 	// Reserve the pool drain slot before anything durable is reattached. The
 	// recovery monitor below is the only thing that terminalizes this Run, so a
 	// Shutdown slipping in between the reattach and the goroutine hand-off would
@@ -706,7 +728,8 @@ func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, res
 	if ctx, err := execution.ReattachDurableRun(context.Background(), agentruntime.DurableRun{
 		ID: localRun.ID, SessionID: localRun.SessionID, WorkDir: localRun.WorkDir,
 		Source: localRun.Source, Model: localRun.Model, Mode: localRun.Mode,
-		Status: localRun.Status, StartedAt: localRun.StartedAt, ConversationTurnID: responseRun.LocalTurnID, ConversationTurn: responseRun.LocalTurnID != "",
+		IntentID: localRun.IntentID, Attempt: localRun.Attempt, RetryOf: localRun.RetryOf,
+		Status: localRun.Status, StartedAt: localRun.StartedAt, ConversationTurnID: recovery.ConversationTurnID, ConversationTurn: recovery.ConversationTurnID != "",
 	}, webUIActiveRunState(localRun.Status), agentruntime.RunEvent{
 		SessionID: localRun.SessionID, RunID: localRun.ID, EventType: "reattached",
 		Source: localRun.Source, Status: localRun.Status, Model: localRun.Model,
@@ -728,7 +751,7 @@ func (s *Server) reattachResponsesBackgroundRun(localRun session.SessionRun, res
 	// terminalized (recordSessionRunEvent, FinalizeRun), so the drain slot is
 	// handed to it as the outermost release, mirroring the submit paths.
 	if !s.pool.LaunchBackground(drainRelease, func() {
-		s.monitorRecoveredResponsesBackgroundRun(sess, durableCtx, localRun, responseRun, model, runtimeRelease, drainRelease)
+		s.monitorRecoveredResponsesBackgroundRun(sess, durableCtx, target, runtimeRelease, drainRelease)
 	}) {
 		// Unreachable while ReserveBackground succeeded: the pool is not
 		// draining, so LaunchBackground cannot refuse. Fail closed rather than
@@ -751,51 +774,30 @@ func isTerminalSessionRunState(state string) bool {
 	}
 }
 
-func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durableCtx context.Context, localRun session.SessionRun, responseRun *session.ResponseRun, model *provider.Model, runtimeRelease, drainRelease func()) {
+func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durableCtx context.Context, target responsesRecoveryTarget, runtimeRelease, drainRelease func()) {
 	// Registered first so it runs last: the pool drain slot is only handed back
 	// after the durable terminal transition, the fallback run-event write and
 	// FinalizeRun below have all completed.
 	defer drainRelease()
 	defer runtimeRelease()
 	defer sess.Unlock()
+	localRun, responseRun, model := target.Run, &target.Response, target.model
 	terminalStatus := "failed"
+	terminal := agentruntime.RunEvent{SessionID: sess.ID, RunID: localRun.ID, Source: localRun.Source, Model: localRun.Model, Mode: localRun.Mode}
 	defer func() {
 		if execution := sess.executionRuntime(); execution != nil && sess.isDurableRun(localRun.ID) {
-			if err := execution.FinishDurableWithRetry(context.Background(), localRun.ID, webUIRunState(terminalStatus, ""), "", agentruntime.RunEvent{
-				SessionID: sess.ID, RunID: localRun.ID, EventType: runEventTypeForStatus(terminalStatus),
-				Source: localRun.Source, Status: terminalStatus, Model: model.ID, Mode: localRun.Mode, Timestamp: time.Now(),
-			}); err != nil {
+			terminal.EventType, terminal.Status, terminal.Timestamp = runEventTypeForStatus(terminalStatus), terminalStatus, time.Now()
+			if err := execution.FinishDurableWithRetry(context.Background(), localRun.ID, webUIRunState(terminalStatus, ""), "", terminal); err != nil {
 				if _, active := execution.Active(); active {
 					_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", "responses_background", model.ID, localRun.Mode, map[string]any{"error": err.Error()})
 				}
+			} else if target.PollOnly {
+				_ = sess.Manager.Reload()
 			}
 		}
 		s.FinalizeRun(sess, localRun.ID, terminalStatus, "")
 	}()
-	if responseRun == nil || model == nil {
-		return
-	}
-	backgroundOpts := s.buildAgentOptionsForSession(sess, model, localRun.Mode)
-	backgroundOpts.IntentID = localRun.IntentID
-	backgroundOpts.RunID = localRun.ID
-	backgroundOpts.ConversationTurnID = responseRun.LocalTurnID
-	backgroundOpts.ConversationTurn = responseRun.LocalTurnID != ""
-	backgroundOpts.RuntimeOwnsTurnEnd = backgroundOpts.ConversationTurn
-	backgroundOpts.ProviderName = s.providerName
-	backgroundOpts.Provider = s.provider
-	backgroundOpts.Model = model
-	backgroundAgent, err := sess.Runtime.BuildAgent(backgroundOpts)
-	if err != nil {
-		_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", "responses_background", model.ID, localRun.Mode, map[string]any{"error": err.Error()})
-		return
-	}
-	replayState := sess.Manager.GetReplayState()
-	if len(replayState.Messages) > 0 {
-		backgroundAgent.LoadHistoryState(replayState.Messages, replayState.EntryIDs)
-	}
-	params, err := backgroundAgent.BuildBackgroundContinuationParams(responseRun.LocalTurnID)
-	if err != nil {
-		_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", "responses_background", model.ID, localRun.Mode, map[string]any{"error": err.Error()})
+	if target.driver == nil || model == nil {
 		return
 	}
 	if durableCtx == nil {
@@ -803,30 +805,67 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 	}
 	runCtx, cancelRun := context.WithCancel(durableCtx)
 	defer cancelRun()
-	if !sess.attachRunAgent(localRun.ID, backgroundAgent, func() {
-		cancelRun()
-		backgroundAgent.Abort()
-	}) {
-		if durableCtx != nil && durableCtx.Err() != nil {
-			terminalStatus = "cancelled"
-			cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = s.responsesRuns.Cancel(cancelCtx, sess.ID, responseRun.LocalRunID)
-			cancel()
+	var backgroundAgent *agent.Agent
+	var params provider.ChatParams
+	if !target.PollOnly {
+		backgroundOpts := s.buildAgentOptionsForSession(sess, model, localRun.Mode)
+		backgroundOpts.IntentID = localRun.IntentID
+		backgroundOpts.RunID = localRun.ID
+		backgroundOpts.ConversationTurnID = target.ConversationTurnID
+		backgroundOpts.ConversationTurn = target.ConversationTurnID != ""
+		backgroundOpts.RuntimeOwnsTurnEnd = backgroundOpts.ConversationTurn
+		backgroundOpts.ProviderName = target.providerName
+		backgroundOpts.Provider = target.provider
+		backgroundOpts.Model = model
+		var err error
+		backgroundAgent, err = sess.Runtime.BuildAgent(backgroundOpts)
+		if err != nil {
+			_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", localRun.Source, model.ID, localRun.Mode, map[string]any{"error": err.Error()})
+			return
 		}
-		return
+		replayState := sess.Manager.GetReplayState()
+		if len(replayState.Messages) > 0 {
+			backgroundAgent.LoadHistoryState(replayState.Messages, replayState.EntryIDs)
+		}
+		params, err = backgroundAgent.BuildBackgroundContinuationParams(responseRun.LocalTurnID)
+		if err != nil {
+			_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", localRun.Source, model.ID, localRun.Mode, map[string]any{"error": err.Error()})
+			return
+		}
+		if !sess.attachRunAgent(localRun.ID, backgroundAgent, cancelRun) && durableCtx.Err() == nil {
+			return
+		}
 	}
-	s.attachResponsesBackgroundCancel(localRun.ID, sess.ID, responseRun.LocalRunID, func() {
-		cancelRun()
-		backgroundAgent.Abort()
-	})
+	if target.PollOnly {
+		_ = s.runManager.Attach(localRun.ID, sess.ID, cancelRun)
+	} else {
+		s.attachResponsesBackgroundCancel(target.driver, localRun.ID, sess.ID, responseRun.LocalRunID, func() {
+			cancelRun()
+			backgroundAgent.Abort()
+		})
+	}
+	cancelRemote := func() {
+		cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if target.PollOnly && target.ValidateExecution(cancelCtx, s.settings.GetSessionDir()) != nil {
+			return
+		}
+		_ = target.driver.Cancel(cancelCtx, sess.ID, responseRun.LocalRunID)
+	}
 	replayAttempted := false
-	hostedDeadline := responsesHostedDeadline(s.provider)
+	hostedDeadline := responsesHostedDeadline(target.provider)
 	maxDeadline := time.Now().Add(s.backgroundRunMaxDuration())
+	if target.PollOnly {
+		maxDeadline = localRun.StartedAt.Add(s.backgroundRunMaxDuration())
+	}
 	for {
+		if runCtx.Err() != nil {
+			terminalStatus = "cancelled"
+			cancelRemote()
+			return
+		}
 		if !time.Now().Before(maxDeadline) {
-			cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = s.responsesRuns.Cancel(cancelCtx, sess.ID, responseRun.LocalRunID)
-			cancel()
+			cancelRemote()
 			terminalStatus = "incomplete"
 			_ = s.recordSessionRunEvent(sess, localRun.ID, "finished", terminalStatus, "responses_background", model.ID, localRun.Mode, map[string]any{
 				"responseRunId": responseRun.LocalRunID, "responseId": responseRun.ResponseID,
@@ -835,9 +874,7 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 			return
 		}
 		if !hostedDeadline.IsZero() && !time.Now().Before(hostedDeadline) {
-			cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = s.responsesRuns.Cancel(cancelCtx, sess.ID, responseRun.LocalRunID)
-			cancel()
+			cancelRemote()
 			terminalStatus = "incomplete"
 			_ = s.recordSessionRunEvent(sess, localRun.ID, "finished", terminalStatus, "responses_background", model.ID, localRun.Mode, map[string]any{
 				"responseRunId": responseRun.LocalRunID, "responseId": responseRun.ResponseID,
@@ -845,11 +882,17 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 			})
 			return
 		}
-		pollCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		refreshed, err := s.responsesRuns.Get(pollCtx, sess.ID, responseRun.LocalRunID)
+		pollCtx, cancel := context.WithTimeout(runCtx, 30*time.Second)
+		refreshed, err := target.driver.Get(pollCtx, sess.ID, responseRun.LocalRunID)
 		cancel()
+		if runCtx.Err() != nil {
+			continue
+		}
+		if err == nil && (refreshed == nil || refreshed.SessionID != sess.ID || refreshed.LocalRunID != responseRun.LocalRunID || refreshed.ResponseID != responseRun.ResponseID || refreshed.LocalTurnID != responseRun.LocalTurnID) {
+			err = fmt.Errorf("Responses task identity changed during recovery")
+		}
 		if err != nil {
-			if !replayAttempted && backgroundAgent.ResponsesStateFallbackError(err) {
+			if !target.PollOnly && !replayAttempted && backgroundAgent.ResponsesStateFallbackError(err) {
 				next, replayErr := s.startResponsesBackgroundReplay(context.Background(), sess.ID, localRun.ID, responseRun.LocalTurnID, backgroundAgent)
 				if replayErr == nil {
 					replayAttempted = true
@@ -866,6 +909,10 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 			return
 		}
 		if isTerminalResponsesRunState(refreshed.State) {
+			if target.PollOnly {
+				terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, &terminal)
+				return
+			}
 			if strings.EqualFold(strings.TrimSpace(refreshed.State), "expired") && !replayAttempted {
 				previousRunID := refreshed.LocalRunID
 				next, replayErr := s.startResponsesBackgroundReplay(context.Background(), sess.ID, localRun.ID, refreshed.LocalTurnID, backgroundAgent)
@@ -892,14 +939,14 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 				params.ResponseOptions = &provider.ResponseOptions{PreviousResponseID: refreshed.ResponseID}
 				continuationID := localRun.ID + ":" + refreshed.LocalRunID
 				continueCtx, continueCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				next, continueErr := s.responsesRuns.Continue(continueCtx, sess.ID, continuationID, refreshed, outputs, params)
+				next, continueErr := target.driver.Continue(continueCtx, sess.ID, continuationID, refreshed, outputs, params)
 				continueCancel()
 				if continueErr != nil {
 					if backgroundAgent.ResponsesStateFallbackError(continueErr) {
 						replayParams, replayErr := backgroundAgent.BuildBackgroundReplayParams(continuationID)
 						if replayErr == nil {
 							replayCtx, replayCancel := context.WithTimeout(context.Background(), 30*time.Second)
-							next, replayErr := s.responsesRuns.Start(replayCtx, sess.ID, continuationID+":replay", replayParams)
+							next, replayErr := target.driver.Start(replayCtx, sess.ID, continuationID+":replay", replayParams)
 							replayCancel()
 							if replayErr == nil {
 								responseRun = next
@@ -918,29 +965,19 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 				_ = s.recordSessionRunEvent(sess, localRun.ID, "remote_continuation", "running", "responses_background", model.ID, localRun.Mode, map[string]any{"responseRunId": next.LocalRunID, "responseId": next.ResponseID})
 				continue
 			}
-			terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false)
+			terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, nil)
 			return
 		}
 		timer := time.NewTimer(responsesBackgroundPollInterval)
 		select {
 		case <-runCtx.Done():
 			timer.Stop()
-			// A user stop of a recovered run is still a cancellation, not a
-			// failure. The deferred Runtime transition uses terminalStatus.
-			terminalStatus = "cancelled"
-			// Best effort: stop the provider-side task as well. The local Run is
-			// the user's stop authority even though the response lives remotely.
-			cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = s.responsesRuns.Cancel(cancelCtx, sess.ID, responseRun.LocalRunID)
-			cancel()
-			_ = s.recordSessionRunEvent(sess, localRun.ID, "canceled", "cancelled", "responses_background", model.ID, localRun.Mode, map[string]any{"reason": "local run context cancelled"})
-			return
 		case <-timer.C:
 		}
 	}
 }
 
-func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, modelID, mode string, run *session.ResponseRun, transcript bool) string {
+func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, modelID, mode string, run *session.ResponseRun, transcript bool, terminal *agentruntime.RunEvent) string {
 	if run == nil {
 		return "failed"
 	}
@@ -972,7 +1009,7 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 		return "failed"
 	}
 	if requiresLocalContinuation {
-		message := "background Responses response reached finalization with an unhandled local tool call"
+		message := "Responses requires a local tool call. Recovery did not execute it. Review the task before continuing."
 		_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", "responses_background", modelID, mode, map[string]any{
 			"responseRunId": run.LocalRunID, "responseId": run.ResponseID, "error": message,
 		})
@@ -988,12 +1025,15 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 		}
 		message := provider.NewAssistantMessage(contents)
 		message.Attachments = append([]provider.Attachment(nil), attachments...)
-		entryID, err := sess.Manager.AppendMessage(message)
+		if terminal != nil {
+			terminal.AssistantMessage = message
+		} else {
+			assistantEntryID, err = sess.Manager.AppendMessage(message)
+		}
 		if err != nil {
 			_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", "responses_background", modelID, mode, map[string]any{"error": err.Error()})
 			return "failed"
 		}
-		assistantEntryID = entryID
 		if text != "" {
 			event := agent.Event{Type: agent.EventTextDelta, TextDelta: text}
 			if s.runManager != nil {
@@ -1047,7 +1087,11 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 			eventData = deliveryData
 		}
 	}
-	_ = s.recordSessionRunEvent(sess, runID, "finished", localStatus, eventSource, modelID, mode, eventData)
+	if terminal != nil {
+		terminal.Data = rawEventData(eventData)
+	} else {
+		_ = s.recordSessionRunEvent(sess, runID, "finished", localStatus, eventSource, modelID, mode, eventData)
+	}
 	return localStatus
 }
 

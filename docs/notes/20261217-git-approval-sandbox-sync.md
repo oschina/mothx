@@ -4,6 +4,108 @@
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
 
+## 2026-12-20 收敛核对：TUI、ACP、Native、WebUI
+
+**结论：Linux 主路径已有实现，尚不能按全平台、全入口验收完成。** 以[沙盒方案现行部分](../proposal/sandbox-architecture-proposal.md#权限契约与验收)和[多端协议](../proposal/execution-mode-and-ai-approval-proposal.md#83-多端协议)为准。下方按时间保留的“下一步”不是同时存在的缺口。依赖为正式 `mothx-runner v0.0.5`，未修改 Runner。
+
+| 验收项 | TUI | ACP | Native | WebUI |
+|---|---|---|---|---|
+| 普通默认模式、只读规划 | Agent，`/plan` | Runtime 配置选项 | 使用 ACP 选项 | Agent，`/plan`，选择器使用 `/api/capabilities` 的 `modes` |
+| 保存后刷新 | 拒绝路径、代审偏好与空闲页脚 | 跳过运行中会话，下次提交刷新；保留 `--sandbox` | 仅经 ACP | 同步 API 和 WebUI 均覆盖新旧会话；已受理的本地 Run 不换后端 |
+| AI 代审偏好 | 默认值页可改 | 应用设置投影，保留显式 false | 不再依赖默认模式；旧端无字段不写入 | 不再依赖默认模式；旧端无字段不写入 |
+| 接管与单次审批 | F2，记忆规则不能批量放行单次请求 | `approvalTakeover`、`allow_once`、`reject_once` | 按 ACP 能力接管，沿用请求 ID | `take_over`，仅按服务端提供的动作记忆规则 |
+| 实际权限记录 | Runtime 快照；页脚显示活动后端 | Runtime 快照，含能力和错误 | 走 ACP，不直接读快照表 | Runtime 快照；保留请求与实际工具清单 |
+| 托管与诊断 | 可显式启用就绪查询 | `mothx/doctor` 默认离线 | 复用 ACP 诊断 | 不开放就绪查询；独立终端不是 Agent 沙盒 |
+
+**合回主线前复验（2026-12-20）**
+
+- 同级更新 `deniedPaths` 后，旧会话的 Agent、Yolo、OS 都曾接受新拒绝路径。移除 Serve 强制要求后，旧会话仍沿用 Standard。另以不经 WebUI 工具刷新的同步 API 复现了撤销应用设置后残留旧级别。修复后分别核对新旧会话的实际文件访问、普通源码可写、清除额外写目录、Strict 只读、无效设置、失败回滚和启动参数。
+- 工作树实测：强制隔离不可用时，独立创建和请求复用但首次检出的两条子任务路径原先都写出了标记文件。改用子任务沙盒解析器后，两条路径均标记启动失败，文件均未创建。未改变独立 CLI 命令的默认工作树策略。
+- 热更新不影响已受理的本地 Run。测试覆盖提交后撤销强制要求、跨 Run 使用、二次消费、从持久化记录重建授权和重试策略冲突。规则见[配置刷新与本地 Run](../proposal/sandbox-architecture-proposal.md#配置刷新与本地-run2026-12-20)。WebUI 仅在旧端缺失模式字段或能力尚未加载时沿用旧选项，显式空列表不回填。
+- 合并基线：只读核对远端 `main` 为 `b487f206`，`sandbox` 为 `b55a4d9e`，提交差为 `0 / 13`。这只说明已提交部分的祖先关系。合并前还要提交工作区修复，尤其不能漏掉未跟踪的 `internal/agentruntime/exec_disconnect_linux_test.go`、`internal/doctor/readiness_linux_test.go`、`internal/serve/response_crash_linux_test.go`、`internal/tools/job_output_linux_test.go`。合并时再次核对主线和 CI，不直接发布。
+
+**本次复验结果**：最终 `GOWORK=off GOFLAGS="-timeout=25m -p=3" make test-all` 退出码 0（含缓存）。根模块竞态 59 包，含架构守卫、审批并发先答生效、ACP 设置刷新、同步 API、工作树实测和 Serve 进程崩溃恢复。Web 320 项、Native 16 包、npm 3 项、PyPI 10 项通过。`make native-vet`、相关 Go 包 `go vet`、Web 生产构建及 3 个冒烟脚本、Windows amd64 和 Darwin arm64 的 CLI/Serve 交叉构建通过。交叉构建不代表目标平台运行通过。
+
+**托管必须单独验收**：常规全量测试不会自动提供托管测试程序。专项首次捕获了按需及常驻两条路径误接受过期管理器的问题；保持原有拒绝条件，增加对旧管理器失败时文件限制、正式刷新后恢复托管和新拒绝路径的断言。最终在独立目录以 0700 的服务程序和发布器运行 5 包竞态专项，25 个顶层测试通过、无跳过，包含本地按需及常驻、模拟 SSH、PTY、审批绑定、断线、输出缺口与服务就绪。真实 SSH 仍待测。
+
+**前轮复现与修复**
+
+- 配置无效时，强制 Standard 的 Serve 新旧会话在 Yolo/OS 下均返回 `NoneSandbox`，工作区重绑也会丢失原级别。管理器现保留不可执行的 Standard 文件策略。测试检查 Agent/Yolo/OS、重绑、受保护文件及真实 Bash 标记文件未创建。用户明确选择无隔离的模式默认行为不变。
+- 原 TUI 前缀规则把 5 个请求全部记为批准。修复后只批准普通请求，SSH、stdin、PTY 和需审批的复合命令 4 项仍待决。这里验证的是决议，不等于此前已经执行了 5 条命令。Agent 标注不可记忆的请求，TUI、WebUI 共用判断；Git 增权、单次 Bash 不查旧批准。
+- WebUI/ACP 原先逐字段复制沙盒，缺失执行能力和工作目录，ACP 还遗漏后端错误。三条提交路径使用 `PolicySnapshot.IntentFields`，TUI 解析失败不再写简化策略。Native 随 ACP 持久化；落库不等于每端都有完整详情页。
+
+**前轮验证**：Linux 首轮并发回归有 4 项失败（知识库定时任务、跨进程投递、托管断线、Cron 等锁）；未放宽断言，4 项单独复跑均通过，限制包并发为 3 后全量通过。临时二进制允许组写入时被拒绝，收紧为 0700 后托管专项通过。
+
+**尚待收口**
+
+1. 当前 Run 的只读权限详情仍非四端齐备：实际沙盒、托管目标、审批者、限制原因和下次模式。ACP/Native 通过可发现的协议扩展投影，不让客户端推算策略。重连、接管和先答生效有分项测试，不能代替多个真实客户端同时操作的验收。
+2. 非标准 Git 布局、并发目录变化仍需扩大验收。已覆盖的热更新不表示所有设置、所有来源及外部手工编辑配置都能即时生效。
+3. 后续 Responses 轮次仍单独验收：工具已完成且结果已提交给上游后，只能凭确认的续调记录恢复轮询，不重做工具。目前只验收首轮未调用工具的恢复，以及不确定副作用阻止自动恢复。
+4. Windows、macOS、真实 SSH 按需及常驻待真机。模拟 SSH 不替代服务器部署验收。服务就绪查询限 Linux CLI/TUI 本地按需托管、禁止取消沙盒重试、远程不自动同步文件均为既定边界，不算漏接。
+
+## 2026-12-20 续记：WebUI 首轮 Responses 重启后只恢复轮询
+
+- **复现**：WebUI 提交的任务来源是 `webui`，旧代码只自动挂接 `responses_background`。使用独立 Serve 进程，首次轮询后强制结束并原目录重启。修复前两个请求重启后均未再轮询，排队任务被记为失败，只剩用户消息。
+- **修复**：Runtime 在恢复租约下校验请求意图、打开的会话轮次、最新远端记录和启动事件。Serve 只处理 Runtime 保留的任务，不再截取会话最早 100 条记录猜测当前任务。复核工作目录、模式、provider、端点摘要、模型及后台开关。见[恢复方案](../proposal/sandbox-architecture-proposal.md#交付顺序与验收)。
+- **防重**：只恢复尚未调用本地工具的首轮 `queued` 或 `in_progress` 请求。回复由原 Run 终态事务写入原会话轮次。重启后上游返回工具请求、任务过期或响应 ID 改变时，不重放、不启动 Agent、不执行新工具。旧版后台任务保留既有恢复能力，未确认副作用仍阻止重新挂接。
+- **复测**：`GOWORK=off go test -race -count=2 -v -run '^Test(ServeHTTPProcessResumesPendingWebUIResponses|ServeHTTPProcessCrashDuringResponsesTool|RecoveryWebUIResponses|ResponsesRunAPIReconnect|ResponsesRunManagerRejects)' ./internal/serve ./internal/agentruntime ./internal/serve/openaiapi ./internal/provider/openai`。独立进程测试使用 Linux bwrap 与本机 HTTP 模拟上游，不需要真实凭据。
+- **验证结果**：强制结束 Serve 后原目录重启，三项任务共提交 3 次，重启后只发出 3 次查询。原轮次只写入一条文本回复；返回工具请求的任务未创建命令标记文件，过期任务未重放。重新挂接时，执行租约与恢复记录在同一事务内更新，`detached_remote` 转为 `completed` 表示挂接完成，不代表远端请求已结束。两轮定向竞态、架构与 provider 测试、`go vet`、根模块 `make test`（59 个包）及 Linux amd64、Windows amd64、Darwin arm64 构建通过。
+- **下一步**：验证已完成并持久化的工具结果提交给上游后，后续远端轮次在轮询时崩溃的恢复边界。没有已确认的续调记录不得重新提交结果或重做工具。真实 SSH、Windows 与 macOS 真机仍后置。
+
+## 2026-12-20 续记：Serve 执行中崩溃与显式恢复
+
+- **复现**：Linux bwrap 下启动独立 Serve 进程，使用本机 HTTP 模拟 Responses 上游。从 WebUI 提交 Agent 命令，看到标记文件写入后强制结束 Serve，在同一会话目录重启。修复前只写入一次，但事件从 `tool_progress/running` 直接跳到 `recovered/failed`，工具没有中断记录。
+- **恢复事务**：共享 Runtime 取得恢复租约后，按会话、Run 和实际 Responses 轮次定位执行记录。本地终态事务将 `running` 更新为 `interrupted`，写入中断事件、Run 终态、会话轮次结束和恢复结果。终态写入失败全部回滚；不改动已完成、已放弃、已确认重试或其他轮次的记录。
+- **防重**：未知副作用阻止远端自动挂接和手动重连，普通重试未确认时返回 `409 retry_confirmation_required`。旧版 `responses_background` 的只读任务仍按原策略恢复。`reconnect` 先查本地归档，未取得执行权不轮询上游。
+- **显式确认**：真实 WebUI 保存的是 `webui` 来源，之前找不到父 Run；自定义 provider 又被归档成协议名 `openai`。现保留配置名，并核验终态父 Run、恢复记录、请求意图和当前 provider/模型。经 `recover` 显式确认后使用新的本地 Agent Run，重复确认返回相同 Run ID。模拟上游返回无需重做，原标记仍仅写入一次。不能由此推断外部副作用具有恰好一次保证。见[操作说明](../zh/serve.md#serve-重启后处理未确认的工具调用)与[恢复方案](../proposal/sandbox-architecture-proposal.md#交付顺序与验收)。
+- **复测**：`GOWORK=off go test -race -count=2 -v -run '^Test(ServeHTTPProcess|RecoveryBlocksUnconfirmedResponseTools|RecoverySQLiteTerminalWriteFailure|ResponsesRunAPIReconnect|ResponsesRunAPIRecover)' ./internal/serve ./internal/agentruntime ./internal/serve/openaiapi`。进程用例需要可用的 Linux bwrap；未使用真实 SSH、真实模型或非 Linux 真机。
+- **验证结果**：最终版两轮定向竞态测试通过，独立进程崩溃、事务回滚、重连拒绝、配置变更拒绝和重复确认均实际执行。Linux 独立临时配置下 `GOWORK=off GOFLAGS="-timeout=25m -p=4" make test` 退出码 0，共 59 个包通过（含缓存）。架构检查、provider 全包、相关六包 vet、Linux 构建及 Windows amd64、macOS arm64 交叉构建通过。
+- **下一步**：验证 WebUI 在远端仍在排队或执行、尚未调用本地工具时的重启恢复。当前仅保留原有可验证的远端挂接路径，不因来源是 `webui` 就自动续跑。应区分远端轮询与本地命令重发，并校验最后有效的远端轮次。
+
+## 2026-12-20 续记：托管中途断线与退出回执
+
+- **复现**：Linux 子进程运行 Runner v0.0.5 的 `RunExecServerCLI`，只在测试输出端注入故障。分别在返回首段 stdout 后断开和丢弃退出回执。原实现保留了已收到的输出，但同步命令和 `jobs` 误报退出码 -1，`kill` 误报已经结束。短输出任务在 `yieldTimeMs` 等待期间遇到断线还会被提前清理。
+- **修复**：已启动但未确认退出时保留 `delivery-unknown` 和 `retrySafe: false`，增加 `exitUnconfirmed: true`。同步命令报告未知退出码。yield 首次返回时若已知断线，错误中带任务编号、缓存页和游标，后续可用 `jobs` 继续读取。收到退出状态，仅清理回执丢失时仍保留真实退出码。参见[工具说明](../zh/tools.md#bash---命令执行)和[连接与恢复方案](../proposal/sandbox-architecture-proposal.md#交付顺序与验收)。
+- **防重与权限**：两个子进程用例均通过 Agent 的恢复入口重放同一工具执行键，复用持久结果。检查服务启动记录与工作区标记均仅写入一次。SSH 常驻服务离线时允许 `jobs` 按原归属检查缓存，不重新连接。独立测试覆盖目标变更拒绝、原审批摘要不可用于执行、模拟 SSH 收到输出后关闭常驻连接。未接入真实 SSH。
+- **验证**：断线专项 2 轮竞态与 3 轮普通复测通过。使用内置服务端的四包托管专项、架构检查、四包 vet、Linux 构建、Windows amd64 与 macOS arm64 交叉构建通过。Windows、macOS 真机验收后置。
+- **根模块回归**：Linux 独立临时配置下 `GOWORK=off GOFLAGS="-timeout=25m -p=4" make test` 退出码 0，共 59 个包通过（含缓存）。进程断线、SSH 离线权限、三种回执和 yield 任务保留用例均实际执行并通过。
+- **下一步**：用独立进程验证 Serve 在命令产生副作用后异常退出、重启恢复的链路，检查未完成的执行记录是否阻止重复投递。与本轮仅断开托管连接的测试分开验收。
+
+本地断线复测（Linux，需 bwrap）：
+
+```sh
+export GOWORK=off
+go test -race -count=2 -v -run '^Test(ExecHostDisconnect$|SSHResidentOfflineJobs|ExecLost|JobYieldExitUnconfirmed)' ./internal/agentruntime ./internal/sandbox ./internal/tools
+make build
+MOTHX_TEST_EXEC_SERVER="$PWD/bin/mothx" go test -race -count=1 -v -run '^TestSSHTransport$' ./internal/sandbox
+```
+
+## 2026-12-20 续记：托管输出缺口与实时分页
+
+- **P1–P3 共用的输出链路**：Runner v0.0.5 按流保留头尾。原先 `jobs` 只记最后一个缺口的位置，导致欠读时连缺口前已收到的另一流也跳过。复现中两路共收到 15 字节，丢失 55 字节，旧实现只返回最后 3 字节并报丢失 67 字节。现按实际收到的数据滚动保留 1 MiB，跨缺口分三页返回全部 15 字节，分别报告 0、52、3 字节丢失。对外仍为单游标。见[工具说明](../zh/tools.md#jobs---后台任务管理)与[分阶段方案](../proposal/sandbox-architecture-proposal.md#执行扩展路线图分阶段实施)。
+- **P1 实时读取**：stdout 和 stderr 独立暂存未完成的 UTF-8 字符，另一流不必等待。覆盖逐字节写入、跨页、缓存回卷、相邻缺口、流末缺口、结束时残留字节、取消与多个等待者。
+- **P0 服务诊断**：从缓存末尾提取最近连续的 stderr，最多 16 KiB。stdout 缺口或大量输出不影响仍在缓存的 stderr，stderr 自身有缺口时不跨缺口推断服务错误。保持原退出原因及审批规则。
+- **验证**：Linux bwrap 与内置 `mothx exec-server` 下，2 MiB 输出从 `bash.yieldTimeMs` 启动后逐页用 `jobs` 读取。验证每页至多 16 KiB、总计保留 1 MiB、丢失 1 MiB、最终游标 2097152。输出和诊断专项连续 3 轮竞态通过。另有四包共 36 项定向竞态测试通过，涵盖本地按需、常驻、PTY、模拟 SSH 两种模式、审批与投递回执。架构检查、工具包 vet、Linux 构建、Windows amd64 与 macOS arm64 交叉构建通过。
+- **根模块回归**：Linux 独立临时配置下 `GOWORK=off GOFLAGS="-timeout=25m -p=4" make test` 退出码 0，59 个包通过（含缓存）。需要显式指定 `MOTHX_TEST_EXEC_SERVER` 的集成测试在上述专项中实际执行。
+- **下一步**：用本地进程边界测试验证托管任务已有部分输出时连接断开，检查保留的输出、终态诊断和单次投递。真实 SSH、Windows 与 macOS 真机、真实容器服务仍待环境。
+
+复测输出与诊断（Linux，需 bwrap）：
+
+```sh
+export GOWORK=off
+make build
+MOTHX_TEST_EXEC_SERVER="$PWD/bin/mothx" go test -race -count=3 -run '^Test(HostedJobOutput|JobOutput|JobServiceSignal)' ./internal/tools
+```
+
+## 2026-12-20 续记：受管配置离线诊断与 Serve 子代理测试
+
+- **入口**：`mothx doctor --check-readiness --json` 仅增加 `sandbox.readiness`。复用 Runtime 托管解析与 Runner v0.0.5 的 `LoadManagedExecReadiness`，不开查询连接、不注册工具、不清理文件。默认 CLI/ACP 不读取受管配置。参见[诊断说明](../zh/security.md#不连接服务检查受管配置)与[方案](../proposal/sandbox-architecture-proposal.md#服务能力诊断与查询分离)。
+- **诊断边界**：`valid` 仅列配置中的服务名，不能推出服务已就绪或查询已获批。托管不适用、托管不可用、目录不安全、文件缺失、文件不安全、SDK 校验失败分别报告。SDK 无法细分的失败统一为 `profile_rejected`，不猜测是管理器退出还是端点替换。程序目录组可写实测为 `unsafe_directory`，换到独立 0700 安装目录且未发布配置时为 `profile_missing`。
+- **Serve**：`TestRunWiresSubAgentObserverThroughRealServeRuntime` 的 HTTP 模拟提供方原按全局请求序号回复，可能将子任务结果交给父任务，父任务提前结束后子任务随 Run 被取消。本轮修改前 5 次未复现，上一轮 3 次中 1 次失败。改为按消息和工具调用 ID 区分请求，父任务用真实 `handle` 调用 `subagent_wait` 并检查结果。分别断言父回复及子任务消息与终态，失败路径也关闭服务。修改后连续 10 次竞态测试通过，未更改生产生命周期或增加等待时限。
+- **验证**：带启动标记的临时程序无调用，临时 Unix 监听器无连接；覆盖配置拒绝、目录权限、工作区不匹配、撤销、服务名、CLI 参数互斥和默认关闭。内置服务端就绪查询回归、架构检查、相关 vet、Linux 构建、Windows amd64 和 macOS arm64 交叉构建通过。未连接真实 SSH 或容器服务，未做非 Linux 真机验证。
+
+- **全量回归**：Linux 独立临时配置下 `GOWORK=off GOFLAGS="-timeout=25m -p=4" make test` 退出码 0，共 59 个包通过（含缓存）。本次新增诊断与 Serve 集成用例均实际执行并通过。
+
 ## 2026-12-20 续记：Runner v0.0.5 发布和本地按需查询接入
 
 - **发布**：GitHub 和 Gitee 的 `master` 与 `v0.0.5` 均为 `ac9ae6cdb0c6de19b3ede4eedcf1e18f2f4bd0d2`。MothX 使用正式模块，`GOWORK=off` 下通过 Go 校验库、`go mod verify` 和 `make build`，`go version -m bin/mothx` 确认链接 v0.0.5。

@@ -23,6 +23,25 @@ export function enabledToolsFromCapabilities(snapshot) {
   );
 }
 
+const LEGACY_AGENT_MODES = ['agent', 'yolo', 'os'];
+
+export function agentModeOptionsFromCapabilities(capabilities) {
+  if (capabilities === null || capabilities === undefined) return LEGACY_AGENT_MODES.slice();
+  if (typeof capabilities !== 'object' || Array.isArray(capabilities)) return [];
+  if (!Object.prototype.hasOwnProperty.call(capabilities, 'modes')) return LEGACY_AGENT_MODES.slice();
+  if (!Array.isArray(capabilities.modes)) return [];
+  const seen = new Set();
+  const options = [];
+  for (const mode of capabilities.modes) {
+    if (typeof mode !== 'string') continue;
+    const value = mode.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    options.push(value);
+  }
+  return options;
+}
+
 /**
  * @param {object} deps Injected dependencies:
  *   store: { get(): snapshot|null, set(snapshot): void }  — sessionRuntime store adapter.

@@ -168,43 +168,46 @@ func (s *Server) ApplyServeConfig(next *Config) error {
 	if s == nil || next == nil {
 		return nil
 	}
+	s.sessionCreateMu.Lock()
+	defer s.sessionCreateMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.settings == nil {
 		s.cfg = cloneConfig(next)
 		return nil
 	}
-	workDir := next.GetWorkDir()
-	mgr := sandbox.NewManagerWithOptions(workDir, s.settings.Sandbox.Options())
-	level := sandbox.LevelNone
-	if next.Sandbox.Enabled {
-		level = sandbox.LevelStandard
-		if next.Sandbox.Level == "strict" {
-			level = sandbox.LevelStrict
-		}
-		if err := mgr.SetLevel(level); err != nil {
-			return fmt.Errorf("apply serve sandbox: %w", err)
-		}
-	} else if err := mgr.SetLevel(sandbox.LevelNone); err != nil {
+	if err := s.applySandboxLocked(next, s.settings.Sandbox); err != nil {
 		return err
 	}
 	s.cfg = cloneConfig(next)
-	s.sandboxMgr = mgr
 	for _, sess := range s.pool.Snapshot() {
-		if sess == nil || sess.Registry == nil {
-			continue
-		}
-		sessMgr := sandbox.NewManagerWithOptions(sess.WorkDir, s.settings.Sandbox.Options())
-		if err := sessMgr.SetLevel(level); err != nil {
-			return fmt.Errorf("apply session sandbox: %w", err)
-		}
-		sess.SandboxMgr = sessMgr
-		sess.Registry.SetSandbox(sessMgr.GetActive())
-		if sess.Runtime != nil {
-			// A pool snapshot can include a runtime that completed shutdown just
-			// before eviction. It cannot start another run, so it needs no update.
+		if sess != nil && sess.Runtime != nil {
 			_ = sess.Runtime.SetArtifactEnabled(next.EnableArtifact)
 		}
+	}
+	return nil
+}
+
+func (s *Server) applySandboxLocked(next *Config, settings config.SandboxSettings) error {
+	level := next.Sandbox.effectiveLevel()
+	mgr := sandbox.NewManagerWithOptions(next.GetWorkDir(), settings.Options())
+	if err := mgr.SetLevel(level); err != nil {
+		return fmt.Errorf("apply serve sandbox: %w", err)
+	}
+	bindings := make(map[*agentruntime.SessionRuntime]*sandbox.Manager)
+	for _, sess := range s.pool.Snapshot() {
+		if sess == nil || sess.Runtime == nil {
+			continue
+		}
+		sessMgr := sandbox.NewManagerWithOptions(sess.WorkDir, settings.Options())
+		if err := sessMgr.SetLevel(min(level, settings.EffectiveLevel())); err != nil {
+			return fmt.Errorf("apply session sandbox: %w", err)
+		}
+		bindings[sess.Runtime] = sessMgr
+	}
+	s.sandboxMgr = mgr
+	for runtime, manager := range bindings {
+		runtime.BindSandboxManager(manager, level, settings)
 	}
 	return nil
 }
@@ -268,7 +271,13 @@ func (s *Server) ApplySettings(next *config.Settings) error {
 		return err
 	}
 
+	s.sessionCreateMu.Lock()
+	defer s.sessionCreateMu.Unlock()
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.applySandboxLocked(s.cfg, runtime.Sandbox); err != nil {
+		return err
+	}
 	s.settings = &runtime
 	s.provider = p
 	s.providerName = providerName
@@ -280,7 +289,6 @@ func (s *Server) ApplySettings(next *config.Settings) error {
 	} else {
 		s.responsesRuns = nil
 	}
-	s.mu.Unlock()
 	return nil
 }
 
@@ -340,20 +348,12 @@ func Run(opts RunOptions, version string) error {
 
 	// Setup sandbox
 	sbMgr := sandbox.NewManagerWithOptions(cwd, settings.Sandbox.Options())
-	sbEnabled := gCfg.Sandbox.Enabled
-	if !sbEnabled {
-		_ = sbMgr.SetLevel(sandbox.LevelNone)
-	} else {
-		level := sandbox.LevelStandard
-		if gCfg.Sandbox.Level == "strict" {
-			level = sandbox.LevelStrict
-		}
-		if err := sbMgr.SetLevel(level); err != nil {
-			return fmt.Errorf("strict sandbox enabled but unavailable: %w", err)
-		}
-		if err := sbMgr.FallbackError(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
-		}
+	level := gCfg.Sandbox.effectiveLevel()
+	if err := sbMgr.SetLevel(level); err != nil {
+		return fmt.Errorf("strict sandbox enabled but unavailable: %w", err)
+	}
+	if err := sbMgr.FallbackError(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 	}
 
 	skillsMgr, extraContext, err := buildWorkDirContext(settings, cwd, gCfg.EnableWorkflows, gCfg.EnableBrowser)
@@ -407,7 +407,7 @@ func Run(opts RunOptions, version string) error {
 			if len(result.Kept) == 0 {
 				return
 			}
-			if err := srv.recoverResponsesBackgroundRuns(); err != nil {
+			if err := srv.recoverResponsesBackgroundRuns(result.Kept); err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: failed to recover Responses background runs: %v\n", err)
 			}
 		},

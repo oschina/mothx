@@ -16,7 +16,6 @@ import (
 	"github.com/oschina/mothx/internal/mcp"
 	"github.com/oschina/mothx/internal/provider"
 	openaiprovider "github.com/oschina/mothx/internal/provider/openai"
-	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/skills"
 	"github.com/oschina/mothx/internal/tools"
@@ -34,7 +33,6 @@ type APISession struct {
 	WorkDir      string
 	Manager      *session.Manager
 	Registry     *tools.Registry
-	SandboxMgr   *sandbox.Manager
 	AgentMgr     *agent.AgentManager // nil unless sub-agents/workflows enabled
 	SkillsMgr    *skills.Manager
 	ActiveSkills map[string]bool
@@ -340,8 +338,16 @@ func (s *Server) requestSessionStop(ctx context.Context, id, expectedRunID strin
 			s.mu.RLock()
 			driver := s.responsesRuns
 			currentProvider := s.provider
+			providerName := s.providerName
 			s.mu.RUnlock()
-			if driver == nil || currentProvider == nil || !strings.EqualFold(currentProvider.Name(), request.Provider) {
+			if driver == nil || currentProvider == nil {
+				return agentruntime.ErrRemoteStopUnsupported
+			}
+			if request.EndpointID != "" {
+				if request.Provider != providerName || request.EndpointID != responsesEndpointID(driver) {
+					return agentruntime.ErrRemoteStopUnsupported
+				}
+			} else if !strings.EqualFold(currentProvider.Name(), request.Provider) {
 				return agentruntime.ErrRemoteStopUnsupported
 			}
 			return driver.Cancel(ctx, request.SessionID, request.RemoteRunID)

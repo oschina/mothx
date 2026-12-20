@@ -6,7 +6,7 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 
 ### 什么是沙箱
 
-沙箱是一种安全机制，限制程序的文件系统和网络访问权限。
+MothX 沙箱限制文件访问并隔离进程，不隔离宿主网络。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -42,7 +42,7 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 |------|------|----------|------|------|
 | **none** | YOLO / OS | 完全访问 | 宿主网络 | 系统管理、网络操作 |
 | **standard** | Agent（默认模式） | 项目读写，系统只读 | 宿主网络 | 日常开发 |
-| **strict**（旧版） | 只读规划 | 项目只读，系统只读 | 宿主网络 | 代码审查、分析 |
+| **strict**（旧版） | 受旧配置约束的任意模式 | 项目只读，系统只读 | 宿主网络 | 兼容已有只读限制 |
 
 `mothx-runner` 沙箱隔离的是文件系统和进程，而不是网络：命令保留宿主机网络访问。**Strict** 是仅保留只读兼容的旧级别，新设置只提供**跟随模式**和 **Standard**。
 
@@ -60,7 +60,7 @@ MothX 通过 bubblewrap (bwrap) 实现 Linux 进程级沙箱隔离，保护系�
 
 ## 模式与沙箱
 
-### 只读规划（旧版 Strict 级别）
+### 只读规划
 
 **用途:** 保持当前执行模式的只读分析和规划
 
@@ -101,9 +101,9 @@ mothx -M agent --sandbox
 - 运行测试
 - 构建项目
 
-### YOLO 模式 (无沙箱)
+### YOLO 模式
 
-**用途:** 完全访问
+YOLO 默认不主动请求隔离。仅当设置、启动参数和部署策略都不要求隔离时，才具有下述访问范围。切换模式不能覆盖这些限制。
 
 ```bash
 mothx --mode yolo
@@ -153,9 +153,6 @@ export VIBECODING_ALLOW_SHELL_CONFIG=1
 # 启用沙箱
 mothx --sandbox
 
-# 禁用沙箱
-mothx --no-sandbox
-
 # 结合模式使用
 mothx --sandbox --mode agent
 ```
@@ -167,16 +164,16 @@ mothx --sandbox --mode agent
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false
+    "protectGit": true
   }
 }
 ```
 
-### 环境变量
+### 设置何时生效
 
-```bash
-export VIBECODING_SANDBOX=true
-```
+成功刷新设置后，已打开会话的下一次本地 Run 也会使用新的路径限制和级别。TUI、ACP（含 Native）和 WebUI 使用同一套 Runtime 策略。已受理的 Run 保留原后端；若需立即收紧，请显式停止该 Run。这不表示后台会监听文件变化。
+
+`--sandbox` 和 Serve 强制隔离规定最低级别。关闭设置中的强制要求只是恢复跟随模式，不一定是直接执行。Agent 至少使用 Standard。后端不可用时阻止命令，不改在宿主重试。Agent 创建工作树时，启动命令也使用子任务的隔离策略；不使用托管后端初始化本地工作树。
 
 ## bubblewrap (bwrap)
 
@@ -228,84 +225,9 @@ bwrap --version
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### bwrap 命令示例
+### 沙箱配置
 
-```bash
-# 标准沙箱
-bwrap \
-  --ro-bind /usr /usr \
-  --ro-bind /lib /lib \
-  --ro-bind /lib64 /lib64 \
-  --ro-bind /bin /bin \
-  --ro-bind /etc /etc \
-  --bind /home/user/project /home/user/project \
-  --tmpdir /tmp \
-  --proc /proc \
-  --dev /dev \
-  --chdir /home/user/project \
-  --unshare-pid \
-  --die-with-parent \
-  -- sh -c "go build ./..."
-
-# 严格沙箱
-bwrap \
-  --ro-bind /usr /usr \
-  --ro-bind /lib /lib \
-  --ro-bind /home/user/project /home/user/project \
-  --tmpdir /tmp \
-  --proc /proc \
-  --dev /dev \
-  --chdir /home/user/project \
-  --unshare-pid \
-  --die-with-parent \
-  -- sh -c "go vet ./..."
-```
-
-示例省略 `--unshare-net`，因为 MothX 在沙箱内保留宿主机网络访问。
-
-## 沙箱配置详解
-
-### SandboxManager
-
-```go
-type Manager struct {
-    level       Level
-    workdir     string
-    allowNetwork bool
-}
-
-type Level int
-
-const (
-    LevelNone     Level = iota  // 无限制
-    LevelStandard               // 标准沙箱
-    LevelStrict                 // 严格沙箱
-)
-```
-
-### 配置选项
-
-```json
-{
-  "sandbox": {
-    "enabled": true,
-    "level": "standard",
-    "allowNetwork": false,
-    "allowDevices": false,
-    "extraBinds": [
-      "/path/to/extra:/mnt/extra"
-    ]
-  }
-}
-```
-
-| 字段 | 类型 | 默认值 | 描述 |
-|------|------|--------|------|
-| `enabled` | bool | false | 启用沙箱 |
-| `level` | string | "standard" | 沙箱级别 |
-| `allowNetwork` | bool | false | 允许网络 |
-| `allowDevices` | bool | false | 允许设备访问 |
-| `extraBinds` | []string | [] | 额外绑定挂载 |
+支持的字段和平台默认值见[沙箱设置](configuration.md#sandbox)。用 `deniedPaths` 拒绝路径，用 `allowedWrite` 设置明确授权的额外可写目录。相对路径以工作区为基准。无效策略不授予权限。`allowNetwork` 已弃用，不能关闭宿主网络。
 
 ## 安全最佳实践
 
@@ -320,7 +242,7 @@ alias mothx='mothx --sandbox'
 
 | 任务 | 推荐模式 | 原因 |
 |------|----------|------|
-| 阅读代码 | Plan | 只读，最安全 |
+| 阅读代码 | `/plan` | 只读规划，不切换执行模式 |
 | 修改代码 | Agent | 可读写项目 |
 | 运行测试 | Agent | 需要执行权限 |
 | 安装项目依赖 | Agent | 可访问网络，写入受沙盒约束 |
@@ -375,9 +297,9 @@ mothx --sandbox
 
 | 平台 | 支持 |
 |------|------|
-| Linux | ✓ 完全支持 |
-| macOS | ✗ 不支持 |
-| Windows | ✗ 不支持 (WSL 可用) |
+| Linux | bubblewrap（bwrap），用 `mothx doctor` 检查可用性 |
+| macOS | 通过 `sandbox-exec` 使用 Seatbelt，需在目标机器验证 |
+| Windows | Windows Runner 后端，需在目标机器验证 |
 
 ## 安全风险
 
@@ -419,7 +341,11 @@ MothX 使用多层审批系统保障 Agent 模式安全。常规操作直接执�
 3. 需要写入受保护元数据的 `git add`、`git commit` 只申请一次 `git_access`。这次调用不继承额外可写目录。执行前会屏蔽工作区内已有的嵌套仓库 `.git`，关联工作树只补充经验证的必要元数据路径。请把非 Git 命令与这类写操作分开执行。
 4. 子 Shell、命令替换、反引号、heredoc 和引号不闭合等无法静态判定的形式保留审批请求。项目 `bashCommands`、`bashPrefixes` 和全局 `bashWhitelist` 只能免除单个非高风险命令的审批；它们不能覆盖黑名单或高风险命令、复合命令行或显式的写入确认。
 
+TUI 和 WebUI 不为 SSH、交互输入或命中上述强制审批条件的 Bash 请求保存项目规则。TUI 保存普通命令规则时，队列中的单次请求仍需分别审批。ACP 和 Native 的权限选项仅对当前请求生效。
+
 ### AI 自动审批（`aiAutoReview`）
+
+TUI、WebUI 和 Native 的默认值页可设置 Agent AI 自动审批，即使默认模式是 Yolo 或 OS。开关仅影响 Agent 模式，不为其他模式启用代审。
 
 `approval.aiAutoReview` 默认开启，包括旧配置省略该字段的情况。若旧版保存时省略了 `false`，升级后需要重新关闭代审。显式保存的 `false` 会继续生效。
 
@@ -570,8 +496,8 @@ grep "Executing:" mothx.log
 # 安装 bwrap
 sudo apt install bubblewrap
 
-# 或禁用沙箱
-mothx --no-sandbox
+# 检查后端是否可用
+mothx doctor
 ```
 
 ### 权限问题
@@ -609,6 +535,18 @@ mothx --no-sandbox
 运行 `mothx doctor --json`，在 `checks` 中查找 `id` 为 `sandbox.services` 的条目。`services.diagnostics` 中的 `docker` 和 `podman` 表示能识别这两类命令的常见连接报错。`services.queries: []` 表示没有启用专用服务查询。`status: "skip"` 表示没有连接服务，不表示服务已经启动或不可用。
 
 这项检查不读取容器清单，也不授予套接字访问权限。`--probe-hosting` 只验证托管通道。即使握手通过，仍不能据此判断 Docker 或 Podman 是否可用。
+
+#### 不连接服务，检查受管配置
+
+在配置绑定的工作区运行（程序须安装在工作区外）：
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx doctor --check-readiness --json
+```
+
+在 `checks` 中查看 `sandbox.readiness`。`readiness.code` 为 `valid` 时，`readiness.configured` 列出受管 v2 文件配置的服务名。**只表示检查当时配置有效**，不表示握手成功、服务就绪或已获授权。检查不启动 exec-server、不连接 SSH 或容器套接字、不清理文件，`sandbox.services.queries` 仍为空。默认诊断不会读该配置。此选项与 `--probe-hosting`、`--exec-server` 互斥。
+
+失败时查看 `fix`。`unsupported_host` 表示需要 Linux 本地按需托管、真实程序路径且关闭 PTY；`hosting_unavailable` 请先检查 `sandbox.hosting`。`profile_missing` 表示缺少配置；`unsafe_directory` 和 `unsafe_profile` 提示核对安装目录和私有文件。`profile_rejected` 表示 Runner 无法确认受管配置或目标：请核对管理器是否存活、目录链权限、工作区与监听器身份。不要手改、覆盖或降级配置。
 
 ### 单次服务就绪查询（Linux 实验性）
 

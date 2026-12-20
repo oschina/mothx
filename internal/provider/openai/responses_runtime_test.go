@@ -90,7 +90,7 @@ func TestResponsesRunManagerStartGetAndCancel(t *testing.T) {
 	if err := manager.Init(); err != nil {
 		t.Fatalf("init session: %v", err)
 	}
-	p := NewProviderWithModels("test-key", "https://api.test/v1", []*provider.Model{{ID: "mock"}})
+	p := NewProviderWithModels("test-key", "https://api.test/v1", []*provider.Model{{ID: "mock", Provider: "configured-alias"}})
 	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		var response string
 		switch {
@@ -139,7 +139,7 @@ func TestResponsesRunManagerStartGetAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get background run: %v", err)
 	}
-	if got == nil || got.State != "completed" {
+	if got == nil || got.State != "completed" || got.Provider != "configured-alias" {
 		t.Fatalf("queried run = %#v", got)
 	}
 
@@ -163,6 +163,39 @@ func TestResponsesRunManagerStartGetAndCancel(t *testing.T) {
 	}
 	if postCount != 2 || !cancelReceived {
 		t.Fatalf("postCount=%d cancelReceived=%v", postCount, cancelReceived)
+	}
+}
+
+func TestResponsesRunManagerRejectsReplacedResponse(test *testing.T) {
+	sessionDir := test.TempDir()
+	manager := session.New(test.TempDir(), sessionDir)
+	if err := manager.Init(); err != nil {
+		test.Fatal(err)
+	}
+	remote := session.ResponseRun{
+		SessionID: manager.GetHeader().ID, LocalRunID: "local", LocalTurnID: "turn", ResponseID: "resp-original",
+		Provider: "openai", API: "openai-responses", State: "queued",
+	}
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	configured := NewProviderWithModels("test-key", "https://example.invalid/v1", nil)
+	configured.client = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Method != http.MethodGet || request.URL.Path != "/v1/responses/resp-original" {
+			test.Error("unexpected upstream request")
+		}
+		body := `{"id":"resp-other","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"wrong answer"}]}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+	if _, err := configured.NewResponsesRunManager(sessionDir).Get(test.Context(), remote.SessionID, remote.LocalRunID); err == nil {
+		test.Fatal("accepted a different response ID")
+	}
+	stored, err := session.GetResponseRun(sessionDir, remote.SessionID, remote.LocalRunID)
+	if err != nil || stored == nil || stored.ResponseID != remote.ResponseID || stored.State != remote.State {
+		test.Fatalf("original response changed: %+v, %v", stored, err)
+	}
+	if items, err := session.ListResponseItems(sessionDir, remote.SessionID, remote.LocalTurnID); err != nil || len(items) != 0 {
+		test.Fatalf("unexpected archived items: %d, %v", len(items), err)
 	}
 }
 

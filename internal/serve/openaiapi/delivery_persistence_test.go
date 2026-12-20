@@ -39,7 +39,7 @@ func TestFinalizeChannelBackgroundWritesRuntimeDeliveryPayload(t *testing.T) {
 	}
 	status := srv.finalizeResponsesBackgroundResult(sess, runID, "test", "yolo", &session.ResponseRun{
 		SessionID: sess.ID, LocalRunID: "remote-run", LocalTurnID: runID, ResponseID: "response-1", State: "completed",
-	}, false)
+	}, false, nil)
 	if status != "completed" {
 		t.Fatalf("status = %q", status)
 	}

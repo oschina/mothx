@@ -472,12 +472,20 @@ func (env *HostedCommandEnv) Bind(ctx context.Context) context.Context {
 }
 
 func (registry *Registry) HostedCommandEnv(backend sandbox.Sandbox) (*HostedCommandEnv, error) {
+	return registry.HostedToolEnv(backend, "bash")
+}
+
+func (registry *Registry) HostedToolEnv(backend sandbox.Sandbox, toolName string) (*HostedCommandEnv, error) {
 	if registry == nil || !sandbox.Hosted(backend) {
 		return nil, sandbox.ErrPolicyRejected
 	}
-	if sandbox.RemoteTarget(backend) != nil {
-		if !backend.IsAvailable() {
+	if remote := sandbox.RemoteTarget(backend); remote != nil {
+		status, ok := backend.(sandbox.AvailabilityErrorProvider)
+		if !ok {
 			return nil, sandbox.ErrBackendUnavailable
+		}
+		if err := status.AvailabilityError(); err != nil && !(toolName == "jobs" && remote.Resident && errors.Is(err, sandbox.ErrBackendUnavailable)) {
+			return nil, err
 		}
 		return &HostedCommandEnv{Shell: sandbox.CommandShell(backend)}, nil
 	}
@@ -690,7 +698,11 @@ func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *
 	result.WriteString("\n[stderr]\n")
 	result.WriteString(stderrStr)
 	result.WriteString("\n[exit_code]\n")
-	result.WriteString(fmt.Sprintf("%d", exitCode))
+	if errors.Is(err, sandbox.ErrDeliveryUnknown) {
+		result.WriteString("unknown")
+	} else {
+		fmt.Fprintf(&result, "%d", exitCode)
+	}
 
 	const maxOutput = 50000
 	resultStr := result.String()
@@ -701,6 +713,9 @@ func formatCommandResult(command, workDir, runtimeLabel string, stdout, stderr *
 	}
 
 	if err != nil {
+		if errors.Is(err, sandbox.ErrDeliveryUnknown) {
+			return ToolResult{}, fmt.Errorf("command started, exit unconfirmed; output may be incomplete. Check the execution target: %w\n%s", err, resultStr)
+		}
 		if errors.Is(err, exec.ErrWaitDelay) {
 			return NewTextToolResult(resultStr), nil
 		}

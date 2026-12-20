@@ -14,6 +14,13 @@ import (
 	"github.com/oschina/mothx/internal/platform"
 )
 
+type sshOutputSignal chan string
+
+func (signal sshOutputSignal) Write(data []byte) (int, error) {
+	signal <- string(data)
+	return len(data), nil
+}
+
 func TestSSHTransport(t *testing.T) {
 	t.Run("on-demand", func(test *testing.T) { testSSHTransport(test, nil) })
 	t.Run("resident", func(test *testing.T) { testSSHTransport(test, new(ExecResidence)) })
@@ -123,9 +130,18 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 	if residence != nil {
 		first := process.(*execProcess).client
 		second := ContextWithHostedAction(ContextWithRunTasks(ctx, "second"), "agent", "policy", "start")
-		active, err := host.StartCommand(second, "/bin/sh", "sleep 30", opts, nil, nil)
+		partial := make(sshOutputSignal, 1)
+		active, err := host.StartCommand(second, "/bin/sh", "printf x && sleep 30", opts, partial, nil)
 		if err != nil {
 			t.Fatal(err)
+		}
+		select {
+		case data := <-partial:
+			if data != "x" {
+				t.Fatalf("unexpected output: %q", data)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
 		next := active.(*execProcess).client
 		if first.instance == next.instance || first.remote != next.remote || first.channel == next.channel {
@@ -149,6 +165,9 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 		residence.Close()
 		if _, err := active.Wait(); !errors.Is(err, errExecUnknown) || host.IsAvailable() || residence.service.err != nil {
 			t.Fatalf("session close: %v service=%v", err, residence.service.err)
+		}
+		if diagnostic := active.(*execProcess).Diagnostic(); !diagnostic.ExitUnconfirmed || diagnostic.RetrySafe || diagnostic.ReleaseUnconfirmed {
+			t.Fatalf("lost exit after partial SSH output: %+v", diagnostic)
 		}
 	}
 	if err := process.(*execProcess).client.Close(); err != nil {

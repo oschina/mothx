@@ -1,17 +1,23 @@
 package doctor
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 )
 
+func checkHosting(cwd string, settings *config.Settings, probe bool) Check {
+	return hostingCheck(agentruntime.InspectHosting(context.Background(), cwd, settings, probe))
+}
+
 func hostingWorkspace(test *testing.T) string {
 	test.Helper()
-	for _, key := range []string{"MOTHX_EXEC_SERVER", "MOTHX_EXEC_SERVER_RESIDENT", "MOTHX_SSH_TARGET", "MOTHX_SSH_WORKSPACE", "MOTHX_SSH_RESIDENT"} {
+	for _, key := range []string{"MOTHX_EXEC_SERVER", "MOTHX_EXEC_SERVER_RESIDENT", "MOTHX_EXEC_SERVER_PTY", "MOTHX_SSH_TARGET", "MOTHX_SSH_WORKSPACE", "MOTHX_SSH_RESIDENT"} {
 		test.Setenv(key, "")
 	}
 	test.Setenv("HOME", test.TempDir())

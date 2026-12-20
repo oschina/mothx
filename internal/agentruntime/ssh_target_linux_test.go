@@ -51,6 +51,61 @@ func TestSSHTargetApproval(t *testing.T) {
 	t.Run("resident", func(test *testing.T) { testSSHTargetApproval(test, "1") })
 }
 
+func TestSSHResidentOfflineJobs(test *testing.T) {
+	if _, err := os.Stat("/usr/bin/ssh"); err != nil {
+		test.Skip(err)
+	}
+	test.Setenv("HOME", test.TempDir())
+	test.Setenv("MOTHX_DIR", test.TempDir())
+	test.Setenv("MOTHX_EXEC_SERVER", "")
+	test.Setenv("MOTHX_EXEC_SERVER_PTY", "")
+	test.Setenv("MOTHX_EXEC_SERVER_RESIDENT", "")
+	test.Setenv("MOTHX_SSH_TARGET", "build@lab.invalid")
+	test.Setenv("MOTHX_SSH_WORKSPACE", "/srv/remote")
+	test.Setenv("MOTHX_SSH_RESIDENT", "1")
+	current, _ := nativeTitleRuntime(test)
+	current.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	lead, err := current.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := lead.BuildBackgroundChatParams("run", provider.NewUserMessage("Read the cached job list")); err != nil {
+		test.Fatal(err)
+	}
+	backend, err := lead.RunSandbox()
+	if err != nil || sandbox.RemoteTarget(backend) == nil || current.execResidence == nil || lead.ApprovalPolicyDigest() == "" {
+		test.Fatalf("missing SSH residence: %v", err)
+	}
+	current.execResidence.Close()
+	if backend.IsAvailable() || lead.ApprovalPolicyDigest() != "" {
+		test.Fatal("closed service still available for execution")
+	}
+	ctx := sandbox.ContextWithRunTasks(test.Context(), "run")
+	for _, step := range []struct{ id, name, args, want string }{
+		{"offline", "jobs", `{}`, "No background jobs."},
+		{"blocked", "bash", `{"command":"pwd"}`, "exec-server unavailable"},
+		{"changed", "jobs", `{}`, "requires a bound operation"},
+	} {
+		if step.id == "changed" {
+			test.Setenv("MOTHX_SSH_TARGET", "other@lab.invalid")
+		}
+		var end agent.Event
+		for event := range lead.ExecuteBackgroundToolCall(ctx, provider.ToolCallBlock{ID: step.id, Name: step.name, Arguments: json.RawMessage(step.args)}, "turn") {
+			switch event.Type {
+			case agent.EventToolApprovalRequest:
+				lead.HandleApprovalResponse(event.ApprovalID, false)
+				test.Error("unexpected approval")
+			case agent.EventToolExecutionEnd:
+				end = event
+			}
+		}
+		if (end.ToolError == nil) != (step.id == "offline") || !strings.Contains(end.ToolResult, step.want) {
+			test.Errorf("%s: %q %v", step.id, end.ToolResult, end.ToolError)
+		}
+	}
+}
+
 func testSSHTargetApproval(t *testing.T, resident string) {
 	t.Setenv("MOTHX_SSH_RESIDENT", resident)
 	if _, err := os.Stat("/usr/bin/ssh"); err != nil {

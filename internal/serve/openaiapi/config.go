@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/util"
 )
 
@@ -49,6 +50,10 @@ type AuthConfig struct {
 type SandboxConfig struct {
 	Enabled bool   `json:"enabled"`
 	Level   string `json:"level,omitempty"` // "none", "standard", "strict"; empty=auto from mode
+}
+
+func (policy SandboxConfig) effectiveLevel() sandbox.Level {
+	return (config.SandboxSettings{Enabled: policy.Enabled, Level: policy.Level}).EffectiveLevel()
 }
 
 // SessionConfig controls session pool behavior.

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -25,20 +26,54 @@ type managedReadiness struct {
 	queries []string
 }
 
-func (host *execHost) negotiateManagedReadiness(ctx context.Context) (ManagedReadiness, error) {
+func (host *execHost) managedProfile() (*runner.ExecReadiness, error) {
 	if host.ssh != nil || host.residence != nil || host.pty || os.Getenv("MOTHX_EXEC_SERVER") != host.binary {
 		return nil, ErrPolicyRejected
 	}
-	profile, err := runner.LoadManagedExecReadiness(host.binary+".readiness.json", host.projectDir)
+	return runner.LoadManagedExecReadiness(host.binary+".readiness.json", host.projectDir)
+}
+
+func configuredServices(profile *runner.ExecReadiness) []string {
+	var services []string
+	if profile.Docker != nil {
+		services = append(services, ServiceDocker)
+	}
+	if profile.Podman != nil {
+		services = append(services, ServicePodman)
+	}
+	return services
+}
+
+func (host *execHost) inspectManagedReadiness() ReadinessDiagnostic {
+	profile, err := host.managedProfile()
+	if err == nil {
+		return ReadinessDiagnostic{Code: "valid", Configured: configuredServices(profile)}
+	}
+	if err == ErrPolicyRejected {
+		return ReadinessDiagnostic{Code: "unsupported_host"}
+	}
+	if parent, err := os.Lstat(filepath.Dir(host.binary)); err != nil || !parent.IsDir() || parent.Mode().Perm()&0022 != 0 {
+		return ReadinessDiagnostic{Code: "unsafe_directory"}
+	}
+	info, err := os.Lstat(host.binary + ".readiness.json")
+	switch {
+	case os.IsNotExist(err):
+		return ReadinessDiagnostic{Code: "profile_missing"}
+	case err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0:
+		return ReadinessDiagnostic{Code: "unsafe_profile"}
+	default:
+		return ReadinessDiagnostic{Code: "profile_rejected"}
+	}
+}
+
+func (host *execHost) negotiateManagedReadiness(ctx context.Context) (ManagedReadiness, error) {
+	profile, err := host.managedProfile()
 	if err != nil {
 		return nil, ErrPolicyRejected
 	}
 	var queries []string
-	if profile.Docker != nil {
-		queries = append(queries, ServiceDocker+"."+ReadinessQuery)
-	}
-	if profile.Podman != nil {
-		queries = append(queries, ServicePodman+"."+ReadinessQuery)
+	for _, service := range configuredServices(profile) {
+		queries = append(queries, service+"."+ReadinessQuery)
 	}
 	policy := &managedReadiness{base: host.identity, target: profile.HostIdentity, queries: queries}
 	endpoint := host.bindReadiness(policy.target, true)
@@ -69,7 +104,7 @@ func (host *readinessHost) current() bool {
 	if os.Getenv("MOTHX_EXEC_SERVER") != host.binary || os.Getenv("MOTHX_EXEC_SERVER_RESIDENT") != "" || os.Getenv("MOTHX_SSH_TARGET") != "" || os.Getenv("MOTHX_SSH_WORKSPACE") != "" || os.Getenv("MOTHX_SSH_RESIDENT") != "" {
 		return false
 	}
-	profile, err := runner.LoadManagedExecReadiness(host.binary+".readiness.json", host.projectDir)
+	profile, err := host.managedProfile()
 	return err == nil && profile.HostIdentity == host.target
 }
 

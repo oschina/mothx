@@ -17,9 +17,9 @@ const MaxExternalWritablePaths = 8
 type Level int
 
 const (
-	LevelStrict   Level = iota // Required sandbox: read-only project
-	LevelStandard              // Best-effort sandbox: read-write project
-	LevelNone                  // Direct execution
+	LevelStrict Level = iota // Required sandbox: read-only project
+	LevelStandard
+	LevelNone // Direct execution
 )
 
 // String returns the string representation of a Level.
@@ -170,6 +170,7 @@ type ExecutionDiagnostic struct {
 	Service            string   `json:"service,omitempty"`
 	ServiceSignal      string   `json:"serviceSignal,omitempty"`
 	RetrySafe          bool     `json:"retrySafe"`
+	ExitUnconfirmed    bool     `json:"exitUnconfirmed,omitempty"`
 	ReleaseUnconfirmed bool     `json:"releaseUnconfirmed,omitempty"`
 }
 
@@ -342,17 +343,15 @@ func (m *Manager) FilePolicy(level Level) Sandbox {
 	if m.initErr != nil {
 		policy.err = m.initErr
 	}
-	return policy
+	return &policy
 }
 
-// SetLevel activates the requested execution policy. Standard sandboxing is
-// best-effort and falls back to direct execution when the platform backend is
-// unavailable. Strict sandboxing is required and never silently degrades.
+// SetLevel activates the requested execution policy.
 func (m *Manager) SetLevel(level Level) error {
 	m.fallbackErr = nil
 	if m.initErr != nil && level != LevelNone {
 		if level == LevelStandard {
-			m.active = m.sandboxes[LevelNone]
+			m.active = m.FilePolicy(level)
 			m.fallbackErr = fmt.Errorf("invalid sandbox policy: %w", m.initErr)
 			return nil
 		}
@@ -368,7 +367,7 @@ func (m *Manager) SetLevel(level Level) error {
 			reason = fmt.Errorf("sandbox %s not available: %w", level, diagnostic.AvailabilityError())
 		}
 		if level == LevelStandard {
-			m.active = m.sandboxes[LevelNone]
+			m.active = m.FilePolicy(level)
 			m.fallbackErr = reason
 			return nil
 		}
@@ -378,7 +377,7 @@ func (m *Manager) SetLevel(level Level) error {
 	return nil
 }
 
-// FallbackError reports why a best-effort sandbox fell back to direct execution.
+// FallbackError reports why only the file policy is available.
 func (m *Manager) FallbackError() error {
 	return m.fallbackErr
 }

@@ -107,9 +107,21 @@ func (opts *PolicySnapshotOptions) submissionPlan(mode string) (agent.PlanningTu
 		cfg.Session = runtime.Manager
 		cfg.MultiAgent = cfg.MultiAgent || runtime.Expert != nil && runtime.Expert.Team
 		manager, enabled := runtime.SandboxMgr, runtime.SandboxEnabled
+		if opts.Registry != nil {
+			opts.Backend = opts.Registry.GetSandbox()
+		}
 		runtime.mu.RUnlock()
-		if opts.Registry != nil && opts.Settings != nil {
-			opts.Backend, opts.SandboxErr = runtime.resolveRunSandbox(mode, opts.Registry.GetWorkDir(), opts.Settings, manager, opts.Registry.GetSandbox(), enabled)
+		if submission.Agent != nil {
+			opts.Backend, opts.SandboxErr = submission.Agent.RunSandbox()
+		} else if opts.Registry != nil && opts.Settings != nil {
+			directory := opts.Registry.GetWorkDir()
+			opts.Backend, opts.SandboxErr = runtime.resolveRunSandbox(mode, directory, opts.Settings, manager, opts.Backend, enabled)
+			if submission.RunID != "" && !submission.Background {
+				opts.admission = &admittedPolicy{
+					runtime: runtime, session: cfg.Session, registry: opts.Registry, runID: submission.RunID, directory: directory, mode: mode,
+					settings: *opts.Settings, allow: submission.Allow, backend: opts.Backend, failure: opts.SandboxErr,
+				}
+			}
 		}
 	}
 	previous := latestPlanMessage(cfg.Session, submission.Execution)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -33,6 +34,9 @@ func (*execProcess) PID() int { return 0 }
 func (process *execProcess) Wait() (int, error) {
 	<-process.done
 	if process.result.Reason == "" {
+		if !errors.Is(process.err, ErrDeliveryUnknown) {
+			return -1, fmt.Errorf("%w: %w", ErrDeliveryUnknown, process.err)
+		}
 		return -1, process.err
 	}
 	return runnerExit(&process.result, nil)
@@ -41,7 +45,7 @@ func (process *execProcess) Wait() (int, error) {
 func (process *execProcess) Diagnostic() ExecutionDiagnostic {
 	<-process.done
 	if process.result.Reason == "" {
-		return ExecutionDiagnostic{Reason: "delivery-unknown", Backend: "exec-server"}
+		return ExecutionDiagnostic{Reason: "delivery-unknown", Backend: "exec-server", ExitUnconfirmed: true}
 	}
 	diagnostic := runnerDiagnostic(process.ctx, &process.result)
 	diagnostic.ReleaseUnconfirmed = process.err != nil

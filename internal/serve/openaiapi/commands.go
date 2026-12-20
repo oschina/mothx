@@ -513,7 +513,7 @@ func (s *Server) buildSessionRuntimeForCommand(sess *APISession) (*agentruntime.
 		WorkDir:         sess.WorkDir,
 		Manager:         sess.Manager,
 		Registry:        sess.Registry,
-		SandboxMgr:      sess.SandboxMgr,
+		SandboxMgr:      s.sandboxMgr,
 		SkillsMgr:       sess.SkillsMgr,
 		MCPClients:      sess.MCPClients,
 		ExtraContext:    sess.ExtraContext,
@@ -616,7 +616,7 @@ func (s *Server) newAgentManagerForSession(sess *APISession) *agent.AgentManager
 		sess.Runtime = &agentruntime.SessionRuntime{
 			ID: sess.ID, Source: agentruntime.SourceWebUI, EntrySource: agentruntime.SourceWebUI,
 			WorkDir: sess.WorkDir, Manager: sess.Manager, Registry: sess.Registry,
-			SandboxMgr: sess.SandboxMgr, SkillsMgr: sess.SkillsMgr, MCPClients: sess.MCPClients,
+			SandboxMgr: s.sandboxMgr, SkillsMgr: sess.SkillsMgr, MCPClients: sess.MCPClients,
 			ExtraContext: sess.ExtraContext, RuleContent: sess.RuleContent,
 			ArtifactEnabled: s.cfg != nil && s.cfg.EnableArtifact,
 		}
@@ -631,9 +631,6 @@ func (s *Server) newAgentManagerForSession(sess *APISession) *agent.AgentManager
 	}
 	if sess.Runtime.SkillsMgr == nil {
 		sess.Runtime.SkillsMgr = s.skillsMgr
-	}
-	if sess.Runtime.SandboxMgr == nil {
-		sess.Runtime.SandboxMgr = s.sandboxMgr
 	}
 	mgr, err := agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
 		Runtime: sess.Runtime, Provider: s.provider, Model: s.model, Settings: runtimeSettings,

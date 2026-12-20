@@ -35,12 +35,13 @@ const (
 )
 
 type Check struct {
-	Services *sandbox.ServiceCapabilities `json:"services,omitempty"`
-	ID       string                       `json:"id"`
-	Status   string                       `json:"status"`
-	Title    string                       `json:"title"`
-	Detail   string                       `json:"detail,omitempty"`
-	Fix      string                       `json:"fix,omitempty"`
+	Services  *sandbox.ServiceCapabilities `json:"services,omitempty"`
+	Readiness *sandbox.ReadinessDiagnostic `json:"readiness,omitempty"`
+	ID        string                       `json:"id"`
+	Status    string                       `json:"status"`
+	Title     string                       `json:"title"`
+	Detail    string                       `json:"detail,omitempty"`
+	Fix       string                       `json:"fix,omitempty"`
 }
 
 type Response struct {
@@ -67,6 +68,7 @@ type Options struct {
 	CleanSandboxCache    bool
 	ExecServer           string
 	ProbeHosting         bool
+	CheckReadiness       bool
 }
 
 // Run performs all doctor checks for cwd. An empty cwd means the process cwd.
@@ -111,13 +113,19 @@ func RunWithOptions(opts Options) Response {
 	if settingsErr != nil {
 		hostingSettings = nil
 	}
-	checks = append(checks, checkHosting(cwd, hostingSettings, opts.ProbeHosting))
+	hosting, err := agentruntime.InspectHostingWithOptions(context.Background(), cwd, hostingSettings, agentruntime.HostingInspection{
+		Probe: opts.ProbeHosting, CheckReadiness: opts.CheckReadiness,
+	})
+	checks = append(checks, hostingCheck(hosting, err))
+	if opts.CheckReadiness {
+		checks = append(checks, readinessCheck(hosting.Readiness))
+	}
 	services := sandbox.RunnerServiceCapabilities()
 	checks = append(checks, Check{
 		ID: "sandbox.services", Title: "Runner service capabilities", Status: StatusSkip, Services: services,
 		Detail: "stderr diagnostics: " + strings.Join(services.Diagnostics, ", ") + "; no service queries enabled; no service contacted",
 	})
-	if opts.ExecServer != "" {
+	if opts.ExecServer != "" && !opts.CheckReadiness {
 		check := Check{ID: "sandbox.exec_server", Title: "Local exec-server", Status: StatusOK,
 			Detail: "protocol=v1, platform=linux, backend=bwrap, mode=standard, network=not-isolated (handshake only)"}
 		if err := sandbox.ProbeExecServer(context.Background(), opts.ExecServer, cwd); err != nil {
@@ -369,9 +377,36 @@ func checkEnvironmentOverrides() []Check {
 	return checks
 }
 
-func checkHosting(cwd string, settings *config.Settings, probe bool) Check {
+func readinessCheck(result sandbox.ReadinessDiagnostic) Check {
+	check := Check{ID: "sandbox.readiness", Title: "Managed readiness profile", Status: StatusError, Readiness: &result}
+	switch result.Code {
+	case "valid":
+		check.Status = StatusOK
+		check.Detail = "valid v2 profile for " + strings.Join(result.Configured, ", ") + "; no handshake or service contact; readiness unknown"
+	case "unsupported_host":
+		check.Detail = "requires local on-demand Linux hosting without PTY"
+		check.Fix = "Set MOTHX_EXEC_SERVER to the real absolute executable path; disable SSH, resident hosting and PTY"
+	case "hosting_unavailable":
+		check.Detail = "local hosting configuration unavailable"
+		check.Fix = "Resolve sandbox.hosting errors before checking the managed profile"
+	case "unsafe_directory":
+		check.Detail = "installation directory inaccessible or writable by group or others"
+		check.Fix = "Use a trusted private installation directory outside the workspace"
+	case "profile_missing":
+		check.Detail = "managed profile missing"
+		check.Fix = "Have the trusted supervisor publish a v2 profile at <executable>.readiness.json"
+	case "unsafe_profile":
+		check.Detail = "profile inaccessible, non-regular or not private"
+		check.Fix = "Require a supervisor-managed regular file with mode 0600 and no symlinks"
+	default:
+		check.Detail = "Runner rejected the managed v2 profile or its target"
+		check.Fix = "Verify the supervisor is alive, directory ownership and permissions, workspace and listener identity; never reuse stale profiles"
+	}
+	return check
+}
+
+func hostingCheck(result agentruntime.HostingDiagnostic, err error) Check {
 	check := Check{ID: "sandbox.hosting", Title: "Agent command hosting", Status: StatusOK}
-	result, err := agentruntime.InspectHosting(context.Background(), cwd, settings, probe)
 	if result.Target == "" {
 		check.Detail = "in-process SDK (default)"
 	} else {

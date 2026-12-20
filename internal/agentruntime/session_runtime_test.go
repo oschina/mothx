@@ -16,6 +16,64 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
+func TestSandboxRefreshUsesCurrentRulesAndDeploymentFloor(test *testing.T) {
+	for _, floor := range []sandbox.Level{sandbox.LevelNone, sandbox.LevelStandard} {
+		test.Run(floor.String(), func(test *testing.T) {
+			settings := config.DefaultSettings()
+			settings.Sandbox.Enabled = true
+			settings.Sandbox.AllowedWrite = []string{test.TempDir()}
+			directory := test.TempDir()
+			current, err := (Builder{Settings: settings, SandboxLevel: floor}).Build(test.Context(), BuildOptions{WorkDir: directory})
+			if err != nil {
+				test.Fatal(err)
+			}
+			defer current.Close()
+			original := current.SandboxManager()
+			changed := *settings
+			changed.Sandbox.AllowedWrite = nil
+			changed.Sandbox.DeniedPaths = []string{"private"}
+			current.RefreshResourceSettings(&changed)
+			if len(current.SandboxManager().Options().AllowedWrite) != 0 || len(original.Options().AllowedWrite) != 1 {
+				test.Fatal("extra writable roots were retained or an old manager was mutated")
+			}
+			check := func(path string, write, allowed bool) {
+				test.Helper()
+				_, err := current.Registry.ResolveToolPath(test.Context(), path, write)
+				if (err == nil) != allowed {
+					test.Fatalf("path %s write=%t allowed=%t: %v", path, write, allowed, err)
+				}
+			}
+			check("private/key", false, false)
+			check("main.go", true, true)
+			invalid := changed
+			invalid.Sandbox.TmpSize = "invalid"
+			current.RefreshResourceSettings(&invalid)
+			check("main.go", true, false)
+			if current.Registry.GetSandbox().IsAvailable() {
+				test.Fatal("invalid configuration reused the previous shell")
+			}
+			strict := changed
+			strict.Sandbox.Level = "strict"
+			if err := current.RefreshResources(&strict, RefreshOptions{}); err != nil {
+				test.Fatal(err)
+			}
+			check("main.go", true, false)
+			check("main.go", false, true)
+			for _, mode := range []string{ModeAgent, ModeYolo, ModeOS} {
+				backend, _ := current.resolveRunSandbox(mode, directory, &strict, current.SandboxManager(), current.Registry.GetSandbox(), false)
+				if backend == nil || backend.Level() != sandbox.LevelStrict {
+					test.Fatalf("%s lost legacy Strict", mode)
+				}
+			}
+			changed.Sandbox.Enabled = false
+			current.RefreshResourceSettings(&changed)
+			if got := current.Registry.GetSandbox().Level(); got != floor {
+				test.Fatalf("got %s, expected deployment floor %s", got, floor)
+			}
+		})
+	}
+}
+
 func TestSessionRuntimeRefreshRejectsUnknownActiveSkillWithoutReplacingContext(t *testing.T) {
 	workDir := t.TempDir()
 	settings := config.DefaultSettings()

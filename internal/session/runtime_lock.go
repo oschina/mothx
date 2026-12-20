@@ -40,6 +40,7 @@ var (
 	ErrSessionRecoveryRequired  = errors.New("session has an active durable run that requires reconciliation")
 	ErrSessionRecoveryNotNeeded = errors.New("session has no active durable run to recover")
 	ErrRuntimeLeaseRunMismatch  = errors.New("session runtime lease run does not match the active durable run")
+	ErrUnconfirmedResponseTool  = errors.New("cannot reattach a run with unconfirmed tool side effects")
 	ErrRuntimeLeasePurpose      = errors.New("session runtime lease purpose does not allow this operation")
 )
 
@@ -700,12 +701,32 @@ func BindRuntimeLeaseToExistingRun(sessionDir, sessionID, runID string) (Runtime
 	if len(activeRunIDs) != 1 || activeRunIDs[0] != runID {
 		return RuntimeLeaseBinding{}, ErrRuntimeLeaseRunMismatch
 	}
+	unconfirmed, err := dao.NewResponseDAO(nil).HasUnconfirmedResponseTool(context.Background(), tx, sessionID, runID)
+	if err != nil {
+		return RuntimeLeaseBinding{}, err
+	}
+	if unconfirmed {
+		return RuntimeLeaseBinding{}, ErrUnconfirmedResponseTool
+	}
 	lease, err := bindRuntimeLeaseToRunTx(tx, sessionDir, sessionID, runID)
 	if err != nil {
 		return RuntimeLeaseBinding{}, err
 	}
 	if lease == nil {
 		return RuntimeLeaseBinding{}, nil
+	}
+	recovery, err := readSessionRunRecoveryTx(tx, runID)
+	if err != nil && err != dao.ErrNoRows {
+		return RuntimeLeaseBinding{}, err
+	}
+	if recovery != nil && recovery.SessionID == sessionID && recovery.State == SessionRunRecoveryDetached {
+		now, err := sqliteNow(tx)
+		if err != nil {
+			return RuntimeLeaseBinding{}, err
+		}
+		if err := dao.NewRecoveryDAO(nil).Update(context.Background(), tx, runID, sessionID, string(SessionRunRecoveryComplete), "", nil, &now, &now); err != nil {
+			return RuntimeLeaseBinding{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return RuntimeLeaseBinding{}, err

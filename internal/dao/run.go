@@ -74,6 +74,18 @@ func (d *RunDAO) FindIntent(ctx context.Context, intentID string) (*ExecutionInt
 	return record, err
 }
 
+func (store *RunDAO) LinkedResponseEvent(ctx context.Context, executor bun.IDB, sessionID, runID string) (*SessionRunEventRecord, error) {
+	event := new(SessionRunEventRecord)
+	err := executor.NewSelect().TableExpr("session_run_events AS ev").ColumnExpr("ev.*").
+		Join("JOIN session_runs AS run ON run.id = ev.run_id AND run.session_id = ev.session_id").
+		Join("JOIN session_execution_intents AS intent ON intent.id = run.intent_id AND intent.session_id = run.session_id").
+		Where("ev.session_id = ? AND ev.run_id = ?", sessionID, runID).
+		Where("intent.source = run.source AND intent.mode = run.mode AND intent.model = run.model AND intent.work_dir = run.work_dir").
+		Where("ev.event_type IN ('remote_started', 'remote_continuation', 'remote_state_replay')").
+		OrderExpr("ev.seq DESC").Limit(1).Scan(ctx, event)
+	return event, err
+}
+
 func (d *RunDAO) InsertRun(ctx context.Context, executor bun.IDB, record *SessionRunRecord) error {
 	_, err := executor.NewInsert().Model(record).Exec(ctx)
 	return err

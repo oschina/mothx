@@ -25,6 +25,59 @@ func TestHostedJobOutputGap(t *testing.T) {
 	}
 }
 
+func TestHostedJobOutputKeepsPagesAcrossGaps(test *testing.T) {
+	output := newJobOutput(16)
+	stdout, stderr := output.writer(false).(jobWriter), output.writer(true).(jobWriter)
+	io.WriteString(stdout, "head")
+	io.WriteString(stderr, "warn")
+	stdout.DropBytes(50)
+	stdout.DropBytes(2)
+	io.WriteString(stdout, "body")
+	stderr.DropBytes(3)
+	io.WriteString(stderr, "end")
+	output.finish()
+
+	for _, sample := range []struct {
+		cursor, next, dropped int64
+		stdout, stderr        string
+		more                  bool
+	}{
+		{0, 8, 0, "head", "warn", true},
+		{8, 64, 52, "body", "", true},
+		{10, 64, 50, "body", "", true},
+		{64, 70, 3, "", "end", false},
+		{70, 70, 0, "", "", false},
+	} {
+		page, err := output.read(test.Context(), sample.cursor, jobPageSize, 0)
+		if err != nil || !page.Done || page.More != sample.more || page.Dropped != sample.dropped || page.Next != sample.next || string(page.Stdout) != sample.stdout || string(page.Stderr) != sample.stderr {
+			test.Errorf("cursor %d: %+v, %v", sample.cursor, page, err)
+		}
+	}
+}
+
+func TestHostedJobOutputWrapAndTrailingGap(test *testing.T) {
+	output := newJobOutput(6)
+	stdout := output.writer(false).(jobWriter)
+	io.WriteString(stdout, "abcd")
+	stdout.DropBytes(20)
+	io.WriteString(stdout, "1234")
+	page, err := output.read(test.Context(), 0, 6, 0)
+	if err != nil || page.Dropped != 2 || page.Next != 4 || !page.More || string(page.Stdout) != "cd" {
+		test.Fatalf("wrapped data before gap: %+v %v", page, err)
+	}
+	io.WriteString(stdout, "5678")
+	stdout.DropBytes(10)
+	output.finish()
+	page, err = output.read(test.Context(), page.Next, 6, 0)
+	if err != nil || page.Dropped != 22 || page.Next != 32 || !page.More || string(page.Stdout) != "345678" {
+		test.Fatalf("gap plus expired data: %+v %v", page, err)
+	}
+	last, err := output.read(test.Context(), page.Next, 6, 0)
+	if err != nil || last.Dropped != 10 || last.Next != 42 || last.More || !last.Done || len(last.Stdout) != 0 {
+		test.Fatalf("trailing gap: %+v %v", last, err)
+	}
+}
+
 func TestHostedJobOwner(t *testing.T) {
 	ctx := sandbox.ContextWithRunTasks(t.Context(), "run")
 	if sandbox.RunScopeFromContext(ctx) == nil {
@@ -71,6 +124,55 @@ func TestJobOutputUTF8Page(t *testing.T) {
 	last, err := output.read(t.Context(), first.Next, jobPageSize, 0)
 	if err != nil || last.More || string(last.Stderr) != "完成" || last.Next != int64(len(prefix)+len("完成")) {
 		t.Fatalf("second page: %+v, %v", last, err)
+	}
+}
+
+func TestJobOutputLiveUTF8(test *testing.T) {
+	for _, character := range []string{"é", "你", "🦋"} {
+		for split := 1; split < len(character); split++ {
+			output := newJobOutput(32)
+			io.WriteString(output.writer(false), "ok"+character[:split])
+			io.WriteString(output.writer(true), "err")
+			first, err := output.read(test.Context(), 0, jobPageSize, 0)
+			if err != nil || first.Next != 5 || first.More || first.Done || string(first.Stdout) != "ok" || string(first.Stderr) != "err" {
+				test.Fatalf("%q split at %d: %+v %v", character, split, first, err)
+			}
+			for index := split; index < len(character); index++ {
+				io.WriteString(output.writer(false), character[index:index+1])
+			}
+			last, err := output.read(test.Context(), first.Next, jobPageSize, 0)
+			if err != nil || last.Next != 5+int64(len(character)) || last.More || last.Dropped != 0 || string(last.Stdout) != character || len(last.Stderr) != 0 {
+				test.Fatalf("%q split at %d: %+v %v", character, split, last, err)
+			}
+		}
+	}
+}
+
+func TestJobOutputUnfinishedUTF8(test *testing.T) {
+	output := newJobOutput(16)
+	io.WriteString(output.writer(true), "\xe4\xb8")
+	page, err := output.read(test.Context(), 0, 16, 0)
+	if err != nil || page.Next != 0 || page.More || len(page.Stderr) != 0 {
+		test.Fatalf("incomplete rune: %+v %v", page, err)
+	}
+	output.finish()
+	last, err := output.read(test.Context(), 0, 16, 0)
+	if err != nil || last.Next != 2 || !last.Done || string(last.Stderr) != "\xe4\xb8" {
+		test.Fatalf("unflushed bytes: %+v %v", last, err)
+	}
+}
+
+func TestJobOutputUTF8Gap(test *testing.T) {
+	output := newJobOutput(16)
+	stdout, stderr := output.writer(false).(jobWriter), output.writer(true).(jobWriter)
+	io.WriteString(stdout, "\xe4\xb8")
+	io.WriteString(stderr, "\xe4\xb8")
+	stdout.DropBytes(7)
+	io.WriteString(stderr, "\xad")
+	io.WriteString(stdout, "tail")
+	page, err := output.read(test.Context(), 0, 16, 0)
+	if err != nil || page.Next != 16 || page.Dropped != 9 || string(page.Stdout) != "tail" || string(page.Stderr) != "中" {
+		test.Fatalf("cross-stream gap: %+v %v", page, err)
 	}
 }
 
@@ -211,11 +313,50 @@ func TestJobServiceSignal(test *testing.T) {
 	}
 }
 
+func TestJobServiceSignalAcrossGaps(test *testing.T) {
+	for _, stream := range []string{"stdout", "stderr"} {
+		output := newJobOutput(jobOutputLimit)
+		job := NewJobManager().addJob(nil, 0, "example", nil, output, nil, nil)
+		io.WriteString(output.writer(true), "dial unix /private/docker.sock: connect: ")
+		output.writer(stream == "stderr").(jobWriter).DropBytes(12)
+		io.WriteString(output.writer(true), "permission denied")
+		io.WriteString(output.writer(false), strings.Repeat("x", jobPageSize+1))
+		diagnostic := &sandbox.ExecutionDiagnostic{Reason: "nonzero-exit"}
+		job.markDone(1, nil, diagnostic)
+		if stream == "stdout" && diagnostic.ServiceSignal != "access-denied" || stream == "stderr" && diagnostic.ServiceSignal != "" {
+			test.Fatalf("%s gap: %+v", stream, diagnostic)
+		}
+	}
+}
+
 func TestCommandReleaseDiagnostic(test *testing.T) {
 	diagnostic := &sandbox.ExecutionDiagnostic{Reason: "exited", ReleaseUnconfirmed: true}
 	result, err := withDiagnostic(NewTextToolResult("output"), nil, diagnostic)
 	if err != nil || !strings.Contains(result.Text, `"releaseUnconfirmed":true`) || !strings.HasPrefix(result.Text, "output") {
 		test.Fatalf("lost cleanup warning: %q %v", result.Text, err)
+	}
+}
+
+func TestJobYieldExitUnconfirmed(test *testing.T) {
+	for _, size := range []int{8, jobPageSize + 8} {
+		manager := NewJobManager()
+		output := newJobOutput(jobOutputLimit)
+		job := manager.addOwnedJob(nil, 0, "build", nil, output, nil, nil, inputOwner{"lead", "policy"}, "local exec-server")
+		io.WriteString(output.writer(false), strings.Repeat("x", size))
+		job.markDone(-1, sandbox.ErrDeliveryUnknown, &sandbox.ExecutionDiagnostic{Reason: "delivery-unknown", Backend: "exec-server", ExitUnconfirmed: true})
+		launch := jobLaunch{ctx: test.Context(), yield: true, wait: time.Second}
+		result, err := launch.result(manager, job, "bash", "/workspace")
+		if !errors.Is(err, sandbox.ErrDeliveryUnknown) || manager.GetJob(job.ID) != job || result.Diagnostic == nil || !result.Diagnostic.ExitUnconfirmed {
+			test.Fatalf("size %d: lost job or error: %+v %v", size, result.Diagnostic, err != nil)
+		}
+		prefix := fmt.Sprintf("[jobId]\n1\n[cursor]\n%d\n[more]\n%t", min(size, jobPageSize), size > jobPageSize)
+		if !strings.Contains(err.Error(), prefix) || !strings.Contains(err.Error(), `"exitUnconfirmed":true`) || !strings.Contains(err.Error(), "STDOUT:\nxxxxxxxx") {
+			test.Fatalf("size %d: incomplete launch error", size)
+		}
+		last, err := output.read(test.Context(), int64(size-8), jobPageSize, 0)
+		if err != nil || !last.Done || last.More || last.Next != int64(size) || string(last.Stdout) != "xxxxxxxx" {
+			test.Fatalf("size %d: final page %+v %v", size, last, err)
+		}
 	}
 }
 
@@ -225,7 +366,7 @@ func TestCommandDiagnosticReasons(t *testing.T) {
 		sandbox.ErrPolicyRejected: "policy-rejected", sandbox.ErrBackendUnavailable: "backend-unavailable", context.Canceled: "canceled", context.DeadlineExceeded: "timeout", errors.New("permission denied"): "launch-failed",
 	} {
 		result, err := commandStartError(cause)
-		if reason == "delivery-unknown" && (result.Diagnostic == nil || result.Diagnostic.Backend != "exec-server") {
+		if reason == "delivery-unknown" && (result.Diagnostic == nil || result.Diagnostic.Backend != "exec-server" || result.Diagnostic.ExitUnconfirmed) {
 			t.Fatalf("missing hosted backend: %+v", result.Diagnostic)
 		}
 		if !errors.Is(err, cause) || !strings.Contains(err.Error(), reason) || result.Diagnostic == nil || result.Diagnostic.Reason != reason || result.Diagnostic.RetrySafe || result.PermissionDenied {

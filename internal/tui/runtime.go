@@ -49,10 +49,8 @@ func (a *App) SetRuntime(runtime *agentruntime.SessionRuntime) {
 	if runtime.Manager != nil {
 		a.session = runtime.Manager
 	}
-	if runtime.SandboxMgr != nil {
-		a.sandboxInfo = sandbox.FormatSandboxInfo(runtime.SandboxMgr.GetActive())
-	}
 	a.adoptRuntimeResources()
+	a.refreshRuntimeSandboxInfo()
 	if runtime.RuleContent != "" {
 		a.ruleContent = runtime.RuleContent
 	}
@@ -74,6 +72,15 @@ func (a *App) adoptRuntimeResources() {
 	a.activeSkills = skillNameSet(a.runtime.ActiveSkillsSnapshot())
 	a.extraContext = a.runtime.ExtraContext
 	a.baseExtraContext = a.runtime.BaseExtraContext()
+}
+
+func (a *App) refreshRuntimeSandboxInfo() {
+	if a == nil || a.runtime == nil {
+		return
+	}
+	if manager := a.runtime.SandboxManager(); manager != nil {
+		a.sandboxInfo = sandbox.FormatSandboxInfo(manager.GetActive())
+	}
 }
 
 func (a *App) bindRuntimeSession(manager *session.Manager) error {

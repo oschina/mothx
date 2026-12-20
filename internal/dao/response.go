@@ -3,6 +3,7 @@ package dao
 import (
 	"context"
 	"database/sql"
+	"sort"
 
 	"github.com/uptrace/bun"
 )
@@ -106,10 +107,47 @@ type ResponseDAO struct{ db *bun.DB }
 
 func NewResponseDAO(db *bun.DB) *ResponseDAO { return &ResponseDAO{db: db} }
 
+func linkedResponseRuns(executor bun.IDB, sessionID, localRunID string) *bun.SelectQuery {
+	return executor.NewSelect().Model((*ResponseRunRecord)(nil)).
+		Where("session_id = ?", sessionID).
+		Where("(local_turn_id = ? OR substr(local_turn_id, 1, length(?) + 1) = ? || ':')", localRunID, localRunID, localRunID)
+}
+
 func (d *ResponseDAO) LinkedRun(ctx context.Context, executor bun.IDB, sessionID, localRunID string) (*ResponseRunRecord, error) {
 	record := new(ResponseRunRecord)
-	err := executor.NewSelect().Model(record).Where("session_id = ?", sessionID).Where("(local_turn_id = ? OR substr(local_turn_id, 1, length(?) + 1) = ? || ':')", localRunID, localRunID, localRunID).OrderExpr("updated_at DESC, id DESC").Limit(1).Scan(ctx)
+	err := linkedResponseRuns(executor, sessionID, localRunID).OrderExpr("id DESC").Limit(1).Scan(ctx, record)
 	return record, err
+}
+
+func linkedResponseTools(executor bun.IDB, sessionID, runID string) *bun.SelectQuery {
+	turns := linkedResponseRuns(executor, sessionID, runID).Column("local_turn_id").
+		Where("api = 'openai-responses' AND response_id <> ''")
+	return executor.NewSelect().Model((*ToolExecutionRecord)(nil)).
+		Where("session_id = ? AND api = 'openai-responses'", sessionID).
+		Where("local_turn_id IN (?)", turns)
+}
+
+func (store *ResponseDAO) HasUnconfirmedResponseTool(ctx context.Context, executor bun.IDB, sessionID, runID string) (bool, error) {
+	return linkedResponseTools(executor, sessionID, runID).
+		Where("side_effecting = ? AND execution_state IN ('running', 'interrupted')", true).Exists(ctx)
+}
+
+func (store *ResponseDAO) HasResponseTools(ctx context.Context, executor bun.IDB, sessionID, runID string) (bool, error) {
+	return linkedResponseTools(executor, sessionID, runID).Exists(ctx)
+}
+
+func (store *ResponseDAO) InterruptRunningResponseTools(ctx context.Context, executor bun.IDB, sessionID, runID string) ([]ToolExecutionRecord, error) {
+	var records []ToolExecutionRecord
+	linked := linkedResponseTools(executor, sessionID, runID).Column("id")
+	err := executor.NewUpdate().Model((*ToolExecutionRecord)(nil)).
+		Set("execution_state = 'interrupted'").
+		Where("execution_state = 'running' AND id IN (?)", linked).
+		Returning("id, tool_name, provider_call_id, side_effecting").Scan(ctx, &records)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(records, func(left, right int) bool { return records[left].ID < records[right].ID })
+	return records, nil
 }
 
 func (d *ResponseDAO) InsertRun(ctx context.Context, executor bun.IDB, record *ResponseRunRecord) error {

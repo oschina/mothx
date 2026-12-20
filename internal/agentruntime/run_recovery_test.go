@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/dao"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -269,6 +270,8 @@ func TestRecoverOrphanedRunsKeepsVerifiedRemoteRecord(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	claimRecoveryTool(t, sessionDir, "session-remote-record", "remote-parent", "read-only", "running", false)
+	claimRecoveryTool(t, sessionDir, "session-remote-record", "remote-parent", "finished", "completed", true)
 	result, err := RecoverOrphanedRuns(sessionDir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +282,174 @@ func TestRecoverOrphanedRunsKeepsVerifiedRemoteRecord(t *testing.T) {
 	recovery, err := session.GetSessionRunRecovery(sessionDir, "remote-parent")
 	if err != nil || recovery == nil || recovery.State != session.SessionRunRecoveryDetached {
 		t.Fatalf("remote recovery record = %#v, err=%v", recovery, err)
+	}
+}
+
+func claimRecoveryTool(test *testing.T, sessionDir, sessionID, turnID, callID, state string, sideEffecting bool) session.ToolExecutionRecord {
+	test.Helper()
+	name := "read"
+	if sideEffecting {
+		name = "bash"
+	}
+	record := session.ToolExecutionRecord{
+		SessionID: sessionID, LocalTurnID: turnID, ExecutionKey: "key-" + callID,
+		Provider: "openai", API: "openai-responses", ProviderCallID: callID, ToolName: name,
+		ArgsHash: "sensitive-hash", ExecutionState: state, SideEffecting: sideEffecting,
+	}
+	if _, created, err := session.ClaimToolExecutionRecord(sessionDir, record); err != nil || !created {
+		test.Fatalf("claim %s: created=%v err=%v", callID, created, err)
+	}
+	return record
+}
+
+func assertRecoveryToolState(test *testing.T, sessionDir string, record session.ToolExecutionRecord, state string) {
+	test.Helper()
+	database, err := session.OpenRootDB(sessionDir)
+	if err != nil {
+		test.Fatal(err)
+	}
+	stored, err := dao.NewResponseDAO(database.Bun()).FindTool(test.Context(), database.Bun(), record.ExecutionKey)
+	if err != nil || stored == nil || stored.ExecutionState != state {
+		test.Fatalf("expected %s to be %s: record=%+v err=%v", record.ProviderCallID, state, stored, err)
+	}
+}
+
+func TestRecoveryBlocksUnconfirmedResponseTools(test *testing.T) {
+	const sessionID, runID = "session-mutation", "run_12"
+	sessionDir := test.TempDir()
+	initRecoveryTestSession(test, sessionDir, sessionID)
+	initRecoveryTestSession(test, sessionDir, "other")
+	store := RunStore{SessionDir: sessionDir}
+	if err := store.Create(DurableRun{ID: runID, SessionID: sessionID, Source: "responses_background", Status: "running", StartedAt: time.Now()}); err != nil {
+		test.Fatal(err)
+	}
+	for _, turnID := range []string{runID, runID + ":next", "runX12:next", "run_123"} {
+		if err := session.SaveResponseRun(sessionDir, session.ResponseRun{
+			SessionID: sessionID, LocalRunID: "local-" + turnID, LocalTurnID: turnID, ResponseID: "resp-" + turnID,
+			Provider: "openai", API: "openai-responses", State: "completed",
+		}); err != nil {
+			test.Fatal(err)
+		}
+	}
+	mutation := claimRecoveryTool(test, sessionDir, sessionID, runID+":next", "mutation", "running", true)
+	read := claimRecoveryTool(test, sessionDir, sessionID, runID, "read", "running", false)
+	untouched := []session.ToolExecutionRecord{
+		claimRecoveryTool(test, sessionDir, sessionID, runID, "done", "completed", true),
+		claimRecoveryTool(test, sessionDir, sessionID, runID, "abandoned", "abandoned", true),
+		claimRecoveryTool(test, sessionDir, sessionID, runID, "explicit", "retry_requested", true),
+		claimRecoveryTool(test, sessionDir, sessionID, runID+":unlinked", "unlinked", "running", true),
+		claimRecoveryTool(test, sessionDir, sessionID, "runX12:next", "wildcard", "running", true),
+		claimRecoveryTool(test, sessionDir, sessionID, "run_123", "prefix", "running", true),
+		claimRecoveryTool(test, sessionDir, "other", runID, "other", "running", true),
+	}
+	snapshot, err := InspectSessionExecution(sessionDir, sessionID)
+	if err != nil || snapshot.State != SessionExecutionOrphaned || snapshot.CanCancelRemote {
+		test.Fatalf("unsafe recovery projection: %+v, %v", snapshot, err)
+	}
+	result, err := RecoverOrphanedRuns(sessionDir, func(session.SessionRun) RecoveryAction { return RecoveryKeepRemote }, nil)
+	if err != nil || len(result.Failed) != 1 || len(result.Kept) != 0 {
+		test.Fatalf("unexpected recovery: %+v, %v", result, err)
+	}
+	assertRecoveryToolState(test, sessionDir, mutation, "interrupted")
+	assertRecoveryToolState(test, sessionDir, read, "interrupted")
+	for _, other := range untouched {
+		assertRecoveryToolState(test, sessionDir, other, other.ExecutionState)
+	}
+	guard, err := session.AcquireMutation(sessionDir, sessionID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	reclaimed, err := session.ReclaimInterruptedToolExecution(sessionDir, mutation.ExecutionKey)
+	guard.Release()
+	if err != nil || reclaimed {
+		test.Fatalf("unconfirmed mutation was reclaimable: %v, %v", reclaimed, err)
+	}
+	if _, err := RecoverOrphanedRuns(sessionDir, nil, nil); err != nil {
+		test.Fatal(err)
+	}
+	events, err := session.ListSessionRunEvents(sessionDir, sessionID)
+	if err != nil || len(events) != 3 || events[0].Status != "interrupted" || events[1].Status != "interrupted" || events[2].EventType != "recovered" {
+		test.Fatalf("recovery events: %+v, %v", events, err)
+	}
+	if !strings.Contains(string(events[0].Data), `"toolCallId":"mutation"`) || !strings.Contains(string(events[1].Data), `"toolCallId":"read"`) || !strings.Contains(string(events[2].Data), `"retrySafe":false`) {
+		test.Fatalf("incorrect recovery data: %s, %s, %s", events[0].Data, events[1].Data, events[2].Data)
+	}
+	for _, event := range events {
+		if strings.Contains(string(event.Data), mutation.ArgsHash) || strings.Contains(string(event.Data), mutation.ExecutionKey) {
+			test.Fatal("execution metadata leaked into recovery events")
+		}
+	}
+}
+
+func TestRecoveryWebUIResponsesRequireVerifiedFirstTurn(test *testing.T) {
+	sessionDir := test.TempDir()
+	initRecoveryTestSession(test, sessionDir, "webui-recovery")
+	intent := ExecutionIntent{ID: "intent-original", SessionID: "webui-recovery", WorkDir: test.TempDir(), Source: "webui", Model: "original", Mode: "agent"}
+	run := DurableRun{
+		ID: "run_original", IntentID: intent.ID, SessionID: intent.SessionID, WorkDir: intent.WorkDir, Source: intent.Source,
+		Model: intent.Model, Mode: intent.Mode, Status: "running", StartedAt: time.Now(), ConversationTurn: true, ConversationTurnID: "turn-" + intent.ID,
+	}
+	store := RunStore{SessionDir: sessionDir}
+	if _, err := store.CreateIntentAndRunWithEventAndTurn(intent, run, RunEvent{EventType: "started", Status: "running"}); err != nil {
+		test.Fatal(err)
+	}
+	remote := session.ResponseRun{SessionID: run.SessionID, LocalTurnID: run.ID, LocalRunID: "remote", ResponseID: "response", Provider: "configured", API: "openai-responses", State: "queued"}
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	readFacts := func() session.SessionExecutionFacts {
+		test.Helper()
+		facts, err := session.ReadSessionExecutionFacts(sessionDir, run.SessionID)
+		if err != nil || len(facts.ActiveRuns) != 1 || facts.RemoteRun == nil {
+			test.Fatalf("read recovery facts: %v", err)
+		}
+		return facts
+	}
+	if defaultRunRecoveryAction(readFacts()) != RecoveryFailLocal {
+		test.Fatal("trusted an unacknowledged remote task")
+	}
+	if _, err := (SessionRunEventSink{SessionDir: sessionDir}).Record(RunEvent{
+		SessionID: run.SessionID, RunID: run.ID, Source: run.Source, Model: run.Model, Mode: run.Mode,
+		EventType: "remote_started", Status: "running", Data: []byte(`{"responseRunId":"remote","responseId":"response","provider":"configured","endpointId":"original","state":"queued"}`),
+	}); err != nil {
+		test.Fatal(err)
+	}
+	facts := readFacts()
+	target, ok := responsesRecoveryFromFacts(facts)
+	if !ok || !target.PollOnly || target.EndpointID != "original" || target.ConversationTurnID != run.ConversationTurnID {
+		test.Fatal("verified task was not retained for polling")
+	}
+	for name, mutate := range map[string]func(*session.SessionExecutionFacts){
+		"cancel requested": func(view *session.SessionExecutionFacts) { view.RemoteRun.CancelRequested = true },
+		"terminal":         func(view *session.SessionExecutionFacts) { view.RemoteRun.State = "completed" },
+		"replaced ID":      func(view *session.SessionExecutionFacts) { view.RemoteRun.ResponseID = "other" },
+		"provider":         func(view *session.SessionExecutionFacts) { view.RemoteRun.Provider = "other" },
+		"session":          func(view *session.SessionExecutionFacts) { view.RemoteRun.SessionID = "other" },
+		"turn":             func(view *session.SessionExecutionFacts) { view.ResponseTurnID = "other" },
+		"later event":      func(view *session.SessionExecutionFacts) { view.ResponseEvent.EventType = "remote_continuation" },
+		"waiting":          func(view *session.SessionExecutionFacts) { view.ActiveRuns[0].Status = "waiting_for_approval" },
+	} {
+		changed := readFacts()
+		mutate(&changed)
+		if defaultRunRecoveryAction(changed) != RecoveryFailLocal {
+			test.Errorf("trusted invalid linkage: %s", name)
+		}
+	}
+	claimRecoveryTool(test, sessionDir, run.SessionID, run.ID, "old-read", "completed", false)
+	if defaultRunRecoveryAction(readFacts()) != RecoveryFailLocal {
+		test.Fatal("resumed after a local tool execution")
+	}
+	newer := remote
+	newer.LocalRunID, newer.LocalTurnID, newer.ResponseID = "newer", run.ID+":remote", ""
+	if err := session.SaveResponseRun(sessionDir, newer); err != nil {
+		test.Fatal(err)
+	}
+	remote.UpdatedAt = time.Now().Add(time.Hour)
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	if readFacts().RemoteRun.LocalRunID != newer.LocalRunID {
+		test.Fatal("late update of a superseded task hid a newer unacknowledged turn")
 	}
 }
 
@@ -353,6 +524,13 @@ func TestRecoverySQLiteTerminalWriteFailurePersistsRecoveryFailed(t *testing.T) 
 	if err := store.Create(DurableRun{ID: "sqlite-failure", SessionID: "session-sqlite-failure", Source: "tui", Status: "running", StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	if err := session.SaveResponseRun(sessionDir, session.ResponseRun{
+		SessionID: "session-sqlite-failure", LocalRunID: "local", LocalTurnID: "sqlite-failure",
+		ResponseID: "response", Provider: "openai", API: "openai-responses", State: "completed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tool := claimRecoveryTool(t, sessionDir, "session-sqlite-failure", "sqlite-failure", "crash", "running", true)
 	db, err := session.OpenRootDB(sessionDir)
 	if err != nil {
 		t.Fatal(err)
@@ -371,6 +549,10 @@ func TestRecoverySQLiteTerminalWriteFailurePersistsRecoveryFailed(t *testing.T) 
 	}
 	if run == nil || run.Status != "running" {
 		t.Fatalf("run after failed terminal write = %#v, want active", run)
+	}
+	assertRecoveryToolState(t, sessionDir, tool, "running")
+	if events, err := session.ListSessionRunEvents(sessionDir, tool.SessionID); err != nil || len(events) != 0 {
+		t.Fatalf("events after rollback: %+v, %v", events, err)
 	}
 	recovery, err := session.GetSessionRunRecovery(sessionDir, "sqlite-failure")
 	if err != nil || recovery == nil || recovery.State != session.SessionRunRecoveryFailed || recovery.NextRetryAt == nil {
@@ -395,6 +577,7 @@ func TestRecoverySQLiteTerminalWriteFailurePersistsRecoveryFailed(t *testing.T) 
 	if err != nil || run == nil || run.Status != "failed" {
 		t.Fatalf("run after recovery retry = %#v, err=%v", run, err)
 	}
+	assertRecoveryToolState(t, sessionDir, tool, "interrupted")
 	recovery, err = session.GetSessionRunRecovery(sessionDir, "sqlite-failure")
 	if err != nil || recovery == nil || recovery.State != session.SessionRunRecoveryComplete || recovery.Attempt != 2 {
 		t.Fatalf("recovery after retry = %#v, err=%v", recovery, err)

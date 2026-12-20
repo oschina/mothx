@@ -131,6 +131,22 @@ func TestExternalGrantRejectsReplacedDirectories(t *testing.T) {
 	}
 }
 
+func TestUnavailableStandardSandboxNeverRunsBash(test *testing.T) {
+	root := test.TempDir()
+	manager := sandbox.NewManagerWithOptions(root, sandbox.Options{TmpSize: "invalid"})
+	if err := manager.SetLevel(sandbox.LevelStandard); err != nil {
+		test.Fatal(err)
+	}
+	registry := NewRegistry(root, manager.GetActive())
+	result, err := NewBashTool(registry).Execute(test.Context(), map[string]any{"command": "echo unexpected > marker"})
+	if err == nil || !strings.Contains(err.Error(), "unavailable") {
+		test.Fatalf("expected blocked launch, got %+v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "marker")); !os.IsNotExist(err) {
+		test.Fatalf("unexpected marker: %v", err)
+	}
+}
+
 func TestRunSandboxFileAccess(t *testing.T) {
 	project := t.TempDir()
 	registry := NewRegistry(project, sandbox.NewNoneSandbox())

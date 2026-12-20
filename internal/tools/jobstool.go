@@ -131,6 +131,8 @@ func formatJobDetail(job *BackgroundJob, page jobPage) ToolResult {
 		if index := job.input.nextIndex(); index > 0 {
 			fmt.Fprintf(&result, "[inputIndex]\n%d\n", index)
 		}
+	} else if job.exitUnconfirmed() {
+		result.WriteString("exit unconfirmed; output may be incomplete. Check the execution target and do not retry.\n")
 	} else if job.exitCode == 0 && job.err == nil {
 		result.WriteString("finished (success)\n")
 	} else {
@@ -143,7 +145,7 @@ func formatJobDetail(job *BackgroundJob, page jobPage) ToolResult {
 		fmt.Fprintf(&result, "STDERR:\n%s\n", platform.DecodeProcessOutput(page.Stderr))
 	}
 	if page.Done {
-		if job.err != nil {
+		if job.err != nil && !job.exitUnconfirmed() {
 			fmt.Fprintf(&result, "Error: %s\n", job.err)
 		}
 		terminal, _ := withDiagnostic(NewTextToolResult(result.String()), nil, job.diagnostic)

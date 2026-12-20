@@ -365,7 +365,7 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		details["workDir"] = workDir
 	}
 	actions := []string{"approve_once", "deny_once"}
-	if toolName == "bash" && args["stdin"] != true && args["sshTarget"] == nil && approvalCommand(args) != "" {
+	if agent.RememberableBashCommand(toolName, args) != "" {
 		actions = append(actions, "remember_command", "remember_prefix")
 	}
 	if (toolName == "write" || toolName == "edit") && approvalPath(args) != "" {

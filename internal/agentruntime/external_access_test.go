@@ -19,6 +19,7 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 func TestExternalFileApprovalOnce(t *testing.T) {
@@ -274,7 +275,7 @@ func checkHostedAgent(t *testing.T, hosting string) {
 	settings := config.DefaultSettings()
 	workspace := t.TempDir()
 	manager := sandbox.NewManagerWithOptions(workspace, settings.Sandbox.Options())
-	sessionRuntime := &SessionRuntime{WorkDir: workspace}
+	sessionRuntime := &SessionRuntime{WorkDir: workspace, SandboxMgr: manager, Registry: tools.NewRegistry(workspace, manager.GetActive())}
 	t.Cleanup(sessionRuntime.Close)
 	backend, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false)
 	if err != nil || !sandbox.Hosted(backend) {
@@ -288,8 +289,20 @@ func checkHostedAgent(t *testing.T, hosting string) {
 		t.Fatalf("unexpected hosted service capabilities: %+v", services)
 	}
 	settings.Sandbox.DeniedPaths = append(settings.Sandbox.DeniedPaths, "private")
-	if _, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false); err == nil {
+	blocked, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, manager, nil, false)
+	if err == nil || blocked == nil || blocked.IsAvailable() {
 		t.Fatal("stale sandbox manager was accepted")
+	}
+	if _, err := sessionRuntime.Registry.ResolveToolPath(tools.ContextWithRunSandbox(t.Context(), blocked), "private/file", false); err == nil {
+		t.Fatal("stale manager retained file permissions")
+	}
+	sessionRuntime.RefreshResourceSettings(settings)
+	refreshed, err := sessionRuntime.resolveRunSandbox(ModeAgent, workspace, settings, sessionRuntime.SandboxManager(), sessionRuntime.Registry.GetSandbox(), false)
+	if err != nil || !sandbox.Hosted(refreshed) {
+		t.Fatalf("refreshed manager did not restore hosting: %v", err)
+	}
+	if _, err := sessionRuntime.Registry.ResolveToolPath(tools.ContextWithRunSandbox(t.Context(), refreshed), "private/file", false); err == nil {
+		t.Fatal("refreshed hosting lost denied paths")
 	}
 	t.Run("approval", TestAgentJobInputApproval)
 	t.Run("fence", execHostApprovalFence)

@@ -48,8 +48,7 @@ mothx [flags] [message...]
 
 | 参数 | 描述 |
 |------|------|
-| `--sandbox` | 启用沙箱 (bubblewrap) |
-| `--no-sandbox` | 禁用沙箱 (已弃用，默认不启用) |
+| `--sandbox` | 至少要求 Standard 隔离，Yolo 和 OS 也不例外 |
 
 ### 其他
 
@@ -521,7 +520,7 @@ mothx --session ./20260625-120000_abcd1234.db
 # 启用沙箱
 mothx --sandbox
 
-# 禁用沙箱 (默认)
+# 跟随模式和设置（Agent 必须使用沙箱）
 mothx
 ```
 

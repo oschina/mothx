@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -17,14 +19,23 @@ type jobByte struct {
 	stderr bool
 }
 
+type jobGap struct {
+	offset int64
+	before int64
+}
+
 type jobOutput struct {
-	mu      sync.Mutex
-	data    []jobByte
-	limit   int64
-	written int64
-	gapEnd  int64
-	done    bool
-	wake    chan struct{}
+	mu            sync.Mutex
+	data          []jobByte
+	limit         int64
+	written       int64
+	skipped       int64
+	gaps          []jobGap
+	stderrStart   int64
+	pendingStdout []byte
+	pendingStderr []byte
+	done          bool
+	wake          chan struct{}
 }
 
 type jobPage struct {
@@ -34,8 +45,9 @@ type jobPage struct {
 }
 
 type jobWriter struct {
-	output *jobOutput
-	stderr bool
+	output  *jobOutput
+	stderr  bool
+	pending *[]byte
 }
 
 func newJobOutput(limit int) *jobOutput {
@@ -43,15 +55,28 @@ func newJobOutput(limit int) *jobOutput {
 }
 
 func (output *jobOutput) writer(stderr bool) io.Writer {
-	return jobWriter{output, stderr}
+	pending := &output.pendingStdout
+	if stderr {
+		pending = &output.pendingStderr
+	}
+	return jobWriter{output, stderr, pending}
 }
 
 func (writer jobWriter) DropBytes(count int64) {
 	output := writer.output
 	output.mu.Lock()
 	defer output.mu.Unlock()
-	output.written += count
-	output.gapEnd = output.written
+	if output.done || count <= 0 {
+		return
+	}
+	if len(output.gaps) == 0 || output.gaps[len(output.gaps)-1].offset != output.written {
+		output.gaps = append(output.gaps, jobGap{offset: output.written, before: output.written + output.skipped})
+	}
+	output.skipped += count + int64(len(*writer.pending))
+	*writer.pending = nil
+	if writer.stderr {
+		output.stderrStart = output.written
+	}
 	output.notifyLocked()
 }
 
@@ -63,6 +88,28 @@ func (writer jobWriter) Write(chunk []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	total := len(chunk)
+	if len(*writer.pending) != 0 {
+		chunk = append(*writer.pending, chunk...)
+		*writer.pending = nil
+	}
+	for index := len(chunk) - 1; index >= 0 && len(chunk)-index < utf8.UTFMax; index-- {
+		if utf8.RuneStart(chunk[index]) {
+			if !utf8.FullRune(chunk[index:]) {
+				*writer.pending = append([]byte(nil), chunk[index:]...)
+				chunk = chunk[:index]
+			}
+			break
+		}
+	}
+	if len(chunk) > 0 {
+		output.appendLocked(chunk, writer.stderr)
+		output.notifyLocked()
+	}
+	return total, nil
+}
+
+func (output *jobOutput) appendLocked(chunk []byte, stderr bool) {
+	total := len(chunk)
 	if int64(total) > output.limit {
 		output.written += int64(total) - output.limit
 		chunk = chunk[int64(total)-output.limit:]
@@ -72,13 +119,12 @@ func (writer jobWriter) Write(chunk []byte) (int, error) {
 		output.data = append(output.data, make([]jobByte, end-int64(len(output.data)))...)
 	}
 	for _, value := range chunk {
-		output.data[output.written%output.limit] = jobByte{value, writer.stderr}
+		output.data[output.written%output.limit] = jobByte{value, stderr}
 		output.written++
 	}
-	if total > 0 {
-		output.notifyLocked()
+	for len(output.gaps) > 0 && output.gaps[0].offset <= output.written-output.limit {
+		output.gaps = output.gaps[1:]
 	}
-	return total, nil
 }
 
 func (output *jobOutput) notifyLocked() {
@@ -91,20 +137,24 @@ func (output *jobOutput) notifyLocked() {
 func (output *jobOutput) stderrTail() []byte {
 	output.mu.Lock()
 	defer output.mu.Unlock()
-	start := max(output.gapEnd, output.written-min(output.limit, jobPageSize))
+	start := max(output.stderrStart, output.written-output.limit)
 	var stderr []byte
-	for offset := start; offset < output.written; offset++ {
+	for offset := output.written - 1; offset >= start && len(stderr) < jobPageSize; offset-- {
 		item := output.data[offset%output.limit]
 		if item.stderr {
 			stderr = append(stderr, item.value)
 		}
 	}
+	slices.Reverse(stderr)
 	return stderr
 }
 
 func (output *jobOutput) finish() {
 	output.mu.Lock()
 	defer output.mu.Unlock()
+	output.appendLocked(output.pendingStdout, false)
+	output.appendLocked(output.pendingStderr, true)
+	output.pendingStdout, output.pendingStderr = nil, nil
 	output.done = true
 	output.notifyLocked()
 }
@@ -135,13 +185,29 @@ func (output *jobOutput) pageEndLocked(start, end int64) int64 {
 	return end
 }
 
+func (output *jobOutput) pageWindowLocked(cursor int64) (start, end, skipped int64) {
+	start = max(0, output.written-output.limit)
+	end, skipped = output.written, output.skipped
+	index := sort.Search(len(output.gaps), func(index int) bool {
+		return output.gaps[index].before > cursor
+	})
+	if index > 0 {
+		start = max(start, output.gaps[index-1].offset)
+	}
+	if index < len(output.gaps) {
+		gap := output.gaps[index]
+		end, skipped = gap.offset, gap.before-gap.offset
+	}
+	return max(start, cursor-skipped), end, skipped
+}
+
 func (output *jobOutput) read(ctx context.Context, cursor int64, maxBytes int, wait time.Duration) (jobPage, error) {
 	output.mu.Lock()
 	defer output.mu.Unlock()
-	if cursor < 0 || cursor > output.written || maxBytes <= 0 {
+	if cursor < 0 || cursor > output.written+output.skipped || maxBytes <= 0 {
 		return jobPage{}, errors.New("invalid job output cursor or page size")
 	}
-	if cursor == output.written && !output.done && wait > 0 {
+	if cursor == output.written+output.skipped && !output.done && wait > 0 {
 		if output.wake == nil {
 			output.wake = make(chan struct{})
 		}
@@ -159,9 +225,10 @@ func (output *jobOutput) read(ctx context.Context, cursor int64, maxBytes int, w
 	if err := ctx.Err(); err != nil {
 		return jobPage{}, err
 	}
-	start := max(cursor, output.written-output.limit, output.gapEnd)
-	end := output.pageEndLocked(start, start+min(output.written-start, int64(maxBytes)))
-	page := jobPage{Next: end, Dropped: start - cursor, Done: output.done, More: end < output.written}
+	start, stop, skipped := output.pageWindowLocked(cursor)
+	end := output.pageEndLocked(start, start+min(stop-start, int64(maxBytes)))
+	next := end + skipped
+	page := jobPage{Next: next, Dropped: start + skipped - cursor, Done: output.done, More: next < output.written+output.skipped}
 	for pos := start; pos < end; pos++ {
 		item := output.data[pos%output.limit]
 		if item.stderr {

@@ -168,7 +168,7 @@ func (s *Server) SubmitExternalResponsesBackground(req serviceruntime.Background
 		runtimeRelease()
 		return "", snapshotErr
 	}
-	policySnapshot, snapshotErr := marshalRunPolicySnapshot(s, sess, submitRunRequest{Message: req.Input.Text, Model: req.ModelID, Mode: mode, WorkDir: workDir, remoteBackground: true}, runSource, mode)
+	policySnapshot, _, snapshotErr := marshalRunPolicySnapshot(s, sess, submitRunRequest{Message: req.Input.Text, Model: req.ModelID, Mode: mode, WorkDir: workDir, remoteBackground: true}, runSource, mode, runID)
 	if snapshotErr != nil {
 		sess.Unlock()
 		runtimeRelease()

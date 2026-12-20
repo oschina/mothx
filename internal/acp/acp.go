@@ -1321,22 +1321,11 @@ func Run(opts RunOptions) (runErr error) {
 	srv.thinkingLevel = provider.ThinkingLevel(thinkingLevel)
 
 	sbMgr := sandbox.NewManagerWithOptions(cwd, settings.Sandbox.Options())
-	sbEnabled := srv.effectiveSandboxEnabled(settings)
-	worktreeSandboxLevel := sandbox.LevelNone
-	if !sbEnabled {
-		_ = sbMgr.SetLevel(sandbox.LevelNone)
-	} else {
-		level := sandbox.LevelStandard
-		if settings.Sandbox.Level == "strict" {
-			level = sandbox.LevelStrict
-		}
-		if err := sbMgr.SetLevel(level); err != nil {
-			return &startupError{Code: "config_invalid", Message: "sandbox is unavailable", Fix: "Run mothx doctor to check the platform sandbox backend", Cause: err}
-		}
-		worktreeSandboxLevel = level
-		if err := sbMgr.FallbackError(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
-		}
+	if err := sbMgr.SetLevel(settings.Sandbox.EffectiveLevel()); err != nil {
+		return &startupError{Code: "config_invalid", Message: "sandbox is unavailable", Fix: "Run mothx doctor to check the platform sandbox backend", Cause: err}
+	}
+	if err := sbMgr.FallbackError(); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: sandbox unavailable: %v\n", err)
 	}
 	srv.sbMgr = sbMgr
 
@@ -1346,8 +1335,7 @@ func Run(opts RunOptions) (runErr error) {
 		SessionDir:          settings.GetSessionDir(),
 		BranchPrefix:        settings.WorktreeBranchPrefix(),
 		DefaultStartCommand: settings.WorktreeStartCommand(),
-		SandboxOptions:      settings.Sandbox.Options(),
-		SandboxLevel:        &worktreeSandboxLevel,
+		CurrentSettings:     srv.currentSettings,
 		EventSink: agentruntime.WorktreeEventSinkFunc(func(event agentruntime.WorktreeEvent) {
 			srv.notifyWorktreeStatus(event)
 		}),
@@ -2717,7 +2705,7 @@ func (s *server) handleNewSession(req rpcRequest) {
 	runtime, err := agentruntime.AttachSessionResources(agentruntime.AttachedResources{
 		ID: id, Source: agentruntime.SourceACP, WorkDir: cwd, Manager: mgr, Registry: registry,
 		Providers:  s.currentProviderCatalog(),
-		SandboxMgr: s.sbMgr, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
+		SandboxMgr: s.sbMgr, SandboxFromSettings: true, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
 		Settings: s.currentSettings(), Workflows: s.workflows, Browser: s.browser, ArtifactEnabled: s.artifactEnabled(),
 	})
 	if err == nil {
@@ -3290,7 +3278,7 @@ func (s *server) openSessionRuntimeWithHistory(sessionID, cwd string, servers []
 	runtime, err := agentruntime.AttachSessionResources(agentruntime.AttachedResources{
 		ID: sessionID, Source: resolvedSource.Source, EntrySource: agentruntime.SourceACP, WorkDir: cwd, Manager: mgr, Registry: registry,
 		Providers:  s.currentProviderCatalog(),
-		SandboxMgr: s.sbMgr, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
+		SandboxMgr: s.sbMgr, SandboxFromSettings: true, SkillsMgr: s.skillsMgr, ExtraContext: s.extraContext, RuleContent: s.ruleContent,
 		Settings: s.currentSettings(), Workflows: s.workflows, Browser: s.browser, ArtifactEnabled: s.artifactEnabled(),
 	})
 	if err == nil {
@@ -3592,7 +3580,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// A settings save may have skipped this session because its previous prompt
 	// was still running. Re-project the latest snapshot before this run snapshots
 	// capabilities, so provider/token/backend edits apply to the next turn.
-	if settingsSnapshot := s.currentSettings(); settingsSnapshot != nil {
+	settingsSnapshot := s.currentSettings()
+	if settingsSnapshot != nil {
 		rt.runtime.RefreshResourceSettings(settingsSnapshot)
 		if err := rt.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(settingsSnapshot), s.browser, settingsSnapshot.IsWebSearchEnabled()); err != nil {
 			log.Printf("[acp] refresh session capabilities before prompt: %v", err)
@@ -3607,42 +3596,22 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	if workDir == "" {
 		workDir = s.cwd
 	}
-	policySnapshotMap := map[string]any{
-		"source": runSource, "mode": effectiveMode, "workDir": workDir,
-		"surface":      in.Meta.surface(),
-		"capabilities": map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled},
-		"sandbox":      map[string]any{"enabled": sandboxEnabled}, "approvalPolicy": "runtime", "questionPolicy": "runtime",
-	}
-	var snapshotBackend sandbox.Sandbox
-	if rt.runtime.SandboxMgr != nil {
-		snapshotBackend = rt.runtime.SandboxMgr.GetActive()
+	runSettings := rt.runtime.SettingsSnapshot()
+	if runSettings != nil {
+		runSettings.WebSearch.Enabled = config.BoolPtr(webSearchEnabled)
 	}
 	resolvedSnapshot, snapshotResolveErr := rt.runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
-		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: s.currentSettings(),
-		Registry: rt.runtime.Registry, Backend: snapshotBackend,
-		Submission: &agentruntime.PolicySubmission{Text: userText, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
+		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: runSettings,
+		Registry:   rt.runtime.Registry,
+		Submission: &agentruntime.PolicySubmission{RunID: runID, Text: userText, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
 	})
 	if snapshotResolveErr != nil {
 		respondPrompt(nil, acpFailureRPCError(snapshotResolveErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
-	policySnapshotMap["source"] = string(resolvedSnapshot.Source)
-	policySnapshotMap["mode"] = resolvedSnapshot.Mode
-	policySnapshotMap["modeReason"] = resolvedSnapshot.ModeReason
-	policySnapshotMap["planning"] = resolvedSnapshot.Planning
-	policySnapshotMap["planningVersion"] = resolvedSnapshot.PlanningVersion
-	policySnapshotMap["tools"] = resolvedSnapshot.Tools.Effective
-	policySnapshotMap["approval"] = resolvedSnapshot.Approval
-	policySnapshotMap["reviewer"] = resolvedSnapshot.Approval.Reviewer
-	policySnapshotMap["canAskUser"] = resolvedSnapshot.CanAskUser
-	policySnapshotMap["policyVersion"] = resolvedSnapshot.PolicyVersion
-	policySnapshotMap["policyDigest"] = resolvedSnapshot.Digest
-	policySnapshotMap["sandbox"] = map[string]any{
-		"enabled": resolvedSnapshot.Sandbox.Level != sandbox.LevelNone.String(), "level": resolvedSnapshot.Sandbox.Level, "backend": resolvedSnapshot.Sandbox.Backend,
-		"available": resolvedSnapshot.Sandbox.Available, "network": resolvedSnapshot.Sandbox.Network,
-		"writableRoots": resolvedSnapshot.Sandbox.WritableRoots, "readOnlyRoots": resolvedSnapshot.Sandbox.ReadOnlyRoots,
-		"protectedPaths": resolvedSnapshot.Sandbox.ProtectedPaths,
-	}
+	policySnapshotMap := resolvedSnapshot.IntentFields()
+	policySnapshotMap["surface"] = in.Meta.surface()
+	policySnapshotMap["capabilities"] = map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled}
 	policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 	if snapshotErr != nil {
 		respondPrompt(nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
@@ -3818,16 +3787,10 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		}
 		extraContext += editorContextText
 	}
-	runSettings := s.currentSettings()
-	if s.currentSettings() != nil {
-		settingsCopy := *s.currentSettings()
-		settingsCopy.WebSearch.Enabled = config.BoolPtr(webSearchEnabled)
-		runSettings = &settingsCopy
-	}
 	a, err := rt.runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		ValidateExternalPath: s.validateExternalPath,
 		Provider:             sessionProvider, ProviderName: sessionProviderName, Model: sessionModel,
-		Settings: runSettings, Allow: s.allow, Mode: effectiveMode, ThinkingLevel: sessionThinking,
+		AdmittedPolicy: &resolvedSnapshot, Mode: effectiveMode, ThinkingLevel: sessionThinking,
 		ExtraContext:   extraContext,
 		SandboxEnabled: &sandboxEnabled,
 		MultiAgent:     s.multiAgent, Workflows: s.workflows,

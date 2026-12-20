@@ -336,6 +336,7 @@ func TestSandboxApprovalEvents(t *testing.T) {
 		{"cd src && git status | head", ""},
 		{"rg 'git status' .", ""},
 		{"git push", "git_access"},
+		{"cat file", "bash"},
 		{"ls && npm publish", "bash"},
 		{"cd src && 'cat' file", "bash"},
 	} {
@@ -354,13 +355,22 @@ func TestSandboxApprovalEvents(t *testing.T) {
 				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
 			}}
-			lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+			lead, err := runtime.BuildAgent(AgentBuildOptions{
+				Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings,
+				ApprovalDecisionLookup: func(string, string, map[string]any) (bool, bool) {
+					t.Error("one-time request consulted a prior decision")
+					return false, true
+				},
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			var approvals []string
 			for event := range lead.Run(t.Context(), "Inspect this project") {
 				if event.Type == agent.EventToolApprovalRequest {
+					if agent.RememberableBashCommand(event.ApprovalTool, event.ApprovalArgs) != "" {
+						t.Error("restricted operation offered a reusable project rule")
+					}
 					approvals = append(approvals, event.ApprovalTool)
 					lead.HandleApprovalResponse(event.ApprovalID, false)
 				}

@@ -14,6 +14,7 @@ func newDoctorCommand() *cobra.Command {
 	var cleanSandboxCache bool
 	var execServer string
 	var probeHosting bool
+	var checkReadiness bool
 	var repairSessionContent string
 	cmd := &cobra.Command{
 		Use:   "doctor",
@@ -21,7 +22,10 @@ func newDoctorCommand() *cobra.Command {
 		Long:  "Diagnose your MothX environment: OS info, config files, providers, models, sandbox, MCP, and more.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			options := doctor.Options{RepairSessionContent: repairSessionContent, CleanSandboxCache: cleanSandboxCache, ExecServer: execServer, ProbeHosting: probeHosting}
+			options := doctor.Options{
+				RepairSessionContent: repairSessionContent, CleanSandboxCache: cleanSandboxCache,
+				ExecServer: execServer, ProbeHosting: probeHosting, CheckReadiness: checkReadiness,
+			}
 			if jsonOutput {
 				// Keep stdout strictly machine-readable. Error statuses are part of
 				// the response and do not turn the JSON stream into Cobra text.
@@ -32,7 +36,8 @@ func newDoctorCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&execServer, "exec-server", "", "Probe a trusted local mothx-runner by absolute path (Linux, handshake only)")
 	cmd.Flags().BoolVar(&probeHosting, "probe-hosting", false, "Start the configured local Runner or connect over SSH to verify the bound handshake only")
-	cmd.MarkFlagsMutuallyExclusive("exec-server", "probe-hosting")
+	cmd.Flags().BoolVar(&checkReadiness, "check-readiness", false, "Validate the local managed v2 profile without starting exec-server or contacting a service")
+	cmd.MarkFlagsMutuallyExclusive("exec-server", "probe-hosting", "check-readiness")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Print one machine-readable JSON diagnosis")
 	cmd.Flags().BoolVar(&cleanSandboxCache, "clean-sandbox-cache", false, "Remove abandoned MothX runner tasks with unlocked ownership markers at least one hour old")
 	cmd.Flags().StringVar(&repairSessionContent, "repair-session-content", "", "Adopt session content that only the legacy transcript holds (\"all\" or a session ID)")
@@ -50,7 +55,7 @@ func runDoctor(options doctor.Options) error {
 			fmt.Printf(" - %s", check.Detail)
 		}
 		fmt.Println()
-		if check.Fix != "" && check.ID == "sandbox.hosting" {
+		if check.Fix != "" && (check.ID == "sandbox.hosting" || check.ID == "sandbox.readiness") {
 			fmt.Printf("        %s\n", check.Fix)
 		}
 	}

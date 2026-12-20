@@ -699,6 +699,10 @@ func (a *App) applyRuntimeSettingsAfterSave(label string, effective *config.Sett
 		a.runtime.RefreshResourceSettings(effective)
 		a.runtime.SynchronizeCoreTools(a.browserEnabled, effective.IsWebSearchEnabled())
 	}
+	if (strings.HasPrefix(label, "sandbox.") || strings.HasPrefix(label, "approval.")) && effective != nil && a.runtime != nil {
+		a.runtime.RefreshResourceSettings(effective)
+		a.refreshRuntimeSandboxInfo()
+	}
 	if strings.HasPrefix(label, "statusLine.") {
 		a.invalidateStatusLineRequests()
 		a.statusLineIntervalInit = false
@@ -713,7 +717,7 @@ func (a *App) applyRuntimeSettingsAfterSave(label string, effective *config.Sett
 			a.requestStatusLineRefresh(true)
 		}
 	}
-	if strings.HasPrefix(label, "sandbox.") || label == "sessionDir" || label == "skillsDir" || label == "shellPath" || label == "shellCommandPrefix" {
+	if label == "sessionDir" || label == "skillsDir" || label == "shellPath" || label == "shellCommandPrefix" {
 		a.addCommandStatus(a.translator.Text(i18n.MsgSettingsRuntimeReloadNote))
 	}
 	a.rebuildAgentWithCurrentConfig(fmt.Errorf("settings changed"))

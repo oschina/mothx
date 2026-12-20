@@ -905,19 +905,17 @@
           ]}
         />
       </SettingsField>
-      {#if form.defaults.defaultMode === 'agent'}
-        {#if form.approval.hasAIAutoReview}
-          <SettingsSwitch
-            title={$t('settings.app.aiAutoReview')}
-            description={$t('settings.app.aiAutoReviewHint')}
-            bind:checked={form.approval.aiAutoReview}
-          />
-        {:else}
-          <SettingsField
-            label={$t('settings.app.aiAutoReview')}
-            hint={$t('settings.app.aiAutoReviewUnavailable')}
-          />
-        {/if}
+      {#if form.approval.hasAIAutoReview}
+        <SettingsSwitch
+          title={$t('settings.app.aiAutoReview')}
+          description={$t('settings.app.aiAutoReviewHint')}
+          bind:checked={form.approval.aiAutoReview}
+        />
+      {:else}
+        <SettingsField
+          label={$t('settings.app.aiAutoReview')}
+          hint={$t('settings.app.aiAutoReviewUnavailable')}
+        />
       {/if}
       <SettingsField label={$t('settings.app.enablePlanTool')}>
         <SettingsSelect

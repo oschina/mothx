@@ -266,7 +266,7 @@ func TestServeHTTPProcessHelper(t *testing.T) {
 	}
 	if err := Run(RunOptions{
 		Port: os.Getenv("MOTHX_SERVE_PROCESS_ADDR"), WorkDir: os.Getenv("MOTHX_SERVE_PROCESS_WORKDIR"),
-		Provider: providerName, Model: modelID, Unsafe: true,
+		Provider: providerName, Model: modelID, Sandbox: os.Getenv("MOTHX_SERVE_PROCESS_SANDBOX") == "1",
 	}, "process-test"); err != nil {
 		t.Fatal(err)
 	}

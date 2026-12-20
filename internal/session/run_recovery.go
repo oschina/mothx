@@ -3,9 +3,10 @@ package session
 import (
 	"context"
 	"fmt"
-	"github.com/oschina/mothx/internal/dao"
 	"strings"
 	"time"
+
+	"github.com/oschina/mothx/internal/dao"
 )
 
 type SessionRunRecoveryState string
@@ -173,6 +174,11 @@ func ConvergeSessionRunRecoveryContext(ctx context.Context, sessionDir string, r
 	if changed != 1 {
 		return fmt.Errorf("recovery target run is no longer active: %s", run.ID)
 	}
+	if len(run.ErrorInfo) != 0 && string(run.ErrorInfo) != "{}" {
+		if err := dao.NewRunDAO(nil).UpdateJSON(ctx, tx, run.ID, "error_info_json", string(normalizedRunJSON(run.ErrorInfo)), terminalEvent.Timestamp.Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
 
 	insertEvent := func(event SessionRunEvent) error {
 		if event.ID == "" || event.EventType == "" {
@@ -194,6 +200,26 @@ func ConvergeSessionRunRecoveryContext(ctx context.Context, sessionDir string, r
 	}
 	for _, event := range decisionEvents {
 		if err := insertEvent(event); err != nil {
+			return err
+		}
+	}
+	interrupted, err := dao.NewResponseDAO(nil).InterruptRunningResponseTools(ctx, tx, run.SessionID, run.ID)
+	if err != nil {
+		return fmt.Errorf("interrupt response tools: %w", err)
+	}
+	for _, tool := range interrupted {
+		progress := map[string]any{
+			"tool": tool.ToolName, "toolCallId": tool.ProviderCallID, "status": "interrupted",
+			"summary": "Execution interrupted before a result was recorded.",
+		}
+		if tool.SideEffecting {
+			progress["summary"] = "Execution interrupted; side effects are unknown. Check the target before explicit recovery."
+			progress["retrySafe"] = false
+		}
+		if err := insertEvent(SessionRunEvent{
+			ID: fmt.Sprintf("recovery_tool_%s_%d", run.ID, tool.ID), EventType: "tool_progress",
+			Source: run.Source, Status: "interrupted", Model: run.Model, Mode: run.Mode, Data: mustJSON(progress),
+		}); err != nil {
 			return err
 		}
 	}

@@ -218,7 +218,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeSubmitError(w, http.StatusInternalServerError, snapshotErr, "run_request_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.requestSnapshotFailed", "The run request could not be prepared.", agentruntime.RetryReconcile, true)
 		return
 	}
-	chatPolicySnapshot, snapshotErr := marshalRunPolicySnapshot(s, sess, submitRunRequest{Message: lastUserMsg.Content, Model: req.Model, Transcript: req.Stream, WorkDir: workDir}, runSource, mode)
+	chatPolicySnapshot, admittedPolicy, snapshotErr := marshalRunPolicySnapshot(s, sess, submitRunRequest{Message: lastUserMsg.Content, Model: req.Model, Transcript: req.Stream, WorkDir: workDir}, runSource, mode, runID)
 	if snapshotErr != nil {
 		writeSubmitError(w, http.StatusInternalServerError, snapshotErr, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)
 		return
@@ -257,8 +257,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		extraContext += "\n## Client Instructions\n" + strings.Join(systemMsgs, "\n") + "\n"
 	}
 
-	runtimeSettings := s.settingsForSession(sess)
-
 	// Build request-specific agent inputs.
 	thinkingLevel := provider.ThinkingLevel(s.cfg.DefaultThinkingLevel)
 	if thinkingLevel == "" {
@@ -281,10 +279,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		currentModel.TopP = config.NormalizeSamplingPtr(req.TopP)
 	}
 
-	// applySessionToolOptions calls syncSessionTools before this point. Tool
-	// registration is therefore owned by the session runtime/capability layer,
-	// not by mode selection or individual requests. The shared Runtime snapshots
-	// the already-synchronized registry below.
 	// Build the Agent through the shared SessionRuntime. Request-specific system
 	// instructions and token limits remain per-run inputs; resource and sandbox
 	// assembly stay Runtime-owned.
@@ -295,7 +289,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	a, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		ValidateExternalPath: s.cfg.ValidateWorkDir,
 		Provider:             currentProvider, ProviderName: s.providerName, Model: currentModel,
-		Settings: runtimeSettings, Allow: s.getAllow(), Mode: mode,
+		AdmittedPolicy: admittedPolicy, Mode: mode,
 		ExtraContext: extraContext, ThinkingLevel: thinkingLevel,
 		MaxTokens: maxTokens, MaxTokensSet: true,
 		MultiAgent: sess.MultiAgent, Workflows: sess.Workflows,
@@ -1450,7 +1444,6 @@ func (s *Server) getOrCreateSession(sessionID, workDir string) (*APISession, err
 					WorkDir:      sessWorkDir,
 					Manager:      sess,
 					Registry:     resources.registry,
-					SandboxMgr:   resources.sandboxMgr,
 					SkillsMgr:    resources.skillsMgr,
 					ExtraContext: resources.extraContext,
 					RuleContent:  resources.ruleContent,
@@ -1507,7 +1500,6 @@ func (s *Server) getOrCreateSession(sessionID, workDir string) (*APISession, err
 		WorkDir:      workDir,
 		Manager:      mgr,
 		Registry:     resources.registry,
-		SandboxMgr:   resources.sandboxMgr,
 		MCPClients:   resources.mcpClients,
 		Mode:         "",
 		SkillsMgr:    resources.skillsMgr,
@@ -1590,7 +1582,6 @@ func (s *Server) validatePersistedSessionWorkDir(workDir string) error {
 type sessionResources struct {
 	runtime      *agentruntime.SessionRuntime
 	registry     *tools.Registry
-	sandboxMgr   *sandbox.Manager
 	mcpClients   []*mcp.Client
 	skillsMgr    *skills.Manager
 	extraContext string
@@ -1600,16 +1591,19 @@ type sessionResources struct {
 func (s *Server) buildSessionResources(workDir string) (*sessionResources, error) {
 	// Serve supplies its effective sandbox level; the front-end-neutral builder
 	// owns all shared context, skills, registry and MCP construction.
+	s.mu.RLock()
+	settings, cfg := s.settings, s.cfg
 	level := sandbox.LevelNone
 	if s.sandboxMgr != nil {
 		level = s.sandboxMgr.GetActive().Level()
 	}
-	runtime, err := (agentruntime.Builder{Settings: s.settings, SandboxLevel: level}).Build(context.Background(), agentruntime.BuildOptions{
+	s.mu.RUnlock()
+	runtime, err := (agentruntime.Builder{Settings: settings, SandboxLevel: level}).Build(context.Background(), agentruntime.BuildOptions{
 		Source:          agentruntime.SourceWebUI,
 		WorkDir:         workDir,
-		Workflows:       s.cfg.EnableWorkflows,
-		Browser:         s.cfg.EnableBrowser,
-		ArtifactEnabled: s.cfg.EnableArtifact,
+		Workflows:       cfg.EnableWorkflows,
+		Browser:         cfg.EnableBrowser,
+		ArtifactEnabled: cfg.EnableArtifact,
 		RegistryHooks: []agentruntime.RegistryHook{func(runtime *agentruntime.SessionRuntime) error {
 			return s.registerA2AMasterTool(runtime.Registry)
 		}},
@@ -1620,7 +1614,6 @@ func (s *Server) buildSessionResources(workDir string) (*sessionResources, error
 	return &sessionResources{
 		runtime:      runtime,
 		registry:     runtime.Registry,
-		sandboxMgr:   runtime.SandboxMgr,
 		mcpClients:   runtime.MCPClients,
 		skillsMgr:    runtime.SkillsMgr,
 		extraContext: runtime.ExtraContext,
@@ -1765,7 +1758,7 @@ func (s *Server) refreshSessionContext(sess *APISession) error {
 		sess.Runtime = &agentruntime.SessionRuntime{
 			ID: sess.ID, Source: agentruntime.SourceWebUI, EntrySource: agentruntime.SourceWebUI,
 			WorkDir: sess.WorkDir, Manager: sess.Manager, Registry: sess.Registry,
-			SandboxMgr: sess.SandboxMgr, SkillsMgr: sess.SkillsMgr, MCPClients: sess.MCPClients,
+			SkillsMgr: sess.SkillsMgr, MCPClients: sess.MCPClients,
 			ExtraContext: sess.ExtraContext, RuleContent: sess.RuleContent,
 			ArtifactEnabled: s.cfg != nil && s.cfg.EnableArtifact,
 		}

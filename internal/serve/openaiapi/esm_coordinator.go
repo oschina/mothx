@@ -354,7 +354,7 @@ func (a *webESMRuntimeAdapter) RunRole(parent context.Context, req esm.RoleReque
 	if snapshotErr != nil {
 		return esm.RoleResult{}, snapshotErr
 	}
-	policySnapshot, snapshotErr := marshalRunPolicySnapshot(a.server, a.sess, submitRunRequest{Message: req.Prompt, Model: model.ID, Mode: effectiveMode, Tools: req.Tools, WorkDir: a.workDir}, effectiveSource, effectiveMode)
+	policySnapshot, _, snapshotErr := marshalRunPolicySnapshot(a.server, a.sess, submitRunRequest{Message: req.Prompt, Model: model.ID, Mode: effectiveMode, Tools: req.Tools, WorkDir: a.workDir}, effectiveSource, effectiveMode, runID)
 	if snapshotErr != nil {
 		return esm.RoleResult{}, snapshotErr
 	}

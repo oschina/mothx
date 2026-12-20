@@ -21,7 +21,6 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
-	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
 )
@@ -56,7 +55,7 @@ type submitRunAttachmentRequest struct {
 	Size         int64  `json:"size,omitempty"`
 }
 
-func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest, source, mode string) (json.RawMessage, error) {
+func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest, source, mode, runID string) (json.RawMessage, *agentruntime.PolicySnapshot, error) {
 	activeSkills := make([]string, 0)
 	if sess != nil {
 		for name, enabled := range sess.ActiveSkills {
@@ -71,24 +70,16 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 	workDir := ""
 	var settings *config.Settings
 	var registry *tools.Registry
-	var snapshotBackend sandbox.Sandbox
 	if sess != nil {
 		workDir = sess.WorkDir
 		registry = sess.Registry
-		if sess.SandboxMgr != nil {
-			snapshotBackend = sess.SandboxMgr.GetActive()
-		}
-		if sess.Runtime != nil {
+		if s != nil {
+			settings = s.settingsForSession(sess)
+		} else if sess.Runtime != nil {
 			settings = sess.Runtime.SettingsSnapshot()
 		}
 	}
-	if settings == nil && s != nil {
-		settings = s.settings
-	}
-	if snapshotBackend == nil && s != nil && s.sandboxMgr != nil {
-		snapshotBackend = s.sandboxMgr.GetActive()
-	}
-	submission := &agentruntime.PolicySubmission{Text: req.Message, Background: req.remoteBackground}
+	submission := &agentruntime.PolicySubmission{RunID: runID, Text: req.Message, Background: req.remoteBackground}
 	if sess != nil {
 		submission.Runtime, submission.Execution = sess.Runtime, sess.executionRuntime()
 		submission.MultiAgent, submission.Workflows = sess.MultiAgent, sess.Workflows
@@ -97,55 +88,30 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 		}
 	}
 	policySnapshot, snapshotErr := agentruntime.PolicyForSource(agentruntime.RuntimeSource(source), mode).BuildPolicySnapshot(agentruntime.PolicySnapshotOptions{
-		SessionMode: mode, WorkDir: workDir, Settings: settings, Registry: registry, Backend: snapshotBackend, Submission: submission,
+		SessionMode: mode, WorkDir: workDir, Settings: settings, Registry: registry, Submission: submission,
 	})
 	if snapshotErr != nil {
-		return nil, snapshotErr
+		return nil, nil, snapshotErr
 	}
-	effectiveTools := append([]string(nil), policySnapshot.Tools.Effective...)
-	sandboxEnabled := policySnapshot.Sandbox.Level != sandbox.LevelNone.String()
-	snapshot := map[string]any{
-		"source":          string(policySnapshot.Source),
-		"sourceMode":      mode,
-		"provider":        strings.TrimSpace(req.Provider),
-		"mode":            policySnapshot.Mode,
-		"modeReason":      policySnapshot.ModeReason,
-		"planning":        policySnapshot.Planning,
-		"planningVersion": policySnapshot.PlanningVersion,
-		"workDir":         workDir,
-		"tools":           requestedTools,
-		"effectiveTools":  effectiveTools,
-		"skills":          activeSkills,
-		"capabilities":    capabilitySnapshotFromSession(sess).values(),
-		"approval":        policySnapshot.Approval,
-		"reviewer":        policySnapshot.Approval.Reviewer,
-		"canAskUser":      policySnapshot.CanAskUser,
-		"policyVersion":   policySnapshot.PolicyVersion,
-		"policyDigest":    policySnapshot.Digest,
-		"approvalPolicy":  "runtime",
-		"questionPolicy":  "runtime",
-		"runPolicy":       map[string]any{},
-		"sandbox": map[string]any{
-			"enabled":        sandboxEnabled,
-			"level":          policySnapshot.Sandbox.Level,
-			"backend":        policySnapshot.Sandbox.Backend,
-			"available":      policySnapshot.Sandbox.Available,
-			"network":        policySnapshot.Sandbox.Network,
-			"writableRoots":  policySnapshot.Sandbox.WritableRoots,
-			"readOnlyRoots":  policySnapshot.Sandbox.ReadOnlyRoots,
-			"protectedPaths": policySnapshot.Sandbox.ProtectedPaths,
-		},
-	}
-	if policySnapshot.Sandbox.Error != "" {
-		snapshot["sandbox"].(map[string]any)["error"] = policySnapshot.Sandbox.Error
-	}
-	if s != nil && s.cfg != nil {
-		snapshot["runPolicy"] = map[string]any{
-			"requestTimeoutSeconds":   s.cfg.RequestTimeoutSecs,
-			"backgroundRunMaxSeconds": s.cfg.BackgroundRunMaxSecs,
+	snapshot := policySnapshot.IntentFields()
+	snapshot["sourceMode"] = mode
+	snapshot["provider"] = strings.TrimSpace(req.Provider)
+	snapshot["tools"] = requestedTools
+	snapshot["skills"] = activeSkills
+	snapshot["capabilities"] = capabilitySnapshotFromSession(sess).values()
+	snapshot["runPolicy"] = map[string]any{}
+	if s != nil {
+		s.mu.RLock()
+		if s.cfg != nil {
+			snapshot["runPolicy"] = map[string]any{
+				"requestTimeoutSeconds":   s.cfg.RequestTimeoutSecs,
+				"backgroundRunMaxSeconds": s.cfg.BackgroundRunMaxSecs,
+			}
 		}
+		s.mu.RUnlock()
 	}
-	return json.Marshal(snapshot)
+	data, err := json.Marshal(snapshot)
+	return data, &policySnapshot, err
 }
 
 func sameRunPolicySnapshot(previous, current json.RawMessage) bool {
@@ -622,7 +588,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	} else if requestedModel != "" && requestedModel != "default" {
 		if m := currentProvider.GetModel(requestedModel); m != nil {
 			currentModel = m
-		} else if isRetry {
+		} else if isRetry || forceAgentLoopFromRequest(r) {
 			sess.Unlock()
 			runtimeRelease()
 			writeErrorInfo(w, http.StatusConflict, agentruntime.ErrorInfo{
@@ -808,7 +774,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	// Freeze the durable policy after Runtime input normalization so the recorded
 	// request and effective tool set match Agent construction below.
 	req.remoteBackground = !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName)
-	policySnapshot, err = marshalRunPolicySnapshot(s, sess, req, runSource, mode)
+	policySnapshot, admittedPolicy, err := marshalRunPolicySnapshot(s, sess, req, runSource, mode, runID)
 	if err != nil {
 		failSubmit(http.StatusInternalServerError, err, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)
 		return
@@ -903,7 +869,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		})
 	} else {
 		launched = s.pool.LaunchBackground(handOffRelease, func() {
-			s.executeBackgroundRun(sess, durableCtx, runID, intent.ID, runtimeRelease, handOffRelease, currentProvider, currentModel, providerName, runSource, mode, msg, req.Transcript)
+			s.executeBackgroundRun(sess, durableCtx, runID, intent.ID, runtimeRelease, handOffRelease, currentProvider, currentModel, providerName, runSource, mode, msg, req.Transcript, admittedPolicy)
 		})
 	}
 	if !launched {
@@ -932,7 +898,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 // executeBackgroundRun runs the agent in a background goroutine and publishes
 // all events via the EventBroker. It is responsible for releasing the session
 // lock and runtime lock when done.
-func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Context, runID, intentID string, runtimeRelease, handOffRelease func(), runProvider provider.Provider, model *provider.Model, providerName, source, mode string, msg provider.Message, transcript bool) {
+func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Context, runID, intentID string, runtimeRelease, handOffRelease func(), runProvider provider.Provider, model *provider.Model, providerName, source, mode string, msg provider.Message, transcript bool, admittedPolicy *agentruntime.PolicySnapshot) {
 	terminalStatus := "failed"
 	terminalErrMsg := ""
 
@@ -1009,7 +975,7 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 	a, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		ValidateExternalPath: s.cfg.ValidateWorkDir,
 		Provider:             runProvider, ProviderName: providerName, Model: model,
-		Settings: s.settingsForSession(sess), Allow: s.getAllow(), Mode: mode,
+		AdmittedPolicy: admittedPolicy, Mode: mode,
 		ConversationTurnID: "turn-" + intentID, IntentID: intentID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
 		ThinkingLevel: provider.ThinkingLevel(s.cfg.DefaultThinkingLevel),

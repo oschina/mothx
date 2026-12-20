@@ -281,6 +281,117 @@ func TestResponsesRunAPIRecoverStartsFreshAgentLoopAndPreservesTerminalParent(t 
 	}
 }
 
+func TestResponsesRunAPIRecoverRejectsChangedWebUIProviderOrModel(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	sessionDir := server.settings.GetSessionDir()
+	current, err := server.getOrCreateSession("webui-provider-change", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	intent := agentruntime.ExecutionIntent{
+		ID: "intent-change", SessionID: current.ID, Source: "webui", Model: "original", Mode: "agent", WorkDir: current.WorkDir,
+	}
+	parent := agentruntime.DurableRun{
+		ID: "run_change", SessionID: current.ID, IntentID: intent.ID, Source: intent.Source, Model: intent.Model,
+		Mode: intent.Mode, WorkDir: intent.WorkDir, Status: "running", StartedAt: time.Now(),
+	}
+	if err := (agentruntime.RunStore{SessionDir: sessionDir}).CreateIntentAndRun(intent, parent); err != nil {
+		test.Fatal(err)
+	}
+	remote := session.ResponseRun{
+		SessionID: current.ID, LocalRunID: "remote-change", LocalTurnID: parent.ID + ":next", ResponseID: "resp-change",
+		Provider: "original-provider", API: "openai-responses", State: "completed",
+	}
+	if err := session.SaveResponseRun(sessionDir, remote); err != nil {
+		test.Fatal(err)
+	}
+	if _, created, err := session.ClaimToolExecutionRecord(sessionDir, session.ToolExecutionRecord{
+		SessionID: current.ID, LocalTurnID: remote.LocalTurnID, ExecutionKey: "change-key", ProviderCallID: "change-call",
+		Provider: "openai", API: remote.API, ToolName: "bash", ArgsHash: "args", ExecutionState: "running", SideEffecting: true,
+	}); err != nil || !created {
+		test.Fatalf("claim tool: created=%v err=%v", created, err)
+	}
+	if result, err := agentruntime.RecoverOrphanedSessionRun(sessionDir, current.ID, nil, nil); err != nil || len(result.Failed) != 1 {
+		test.Fatalf("recover interrupted parent: %+v %v", result, err)
+	}
+	server.responsesRuns = &recoveryRunDriver{run: &remote}
+	for _, change := range []struct{ name, model string }{{"different-provider", intent.Model}, {remote.Provider, "different-model"}} {
+		configured := openaiprovider.NewProviderWithModels("test-key", "https://example.invalid/v1", []*provider.Model{{ID: change.model}})
+		configured.SetUseResponsesAPI(true)
+		server.provider, server.providerName = configured, change.name
+		request := httptest.NewRequest(http.MethodPost, "/api/responses/runs/remote-change/recover?session_id="+current.ID, strings.NewReader(`{"confirm":true,"toolCallIds":["change-call"]}`))
+		response := httptest.NewRecorder()
+		server.HandleResponsesRunAPI(response, request)
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "restore the original Responses provider and model") {
+			test.Fatalf("unexpected recovery response: HTTP %d, %s", response.Code, response.Body.String())
+		}
+	}
+	if confirmed, err := session.ConfirmedToolRecoveries(test.Context(), sessionDir, current.ID, remote.LocalTurnID, []string{"change-call"}); err != nil || len(confirmed) != 0 {
+		test.Fatalf("configuration mismatch consumed confirmation: %v, %v", confirmed, err)
+	}
+}
+
+func TestResponsesRunAPIReconnectRejectsChangedWebUIEndpoint(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	replacement := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		test.Error("sent a request to the replacement endpoint")
+		writer.WriteHeader(http.StatusNotFound)
+	}))
+	defer replacement.Close()
+	sessionDir := server.settings.GetSessionDir()
+	configured := openaiprovider.NewProviderWithModels("test-key", replacement.URL, []*provider.Model{server.model})
+	configured.SetUseResponsesAPI(true)
+	if err := configured.SetResponsesConfig(config.ResponsesConfig{Background: config.BoolPtr(true)}); err != nil {
+		test.Fatal(err)
+	}
+	server.provider, server.providerName = configured, "configured"
+	server.responsesRuns, server.runManager = configured.NewResponsesRunManager(sessionDir), NewRunManager(sessionDir)
+	current, err := server.getOrCreateSession("webui-endpoint-change", server.cfg.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	intent := agentruntime.ExecutionIntent{ID: "intent-endpoint", SessionID: current.ID, Source: "webui", Model: server.model.ID, Mode: "agent", WorkDir: current.WorkDir}
+	parent := agentruntime.DurableRun{
+		ID: "run_endpoint", SessionID: current.ID, IntentID: intent.ID, Source: intent.Source, Model: intent.Model, Mode: intent.Mode,
+		WorkDir: intent.WorkDir, Status: "running", StartedAt: time.Now(), ConversationTurn: true, ConversationTurnID: "turn-" + intent.ID,
+	}
+	store := agentruntime.RunStore{SessionDir: sessionDir}
+	if _, err := store.CreateIntentAndRunWithEventAndTurn(intent, parent, agentruntime.RunEvent{EventType: "started", Status: "running"}); err != nil {
+		test.Fatal(err)
+	}
+	if err := session.SaveResponseRun(sessionDir, session.ResponseRun{
+		SessionID: current.ID, LocalRunID: "remote-endpoint", LocalTurnID: parent.ID, ResponseID: "resp-endpoint",
+		Provider: server.providerName, API: configured.API(), State: "in_progress",
+	}); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := (agentruntime.SessionRunEventSink{SessionDir: sessionDir}).Record(agentruntime.RunEvent{
+		SessionID: current.ID, RunID: parent.ID, Source: parent.Source, Model: parent.Model, Mode: parent.Mode, EventType: "remote_started", Status: "running",
+		Data: []byte(`{"responseRunId":"remote-endpoint","responseId":"resp-endpoint","provider":"configured","endpointId":"old-endpoint","state":"in_progress"}`),
+	}); err != nil {
+		test.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/responses/runs/remote-endpoint/reconnect?session_id="+current.ID, nil)
+	response := httptest.NewRecorder()
+	server.HandleResponsesRunAPI(response, request)
+	if response.Code != http.StatusConflict {
+		test.Fatalf("changed endpoint reconnect: %d", response.Code)
+	}
+	result, err := agentruntime.RecoverOrphanedSessionRun(sessionDir, current.ID, nil, nil)
+	if err != nil || len(result.Kept) != 1 {
+		test.Fatalf("expected detached run: %+v, %v", result, err)
+	}
+	if err := server.recoverResponsesBackgroundRuns(result.Kept); err != nil {
+		test.Fatal(err)
+	}
+	closed, err := agentruntime.GetDurableRun(test.Context(), sessionDir, parent.ID)
+	if err != nil || closed == nil || closed.Status != "failed" {
+		test.Fatalf("unsafe run left active: %v", err)
+	}
+}
+
 func TestResponsesRunAPIReconnectReattachesDurableBackgroundRun(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
@@ -346,6 +457,7 @@ func TestResponsesRunAPIReconnectRejectsSharedRuntimeConflict(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.pool.Stop()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("blocked reconnect contacted the provider")
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/responses/resp-conflict") {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"id":"resp-conflict","status":"in_progress"}`))
@@ -386,6 +498,18 @@ func TestResponsesRunAPIReconnectRejectsSharedRuntimeConflict(t *testing.T) {
 	srv.HandleResponsesRunAPI(w, req)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("reconnect status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if _, created, err := session.ClaimToolExecutionRecord(srv.settings.GetSessionDir(), session.ToolExecutionRecord{
+		SessionID: sess.ID, LocalTurnID: "reconnect-conflict-local", ExecutionKey: "reconnect-tool", ProviderCallID: "call",
+		Provider: p.Name(), API: p.API(), ToolName: "bash", ArgsHash: "hash", ExecutionState: "interrupted", SideEffecting: true,
+	}); err != nil || !created {
+		t.Fatalf("claim interrupted tool: created=%v err=%v", created, err)
+	}
+	release()
+	blocked := httptest.NewRecorder()
+	srv.HandleResponsesRunAPI(blocked, req)
+	if blocked.Code != http.StatusConflict || !strings.Contains(blocked.Body.String(), session.ErrUnconfirmedResponseTool.Error()) {
+		t.Fatalf("unsafe reconnect: %d, body = %s", blocked.Code, blocked.Body.String())
 	}
 }
 

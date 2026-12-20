@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fixed open sessions retaining stale sandbox paths or levels after a settings refresh. Locally admitted Runs retain their backend, and agent-created worktree startup commands honor the child policy. The Web UI mode picker uses the server’s advertised modes.
+
+- Preserved required Standard isolation across Serve sessions and workspace changes when the backend is unavailable. Remembering a command in the TUI no longer approves queued one-time requests. TUI, ACP, and Web UI now record the same sandbox capability fields. Web UI and Native show the Agent AI review preference regardless of the default mode.
+- Serve can resume polling an initial Web UI Responses background task after restart if no local tool has run. Recovery verifies the original endpoint and request identity without resubmitting the task or running commands.
+- Fixed Responses tool calls remaining marked as running after Serve crashed and closed the Run on restart. Unconfirmed side effects block automatic reconnection. Explicit API confirmation can start a new Run for a WebUI session using the original configured provider name.
+- Hosted commands distinguish lost start, exit and cleanup acknowledgements. When the exit is unconfirmed, `jobs` can still read buffered output and `kill` no longer reports that the process finished.
+- Fixed `jobs` skipping buffered output when the execution host reported a gap and splitting UTF-8 characters during live reads. Large stdout bursts no longer hide service connection errors still buffered on stderr.
+- Added `mothx doctor --check-readiness` to validate managed v2 profiles and suggest fixes without launching exec-server or contacting container services.
 - Updated to `mothx-runner v0.0.5`. The Linux build includes `mothx exec-server` for on-demand or session-resident hosting locally and over SSH. It needs bwrap but no separate Runner executable. Local on-demand Agent sessions can opt into separately approved Docker or Podman readiness checks against a supervisor-managed target.
 - Sandboxed builds use writable task caches shared by ordinary commands under the same policy within a run. Changing the working directory affects only that command.
 - Bash accepts `additionalWritablePaths`. In a standard sandbox the agent can request write access to several directories for one command without changing session or global settings. Permission errors do not trigger automatic retries.

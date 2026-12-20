@@ -187,11 +187,11 @@ func reviewContentPreview(label, content string, limit int) string {
 // invalidate a pending request when the effective mode, sandbox, filesystem
 // roots, approval settings or project allow rules change while it waits.
 func (a *Agent) ApprovalPolicyDigest() string {
-	digest, _ := a.approvalPolicy()
+	digest, _ := a.toolPolicy("")
 	return digest
 }
 
-func (a *Agent) approvalPolicy() (string, *tools.HostedCommandEnv) {
+func (a *Agent) toolPolicy(toolName string) (string, *tools.HostedCommandEnv) {
 	if a == nil {
 		return "", nil
 	}
@@ -210,7 +210,7 @@ func (a *Agent) approvalPolicy() (string, *tools.HostedCommandEnv) {
 		values = append(values, backend.Name(), backend.Level().String(), sandbox.Capabilities(backend))
 		if sandbox.Hosted(backend) {
 			var err error
-			environment, err = a.registry.HostedCommandEnv(backend)
+			environment, err = a.registry.HostedToolEnv(backend, toolName)
 			if err != nil {
 				return "", nil
 			}
@@ -802,6 +802,18 @@ func (a *Agent) isBashBlacklisted(args map[string]any) bool {
 		}
 	}
 	return false
+}
+
+func BashApprovalOnce(args map[string]any) bool {
+	return args["approvalOnce"] == true || args["stdin"] == true || args["pty"] == true || args["sshTarget"] != nil || args["sshScope"] != nil
+}
+
+func RememberableBashCommand(toolName string, args map[string]any) string {
+	if toolName != "bash" || BashApprovalOnce(args) {
+		return ""
+	}
+	command, _ := bashCommandArg(args)
+	return command
 }
 
 func bashCommandArg(args map[string]any) (string, bool) {

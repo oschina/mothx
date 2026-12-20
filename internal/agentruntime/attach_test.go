@@ -82,6 +82,22 @@ func TestAttachSessionResourcesBindsSandboxToWorkDir(t *testing.T) {
 	}
 }
 
+func TestRebindUnavailableSandboxRetainsRequiredLevel(test *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Sandbox.TmpSize = "invalid"
+	manager := sandbox.NewManagerWithOptions(test.TempDir(), settings.Sandbox.Options())
+	if err := manager.SetLevel(sandbox.LevelStandard); err != nil {
+		test.Fatal(err)
+	}
+	bound, err := bindSandboxManagerForWorkDir(manager, test.TempDir(), settings)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if bound.FallbackError() == nil || bound.GetActive().Level() != sandbox.LevelStandard || bound.GetActive().IsAvailable() {
+		test.Fatalf("rebinding lost required isolation: %s, %v", bound.GetActive().Level(), bound.FallbackError())
+	}
+}
+
 func TestAttachSessionResourcesKeepsMatchingSandboxManager(t *testing.T) {
 	workDir := t.TempDir()
 	mgr := attachTestSession(t, workDir)

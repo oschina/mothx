@@ -73,6 +73,18 @@ func TestExecHostPolicy(t *testing.T) {
 	}
 }
 
+func TestExecLostExitReceipt(test *testing.T) {
+	for _, cause := range []error{errExecUnknown, ErrPolicyRejected, context.DeadlineExceeded} {
+		process := &execProcess{ctx: test.Context(), done: make(chan struct{}), err: cause}
+		close(process.done)
+		code, err := process.Wait()
+		diagnostic := process.Diagnostic()
+		if code != -1 || !errors.Is(err, cause) || !errors.Is(err, ErrDeliveryUnknown) || !diagnostic.ExitUnconfirmed || diagnostic.ReleaseUnconfirmed || diagnostic.Reason != "delivery-unknown" || diagnostic.RetrySafe {
+			test.Fatalf("exit %d: %+v %v", code, diagnostic, err)
+		}
+	}
+}
+
 func TestExecLostReleaseReceipt(test *testing.T) {
 	for code, reason := range map[int]string{0: "exited", 9: "nonzero-exit"} {
 		process := &execProcess{
@@ -84,7 +96,7 @@ func TestExecLostReleaseReceipt(test *testing.T) {
 			test.Fatalf("confirmed exit %d changed to %d: %v", code, actual, err)
 		}
 		diagnostic := process.Diagnostic()
-		if !diagnostic.ReleaseUnconfirmed || diagnostic.Reason != reason || diagnostic.Backend != "bwrap" || diagnostic.RetrySafe {
+		if !diagnostic.ReleaseUnconfirmed || diagnostic.ExitUnconfirmed || diagnostic.Reason != reason || diagnostic.Backend != "bwrap" || diagnostic.RetrySafe {
 			test.Fatalf("exit %d: %+v", code, diagnostic)
 		}
 	}

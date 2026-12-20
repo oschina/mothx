@@ -3,7 +3,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 // KillTool stops a running background job.
@@ -59,13 +62,19 @@ func (t *KillTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("job %d not found", jobID)
 	}
 
-	if job.IsDone() {
+	if job.IsDone() && !job.exitUnconfirmed() {
 		return NewTextToolResult(fmt.Sprintf("Job %d already finished.", jobID)), nil
 	}
 
 	if err := jm.KillJob(jobID); err != nil {
+		if errors.Is(err, sandbox.ErrDeliveryUnknown) {
+			return withDiagnostic(ToolResult{}, err, job.diagnostic)
+		}
 		return ToolResult{}, fmt.Errorf("failed to kill job %d: %w", jobID, err)
 	}
 
+	if job.owner.agentID != "" {
+		return NewTextToolResult(fmt.Sprintf("Requested cancellation of job %d (%s). Check jobs for the exit status.", jobID, job.processLabel())), nil
+	}
 	return NewTextToolResult(fmt.Sprintf("Sent kill signal to job %d (%s).", jobID, job.processLabel())), nil
 }

@@ -42,6 +42,10 @@ func (launch jobLaunch) result(manager *JobManager, job *BackgroundJob, runtimeL
 	if err != nil {
 		return ToolResult{}, err
 	}
+	if page.Done && job.exitUnconfirmed() {
+		result := formatJobDetail(job, page)
+		return result, fmt.Errorf("%w\n%s", job.err, result.Text)
+	}
 	if !page.Done || page.More || page.Dropped != 0 {
 		return formatJobDetail(job, page), nil
 	}

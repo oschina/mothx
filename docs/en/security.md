@@ -6,7 +6,7 @@ MothX implements Linux process-level sandbox isolation through bubblewrap (bwrap
 
 ### What is a Sandbox
 
-A sandbox is a security mechanism that restricts a program's file system and network access permissions.
+MothX uses a sandbox to restrict file access and isolate processes. It does not isolate the host network.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -42,7 +42,7 @@ A sandbox is a security mechanism that restricts a program's file system and net
 |-------|------|------------|---------|----------|
 | **none** | YOLO / OS | Full access | Host network | System administration, network operations |
 | **standard** | Agent (default mode) | Project R/W, System R/O | Host network | Daily development |
-| **strict** (legacy) | Read-only planning | Project R/O, System R/O | Host network | Code review, analysis |
+| **strict** (legacy) | Any mode with a legacy restriction | Project R/O, System R/O | Host network | Compatibility with existing restrictions |
 
 The `mothx-runner` sandbox isolates the file system and process, not the network: commands keep the host's network access. **Strict** is a legacy level kept read-only for compatibility; new settings offer only **Follow mode** and **Standard**.
 
@@ -60,7 +60,7 @@ The `mothx-runner` sandbox isolates the file system and process, not the network
 
 ## Modes and Sandboxes
 
-### Read-Only Planning (Legacy Strict Level)
+### Read-Only Planning
 
 **Purpose:** Read-only analysis and planning that keeps the current execution mode
 
@@ -101,9 +101,9 @@ mothx -M agent --sandbox
 - Running tests
 - Building projects
 
-### YOLO Mode (No Sandbox)
+### YOLO Mode
 
-**Purpose:** Full access
+YOLO does not request isolation by default. The access below applies only when no settings, startup flag or deployment policy requires a sandbox. Switching modes does not override those restrictions.
 
 ```bash
 mothx --mode yolo
@@ -153,9 +153,6 @@ Prefer environment-variable references such as `${DEEPSEEK_API_KEY}` for shared 
 # Enable sandbox
 mothx --sandbox
 
-# Disable sandbox
-mothx --no-sandbox
-
 # Combine with mode
 mothx --sandbox --mode agent
 ```
@@ -167,16 +164,16 @@ mothx --sandbox --mode agent
   "sandbox": {
     "enabled": true,
     "level": "standard",
-    "allowNetwork": false
+    "protectGit": true
   }
 }
 ```
 
-### Environment Variable
+### When changes take effect
 
-```bash
-export VIBECODING_SANDBOX=true
-```
+After a successful settings refresh, the next local Run uses the updated paths and level, including in an open session. The TUI, ACP (including Native) and Web UI use the same Runtime policy. A Run already admitted keeps its backend. Stop it explicitly if the change must take effect immediately. This is not a file watcher.
+
+`--sandbox` and an enabled Serve sandbox set a minimum level. Disabling the settings override returns to the mode default, not necessarily to direct execution. Agent requires at least Standard. A failed backend blocks the command rather than retrying on the host. Agent-created worktree startup commands also use the child’s sandbox policy; a hosted backend cannot initialize a local worktree.
 
 ## bubblewrap (bwrap)
 
@@ -228,84 +225,9 @@ bwrap --version
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### bwrap Command Examples
+### Sandbox configuration
 
-```bash
-# Standard sandbox
-bwrap \
-  --ro-bind /usr /usr \
-  --ro-bind /lib /lib \
-  --ro-bind /lib64 /lib64 \
-  --ro-bind /bin /bin \
-  --ro-bind /etc /etc \
-  --bind /home/user/project /home/user/project \
-  --tmpdir /tmp \
-  --proc /proc \
-  --dev /dev \
-  --chdir /home/user/project \
-  --unshare-pid \
-  --die-with-parent \
-  -- sh -c "go build ./..."
-
-# Strict sandbox
-bwrap \
-  --ro-bind /usr /usr \
-  --ro-bind /lib /lib \
-  --ro-bind /home/user/project /home/user/project \
-  --tmpdir /tmp \
-  --proc /proc \
-  --dev /dev \
-  --chdir /home/user/project \
-  --unshare-pid \
-  --die-with-parent \
-  -- sh -c "go vet ./..."
-```
-
-The examples omit `--unshare-net` because MothX keeps the host network access inside the sandbox.
-
-## Sandbox Configuration Details
-
-### SandboxManager
-
-```go
-type Manager struct {
-    level       Level
-    workdir     string
-    allowNetwork bool
-}
-
-type Level int
-
-const (
-    LevelNone     Level = iota  // Unrestricted
-    LevelStandard               // Standard sandbox
-    LevelStrict                 // Strict sandbox
-)
-```
-
-### Configuration Options
-
-```json
-{
-  "sandbox": {
-    "enabled": true,
-    "level": "standard",
-    "allowNetwork": false,
-    "allowDevices": false,
-    "extraBinds": [
-      "/path/to/extra:/mnt/extra"
-    ]
-  }
-}
-```
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `enabled` | bool | false | Enable sandbox |
-| `level` | string | "standard" | Sandbox level |
-| `allowNetwork` | bool | false | Allow network |
-| `allowDevices` | bool | false | Allow device access |
-| `extraBinds` | []string | [] | Extra bind mounts |
+See [sandbox settings](configuration.md#sandbox) for supported fields and platform defaults. Use `deniedPaths` to deny a path and `allowedWrite` for explicitly authorized additional writable roots. Relative paths resolve against the workspace. An invalid policy does not grant access. `allowNetwork` is deprecated; it does not disable the host network.
 
 ## Security Best Practices
 
@@ -320,7 +242,7 @@ alias mothx='mothx --sandbox'
 
 | Task | Recommended Mode | Reason |
 |------|------------------|--------|
-| Reading code | Plan | Read-only, safest |
+| Reading code | `/plan` | Read-only planning without changing mode |
 | Modifying code | Agent | Project read/write access |
 | Running tests | Agent | Needs execution permission |
 | Installing project dependencies | Agent | Network access with sandboxed writes |
@@ -375,9 +297,9 @@ mothx --sandbox
 
 | Platform | Support |
 |----------|---------|
-| Linux | ✓ Full support |
-| macOS | ✗ Not supported |
-| Windows | ✗ Not supported (WSL usable) |
+| Linux | bubblewrap (bwrap); check availability with `mothx doctor` |
+| macOS | Seatbelt via `sandbox-exec`; verify on the target machine |
+| Windows | Windows Runner backend; verify on the target machine |
 
 ## Security Risks
 
@@ -419,7 +341,11 @@ In Agent mode, executing bash commands goes through the following checks:
 3. `git add` and `git commit` request one-time `git_access` when they need to write protected metadata. That call does not inherit extra writable directories. Before launch, the sandbox masks existing nested `.git` paths in the workspace and adds only the verified metadata paths needed by a linked worktree. Run unrelated commands separately.
 4. Subshells, command substitution, backticks, heredocs and malformed quoting are not statically analyzed and keep the approval request. Project `bashCommands`/`bashPrefixes` and the global `bashWhitelist` can suppress approval only for a single non-hard-risk command; they never cover blacklisted or high-risk commands, compound command lines, or explicit write confirmation.
 
+The TUI and Web UI do not offer project rules for SSH, interactive input, or Bash requests requiring mandatory review. Saving an ordinary command rule in the TUI leaves queued one-time requests pending. ACP and Native permission choices apply only to the current request.
+
 ### AI Approval Review (`aiAutoReview`)
+
+Agent AI review is available in the defaults panel of the TUI, Web UI, and Native even when the default mode is Yolo or OS. The preference applies only to Agent mode.
 
 `approval.aiAutoReview` defaults to `true`, including when an older configuration omits the field. If a previous version omitted `false` when saving, turn off AI review again after upgrading. An explicit `false` remains in effect.
 
@@ -570,8 +496,8 @@ Error: bwrap: command not found
 # Install bwrap
 sudo apt install bubblewrap
 
-# Or disable sandbox
-mothx --no-sandbox
+# Check that the backend is usable
+mothx doctor
 ```
 
 ### Permission Issues
@@ -609,6 +535,18 @@ Error: Read-only file system
 Run `mothx doctor --json` and find the `sandbox.services` entry in `checks`. The `docker` and `podman` entries in `services.diagnostics` mean MothX recognizes common connection errors from those tools. `services.queries: []` means no dedicated service queries are enabled. The `skip` status means the check did not contact a service, not that a service is running or unavailable.
 
 This check does not list containers or grant socket access. `--probe-hosting` verifies the hosting channel only. A successful handshake does not establish whether Docker or Podman is reachable.
+
+#### Check a managed profile without contacting the service
+
+Run this in the bound workspace, with the executable installed outside it:
+
+```sh
+MOTHX_EXEC_SERVER=/opt/mothx/bin/mothx mothx doctor --check-readiness --json
+```
+
+Find `sandbox.readiness` in `checks`. When `readiness.code` is `valid`, `readiness.configured` lists the service names in the managed v2 profile. **Only the profile was valid at inspection time.** This does not verify the handshake, service availability or authorization. The check never launches exec-server, connects to SSH or a container socket, or cleans up profiles. `sandbox.services.queries` stays empty. Default diagnostics do not load the profile. This option conflicts with `--probe-hosting` and `--exec-server`.
+
+On failure, read `fix`. For `unsupported_host`, use local on-demand Linux hosting with the real executable path and no PTY. For `hosting_unavailable`, check `sandbox.hosting` first. `profile_missing` indicates a missing file; `unsafe_directory` and `unsafe_profile` point to the installation directory and private file respectively. For `profile_rejected`, Runner could not validate the managed profile or target. Check supervisor liveness, directory permissions, workspace and listener identity. Never hand-edit, overwrite or downgrade the profile.
 
 ### One-time service readiness checks (Linux, experimental)
 

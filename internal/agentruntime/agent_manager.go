@@ -51,6 +51,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 	}
 	opts.Runtime.mu.RLock()
 	runtimeManager := opts.Runtime.Manager
+	sandboxManager := opts.Runtime.SandboxMgr
 	entrySource := opts.Runtime.EntrySource
 	opts.Runtime.mu.RUnlock()
 	// The Runtime's session manager is authoritative. Do not let a caller's
@@ -64,8 +65,8 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 	snapshotOpts := PolicySnapshotOptions{
 		DefaultMode: effectiveSettings.DefaultMode, WorkDir: opts.Runtime.WorkDir, Settings: effectiveSettings, Registry: opts.Runtime.Registry,
 	}
-	if opts.Runtime.SandboxMgr != nil {
-		snapshotOpts.Backend = opts.Runtime.SandboxMgr.GetActive()
+	if sandboxManager != nil {
+		snapshotOpts.Backend = sandboxManager.GetActive()
 	}
 	policySnapshot, err := policy.BuildPolicySnapshot(snapshotOpts)
 	if err != nil {
@@ -93,7 +94,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 		opts.Provider,
 		opts.Model,
 		effectiveSettings,
-		opts.Runtime.SandboxMgr,
+		sandboxManager,
 		opts.Runtime.ExtraContext,
 		opts.Runtime.RuleContent,
 		opts.Runtime.SkillsMgr,
@@ -121,11 +122,11 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 				runtime.mu.RLock()
 				manager, enabled := runtime.SandboxMgr, runtime.SandboxEnabled
 				workDir, registry := runtime.WorkDir, runtime.Registry
-				runtime.mu.RUnlock()
 				var current sandbox.Sandbox
 				if registry != nil {
 					current = registry.GetSandbox()
 				}
+				runtime.mu.RUnlock()
 				if settings == nil {
 					settings = effectiveSettings
 				}

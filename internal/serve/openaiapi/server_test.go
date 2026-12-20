@@ -1651,6 +1651,204 @@ func newTestServer(t *testing.T) *Server {
 	}
 }
 
+func TestServeSandboxReloadAcrossSessions(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	workspace := server.cfg.GetWorkDir()
+	open := func(id string) *APISession {
+		current, err := server.getOrCreateSession(id, workspace)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return current
+	}
+	apply := func(required bool) {
+		next := cloneConfig(server.cfg)
+		next.Sandbox = SandboxConfig{Enabled: required, Level: "standard"}
+		if err := server.ApplyServeConfig(next); err != nil {
+			test.Fatal(err)
+		}
+	}
+	build := func(current *APISession, mode string, want sandbox.Level) context.Context {
+		test.Helper()
+		if err := server.syncSessionTools(current, false); err != nil {
+			test.Fatal(err)
+		}
+		lead, err := current.Runtime.BuildAgent(agentruntime.AgentBuildOptions{Mode: mode, Settings: current.Runtime.SettingsSnapshot(), Provider: server.provider, Model: server.model})
+		if err != nil {
+			test.Fatal(err)
+		}
+		backend, failure := lead.RunSandbox()
+		if backend == nil || backend.Level() != want {
+			test.Fatalf("%s %s: expected %s, got %T (%v)", current.ID, mode, want, backend, failure)
+		}
+		return tools.ContextWithRunSandbox(test.Context(), backend)
+	}
+	apply(true)
+	existing := open("existing")
+	before := build(existing, "yolo", sandbox.LevelStandard)
+	next := *server.settings
+	next.DefaultProvider, next.DefaultModel = "reload", "m1"
+	next.Providers = map[string]*config.ProviderConfig{
+		"reload": {API: "openai-chat", BaseURL: "http://127.0.0.1", Models: []config.ModelConfig{{ID: "m1"}}},
+	}
+	next.Sandbox.DeniedPaths = []string{"private"}
+	if err := server.ApplySettings(&next); err != nil {
+		test.Fatal(err)
+	}
+	var restricted context.Context
+	for _, current := range []*APISession{existing, open("fresh")} {
+		for _, mode := range []string{"agent", "yolo", "os"} {
+			run := build(current, mode, sandbox.LevelStandard)
+			if current == existing {
+				restricted = run
+			}
+			if _, err := current.Registry.ResolveToolPath(run, "private/key", false); err == nil {
+				test.Errorf("%s %s: accepted newly denied path", current.ID, mode)
+			}
+			if _, err := current.Registry.ResolveToolPath(run, "src/main.go", true); err != nil {
+				test.Errorf("%s %s: ordinary project write blocked: %v", current.ID, mode, err)
+			}
+		}
+	}
+	if _, err := existing.Registry.ResolveToolPath(before, "private/key", false); err != nil {
+		test.Errorf("running policy changed: %v", err)
+	}
+	apply(false)
+	for _, current := range []*APISession{existing, open("unforced")} {
+		build(current, "agent", sandbox.LevelStandard)
+		build(current, "yolo", sandbox.LevelNone)
+	}
+	if _, err := existing.Registry.ResolveToolPath(restricted, "private/key", false); err == nil {
+		test.Error("removing serve requirement relaxed a running policy")
+	}
+	next.Sandbox.Enabled = true
+	if err := server.ApplySettings(&next); err != nil {
+		test.Fatal(err)
+	}
+	settingsOnly := open("settings-only")
+	next.Sandbox.Enabled = false
+	if err := server.ApplySettings(&next); err != nil {
+		test.Fatal(err)
+	}
+	for _, current := range []*APISession{settingsOnly, open("settings-off")} {
+		_, admitted, err := marshalRunPolicySnapshot(server, current, submitRunRequest{Message: "inspect"}, "webui", "yolo", "sync-api")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if admitted.Sandbox.Level != "none" {
+			test.Fatalf("%s synchronous admission kept obsolete isolation: %s", current.ID, admitted.Sandbox.Level)
+		}
+	}
+}
+
+func TestServeAdmittedPolicySurvivesReloadOnce(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	server.settings.Sandbox.DeniedPaths = []string{"private"}
+	server.settings.Approval.AIAutoReview = false
+	next := cloneConfig(server.cfg)
+	next.Sandbox = SandboxConfig{Enabled: true, Level: "standard"}
+	if err := server.ApplyServeConfig(next); err != nil {
+		test.Fatal(err)
+	}
+	current, err := server.getOrCreateSession("admitted", next.GetWorkDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	data, admitted, err := marshalRunPolicySnapshot(server, current, submitRunRequest{Message: "inspect"}, "webui", "yolo", "first")
+	if err != nil || admitted.Sandbox.Level != "standard" {
+		test.Fatalf("admission: %s %v", data, err)
+	}
+	next.Sandbox.Enabled = false
+	if err := server.ApplyServeConfig(next); err != nil {
+		test.Fatal(err)
+	}
+	options := agentruntime.AgentBuildOptions{AdmittedPolicy: admitted, RunID: "other", Mode: "yolo", Provider: server.provider, Model: server.model}
+	if _, err := current.Runtime.BuildAgent(options); err == nil {
+		test.Fatal("admitted policy crossed run IDs")
+	}
+	options.RunID = "first"
+	lead, err := current.Runtime.BuildAgent(options)
+	if err != nil {
+		test.Fatal(err)
+	}
+	backend, _ := lead.RunSandbox()
+	if backend == nil || backend.Level() != sandbox.LevelStandard {
+		test.Fatal("config update relaxed the admitted run")
+	}
+	if _, err := current.Registry.ResolveToolPath(tools.ContextWithRunSandbox(test.Context(), backend), "private/key", false); err == nil {
+		test.Fatal("admission lost its denied paths")
+	}
+	if _, err := current.Runtime.BuildAgent(options); err == nil {
+		test.Fatal("admitted policy was reusable")
+	}
+	var replay agentruntime.PolicySnapshot
+	if err := json.Unmarshal(data, &replay); err != nil {
+		test.Fatal(err)
+	}
+	options.AdmittedPolicy = &replay
+	if _, err := current.Runtime.BuildAgent(options); err == nil {
+		test.Fatal("durable record recreated a live authorization")
+	}
+	updated, _, err := marshalRunPolicySnapshot(server, current, submitRunRequest{Message: "inspect"}, "webui", "yolo", "second")
+	if err != nil || sameRunPolicySnapshot(data, updated) {
+		test.Fatalf("policy change did not invalidate retry: %v", err)
+	}
+}
+
+func TestServeSandboxReloadRejectsInvalidSessionBeforePublication(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	workspace := test.TempDir()
+	server.settings.Sandbox.DeniedPaths = []string{workspace}
+	current, err := server.getOrCreateSession("invalid-strict", workspace)
+	if err != nil {
+		test.Fatal(err)
+	}
+	next := cloneConfig(server.cfg)
+	next.Sandbox = SandboxConfig{Enabled: true, Level: "strict"}
+	previous := current.Runtime.SandboxManager()
+	if err := server.ApplyServeConfig(next); err == nil {
+		test.Fatal("accepted invalid strict sandbox")
+	}
+	if server.cfg.Sandbox.Enabled || server.sandboxMgr.GetActive().Level() != sandbox.LevelNone || current.Runtime.SandboxManager() != previous {
+		test.Fatal("failed strict update was partially applied")
+	}
+}
+
+func TestServeRequiredSandboxUnavailableAcrossSessions(test *testing.T) {
+	server := newTestServer(test)
+	defer server.pool.Stop()
+	server.settings.Sandbox.TmpSize = "invalid"
+	workspace := server.cfg.GetWorkDir()
+	existing, err := server.getOrCreateSession("before-config", workspace)
+	if err != nil {
+		test.Fatal(err)
+	}
+	next := cloneConfig(server.cfg)
+	next.Sandbox = SandboxConfig{Enabled: true, Level: "standard"}
+	if err := server.ApplyServeConfig(next); err != nil {
+		test.Fatal(err)
+	}
+	fresh, err := server.getOrCreateSession("after-config", workspace)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, current := range []*APISession{existing, fresh} {
+		for _, mode := range []string{"agent", "yolo", "os"} {
+			lead, err := current.Runtime.BuildAgent(agentruntime.AgentBuildOptions{Mode: mode, Settings: server.settings, Provider: server.provider, Model: server.model})
+			if err != nil {
+				test.Fatal(err)
+			}
+			backend, failure := lead.RunSandbox()
+			if failure == nil || backend == nil || backend.Level() != sandbox.LevelStandard || backend.IsAvailable() {
+				test.Errorf("%s %s: expected blocked shell with standard file policy, got %T, %v", current.ID, mode, backend, failure)
+			}
+		}
+	}
+}
+
 func newRecordingAPIServer(t *testing.T) (*Server, *recordingAPIProvider) {
 	t.Helper()
 	srv := newTestServer(t)

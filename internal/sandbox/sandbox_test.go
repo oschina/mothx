@@ -274,17 +274,23 @@ func (s unavailableSandbox) IsAvailable() bool { return false }
 func (s unavailableSandbox) Name() string      { return "unavailable" }
 func (s unavailableSandbox) Level() Level      { return s.level }
 
-func TestManagerStandardFallsBackToDirectExecution(t *testing.T) {
-	m := NewManager(t.TempDir())
-	m.sandboxes[LevelStandard] = unavailableSandbox{level: LevelStandard}
-	if err := m.SetLevel(LevelStandard); err != nil {
-		t.Fatalf("best-effort sandbox should not fail: %v", err)
+func TestManagerStandardKeepsFilePolicy(test *testing.T) {
+	root := test.TempDir()
+	manager := NewManagerWithOptions(root, Options{ProtectGit: true})
+	manager.sandboxes[LevelStandard] = unavailableSandbox{level: LevelStandard}
+	if err := manager.SetLevel(LevelStandard); err != nil {
+		test.Fatal(err)
 	}
-	if m.GetActive().Level() != LevelNone {
-		t.Fatalf("active level = %s, want none", m.GetActive().Level())
+	active := manager.GetActive()
+	if active.Level() != LevelStandard || active.IsAvailable() || manager.FallbackError() == nil {
+		test.Fatalf("expected unavailable standard sandbox, got %T, %v", active, manager.FallbackError())
 	}
-	if m.FallbackError() == nil {
-		t.Fatal("expected fallback reason")
+	policy, ok := active.(interface{ CheckFileAccess(string, bool) error })
+	if !ok || policy.CheckFileAccess(filepath.Join(root, ".git", "config"), true) == nil || policy.CheckFileAccess(filepath.Join(root, "code.go"), true) != nil {
+		test.Fatal("standard file policy was lost")
+	}
+	if err := manager.SetLevel(LevelNone); err != nil || manager.GetActive().Level() != LevelNone || manager.FallbackError() != nil {
+		test.Fatalf("explicit none failed: %v", err)
 	}
 }
 

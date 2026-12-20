@@ -53,14 +53,18 @@ type RuntimeLeaseSnapshot struct {
 // contains at most one row; retaining the slice lets Runtime surface corrupted
 // or legacy databases with multiple active rows as inconsistent.
 type SessionExecutionFacts struct {
-	DatabaseIdentity string
-	SessionID        string
-	SessionExists    bool
-	DatabaseNow      time.Time
-	ActiveRuns       []SessionRun
-	Lease            *RuntimeLeaseSnapshot
-	Recovery         *SessionRunRecovery
-	RemoteRun        *ResponseRun
+	DatabaseIdentity           string
+	SessionID                  string
+	SessionExists              bool
+	DatabaseNow                time.Time
+	ActiveRuns                 []SessionRun
+	Lease                      *RuntimeLeaseSnapshot
+	Recovery                   *SessionRunRecovery
+	RemoteRun                  *ResponseRun
+	HasUnconfirmedResponseTool bool
+	HasResponseTools           bool
+	ResponseEvent              *SessionRunEvent
+	ResponseTurnID             string
 }
 
 // ReadSessionExecutionFacts reads the durable execution facts for one Session
@@ -189,6 +193,15 @@ func ReadSessionExecutionFactsBatch(ctx context.Context, sessionDir string, sess
 		}
 		if remoteErr == nil {
 			facts.RemoteRun = remote
+			facts.HasUnconfirmedResponseTool, err = dao.NewResponseDAO(nil).HasUnconfirmedResponseTool(ctx, tx, id, activeRunID)
+			if err != nil {
+				return factsByID, fmt.Errorf("inspect response tool execution: %w", err)
+			}
+			if facts.ActiveRuns[0].IntentID != "" {
+				if err := readResponseLinkage(ctx, tx, &facts); err != nil {
+					return factsByID, fmt.Errorf("inspect response linkage: %w", err)
+				}
+			}
 		}
 		factsByID[id] = facts
 	}
@@ -216,6 +229,35 @@ func ReadSessionExecutionFactsBatch(ctx context.Context, sessionDir string, sess
 
 func readLinkedResponseRunTx(tx *dao.Tx, sessionID, runID string) (*ResponseRun, error) {
 	return readLinkedResponseRunTxContext(context.Background(), tx, sessionID, runID)
+}
+
+func readResponseLinkage(ctx context.Context, tx *dao.Tx, facts *SessionExecutionFacts) error {
+	run := facts.ActiveRuns[0]
+	event, err := dao.NewRunDAO(nil).LinkedResponseEvent(ctx, tx, run.SessionID, run.ID)
+	if err == dao.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	turnID := "turn-" + run.IntentID
+	turn, err := dao.NewConversationTurnDAO(nil).State(ctx, tx, run.SessionID, turnID)
+	if err == dao.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if turn.Status != "open" || turn.IntentID != run.IntentID || turn.RunID != run.ID {
+		return nil
+	}
+	facts.ResponseTurnID = turnID
+	facts.ResponseEvent = &SessionRunEvent{
+		ID: event.ID, SessionID: event.SessionID, RunID: event.RunID, EventType: event.EventType, Source: event.Source,
+		Status: event.Status, Mode: event.Mode, Model: event.Model, Data: []byte(event.Data),
+	}
+	facts.HasResponseTools, err = dao.NewResponseDAO(nil).HasResponseTools(ctx, tx, run.SessionID, run.ID)
+	return err
 }
 
 func readLinkedResponseRunTxContext(ctx context.Context, tx *dao.Tx, sessionID, runID string) (*ResponseRun, error) {

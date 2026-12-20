@@ -247,6 +247,32 @@ func TestApproveQueuedAllowedBashSkipsReviewing(t *testing.T) {
 	}
 }
 
+func TestRememberedBashRuleLeavesOneTimeApprovalsPending(test *testing.T) {
+	app := newBackgroundReviewApp(test, false)
+	app.allow = &config.AllowConfig{BashPrefixes: []string{"cat "}}
+	for _, request := range []pendingApproval{
+		{approvalID: "ssh", toolName: "bash", args: map[string]any{"command": "cat file", "sshTarget": "build", "workDir": "/srv/app"}},
+		{approvalID: "pipe", toolName: "bash", args: map[string]any{"command": "cat file", "stdin": true}},
+		{approvalID: "pty", toolName: "bash", args: map[string]any{"command": "cat file", "stdin": true, "pty": true}},
+		{approvalID: "compound", toolName: "bash", args: map[string]any{"command": "cat file && npm publish", "approvalOnce": true}},
+		{approvalID: "ordinary", toolName: "bash", args: map[string]any{"command": "cat file"}},
+	} {
+		if err := app.run.registerDecision(request.approvalID, agentruntime.DecisionApproval); err != nil {
+			test.Fatal(err)
+		}
+		app.approvalQueue = append(app.approvalQueue, request)
+	}
+	if approved := app.approveQueuedAllowedBashApprovals(); approved != 1 || len(app.approvalQueue) != 4 || len(app.run.decisions.Pending()) != 4 {
+		test.Fatalf("approved %d, queued %d, pending %d", approved, len(app.approvalQueue), len(app.run.decisions.Pending()))
+	}
+	for _, request := range app.approvalQueue {
+		app.currentApproval = request
+		if request.approvalID == "ordinary" || len(app.approvalOptions()) != 2 {
+			test.Fatalf("unexpected remaining request or options: %s", request.approvalID)
+		}
+	}
+}
+
 func TestResumeWaitsForApprovalAndQuestionDecisions(t *testing.T) {
 	app := newBackgroundReviewApp(t, true)
 	if _, err := app.run.execution.Begin(context.Background(), app.run.id); err != nil {

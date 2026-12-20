@@ -16,14 +16,7 @@ func (s *Server) worktreeManagerForSession(settings *config.Settings) *agentrunt
 	if s == nil || settings == nil || !settings.IsWorktreeEnabled() {
 		return nil
 	}
-	level := settings.Sandbox.EffectiveLevel()
-	mgr, err := agentruntime.NewWorktreeManager(agentruntime.WorktreeManagerOptions{
-		SessionDir:          settings.GetSessionDir(),
-		BranchPrefix:        settings.WorktreeBranchPrefix(),
-		DefaultStartCommand: settings.WorktreeStartCommand(),
-		SandboxOptions:      settings.Sandbox.Options(),
-		SandboxLevel:        &level,
-	})
+	mgr, err := agentruntime.NewDefaultWorktreeManager(settings)
 	if err != nil {
 		return nil
 	}
