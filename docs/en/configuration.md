@@ -131,10 +131,9 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
     "enabled": false,
     "level": "none",
     "bwrapPath": "",
-    "allowNetwork": false,
     "allowedRead": ["/usr", "/lib", "/lib64", "/bin", "/sbin"],
     "allowedWrite": [],
-    "deniedPaths": ["/etc/shadow", "/root", "/home"],
+    "deniedPaths": ["/etc/shadow", "/etc/gshadow", "/root"],
     "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL"],
     "tmpSize": "100m"
   },
@@ -939,7 +938,7 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
 | `enabled` | bool | `false` | Enable sandboxed execution |
 | `level` | string | `"none"` | Sandbox level: `"none"` or `"standard"`; a legacy `"strict"` is accepted read-only for compatibility |
 | `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
-| `allowNetwork` | bool | `false` | Deprecated. The sandbox preserves host network access. |
+| `allowNetwork` | bool | — | Compatibility only. Omitted, `true` and `false` all preserve the execution host’s network. The sandbox never isolates it. |
 | `allowedRead` | []string | *(platform-specific)* | Legacy input for path conflict checks, not a read allowlist for Runner |
 | `allowedWrite` | []string | `[]` | Additional paths writable inside the sandbox |
 | `deniedPaths` | []string | *(platform-specific)* | Paths explicitly denied inside the sandbox |
@@ -952,7 +951,7 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
     "enabled": true,
     "level": "standard",
     "allowedWrite": ["/tmp/my-build"],
-    "deniedPaths": ["/etc/shadow", "/root"],
+    "deniedPaths": ["/etc/shadow", "/etc/gshadow", "/root"],
     "passEnv": ["PATH", "HOME", "USER", "LANG", "TERM", "SHELL", "GOPATH"]
   }
 }
@@ -987,9 +986,16 @@ If a required sandbox backend is unavailable, the Runtime blocks Bash execution.
 
 #### Platform Defaults for deniedPaths
 
-**Linux / macOS:**
+**Linux:**
 ```json
-["/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root", "/home"]
+["/etc/shadow", "/etc/gshadow", "/root"]
+```
+
+OpenSSH needs to look up the current user by UID. If an older configuration lists `/etc/passwd` in `sandbox.deniedPaths`, the mask still applies after upgrading. If that entry was a saved default and you permit reading system account information, remove just that entry and keep the other denied paths.
+
+**macOS:**
+```json
+["/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"]
 ```
 
 **Windows:**

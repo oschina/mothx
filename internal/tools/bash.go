@@ -622,6 +622,11 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 	diagnostic := processDiagnostic(process)
 	addServiceSignal(diagnostic, stderr.buf.Bytes())
 	result, err := formatCommandResult(command, opts.WorkDir, runtimeLabel, stdout, stderr, code, err)
+	if err == nil && diagnostic != nil && diagnostic.Reason == "nonzero-exit" && (sandbox.GitAccessFromContext(ctx) || opts.ExternalGitScope != "") {
+		if hint := gitSSHFailureHint(stderr.buf.Bytes()); hint != "" {
+			result.Text += "\n[git_ssh_hint]\n" + hint + " Do not change security settings or retry automatically."
+		}
+	}
 	return withDiagnostic(result, err, diagnostic)
 }
 

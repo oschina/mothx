@@ -345,6 +345,12 @@ MothX 使用多层审批系统保障 Agent 模式安全。常规操作直接执�
 
 TUI 和 WebUI 不为 SSH、交互输入或命中上述强制审批条件的 Bash 请求保存项目规则。TUI 保存普通命令规则时，队列中的单次请求仍需分别审批。ACP 和 Native 的权限选项仅对当前请求生效。
 
+**已批准的 Git 推送仍然失败？** 本地 Agent 的 `git_access` 只授权本次 Git 操作，不授予 SSH 凭据，也不会自动重试。先看 Git 最后一行之前的 SSH 报错：
+
+- `No user exists for uid`：SSH 在认证前无法查到本地用户。检查 Linux [拒绝路径](configuration.md#deniedpaths-平台默认值)中是否仍有 `/etc/passwd`。
+- `Permission denied (publickey)`：检查执行环境能否非交互认证。Linux 默认不传入 `SSH_AUTH_SOCK`。沙盒使用独立的 `/tmp`，只传变量也无法访问宿主 `/tmp` 下的套接字。不要把私钥交给 Agent 或授权整个 `~/.ssh` 目录。
+- `Host key verification failed.`：请在执行环境中独立核实主机指纹，不要关闭主机密钥检查。
+
 ### AI 自动审批（`aiAutoReview`）
 
 TUI、WebUI 和 Native 的默认值页可设置 Agent AI 自动审批，即使默认模式是 Yolo 或 OS。开关仅影响 Agent 模式，不为其他模式启用代审。

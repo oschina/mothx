@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,45 @@ type sshOutputSignal chan string
 func (signal sshOutputSignal) Write(data []byte) (int, error) {
 	signal <- string(data)
 	return len(data), nil
+}
+
+func TestSSHPolicyCompatibility(test *testing.T) {
+	test.Setenv("MOTHX_DIR", test.TempDir())
+	test.Setenv("VIBECODING_SANDBOX_PASS_ENV", "")
+	project := test.TempDir()
+	seedGitMetadata(test, project)
+	previous := []string{"/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"}
+	for _, sample := range []struct {
+		denied       []string
+		remoteOK     bool
+		passwdMasked bool
+	}{
+		{platform.DeniedPaths(), true, false},
+		{previous, true, true},
+		{append(previous, filepath.Join(project, ".ssh")), false, true},
+	} {
+		if sshDeniedPathsSupported(sample.denied) != sample.remoteOK {
+			test.Fatalf("unexpected remote compatibility for %v", sample.denied)
+		}
+		manager := NewManagerWithOptions(project, Options{ProtectGit: true, DeniedPaths: sample.denied})
+		backend := manager.sandboxes[LevelStandard].(*runnerSandbox)
+		scope, err := backend.GitWriteScope(test.Context())
+		if err != nil {
+			test.Fatal(err)
+		}
+		policy, err := backend.policy(ContextWithGitScope(test.Context(), scope), ExecOpts{})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if slices.Contains(policy.CredentialMask, "/etc/passwd") != sample.passwdMasked || slices.Contains(policy.EnvAllow, "SSH_AUTH_SOCK") {
+			test.Fatal("Git approval changed the UID mask or granted agent access")
+		}
+		for _, path := range append(slices.Clone(sample.denied), "/etc/shadow", "/etc/gshadow", "/root") {
+			if !slices.Contains(policy.CredentialMask, path) {
+				test.Errorf("lost mask for %s", path)
+			}
+		}
+	}
 }
 
 func TestSSHTransport(t *testing.T) {

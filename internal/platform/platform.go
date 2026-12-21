@@ -483,6 +483,8 @@ func SandboxPaths() []string {
 // DeniedPaths returns paths that should be denied in sandbox mode.
 func DeniedPaths() []string {
 	switch runtime.GOOS {
+	case "linux":
+		return []string{"/etc/shadow", "/etc/gshadow", "/root"}
 	case "windows":
 		return []string{
 			filepath.Join(HomeDir(), "Documents"),
@@ -490,7 +492,7 @@ func DeniedPaths() []string {
 		}
 	case "plan9":
 		return []string{}
-	default: // linux, macOS, BSD, Solaris, illumos, AIX, and others
+	default:
 		return []string{
 			"/etc/shadow",
 			"/etc/gshadow",

@@ -181,6 +181,22 @@ func TestBashYieldAndLiveOutput(t *testing.T) {
 	}
 }
 
+func TestGitSSHFailureHint(test *testing.T) {
+	for _, sample := range []struct{ stderr, want string }{
+		{"No user exists for uid 1000\r\nfatal: Could not read from remote repository.", "sandbox.deniedPaths"},
+		{"git@example.invalid: Permission denied (publickey,password).", "ssh-agent"},
+		{"Host key verification failed.\r\n", "fingerprint"},
+		{"fatal: cannot lock ref: Permission denied", ""},
+		{"! [rejected] main -> main (non-fast-forward)", ""},
+		{"fatal: Could not read from remote repository.", ""},
+	} {
+		hint := gitSSHFailureHint([]byte(sample.stderr))
+		if (sample.want == "") != (hint == "") || !strings.Contains(hint, sample.want) || strings.Contains(hint, "example.invalid") {
+			test.Errorf("stderr=%q hint=%q", sample.stderr, hint)
+		}
+	}
+}
+
 func TestRunnerBash(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOTHX_DIR", t.TempDir())

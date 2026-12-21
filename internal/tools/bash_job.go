@@ -92,6 +92,22 @@ func addServiceSignal(diagnostic *sandbox.ExecutionDiagnostic, stderr []byte) {
 	}
 }
 
+func gitSSHFailureHint(stderr []byte) string {
+	tail := stderr[max(0, len(stderr)-jobPageSize):]
+	for line := range strings.SplitSeq(string(tail), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "No user exists for uid "):
+			return "SSH could not resolve the local user before authentication. Ask the user to check whether sandbox.deniedPaths masks /etc/passwd."
+		case strings.Contains(line, "Permission denied (publickey"):
+			return "SSH public key authentication failed. Git approval does not forward ssh-agent. Ask the user to verify non-interactive authentication; never read private keys."
+		case line == "Host key verification failed.":
+			return "SSH could not verify the server identity. Ask the user to verify the host fingerprint on the execution target."
+		}
+	}
+	return ""
+}
+
 func commandStartError(err error) (ToolResult, error) {
 	reason := "launch-failed"
 	switch {

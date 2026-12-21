@@ -1,8 +1,16 @@
 # Git 审批与沙盒重构记录
 
-更新时间：2026-12-21
+更新时间：2026-12-22
 
 设计取舍见[关于沙盒和审批的思考](../proposal/sandbox-and-approval-philosophy.md)。目标行为见[执行模式与审批方案](../proposal/execution-mode-and-ai-approval-proposal.md)和[沙盒架构方案](../proposal/sandbox-architecture-proposal.md)。本文保留问题演变、实测结果和剩余工作。
+
+## 2026-12-22 Linux 本地 Git 推送与 SSH 身份解析
+
+- **复现**：Agent 模式经模拟 AI 代审一次批准 `git_access`，实际 bwrap 中的 `ssh -F /dev/null -T -G` 返回 `No user exists for uid`，Git 退出 128。屏蔽 `/etc/passwd` 导致 OpenSSH 在认证前就无法解析 UID，不能据此判断私钥是否可用。
+- **边界**：Linux 默认不再屏蔽 `/etc/passwd`，仍屏蔽 `/etc/shadow`、`/etc/gshadow` 和 `/root`。旧版写入的拒绝列表按显式设置保留，见[配置说明](../zh/configuration.md#deniedpaths-平台默认值)。SSH 托管兼容新旧默认列表，Runner 远端策略不变。不转发宿主 agent、不放宽 Git 写范围、不自动重试。
+- **验证**：`TestApprovedGitPushInSandbox` 使用临时仓库、真实 OpenSSH 离线配置检查和沙盒临时目录中的 `git receive-pack`，确认默认配置能更新跟踪引用，显式屏蔽仍然生效。未连接真实 SSH 服务，也未验证远端仓库权限。
+
+- **网络**：与 Codex `workspace-write` 默认限制网络不同，MothX 固定保留执行宿主网络。`TestRunnerPreservesHostNetwork` 在 Linux 的 Standard、旧配置显式启用、只读和单次 Git 授权场景核对网络命名空间并连接宿主回环监听端口。此项不代表真实远端可达或 SSH 认证成功。
 
 ## 2026-12-21 本地主线：独立代审分级、调查与反馈
 

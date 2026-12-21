@@ -345,6 +345,12 @@ In Agent mode, executing bash commands goes through the following checks:
 
 The TUI and Web UI do not offer project rules for SSH, interactive input, or Bash requests requiring mandatory review. Saving an ordinary command rule in the TUI leaves queued one-time requests pending. ACP and Native permission choices apply only to the current request.
 
+**Did an approved Git push fail?** In local Agent mode, `git_access` authorizes one Git operation. It does not supply SSH credentials or retry the command. Look for the SSH error before Git's final message:
+
+- `No user exists for uid`: SSH could not look up the local user before authentication. Check whether the Linux [denied paths](configuration.md#platform-defaults-for-deniedpaths) still include `/etc/passwd`.
+- `Permission denied (publickey)`: Check whether the execution environment supports non-interactive authentication. Linux does not pass `SSH_AUTH_SOCK` by default. The sandbox has its own `/tmp`, so passing the variable alone cannot expose a socket in the host's `/tmp`. Do not give the agent private keys or grant access to all of `~/.ssh`.
+- `Host key verification failed.`: Independently verify the host fingerprint on the execution target. Do not disable host key checking.
+
 ### AI Approval Review (`aiAutoReview`)
 
 Agent AI review is available in the defaults panel of the TUI, Web UI, and Native even when the default mode is Yolo or OS. The preference applies only to Agent mode.

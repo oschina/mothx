@@ -9,6 +9,7 @@ Use these principles when choosing between designs:
 - **Make the default useful.** A new user should be able to edit, build and test without configuring internal machinery. Add a setting only when users have a meaningful choice to make. Respect explicit preferences.
 - **Protect attention.** Let the Agent choose routine steps within the task. Before adding a prompt, ask what decision the user can make at that moment. Keep takeover available without requiring supervision.
 - **Judge consequences, not appearances.** Consider who is affected, what data leaves the machine and whether changes can be undone. Capability is not consent: permission to commit locally does not authorize a push.
+- **Preserve the execution host's network.** MothX never isolates the network. Do not add a network switch or require a grant just to connect. Review effects such as uploads and remote changes separately; connectivity never grants access to credentials or host sockets.
 - **Let users change their project while protecting the host.** Preserve uncommitted work, private data, credentials and security settings. Enforce isolation even if the model misjudges risk. Independent review decides whether a specific effect is authorized; it cannot replace the sandbox.
 - **Keep long tasks moving.** If one step is denied, continue independent work or choose a safer approach. Never disguise the rejected effect or report unfinished work as complete.
 

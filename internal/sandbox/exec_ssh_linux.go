@@ -15,12 +15,16 @@ import (
 var sshTargetName = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}@[a-z0-9][a-z0-9.-]{0,252}$`)
 var sshWorkspace = regexp.MustCompile(`^/[A-Za-z0-9_./-]{1,999}$`)
 
+func sshDeniedPathsSupported(paths []string) bool {
+	return slices.Equal(paths, platform.DeniedPaths()) || slices.Equal(paths, []string{"/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"})
+}
+
 func (backend *runnerSandbox) sshBackend(target SSHTarget, residence *ExecResidence) (Sandbox, error) {
 	if !sshTargetName.MatchString(target.Name) || strings.HasPrefix(target.Name, "root@") || strings.Contains(target.Name, "..") || !sshWorkspace.MatchString(target.Workspace) || filepath.Clean(target.Workspace) != target.Workspace || target.Workspace == "/tmp" {
 		return nil, errors.New("expected non-root user@host and a fixed absolute Linux workspace")
 	}
 	options := backend.options
-	if backend.filePolicy.err != nil || backend.level != LevelStandard || !options.ProtectGit || len(options.AllowedWrite) != 0 || !slices.Equal(options.DeniedPaths, platform.DeniedPaths()) {
+	if backend.filePolicy.err != nil || backend.level != LevelStandard || !options.ProtectGit || len(options.AllowedWrite) != 0 || !sshDeniedPathsSupported(options.DeniedPaths) {
 		return nil, errors.New("SSH requires standard sandbox, Git protection, default denied paths and no extra write roots")
 	}
 	binary, root, err := execServerPaths("/usr/bin/ssh", backend.projectDir)
