@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -1474,10 +1475,21 @@ func LoadSettingsFor(cwd string) (*Settings, error) {
 	if v := os.Getenv("VIBECODING_THINKING"); v != "" {
 		s.DefaultThinkingLevel = v
 	}
-	normalizeLegacyWebSearchProvider(s)
+	normalizeLoadedSettings(s)
 	normalizeLegacySkillHubDefaultMarket(s)
-	normalizeUnbindableDefaultMode(s)
 	return s, nil
+}
+
+func normalizeLoadedSettings(settings *Settings) {
+	normalizeLegacyWebSearchProvider(settings)
+	normalizeUnbindableDefaultMode(settings)
+	if platform.IsLinux() {
+		legacy := []string{"/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"}
+		denied := settings.Sandbox.DeniedPaths
+		if slices.Equal(denied, legacy) || slices.Equal(denied, append(legacy, "/home")) {
+			settings.Sandbox.DeniedPaths = platform.DeniedPaths()
+		}
+	}
 }
 
 // normalizeUnbindableDefaultMode keeps an inert `defaultMode` from making a
@@ -1595,9 +1607,8 @@ func LoadSettingsWithMeta() (*Settings, LoadMeta, error) {
 	// credential source, and ignores non-DeepSeek endpoints unless webSearch
 	// .baseUrl is explicit. Project the truthful credential source so every
 	// adapter shows what will actually be used.
-	normalizeLegacyWebSearchProvider(s)
+	normalizeLoadedSettings(s)
 	normalizeLegacySkillHubDefaultMarket(s)
-	normalizeUnbindableDefaultMode(s)
 
 	return s, meta, nil
 }
@@ -1679,8 +1690,7 @@ func LoadGlobalSettingsOrDefault() (*Settings, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read global settings %s: %w", globalPath, err)
 	}
-	normalizeLegacyWebSearchProvider(s)
-	normalizeUnbindableDefaultMode(s)
+	normalizeLoadedSettings(s)
 	return s, nil
 }
 

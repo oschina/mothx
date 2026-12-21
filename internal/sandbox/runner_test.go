@@ -667,6 +667,64 @@ func TestRunnerRunCache(t *testing.T) {
 	}
 }
 
+func TestRunnerWorkspaceDirectoryPolicy(test *testing.T) {
+	if runtime.GOOS != "linux" {
+		test.Skip("Linux runner integration")
+	}
+	test.Setenv("HOME", test.TempDir())
+	test.Setenv("MOTHX_DIR", test.TempDir())
+	project, output := test.TempDir(), test.TempDir()
+	seedGitMetadata(test, project)
+	for _, name := range []string{".mothx", ".agents", ".codex"} {
+		if err := os.Mkdir(filepath.Join(project, name), 0700); err != nil {
+			test.Fatal(err)
+		}
+	}
+	for _, name := range []string{"input", "private"} {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(name), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	options := Options{
+		ProtectGit: true, AllowedRead: []string{project}, AllowedWrite: []string{output},
+		DeniedPaths: append(platform.DeniedPaths(), "private"),
+	}
+	manager := NewManagerWithOptions(project, options)
+	if manager.initErr != nil {
+		test.Fatal(manager.initErr)
+	}
+	active, err := manager.GetForLevel(LevelStandard)
+	if err != nil {
+		test.Skip(err)
+	}
+	backend := active.(*runnerSandbox)
+	if backend.CheckFileAccess(filepath.Join(project, "private"), false) == nil || backend.CheckFileAccess(filepath.Join(project, "input"), false) != nil {
+		test.Fatal("file policy did not isolate just the denied path")
+	}
+	const command = `set -eu
+test -r /bin/sh
+test ! -w /bin/sh
+test ! -s private
+for dir in .git .mothx .agents .codex; do
+    test -d "$dir"
+    test ! -w "$dir"
+done
+cp input built
+cp built "$OUTPUT/result"`
+	var diagnostic bytes.Buffer
+	opts := ExecOpts{WorkDir: project, EnvVars: map[string]string{"OUTPUT": output}, Timeout: 5 * time.Second}
+	process, err := backend.StartCommand(test.Context(), "/bin/sh", command, opts, nil, &diagnostic)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if code, err := process.Wait(); err != nil || code != 0 {
+		test.Fatalf("workspace command: %d %v %s", code, err, diagnostic.String())
+	}
+	if result, err := os.ReadFile(filepath.Join(output, "result")); err != nil || string(result) != "input" {
+		test.Fatalf("approved write failed: %v", err)
+	}
+}
+
 func TestRunnerCommands(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOTHX_DIR", t.TempDir())
@@ -687,12 +745,16 @@ func TestRunnerCommands(t *testing.T) {
 	manager := NewManagerWithOptions(project, Options{
 		AllowedRead: platform.SandboxPaths(), DeniedPaths: append(platform.DeniedPaths(), secret), ProtectGit: true,
 	})
+	if manager.initErr != nil {
+		t.Fatal(manager.initErr)
+	}
 	for _, level := range []Level{LevelStandard, LevelStrict} {
 		t.Run(level.String(), func(t *testing.T) {
-			backend := manager.sandboxes[level].(*runnerSandbox)
-			if err := backend.AvailabilityError(); err != nil {
+			active, err := manager.GetForLevel(level)
+			if err != nil {
 				t.Skip(err)
 			}
+			backend := active.(*runnerSandbox)
 			shell := "/bin/sh"
 			if runtime.GOOS == "windows" {
 				selected := backend.CommandShell()

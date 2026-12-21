@@ -938,7 +938,7 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 | `level` | string | `"none"` | 沙箱级别: `"none"` 或 `"standard"`；旧版 `"strict"` 仅按只读兼容接受 |
 | `bwrapPath` | string | `""` | 兼容旧配置。runner 从 `PATH` 查找 `bwrap`。 |
 | `allowNetwork` | bool | — | 仅用于兼容旧配置。省略、`true` 和 `false` 均不影响联网；沙盒始终保留执行宿主的网络。 |
-| `allowedRead` | []string | *(平台默认)* | 兼容旧配置，用于校验路径冲突，并不限制 Runner 可读取的目录 |
+| `allowedRead` | []string | *(平台默认)* | 兼容旧配置，不是读取白名单。若与 `deniedPaths` 重叠，拒绝规则优先，不影响其他路径 |
 | `allowedWrite` | []string | `[]` | 沙箱内额外可写路径 |
 | `deniedPaths` | []string | *(平台默认)* | 沙箱内明确禁止访问的路径 |
 | `passEnv` | []string | *(平台默认)* | Linux 额外传入的环境变量。Windows 和 macOS 继承环境变量。 |
@@ -990,7 +990,7 @@ Linux、macOS 和 Windows 的 Shell 命令与 worktree 启动命令统一使用 
 ["/etc/shadow", "/etc/gshadow", "/root"]
 ```
 
-OpenSSH 需要按 UID 查询当前用户。旧配置若在 `sandbox.deniedPaths` 中保存了 `/etc/passwd`，升级后仍会屏蔽它。仅当这是沿用的旧默认值且你允许读取系统用户信息时，才从列表中移除这一项，保留其他拒绝路径。
+OpenSSH 需要按 UID 查询当前用户。Linux 加载全局和项目配置后，若 `sandbox.deniedPaths` 完整匹配旧默认列表 `["/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"]`，或该列表末尾另有 `"/home"`，就自动使用上面的新默认值。无需手动改配置，加载时不回写文件。旧格式没有记录来源，手动填入完全相同的列表也会被识别为旧默认值。增删或调整过顺序的列表按自定义规则处理。
 
 **macOS:**
 ```json

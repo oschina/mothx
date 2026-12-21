@@ -179,7 +179,7 @@ func NormalizeOptions(projectDir string, opts Options) (Options, error) {
 		if pathContains(deny, base) {
 			return Options{}, fmt.Errorf("sandbox denied path %q contains project directory %q", deny, base)
 		}
-		for _, allow := range append(append([]string{}, opts.AllowedRead...), opts.AllowedWrite...) {
+		for _, allow := range opts.AllowedWrite {
 			if pathsOverlap(deny, allow) {
 				return Options{}, fmt.Errorf("sandbox denied path %q overlaps allowed path %q", deny, allow)
 			}

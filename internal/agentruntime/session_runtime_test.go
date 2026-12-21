@@ -31,6 +31,7 @@ func TestSandboxRefreshUsesCurrentRulesAndDeploymentFloor(test *testing.T) {
 			original := current.SandboxManager()
 			changed := *settings
 			changed.Sandbox.AllowedWrite = nil
+			changed.Sandbox.AllowedRead = []string{directory}
 			changed.Sandbox.DeniedPaths = []string{"private"}
 			current.RefreshResourceSettings(&changed)
 			if len(current.SandboxManager().Options().AllowedWrite) != 0 || len(original.Options().AllowedWrite) != 1 {

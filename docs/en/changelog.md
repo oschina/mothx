@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Fixed approved Git pushes failing before SSH authentication because the default Linux sandbox blocked UID lookup. Explicit path denials still apply. Git failures now distinguish user lookup, public key authentication and host key verification errors.
+- Fixed approved Git pushes failing before SSH authentication because the Linux sandbox blocked UID lookup. Both legacy default deny lists are recognized automatically. Other custom lists are unchanged. Git failures now distinguish user lookup, public key authentication and host key verification errors.
+- Overlaps between legacy `allowedRead` and `deniedPaths` now mask the denied paths without blocking unrelated commands.
 - Agent AI review now allows low- and medium-risk operations by default and assesses external paths by their actual effects. Reviews can check target metadata once, read-only, with a 90-second review budget. The executing agent receives corrective guidance and can identify a blocked step in a compound command. “Continue” does not renew earlier grants.
 - Agent mode now asks for a short description of each Bash command's purpose and expected effects. AI reviewers receive it alongside the command. The TUI, Native and Web UI show the description during approval and before the command in the transcript.
 - The Web UI workbench now offers shortcuts to start a task or reopen a conversation. New chats prompt you to select a working directory before showing suggested tasks. Settings are grouped by purpose, with consistent buttons and selection highlights in both themes.

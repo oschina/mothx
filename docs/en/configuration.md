@@ -939,7 +939,7 @@ Shell commands and worktree startup commands use the `mothx-runner` SDK on Linux
 | `level` | string | `"none"` | Sandbox level: `"none"` or `"standard"`; a legacy `"strict"` is accepted read-only for compatibility |
 | `bwrapPath` | string | `""` | Legacy field. Runner discovers `bwrap` on `PATH`. |
 | `allowNetwork` | bool | — | Compatibility only. Omitted, `true` and `false` all preserve the execution host’s network. The sandbox never isolates it. |
-| `allowedRead` | []string | *(platform-specific)* | Legacy input for path conflict checks, not a read allowlist for Runner |
+| `allowedRead` | []string | *(platform-specific)* | Legacy input, not a read allowlist. Overlapping `deniedPaths` take precedence without blocking other paths. |
 | `allowedWrite` | []string | `[]` | Additional paths writable inside the sandbox |
 | `deniedPaths` | []string | *(platform-specific)* | Paths explicitly denied inside the sandbox |
 | `passEnv` | []string | *(platform-specific)* | Additional environment variables on Linux. Windows and macOS inherit the environment. |
@@ -991,7 +991,7 @@ If a required sandbox backend is unavailable, the Runtime blocks Bash execution.
 ["/etc/shadow", "/etc/gshadow", "/root"]
 ```
 
-OpenSSH needs to look up the current user by UID. If an older configuration lists `/etc/passwd` in `sandbox.deniedPaths`, the mask still applies after upgrading. If that entry was a saved default and you permit reading system account information, remove just that entry and keep the other denied paths.
+OpenSSH needs to look up the current user by UID. After merging global and project settings, Linux automatically uses the new defaults above if `sandbox.deniedPaths` exactly matches `["/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"]` or that list with `"/home"` appended. No manual edit is needed and loading does not rewrite the file. The old format did not record the list's origin, so a manually entered identical list also counts as a legacy default. Other lists, including reordered entries, are treated as custom rules.
 
 **macOS:**
 ```json

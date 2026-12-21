@@ -347,7 +347,7 @@ TUI 和 WebUI 不为 SSH、交互输入或命中上述强制审批条件的 Bash
 
 **已批准的 Git 推送仍然失败？** 本地 Agent 的 `git_access` 只授权本次 Git 操作，不授予 SSH 凭据，也不会自动重试。先看 Git 最后一行之前的 SSH 报错：
 
-- `No user exists for uid`：SSH 在认证前无法查到本地用户。检查 Linux [拒绝路径](configuration.md#deniedpaths-平台默认值)中是否仍有 `/etc/passwd`。
+- `No user exists for uid`：SSH 在认证前无法查到本地用户。Linux 会自动兼容两版旧默认列表。若仍出现此错误，请检查[自定义拒绝路径](configuration.md#deniedpaths-平台默认值)和执行主机的用户查询服务。
 - `Permission denied (publickey)`：检查执行环境能否非交互认证。Linux 默认不传入 `SSH_AUTH_SOCK`。沙盒使用独立的 `/tmp`，只传变量也无法访问宿主 `/tmp` 下的套接字。不要把私钥交给 Agent 或授权整个 `~/.ssh` 目录。
 - `Host key verification failed.`：请在执行环境中独立核实主机指纹，不要关闭主机密钥检查。
 

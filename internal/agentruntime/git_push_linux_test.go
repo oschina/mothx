@@ -30,22 +30,36 @@ func TestApprovedGitPushInSandbox(test *testing.T) {
 	if _, err := sandbox.NewManager(test.TempDir()).GetForLevel(sandbox.LevelStandard); err != nil {
 		test.Skip(err)
 	}
-	test.Run("default", func(test *testing.T) { checkApprovedGitPush(test, false) })
-	test.Run("explicit-mask", func(test *testing.T) { checkApprovedGitPush(test, true) })
+	for _, sample := range []struct {
+		name, configJSON string
+		maskPasswd       bool
+	}{
+		{"default", `{}`, false},
+		{"saved-default", `{"sandbox":{"deniedPaths":["/etc/shadow","/etc/gshadow","/etc/passwd","/root"]}}`, false},
+		{"custom-mask", `{"sandbox":{"deniedPaths":["/etc/shadow","/etc/gshadow","/etc/passwd","/root","private"]}}`, true},
+	} {
+		test.Run(sample.name, func(test *testing.T) {
+			test.Setenv("MOTHX_DIR", test.TempDir())
+			if err := os.WriteFile(config.GlobalSettingsPath(), []byte(sample.configJSON), 0600); err != nil {
+				test.Fatal(err)
+			}
+			checkApprovedGitPush(test, sample.maskPasswd)
+		})
+	}
 }
 
 func checkApprovedGitPush(test *testing.T, maskPasswd bool) {
 	test.Helper()
 	if !maskPasswd {
-		if data, err := os.ReadFile("/etc/passwd"); err != nil || len(data) == 0 {
+		if info, err := os.Stat("/etc/passwd"); err != nil || info.Size() == 0 {
 			test.Skip("host /etc/passwd is masked or unavailable")
 		}
 	}
-	settings := config.DefaultSettings()
-	if maskPasswd {
-		settings.Sandbox.DeniedPaths = []string{"/etc/shadow", "/etc/gshadow", "/etc/passwd", "/root"}
-	}
 	shared, _ := nativeTitleRuntime(test)
+	settings, err := config.LoadSettingsFor(shared.WorkDir)
+	if err != nil {
+		test.Fatal(err)
+	}
 	shared.Registry.RegisterDefaults()
 	git := func(args ...string) string {
 		test.Helper()
