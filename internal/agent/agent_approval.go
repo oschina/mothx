@@ -30,6 +30,7 @@ var (
 type ApprovalReviewRequest struct {
 	Tool          string `json:"tool"`
 	Operation     string `json:"operation"`
+	Description   string `json:"description,omitempty"`
 	WorkDir       string `json:"workDir,omitempty"`
 	Sandbox       string `json:"sandbox,omitempty"`
 	Intent        string `json:"intent"`
@@ -59,6 +60,12 @@ func sanitizeReviewOperation(text string, limit int) string {
 		return ""
 	}
 	return text
+}
+
+// BashDescription bounds the executor's explanation for approval displays and review.
+func BashDescription(args map[string]any) string {
+	description, _ := args["description"].(string)
+	return sanitizeReviewText(strings.Join(strings.Fields(description), " "), 300)
 }
 
 func approvalReviewOperation(tool string, args map[string]any) string {
@@ -326,6 +333,9 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	if request.PolicyDigest == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
+	if tool == "bash" || tool == "git_access" || (tool == "path_access" && args["operation"] == "bash") {
+		request.Description = BashDescription(args)
+	}
 	request.Async, _ = args["async"].(bool)
 	if tool == "bash" && args["stdin"] == true {
 		request.Grant = "Open a run-bound stdin pipe. Each subsequent input and EOF needs separate approval."
@@ -441,6 +451,9 @@ func prepareExternalCommand(ctx context.Context, backend sandbox.Sandbox, approv
 		args["additionalWritablePaths"] = slices.Clone(paths)
 	}
 	request["workDir"], request["command"] = grant.Path, command
+	if description := BashDescription(args); description != "" {
+		request["description"] = description
+	}
 	return nil
 }
 
@@ -619,9 +632,9 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 		if sandbox.RemoteTarget(a.config.RunSandbox) != nil {
 			for key := range args {
 				switch key {
-				case "command", "timeout", "yieldTimeMs":
+				case "command", "description", "timeout", "yieldTimeMs":
 				default:
-					return BashDecision{BlockReason: "SSH uses a fixed target and workspace; only command, timeout and yieldTimeMs are supported"}
+					return BashDecision{BlockReason: "SSH uses a fixed target and workspace; only command, description, timeout and yieldTimeMs are supported"}
 				}
 			}
 		}

@@ -295,6 +295,9 @@ func (s *Server) approvalRequestFromEvent(sess *APISession, runID string, ev age
 		details["operation"], details["result"] = args["operation"], args["result"]
 	case "bash":
 		command := approvalCommand(args)
+		if description := agent.BashDescription(args); description != "" {
+			reason = description
+		}
 		summary = "Run bash: " + command
 		risk = "high"
 		details["command"] = command

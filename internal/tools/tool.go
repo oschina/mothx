@@ -891,7 +891,7 @@ func (r *Registry) RunToolsWithReadiness(mode string, backend sandbox.Sandbox, r
 		if _, builtin := tool.(*BashTool); builtin {
 			hosted := sandbox.Hosted(backend)
 			remote := sandbox.RemoteTarget(backend)
-			def.Parameters = bashParameters(mode != "os" && hasJobs, allowInput, hosted, remote != nil, allowInput && JobPTYAvailable(backend))
+			def.Parameters = bashParameters(mode, mode != "os" && hasJobs, allowInput, hosted, remote != nil, allowInput && JobPTYAvailable(backend))
 			if remote != nil {
 				def.Description = remote.Description() + ". Only shell commands run remotely. File tools remain local; no synchronization. One-time review required. No stdin, extra roots or detached services."
 			} else if hosted {

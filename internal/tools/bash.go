@@ -108,27 +108,36 @@ func (t *BashTool) PromptGuidelines() []string {
 }
 
 func (t *BashTool) Parameters() json.RawMessage {
-	return bashParameters(true, false, false, false, false)
+	return bashParameters("", true, false, false, false, false)
 }
 
-func bashParameters(withJobs, withInput, hosted, remote, withPTY bool) json.RawMessage {
-	var yieldOption string
+func bashParameters(mode string, withJobs, withInput, hosted, remote, withPTY bool) json.RawMessage {
+	required := `["command"]`
+	var extraOptions string
+	if mode == "agent" {
+		required = `["command", "description"]`
+		extraOptions = `			"description": {
+				"type": "string", "minLength": 1, "maxLength": 300,
+				"description": "In the user's language, briefly explain why this command is needed and what it will change or verify. Cover all steps. Omit secrets."
+			},
+`
+	}
 	if withJobs {
-		yieldOption = `			"yieldTimeMs": {
+		extraOptions += `			"yieldTimeMs": {
 				"type": "integer", "minimum": 0, "maximum": 30000,
 				"description": "Wait up to this many milliseconds before returning a run-bound job ID. Does not change timeout. Not for async or temporary grants."
 			},
 `
 	}
 	if withPTY {
-		yieldOption += `			"pty": {
+		extraOptions += `			"pty": {
 				"type": "boolean",
 				"description": "Use a fresh 80x24 PTY. Requires stdin=true and yieldTimeMs. Merged output, possible echo. Each write_stdin must be one reviewed printable line ending in LF. No EOF or control keys."
 			},
 `
 	}
 	if withInput {
-		yieldOption += `			"stdin": {
+		extraOptions += `			"stdin": {
 				"type": "boolean",
 				"description": "Open input for write_stdin. Requires yieldTimeMs and separate review for each input. No temporary grants."
 			},
@@ -170,9 +179,9 @@ func bashParameters(withJobs, withInput, hosted, remote, withPTY bool) json.RawM
 				"type": "string",
 				"description": "The shell command to execute"
 			},
-` + yieldOption + options + `
+` + extraOptions + options + `
 		},
-		"required": ["command"]
+		"required": ` + required + `
 	}`)
 }
 

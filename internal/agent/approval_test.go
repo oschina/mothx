@@ -117,6 +117,22 @@ func TestApprovalReviewOperationMaterial(t *testing.T) {
 	}
 }
 
+func TestBashDescriptionInApprovalReview(t *testing.T) {
+	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{AIAutoReview: true})
+	a.reviewIntent = "verify the change"
+	a.pendingApprovals["approval"] = pendingApproval{ctx: t.Context()}
+	for _, tool := range []string{"bash", "git_access", "path_access"} {
+		args := map[string]any{"operation": "bash", "reason": "one command", "command": "git diff", "description": "Inspect changes token=hidden"}
+		_, _, _, request, ok := a.ApprovalReviewInput("approval", tool, args)
+		if !ok || request.Description != "Inspect changes [redacted]" || request.Operation != "git diff" || request.Intent != a.reviewIntent {
+			t.Fatalf("%s review: %+v", tool, request)
+		}
+	}
+	if got := BashDescription(map[string]any{"description": strings.Repeat("查", 301)}); got != strings.Repeat("查", 300) {
+		t.Fatal("description was not bounded by character count")
+	}
+}
+
 func TestApprovalReviewInputIncludesChangeSummaryAndPolicyDigest(t *testing.T) {
 	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{AIAutoReview: true})
 	a.mu.Lock()

@@ -667,8 +667,11 @@ func TestWebBashApprovalRespectsOneTimePolicy(test *testing.T) {
 	defer server.pool.Stop()
 	current := &APISession{WorkDir: test.TempDir()}
 	for _, once := range []bool{true, false} {
-		args := map[string]any{"command": "cat file", "approvalOnce": once}
+		args := map[string]any{"command": "cat file", "approvalOnce": once, "description": "Inspect the build output"}
 		request := server.approvalRequestFromEvent(current, "run", agent.Event{ApprovalTool: "bash", ApprovalArgs: args})
+		if request.Reason != args["description"] || !strings.Contains(request.Summary, "cat file") {
+			test.Fatalf("missing command or explanation: %+v", request)
+		}
 		want := "approve_once,deny_once"
 		if !once {
 			want += ",remember_command,remember_prefix"

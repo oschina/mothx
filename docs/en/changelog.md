@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Agent mode now asks for a short description of each Bash command's purpose and expected effects. AI reviewers receive it alongside the command, and Web UI and TUI show it during Bash approval.
 - The Web UI workbench now offers shortcuts to start a task or reopen a conversation. New chats prompt you to select a working directory before showing suggested tasks. Settings are grouped by purpose, with consistent buttons and selection highlights in both themes.
 - Fixed the background preview overflowing its card and sliders losing track of the pointer during a drag in Native appearance settings. Backgrounds retain the original image colors at 100% opacity, 100% brightness, and zero blur.
 - Upgraded MyGo in the Native desktop client from `v1.0.0-beta.12` to `v1.0.0-beta.14`. Chat now lets you quote selected Markdown in the composer and makes reasoning and activity toggles easier to click. Sidebar and History searches highlight matching text.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -226,7 +227,18 @@ func TestBashJobSchema(t *testing.T) {
 		t.Helper()
 		for _, definition := range registry.ModeTools(mode) {
 			if definition.Name == "bash" {
-				if !json.Valid(definition.Parameters) || strings.Contains(string(definition.Parameters), "yieldTimeMs") != wantYield {
+				var schema struct {
+					Properties map[string]json.RawMessage
+					Required   []string
+				}
+				if err := json.Unmarshal(definition.Parameters, &schema); err != nil {
+					t.Fatal(err)
+				}
+				wantDescription := mode == "agent"
+				if (schema.Properties["description"] != nil) != wantDescription || slices.Contains(schema.Required, "description") != wantDescription || !slices.Contains(schema.Required, "command") {
+					t.Fatalf("unexpected %s bash parameters: %s", mode, definition.Parameters)
+				}
+				if (schema.Properties["yieldTimeMs"] != nil) != wantYield {
 					t.Fatalf("unexpected %s schema: %s", mode, definition.Parameters)
 				}
 				return

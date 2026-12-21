@@ -578,6 +578,9 @@ func (a *App) renderApprovalDialogDetails(width int) string {
 
 func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) string {
 	var lines []string
+	if description := agent.BashDescription(args); description != "" {
+		lines = append(lines, renderutil.WrapPlainText(description, width))
+	}
 	if scope, ok := args["sshScope"].(string); ok {
 		lines = append(lines, renderutil.WrapPlainText(scope, width))
 	}
@@ -692,6 +695,9 @@ func formatBashApprovalArgs(args map[string]any) string {
 
 func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any) string {
 	var lines []string
+	if description := agent.BashDescription(args); description != "" {
+		lines = append(lines, description)
+	}
 	if scope, ok := args["sshScope"].(string); ok {
 		lines = append(lines, scope)
 	}

@@ -1393,9 +1393,13 @@ func TestHandleAgentEventCommitsStreamBeforeError(t *testing.T) {
 
 func TestFormatApprovalArgsBashShowsCommandWithoutJSON(t *testing.T) {
 	got := stripANSI(formatApprovalArgs("bash", map[string]any{
-		"command": "git diff\nmake test",
-		"timeout": float64(30),
+		"description": "Check the patch and run tests",
+		"command":     "git diff\nmake test",
+		"timeout":     float64(30),
 	}))
+	if !strings.Contains(got, "Check the patch and run tests") {
+		t.Fatalf("missing Bash description: %q", got)
+	}
 
 	if strings.Contains(got, "{") || strings.Contains(got, `"command"`) {
 		t.Fatalf("formatApprovalArgs(bash) should not render raw JSON: %q", got)

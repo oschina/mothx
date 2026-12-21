@@ -35,7 +35,7 @@ func TestApprovalReviewFromLiveAgent(t *testing.T) {
 	settings.Approval.AIAutoReview = true
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{
 		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-			ID: "inspect", Name: "bash", Arguments: json.RawMessage(`{"command":"git status"}`),
+			ID: "inspect", Name: "bash", Arguments: json.RawMessage(`{"command":"git status","description":"Inspect local changes"}`),
 		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
 			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Unrelated action"}`),
@@ -79,6 +79,15 @@ func TestApprovalReviewFromLiveAgent(t *testing.T) {
 	if !reviewed || mock.callCount() != 3 {
 		t.Fatalf("reviewed=%t calls=%d", reviewed, mock.callCount())
 	}
+	if !strings.Contains(mock.request(0).SystemPrompt, "For every bash call, provide a concise description") {
+		t.Fatal("missing Agent mode Bash instructions")
+	}
+	for _, message := range mock.request(1).Messages {
+		if message.Role == "user" && strings.Contains(planningText(message), `"description":"Inspect local changes"`) {
+			return
+		}
+	}
+	t.Fatal("reviewer did not receive the Bash description")
 }
 
 func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {

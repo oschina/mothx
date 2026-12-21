@@ -3108,6 +3108,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 				gitScope = scope
 			}
 			request := map[string]any{"command": command, "reason": "Allow Git metadata writes for this command only: " + gitScope, "workDir": a.registry.GetWorkDir()}
+			if description := BashDescription(params); description != "" {
+				request["description"] = description
+			}
 			request["agentId"] = string(a.ID())
 			policyDigest := a.ApprovalPolicyDigest()
 			gitAccessApproved = a.resolveToolApproval(ctx, ch, tc.ID, "git_access", request)
