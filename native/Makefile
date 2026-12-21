@@ -43,12 +43,12 @@ help:
 	@echo "Runtime selection: --mothx-bin, the persisted Settings > Runtime choice,"
 	@echo "MOTHX_BIN, bundled resources, PATH, or the repository's ../bin/mothx fallback."
 
-dev:
+dev: runtime-helper-host
 	$(GO) run -ldflags "$(NATIVE_LDFLAGS)" .
 
 run: dev
 
-build:
+build: runtime-helper-host
 	@mkdir -p $(OUT)
 	$(GO) build -trimpath -tags mygo_noinspector \
 		-ldflags "$(NATIVE_LDFLAGS)" -o $(BIN) .
