@@ -186,6 +186,9 @@ func TestCompactionIsolatedSubmission(t *testing.T) {
 			runner := New(Config{Provider: recorder, Model: model, Mode: "yolo", ExtraContext: "private parent context"}, registry)
 			runner.LoadHistoryMessages([]provider.Message{provider.NewUserMessage("protected recent message")})
 			got, err := runner.summarizeMessagesWithSubAgent(context.Background(), []provider.Message{provider.NewUserMessage("summarize")}, 256)
+			if test.want == "" && !errors.Is(err, ctxpkg.ErrMissingCheckpoint) {
+				t.Fatalf("expected missing checkpoint, got %v", err)
+			}
 			if got != test.want || (err != nil) != (test.want == "") || len(recorder.calls) != test.calls {
 				t.Fatalf("summary=%q error=%v calls=%d", got, err, len(recorder.calls))
 			}
@@ -204,12 +207,10 @@ func TestCompactionIsolatedSubmission(t *testing.T) {
 	}
 }
 
-func TestCompactionIsolatesLargeToolResult(t *testing.T) {
+func compactLargeToolResult(t *testing.T, responses [][]provider.StreamEvent) (*summaryRecorder, string) {
+	t.Helper()
 	model := &provider.Model{ID: "test", ContextWindow: 100000}
-	recorder := &summaryRecorder{
-		MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil),
-		responses:    [][]provider.StreamEvent{{checkpointSubmission("tool digest")}, {checkpointSubmission("final checkpoint")}},
-	}
+	recorder := &summaryRecorder{MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil), responses: responses}
 	settings := ctxpkg.DefaultCompactionSettings()
 	settings.KeepRecentTokens = 1
 	runner := New(Config{Provider: recorder, Model: model, CompactionSettings: settings}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
@@ -223,6 +224,29 @@ func TestCompactionIsolatesLargeToolResult(t *testing.T) {
 	if err := runner.Compact(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if history := runner.GetMessages(); len(history) != 2 || history[0].Content != "final checkpoint" || history[1].Content != "protected request" {
+		t.Fatal("unexpected compacted history")
+	}
+	return recorder, output
+}
+
+func TestCompactionRetainsLargeToolResultAfterRejectedDigest(t *testing.T) {
+	responses := make([][]provider.StreamEvent, 11)
+	for i := range 10 {
+		responses[i] = []provider.StreamEvent{{Type: provider.StreamTextDelta, TextDelta: "rejected digest"}}
+	}
+	responses[10] = []provider.StreamEvent{checkpointSubmission("final checkpoint")}
+	recorder, output := compactLargeToolResult(t, responses)
+	last := recorder.calls[len(recorder.calls)-1].Messages
+	if len(last) != 4 || messageTextForTest(last[2]) != output || last[2].ToolCallID != "call" {
+		t.Fatal("final summary did not receive the original tool result")
+	}
+}
+
+func TestCompactionIsolatesLargeToolResult(t *testing.T) {
+	recorder, output := compactLargeToolResult(t, [][]provider.StreamEvent{
+		{checkpointSubmission("tool digest")}, {checkpointSubmission("final checkpoint")},
+	})
 	if len(recorder.calls) != 2 {
 		t.Fatalf("expected tool and history summaries, got %d requests", len(recorder.calls))
 	}
@@ -240,9 +264,6 @@ func TestCompactionIsolatesLargeToolResult(t *testing.T) {
 			t.Logf("%s %.50s", msg.Role, messageTextForTest(msg))
 		}
 		t.Fatal("unexpected summary input")
-	}
-	if history := runner.GetMessages(); len(history) != 2 || history[0].Content != "final checkpoint" || history[1].Content != "protected request" {
-		t.Fatal("unexpected compacted history")
 	}
 }
 

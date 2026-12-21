@@ -15,6 +15,8 @@ import (
 const defaultMaxCompactionSummaryTokens = 4096
 const defaultLargeToolResultTokens = 12000
 
+var ErrMissingCheckpoint = errors.New("summarization requires a single submit_checkpoint call")
+
 // Keep fan-out deliberately small: some providers enforce a low concurrent
 // request limit and otherwise turn parallel sub-compaction into HTTP 429s.
 const maxParallelToolCompactions = 2
@@ -660,6 +662,11 @@ func compressLargeToolResultsWithOptions(ctx context.Context, messages []provide
 			}
 			defer func() { <-sem }()
 			summary, err := summarizeToolResultWithOptions(ctx, messages[index], p, model, systemPrompt, options)
+			// The reader check already admitted the full conversation. Keep the
+			// original result for the final summary if its submission was rejected.
+			if options.NeedsReader != nil && errors.Is(err, ErrMissingCheckpoint) && ctx.Err() == nil {
+				return
+			}
 			if err != nil {
 				errCh <- fmt.Errorf("compress tool result %d: %w", index, err)
 				return
@@ -675,6 +682,9 @@ func compressLargeToolResultsWithOptions(ctx context.Context, messages []provide
 		}
 	}
 	for n, index := range indices {
+		if outputs[n] == "" {
+			continue
+		}
 		msg := result[index]
 		msg.Content = outputs[n]
 		msg.Contents = nil
@@ -715,7 +725,7 @@ func summarizeToolResultWithOptions(ctx context.Context, msg provider.Message, p
 		if strings.TrimSpace(toolOutput) == "" {
 			toolOutput = "Tool completed with no output."
 		}
-		prompt := fmt.Sprintf("%s\n\n<tool_result name=%q>\n%s\n</tool_result>", fmt.Sprintf(largeToolResultCompressionInstruction, toolName), toolName, toolOutput)
+		prompt := fmt.Sprintf("%s\n\n<tool_result name=%q>\n%s\n</tool_result>\nSubmit the concise summary using submit_checkpoint exactly once.", fmt.Sprintf(largeToolResultCompressionInstruction, toolName), toolName, toolOutput)
 		return options.Summarize(ctx, []provider.Message{provider.NewUserMessage(prompt)}, 2048)
 	}
 

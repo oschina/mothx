@@ -126,7 +126,7 @@ func (tool *checkpointTool) validateTurn(turn loopTurn, calls []provider.ToolCal
 		}
 		return &turnRejection{feedback: "Submit exactly one complete, concise summary using submit_checkpoint."}
 	}
-	err := fmt.Errorf("summarization requires a single %s call", checkpointToolName)
+	err := fmt.Errorf("%w (last turn: calls=%d, hosted=%t, stop_reason=%q)", ctxpkg.ErrMissingCheckpoint, len(calls), hosted, stopReason)
 	if tool.reading != nil {
 		err = ctxpkg.ErrReadingBudget
 	}
