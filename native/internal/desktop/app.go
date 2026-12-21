@@ -140,6 +140,10 @@ type nativeApp struct {
 	replayingHistory bool
 	localMessageSeq  int
 	list             *ui.ListElement[transcriptRow, string]
+	// These bindings belong to the mounted chat, not the session cache.
+	visibleRows *ui.Signal[[]transcriptRow]
+	streamSpeed *ui.Signal[string]
+	digestReply *ui.Signal[*chatMessage]
 	// activityOpen remembers which projected activity groups the person
 	// expanded. It is transient presentation state keyed by the group's first
 	// canonical block, carried with each session snapshot so switching tasks
@@ -334,6 +338,7 @@ func newNativeApp() *nativeApp {
 	}
 	cwd, _ = filepath.Abs(cwd)
 	a := &nativeApp{
+		digestReply:      ui.NewSignal[*chatMessage](nil),
 		conn:             connIdle,
 		cwd:              cwd,
 		workspace:        cwd,
@@ -377,16 +382,19 @@ func newNativeApp() *nativeApp {
 	return a
 }
 
-// dispatch runs fn on the UI thread. Without a window or a test hook there is
-// no UI thread to run it on, so the work is dropped: headless tests that only
-// exercise synchronous reducers rely on that.
 func (a *nativeApp) repaint() { kit.Repaint() }
 
 func (a *nativeApp) dispatch(fn func()) {
-	apply := func() {
+	a.postUI(func() {
 		fn()
 		a.repaint()
-	}
+	})
+}
+
+// postUI runs fn on the UI thread. Without a window or a test hook there is
+// no UI thread to run it on, so the work is dropped: headless tests that only
+// exercise synchronous reducers rely on that.
+func (a *nativeApp) postUI(apply func()) {
 	switch {
 	case a.post != nil:
 		a.post(apply)

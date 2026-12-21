@@ -8,12 +8,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Keep the timer local to the mounted row. A scroll or resolution disposes
+// the timer along with its label, even if the deadline has not elapsed.
+func decisionCountdown(p palette, deadline time.Time) {
+	ctx := ui.Current()
+	label := ui.NewSignal(decisionDeadlineLabel(deadline))
+	ui.Text(label).Style(s.FontSize(10.5), s.TextColor(p.T.Warning), s.SingleLine(true))
+	var cancel func()
+	var tick func()
+	tick = func() {
+		label.Set(decisionDeadlineLabel(deadline))
+		if time.Now().Before(deadline) {
+			cancel = ctx.After(time.Second, tick)
+		}
+	}
+	cancel = ctx.After(time.Second, tick)
+	ui.OnCleanup(func() { cancel() })
+}
+
 // decisionCard projects an Approval/Question reverse request inline in the
 // transcript. Resolution stays first-response-wins on the Runtime side; this
 // client only keeps the card's local resolved label and sends the canonical
 // JSON-RPC response.
 func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
-	c := ui.Current()
 	d := message.Decision
 	if d == nil {
 		return
@@ -31,9 +48,13 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 			}
 			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(border))
 			ui.Text(T(d.Title)).Style(s.FontSize(12), s.FontWeight(650), s.TextColor(p.T.Text), s.Grow(1), s.SingleLine(true))
-			if label := decisionDeadlineLabel(d.Deadline); label != "" && !d.Resolved {
-				c.After(time.Second, func() { a.repaint() })
-				ui.Text(T(label)).Style(s.FontSize(9.5), s.TextColor(p.T.Warning))
+			if !d.Resolved {
+				d.deadlineChanged = ui.NewSignal(d.Deadline)
+				ui.DynamicOn(d.deadlineChanged.Get, func(deadline time.Time) {
+					if !deadline.IsZero() {
+						decisionCountdown(p, deadline)
+					}
+				})
 			}
 		})
 		if d.Prompt != "" {
@@ -43,7 +64,14 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 			switch d.ReviewStatus {
 			case "reviewing":
 				if !d.Resolved {
-					ui.Text(T("AI 正在审查，可直接接管")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
+					label := T("AI 正在代理审批中…")
+					ui.Column().Style(s.Gap(7), s.Padding(10, 12), s.Radius(8), s.Background(p.Active)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
+							ui.Icon(iconSpark).Style(s.FontSize(16), s.TextColor(p.T.Accent))
+							ui.Text(label).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(p.T.Text))
+						})
+						ui.ProgressBar(-1.0).Label(label).Style(s.Width(s.Percent(100)), s.Height(6), s.Background(p.T.Border), s.TextColor(p.T.Accent))
+					})
 				}
 			case "manual":
 				ui.Text(T("AI 已转人工确认")).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))

@@ -137,6 +137,12 @@ func TestApprovalReviewFooterAlertVisibleAt80Columns(t *testing.T) {
 		t.Fatalf("builtin footer missing the review alert at 80 columns: %q", footer)
 	}
 
+	first := stripANSI(app.approvalReviewFooterLine())
+	app.spinnerIndex++
+	if next := stripANSI(app.approvalReviewFooterLine()); first == next || !strings.Contains(next, alert) {
+		t.Fatalf("review animation = %q then %q", first, next)
+	}
+
 	app.settings.StatusLine.Enabled = true
 	app.settings.StatusLine.Type = "command"
 	app.settings.StatusLine.Command = "ccstatusline"

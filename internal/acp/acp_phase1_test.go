@@ -128,6 +128,23 @@ func TestACPRunStatusProjectionMapsCanonicalStatuses(t *testing.T) {
 	}
 }
 
+func TestACPCompactionSessionEvents(t *testing.T) {
+	output := &syncedBuffer{}
+	s := newPhase1FixtureServer(output)
+	s.handleAgentEvent("session-1", agentpkg.Event{Type: agentpkg.EventCompactionStart})
+	s.handleAgentEvent("session-1", agentpkg.Event{Type: agentpkg.EventCompactionEnd})
+	messages := parseACPMessages(t, output.String())
+	if len(messages) != 2 {
+		t.Fatalf("messages = %#v", messages)
+	}
+	for i, want := range []string{"compaction_started", "compaction_finished"} {
+		params, _ := messages[i]["params"].(map[string]any)
+		if messages[i]["method"] != "_mothx/session_event" || params["sessionId"] != "session-1" || params["event"] != want {
+			t.Fatalf("event %d = %#v", i, messages[i])
+		}
+	}
+}
+
 func TestACPNotifyRunStatusProjectsSessionEvent(t *testing.T) {
 	output := &syncedBuffer{}
 	s := newPhase1FixtureServer(output)

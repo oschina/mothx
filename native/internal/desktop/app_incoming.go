@@ -5,7 +5,42 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
+
+// Keep the mounted list, pointer capture and composer intact while ACP sends
+// deltas. Only a new block or a change of content kind needs new rows.
+func (a *nativeApp) applyStreamUpdate(n sessionUpdateNotification) {
+	count := len(a.messages)
+	sample := a.genSpeedAt
+	m := a.applyUpdate(n)
+	if m == nil {
+		// Background messages only update their session cache.
+		return
+	}
+	if a.visibleRows == nil {
+		if count == 0 && a.surfaceName() == "chat" {
+			a.repaint()
+		}
+		return
+	}
+	if a.streamSpeed != nil && !sample.Equal(a.genSpeedAt) {
+		a.streamSpeed.Set(a.usageSpeedLabel())
+	}
+	firstText := m.streamText == nil || m.streamText.Peek() == ""
+	if m.streamText != nil {
+		m.streamText.Set(m.Text)
+	} else {
+		m.streamText = ui.NewSignal(m.Text)
+	}
+	if firstText && m.Kind == messageAssistant && m.Text != "" && a.taskMonitor {
+		a.digestReply.Set(m)
+	}
+	if len(a.messages) != count || firstText || len(m.Images) > 0 {
+		a.visibleRows.Set(a.transcriptRows())
+	}
+}
 
 func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
 	switch msg.Method {
@@ -14,19 +49,29 @@ func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
 		if err := json.Unmarshal(msg.Params, &n); err != nil {
 			return
 		}
-		a.dispatch(func() {
-			if client == a.client() {
-				a.applyUpdate(n)
+		a.postUI(func() {
+			if client != a.client() {
+				return
 			}
+			if n.Update.SessionUpdate != "agent_message_chunk" && n.Update.SessionUpdate != "agent_thought_chunk" {
+				a.applyUpdate(n)
+				a.repaint()
+				return
+			}
+			a.applyStreamUpdate(n)
 		})
 	case "_mothx/session_event":
 		var ev sessionEvent
 		if err := json.Unmarshal(msg.Params, &ev); err != nil {
 			return
 		}
-		a.dispatch(func() {
-			if client == a.client() {
-				a.handleSessionEvent(ev)
+		a.postUI(func() {
+			if client != a.client() {
+				return
+			}
+			a.handleSessionEvent(ev)
+			if ev.Event != "decision_deadline" && ev.Event != "approval_review" {
+				a.repaint()
 			}
 		})
 	case "mothx/worktree/status":

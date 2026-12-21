@@ -7,7 +7,7 @@ import (
 
 func (a *nativeApp) queueDecision(client *acpClient, d decision) {
 	d.client = client
-	a.dispatch(func() {
+	a.postUI(func() {
 		if client != a.client() {
 			return
 		}
@@ -30,9 +30,15 @@ func (a *nativeApp) queueDecision(client *acpClient, d decision) {
 		if d.Session != "" && d.Session != a.currentSession && d.Session != a.loadingSession {
 			a.withSessionState(d.Session, add)
 			a.showErrorToast("后台会话需要确认，切换到该任务处理")
+			a.repaint()
 			return
 		}
 		add()
+		if a.visibleRows != nil {
+			a.visibleRows.Set(a.transcriptRows())
+		} else {
+			a.repaint()
+		}
 	})
 }
 

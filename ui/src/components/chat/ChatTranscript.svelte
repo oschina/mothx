@@ -80,7 +80,7 @@
     <article class="activity-tool tool-call">
       <div class="tool-call-body">
         <div class="tool-title">
-          <span class="dot running"></span>
+          <span class="dot" class:running={item.running}></span>
           <strong>{item.message.callView?.label || item.message.toolName}</strong>
           {#if item.message.callView?.target}
             <span class="tool-target">{item.message.callView.target}</span>
@@ -423,7 +423,7 @@
             </span>
             <span class="activity-summary">
               <strong>{row.label}</strong>
-              {#if row.running && row.thinkingPreview && !row.open}
+              {#if row.live && row.thinkingPreview && !row.open}
                 <span class="activity-preview">{row.thinkingPreview}</span>
               {/if}
             </span>
@@ -434,9 +434,9 @@
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div class="activity-tool-list">
-              {#each row.items as item, itemIndex (item.message?.id || item.message?.streamKey || itemIndex)}
+              {#each row.items as item (item.key)}
                 {#if item.message?.role === 'thinking'}
-                  <div class="markdown activity-thinking" class:streaming={row.thinkingRunning && itemIndex === row.items.length - 1} use:codeBlockControls use:followStreaming={item.message.content}>{@html markdownToHTML(item.message.content)}</div>
+                  <div class="markdown activity-thinking" class:streaming={row.live} use:codeBlockControls use:followStreaming={item.message.content}>{@html markdownToHTML(item.message.content)}</div>
                 {:else}
                   {@render toolActivity(item)}
                 {/if}

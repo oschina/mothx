@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1060,6 +1061,97 @@ func TestReplacedClientQueuedSessionNotifications(t *testing.T) {
 	q.drain()
 	if !a.running || a.currentTitle == "old" {
 		t.Fatal("old notifications changed the active session")
+	}
+}
+
+func TestStreamAndApprovalKeepMountedChatInteractive(t *testing.T) {
+	a := testApp()
+	a.post = func(fn func()) { fn() }
+	a.currentSession, a.running = "s1", true
+	a.taskMonitor = true
+	for i := range 60 {
+		a.appendMessage(&chatMessage{ID: strconv.Itoa(i), Kind: messageUser, Text: "history " + strconv.Itoa(i), Done: true})
+	}
+	tt := ui.NewTester(a.view, 1180, 760)
+	list := a.list
+	send := func(method string, params any) {
+		t.Helper()
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.handleIncoming(a.client(), incoming{Method: method, Params: raw})
+		tt.Frame()
+		if a.list != list {
+			t.Fatalf("%s remounted the transcript", method)
+		}
+	}
+	delta := func(kind, text string) {
+		send("session/update", sessionUpdateNotification{SessionID: "s1", Update: transcriptTextUpdate(kind, "msg", text)})
+	}
+	delta("agent_thought_chunk", "first")
+	delta("agent_thought_chunk", " second")
+	if !tt.HasText("first second") {
+		t.Fatalf("missing thought preview: %q", tt.Texts())
+	}
+	delta("agent_message_chunk", "hello")
+	delta("agent_message_chunk", " world")
+	tt.Advance(time.Second)
+	if !tt.HasText("hello world") || !a.list.AtEnd() || tt.HasText("思考中…") {
+		t.Fatalf("missing live reply: %q", tt.Texts())
+	}
+	a.queueDecision(a.client(), decision{ID: json.RawMessage(`"req"`), Kind: "permission", Session: "s1", Title: "bash"})
+	tt.Frame()
+	review := sessionEvent{SessionID: "s1", Event: "approval_review", RequestID: "req", Status: "reviewing"}
+	send("_mothx/session_event", review)
+	remaining := 60000
+	send("_mothx/session_event", sessionEvent{SessionID: "s1", Event: "decision_deadline", RequestID: "req", Remaining: &remaining})
+	tt.Advance(2 * time.Second)
+	if !tt.HasText("AI 正在代理审批中…") || a.list != list {
+		t.Fatalf("approval countdown disturbed the chat: %q", tt.Texts())
+	}
+	review.Status = "manual"
+	send("_mothx/session_event", review)
+	if tt.HasText("AI 正在代理审批中…") || !tt.HasText("AI 已转人工确认") {
+		t.Fatalf("review state did not settle: %q", tt.Texts())
+	}
+	bounds := list.Bounds()
+	// Drag the vertical thumb while the live row grows between pointer moves.
+	thumb := ui.Point{X: bounds.X + bounds.W - 5, Y: bounds.Y + bounds.H - 10}
+	tt.MoveTo(thumb)
+	tt.Press(thumb, 0)
+	before, _ := list.Visible()
+	for range 5 {
+		delta("agent_message_chunk", " more")
+		thumb.Y -= bounds.H / 10
+		tt.MoveTo(thumb)
+	}
+	tt.Release(thumb)
+	first, _ := list.Visible()
+	if list.AtEnd() || first >= before-5 {
+		t.Fatalf("thumb drag did not move through history: row %d to %d", before, first)
+	}
+	settings, ok := tt.Find("应用设置")
+	if !ok {
+		t.Fatal("settings missing")
+	}
+	point := ui.Point{X: settings.X + settings.W/2, Y: settings.Y + settings.H/2}
+	tt.Press(point, 0)
+	for range 8 {
+		delta("agent_message_chunk", " more")
+	}
+	if now, _ := list.Visible(); now != first || list.AtEnd() {
+		t.Fatalf("stream moved reader from row %d to %d", first, now)
+	}
+	tt.Release(point)
+	tt.Frame()
+	if !a.settingsOpen {
+		t.Fatal("stream interrupted the settings click")
+	}
+	revision := kit.RepaintSignal().Peek()
+	delta("agent_message_chunk", " while settings are open")
+	if kit.RepaintSignal().Peek() != revision || a.visibleRows != nil {
+		t.Fatal("incoming text rebuilt settings or retained the hidden transcript")
 	}
 }
 

@@ -504,10 +504,12 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		return a.listenAgentEvents()
 
 	case agent.EventCompactionStart:
-		a.addEventMessage(statusStyle.Render(a.translator.Text(i18n.MsgCompacting)), !a.compactMode)
+		a.compactingContext = true
+		a.scheduleRender()
 		return a.listenAgentEvents()
 
 	case agent.EventCompactionEnd:
+		a.compactingContext = false
 		if event.Error == nil && a.agent != nil {
 			a.contextUsage = a.agent.GetContextUsage()
 		}

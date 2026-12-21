@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   emptySessionView,
+  isContextCompacting,
   viewFromSessionState,
   sessionStateWithView,
   normalizeSessionMessage,
@@ -38,6 +39,18 @@ test('attachment downloads stay available without an explicit capability rejecti
 });
 
 const tr = (key) => key;
+
+test('compaction follows the current run through replay, completion and cancellation', () => {
+  const start = { id: 'a', runId: 'one', eventType: 'compaction_started', status: 'running' };
+  const active = reduceRunEvent(emptySessionView(), start);
+  assert.equal(isContextCompacting(active), true);
+  assert.equal(isContextCompacting(reduceRunSubmission(active, { runId: 'two' })), false);
+  assert.equal(isContextCompacting(reduceStreamDone(active)), false);
+  for (const [eventType, status] of [['compaction_finished', 'running'], ['finished', 'canceled'], ['failed', 'failed']]) {
+    const ended = reduceRunEvent(active, { id: 'b', runId: 'one', eventType, status });
+    assert.equal(isContextCompacting(ended), false);
+  }
+});
 
 test('assistant_delta concatenates into the last assistant message', () => {
   let view = emptySessionView();

@@ -111,6 +111,14 @@ func TestStatusLineFollowsRunAndSettles(t *testing.T) {
 	if m == nil || m.Kind != messageStatus || m.Text != "正在生成…" {
 		t.Fatalf("status line = %+v", m)
 	}
+	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "compaction_started"})
+	if m.Text != "正在压缩上下文…" || a.composerStatusHint() != m.Text || m.Done {
+		t.Fatalf("compaction status = %+v, hint = %q", m, a.composerStatusHint())
+	}
+	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "compaction_finished"})
+	if m.Text != "正在生成…" || a.composerStatusHint() != m.Text || !a.running {
+		t.Fatalf("resumed status = %+v, hint = %q", m, a.composerStatusHint())
+	}
 	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "terminal", Status: "failed", Error: "boom"})
 	if m := a.messageByID(a.statusMessageID); m == nil || !m.Done || m.Text != "运行失败" {
 		t.Fatalf("settled status = %+v", m)

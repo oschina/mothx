@@ -71,7 +71,7 @@ func (a *nativeApp) activityRow(p palette, group *chatActivity) {
 		})
 		if !expanded {
 			if preview := summary.runningThought; preview != nil {
-				ui.Text(thoughtPreview(preview.Text)).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.LineHeight(1.3), s.Padding(0, 0, 0, 18))
+				ui.Text(preview.livePreview).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.LineHeight(1.3), s.Padding(0, 0, 0, 18))
 			}
 			if names := boundedActivityNames(summary.toolNames, 96); names != "" {
 				ui.Text(names).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.Padding(0, 0, 0, 18))
@@ -98,5 +98,5 @@ func (a *nativeApp) activityThoughtBody(p palette, m *chatMessage) {
 		markdown.View(m.Text, &a.md)
 		return
 	}
-	markdown.Stream(m.Text, m.Done, &a.md)
+	markdown.Stream(m.liveText(), m.Done, &a.md)
 }

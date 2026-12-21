@@ -210,10 +210,13 @@ func (a *nativeApp) connect() {
 			if parsed, ok := parseNativeStartupErrorLine(line); ok {
 				a.setStartupError(parsed)
 			}
-			a.dispatch(func() {
+			a.postUI(func() {
 				a.stderr = append(a.stderr, line)
 				if len(a.stderr) > 40 {
 					a.stderr = a.stderr[len(a.stderr)-40:]
+				}
+				if a.conn == connFailed || (a.settingsOpen && a.settingsTab == "runtime") {
+					a.repaint()
 				}
 			})
 		},

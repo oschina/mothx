@@ -239,6 +239,7 @@ type App struct {
 	// waits for session creation and then transitions into the agent run.
 	spinnerLoopActive      bool
 	manualCompactionActive bool
+	compactingContext      bool
 	pendingAbortReason     string
 	queuedPrompts          []queuedPrompt
 	// pendingSubmissions is the adapter projection of Runtime-owned submission
@@ -1962,7 +1963,7 @@ func (a *App) View() string {
 	}
 
 	// 3. Loading indicator (spinner + timer + tokens when thinking)
-	if loading := renderLoadingIndicator(a.translator, a.isThinking || a.preparingSession, a.spinnerIndex, a.timer.Elapsed(), a.streamRate.total, a.width); loading != "" {
+	if loading := renderLoadingIndicator(a.translator, a.isThinking || a.preparingSession, a.spinnerIndex, a.timer.Elapsed(), a.streamRate.total, a.compactingContext); loading != "" {
 		parts = append(parts, loading)
 	}
 	// Queued submissions waiting for the active run: typing during a run must

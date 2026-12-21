@@ -8,7 +8,7 @@ import {
   removeSessionState,
   updateSessionState
 } from './session-runs.js';
-import { sessionStateWithView, viewFromSessionState } from './session-view.js';
+import { isContextCompacting, sessionStateWithView, viewFromSessionState } from './session-view.js';
 
 function applyViewReducer(id, reduce) {
   let effects = {};
@@ -97,6 +97,23 @@ function makeController(t, overrides = {}) {
   };
   return { controller: createChatRunController(deps), state, calls, sessionId };
 }
+
+test('manual compaction is visible while the command is pending', async (t) => {
+  const { controller, state, sessionId } = makeController(t);
+  state.prompt = '/compact';
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let finish;
+  globalThis.fetch = () => new Promise((resolve) => {
+    finish = () => resolve(Response.json({ command: true, message: 'Context compacted.' }));
+  });
+  const request = controller.sendPrompt();
+  const pending = getSessionState(sessionId);
+  assert.equal(isContextCompacting(pending, pending.optimisticRunEventID), true);
+  finish();
+  await request;
+  assert.equal(isContextCompacting(getSessionState(sessionId), pending.optimisticRunEventID), false);
+});
 
 test('sendPrompt guards double submit while session allocation is in flight', async (t) => {
   const { controller, state, calls, sessionId } = makeController(t, {

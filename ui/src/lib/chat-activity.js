@@ -2,6 +2,8 @@
 // the Svelte view only renders rows and node --test can verify ordering,
 // grouping, and terminal conditions without a DOM.
 
+import { shouldRenderAssistantMessage } from "./session-view.js";
+
 const ACTIVITY_ROLES = new Set(["thinking", "toolCall", "toolResult"]);
 
 function eventData(event) {
@@ -72,22 +74,18 @@ function compactPreview(text = "", limit = 180) {
   return `…${normalized.slice(-limit)}`;
 }
 
-function activityStats(items, messages, busy) {
+function activityStats(items, live) {
   const thinkingItems = items.filter((item) => item.message?.role === "thinking");
   const toolItems = items.filter((item) => item.message?.role === "toolCall" || item.message?.role === "toolResult");
   const calls = items.filter((item) => item.message?.role === "toolCall");
   const results = items.filter((item) => item.message?.role === "toolResult");
-  const pendingCalls = calls.filter((item) => !results.some((result) => result.message?.toolCallId === item.message?.toolCallId));
+  const completed = new Set(results.map((item) => item.message.toolCallId));
+  const pendingCalls = calls.filter((item) => !completed.has(item.message.toolCallId));
+  for (const item of pendingCalls) item.running = live;
   const failed = results.some((item) => item.message?.isError);
   const lastItem = items[items.length - 1];
-  const endIndex = items[items.length - 1]?.index ?? -1;
-  // Only the last activity group of a busy transcript may render as running;
-  // an unmatched call from an earlier group is historical, not in flight.
-  const running = Boolean(
-    busy
-    && endIndex === messages.length - 1
-    && (pendingCalls.length > 0 || lastItem?.message?.role === "thinking")
-  );
+  const endIndex = lastItem.index;
+  const running = live && (pendingCalls.length > 0 || lastItem.message.role === "thinking");
   const thinkingRunning = running && lastItem?.message?.role === "thinking";
   const toolRunning = running && pendingCalls.length > 0 && lastItem?.message?.role !== "thinking";
   const thinkingText = thinkingItems.map((item) => String(item.message?.content || "")).filter(Boolean).join("\n\n");
@@ -109,6 +107,7 @@ function activityStats(items, messages, busy) {
     toolCount: new Set(toolItems.map((item) => item.message?.toolCallId || item.message?.id || item.index)).size,
     pendingToolCount: pendingCalls.length,
     failed,
+    live,
     running,
     thinkingRunning,
     toolRunning,
@@ -130,14 +129,14 @@ export function buildTranscriptRows(messages = [], options = {}) {
   let activity = null;
   let activityRunId = "";
 
-  const flush = () => {
+  const flush = (live = false) => {
     if (!activity) return;
     const first = activity.items[0];
     const anchor = first?.message?.streamKey
       || first?.message?.toolCallId
       || first?.message?.id
       || `index-${first?.index ?? 0}`;
-    const stats = activityStats(activity.items, messages, busy);
+    const stats = activityStats(activity.items, live);
     rows.push({
       kind: "activity",
       key: `${sessionKey}|${anchor}`,
@@ -158,13 +157,17 @@ export function buildTranscriptRows(messages = [], options = {}) {
         activity = { items: [], startIndex: index };
         activityRunId = runId;
       }
-      activity.items.push({ message, index });
+      const identity = message.toolCallId || message.streamKey || message.id || index;
+      activity.items.push({ message, index, key: message.role + ":" + identity });
       return;
     }
+    // Empty assistant entries around tool calls do not start an answer.
+    if (activity && message.role === "assistant" && !shouldRenderAssistantMessage(message, index, messages.length, false)) return;
     flush();
     rows.push({ kind: "message", message, index });
   });
-  flush();
+  // Keep the tail mounted between a result and the next call in this run.
+  flush(busy);
   return rows;
 }
 
@@ -173,7 +176,7 @@ export function activityDefaultOpen(row, mode = "work", overrides = null) {
   if (overrides && Object.prototype.hasOwnProperty.call(overrides, row.key)) {
     return Boolean(overrides[row.key]);
   }
-  if (row.running) return true;
+  if (row.live || row.running) return true;
   // Work mode keeps completed activity quiet. Code mode only opens the
   // tool-only groups by default; reasoning stays intentionally collapsed.
   return mode === "code" && row.toolCount > 0 && !(row.thinkingItems?.length);

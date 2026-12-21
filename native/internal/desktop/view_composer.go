@@ -120,7 +120,13 @@ func (a *nativeApp) composer(p palette) {
 			})
 			cacheLabel, cacheDetail := a.usageCacheSummary()
 			hasTokens := a.usageUsed > 0
-			speedLabel := a.usageSpeedLabel()
+			speed := ui.NewSignal(a.usageSpeedLabel())
+			a.streamSpeed = speed
+			ui.OnCleanup(func() {
+				if a.streamSpeed == speed {
+					a.streamSpeed = nil
+				}
+			})
 			// The footer keeps the hint and the usage summary on one line: run
 			// status wins, a fresh empty new session shows the send hint, and the
 			// right side carries tokens, prompt cache, and current output speed.
@@ -147,12 +153,15 @@ func (a *nativeApp) composer(p palette) {
 						cache.Tooltip(cacheDetail)
 					}
 				}
-				if speedLabel != "" {
+				ui.DynamicOn(speed.Get, func(speedLabel string) {
+					if speedLabel == "" {
+						return
+					}
 					if hasTokens || cacheLabel != "" {
 						ui.Text("·").Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted), s.Margin(0, 4, 0, 4))
 					}
 					ui.Text(speedLabel).Style(s.FontSize(9.5), s.TextColor(p.T.TextMuted))
-				}
+				})
 			})
 		})
 	})

@@ -80,6 +80,23 @@ export function sessionStateWithView(state, view) {
   };
 }
 
+// A manual /compact only has a pending command. Automatic compaction is
+// replayed with the owning run, including when the pane is reopened.
+export function isContextCompacting(view, optimisticID = '') {
+  if (view.streamCompleted) return false;
+  for (let i = view.runEvents.length - 1; i >= 0; i--) {
+    const event = view.runEvents[i];
+    if (event.id === optimisticID && event.data?.optimistic) {
+      return event.eventType === 'started' && Boolean(event.data.compacting);
+    }
+    if (!view.currentRunId || event.runId !== view.currentRunId) continue;
+    if (event.eventType === 'compaction_started') return true;
+    if (event.eventType === 'compaction_finished' || event.eventType === 'finished'
+      || isFailedRunEvent(event.eventType, event.status) || isCompletedRunEvent(event.eventType, event.status)) return false;
+  }
+  return false;
+}
+
 // --- generic helpers ---
 
 export function isPlainObject(value) {

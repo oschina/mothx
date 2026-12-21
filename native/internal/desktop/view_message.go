@@ -62,7 +62,7 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 				if m.Done {
 					reply = markdown.View(m.Text, &a.md)
 				} else {
-					reply = markdown.Stream(m.Text, m.Done, &a.md)
+					reply = markdown.Stream(m.liveText(), m.Done, &a.md)
 				}
 				if a.appBackgroundActive() {
 					reply.Style(overImageText(p))
@@ -121,7 +121,7 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 			// even while collapsed, so reasoning progress stays visible without
 			// expanding the full block. Completed thoughts stay compact.
 			if m.Collapsed && !m.Done && m.Text != "" {
-				ui.Text(thoughtPreview(m.Text)).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.LineHeight(1.3))
+				ui.Text(m.livePreview).Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.SingleLine(true), s.LineHeight(1.3))
 			}
 			if !m.Collapsed {
 				ui.Column().Style(s.Padding(9, 12), s.Radius(10), s.Background(p.Thought), s.BorderWidth(1), s.BorderColor(p.T.Border)).Children(func() {
@@ -171,7 +171,10 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 			a.repaint()
 		})
 	case messageDecision:
-		a.decisionCard(p, m)
+		if d := m.Decision; d != nil {
+			d.reviewChanged = ui.NewSignal(d.ReviewStatus)
+			ui.DynamicOn(d.reviewChanged.Get, func(string) { a.decisionCard(p, m) })
+		}
 	case messageSubagent:
 		a.subagentCard(p, m)
 	case messageStatus:

@@ -3359,6 +3359,23 @@ func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 	}
 }
 
+func TestCompactionReplacesThinkingInLiveView(t *testing.T) {
+	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+	a.ready, a.isThinking = true, true
+	a.width, a.height = 120, 30
+	for _, compact := range []bool{true, false} {
+		a.compactMode = compact
+		a.handleAgentEvent(agent.Event{Type: agent.EventCompactionStart})
+		if got := stripANSI(a.View()); !strings.Contains(got, a.translator.Text(i18n.MsgCompacting)) || strings.Contains(got, a.translator.Text(i18n.MsgThinkingStatus)) {
+			t.Fatalf("compaction view (compact=%v) = %q", compact, got)
+		}
+		a.handleAgentEvent(agent.Event{Type: agent.EventCompactionEnd})
+		if got := stripANSI(a.View()); strings.Contains(got, a.translator.Text(i18n.MsgCompacting)) || !strings.Contains(got, a.translator.Text(i18n.MsgThinkingStatus)) {
+			t.Fatalf("after compaction = %q", got)
+		}
+	}
+}
+
 func TestCompactEventDisplayFiltersRoutineEvents(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.handleAgentEvent(agent.Event{Type: agent.EventStatus, StatusMessage: "working"})

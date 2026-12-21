@@ -345,6 +345,7 @@ func (a *App) finalizeAbortedRun() {
 }
 
 func (a *App) finishRequestTimer() {
+	a.compactingContext = false
 	if !a.requestStart.IsZero() {
 		a.lastDuration = time.Since(a.requestStart)
 		a.requestStart = time.Time{}

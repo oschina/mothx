@@ -51,6 +51,7 @@
     canForkAssistantMessage,
     mergeLoadedSessionMessages,
     emptySessionView,
+    isContextCompacting,
     viewFromSessionState,
     sessionStateWithView,
     normalizeToolResultDetail
@@ -879,6 +880,7 @@
     workDir={sessionID ? activeSessionWorkDir : ''}
     view={chatView}
     {busy}
+    compacting={busy && isContextCompacting(view, optimisticRunEventID)}
     runPermissions={activeRunPermissions}
     onViewChange={setChatView}
   />

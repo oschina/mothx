@@ -680,5 +680,13 @@ func (a *App) renderApprovalFooterAlert() string {
 }
 
 func (a *App) renderApprovalReviewFooterAlert(toolName string) string {
-	return warningStyle.Render(a.translator.Text(i18n.MsgFooterAIReviewAlert, toolName))
+	label := a.translator.Text(i18n.MsgFooterAIReviewAlert, toolName)
+	// Keep the takeover shortcut visible in narrow terminals.
+	const travel = 5
+	if a.width >= xansi.StringWidth(label)+travel+5 {
+		frame := a.spinnerIndex % (2 * travel)
+		pos := min(frame, 2*travel-frame)
+		label = strings.Repeat("─", pos) + "━━━" + strings.Repeat("─", travel-pos) + " " + label
+	}
+	return warningStyle.Render(label)
 }

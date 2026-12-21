@@ -41,7 +41,13 @@ func (a *nativeApp) transcript(p palette) {
 		pending := false
 		active := true
 		ui.OnCleanup(func() { active = false })
-		rows := a.transcriptRows()
+		rows := ui.NewSignalFunc(a.transcriptRows(), nil)
+		a.visibleRows = rows
+		ui.OnCleanup(func() {
+			if a.visibleRows == rows {
+				a.visibleRows = nil
+			}
+		})
 		a.list = ui.List(rows, func(row transcriptRow) string { return row.Key }, func(row transcriptRow, _ ui.ListRow) {
 			if active && !pending && a.transcriptNextCursor != "" {
 				pending = true
@@ -53,7 +59,7 @@ func (a *nativeApp) transcript(p palette) {
 				})
 			}
 			a.transcriptRow(p, row)
-		}).FollowEnd().FollowAnimation(ui.Smooth).Style(s.Grow(1), s.Padding(22, 24, 10, 24), s.Gap(18))
+		}).FollowEnd().Style(s.Grow(1), s.Padding(22, 24, 10, 24), s.Gap(18))
 	})
 	// Reaching the top of the loaded transcript is the request for older
 	// messages; the list keeps its keyed place as the page is prepended.

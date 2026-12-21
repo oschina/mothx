@@ -1,4 +1,5 @@
 <script>
+  import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from '@ui-sdk/svelte/progress';
   import Modal from '../Modal.svelte';
   import SettingsSelect from '../UiSelect.svelte';
   import { t } from '../../lib/preferences.js';
@@ -42,9 +43,6 @@
             <div class="approval-title-group">
               <div class="approval-kicker"><span class="approval-risk {selectedApproval.risk || 'medium'}">{selectedApproval.risk || 'medium'} risk</span><span>{selectedApproval.mode || runtimeMode} mode</span></div>
               <strong id="approval-title-{selectedApproval.approvalId}">{selectedApproval.summary || selectedApproval.tool?.name}</strong>
-              {#if selectedApproval.reviewing}
-                <p role="status">{$t('chat.approval.reviewing')}</p>
-              {/if}
               <p>{selectedApproval.reason || $t('chat.approval.reason')}</p>
             </div>
             {#if pendingApprovalCount > 1}
@@ -58,6 +56,14 @@
               </label>
             {/if}
           </div>
+          {#if selectedApproval.reviewing}
+            <Progress value={null} class="approval-review">
+              <ProgressLabel>{$t('chat.approval.reviewing')}</ProgressLabel>
+              <ProgressTrack class="approval-review-track">
+                <ProgressIndicator class="approval-review-indicator" />
+              </ProgressTrack>
+            </Progress>
+          {/if}
           {#if selectedApproval.tool?.name === 'bash'}
             <div class="approval-bash tool-call-body embedded">
               <div class="tool-title">

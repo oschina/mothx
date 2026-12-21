@@ -787,7 +787,7 @@ var nativeEnglishExtra = map[string]string{
 	"执行计划":           "Execute plan",
 	"继续讨论":           "Continue discussion",
 	"结束规划":           "End planning",
-	"AI 正在审查，可直接接管":  "AI is reviewing. You can decide now.",
+	"AI 正在代理审批中…":    "AI is reviewing this request for you…",
 	"接管审批":           "Take over approval",
 	"AI 已转人工确认":      "AI deferred to you",
 	"AI 已允许本次操作":     "AI allowed this action once",

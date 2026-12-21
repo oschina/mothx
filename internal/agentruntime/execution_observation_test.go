@@ -26,6 +26,30 @@ func (s *observationRunStore) UpdateErrorInfo(_ string, value ErrorInfo) error {
 	return nil
 }
 
+func TestObserveCompactionEventsBelongToMainRun(t *testing.T) {
+	sink := &recordingRunEventSink{}
+	var runtime ExecutionRuntime
+	runtime.SetRunStore(&observationRunStore{})
+	runtime.SetEventSink(sink)
+	run := DurableRun{ID: "run", SessionID: "session", Source: "webui"}
+	if _, err := runtime.BeginDurable(context.Background(), run, RunEvent{EventType: "started"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range []agent.Event{{Type: agent.EventCompactionStart, AgentID: "child"}, {Type: agent.EventCompactionStart}, {Type: agent.EventCompactionEnd, StopReason: "canceled"}} {
+		if _, err := runtime.ObserveAgentEvent(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sink.events) != 3 || sink.events[1].EventType != "compaction_started" || sink.events[2].EventType != "compaction_finished" {
+		t.Fatalf("events = %+v", sink.events)
+	}
+	for _, ev := range sink.events[1:] {
+		if ev.RunID != run.ID || ev.SessionID != run.SessionID || ev.Status != "running" {
+			t.Fatalf("event = %+v", ev)
+		}
+	}
+}
+
 func TestExecutionRuntimeObserveAgentEventPersistsRetryAndSafeTerminalError(t *testing.T) {
 	store := &observationRunStore{}
 	sink := &recordingRunEventSink{}

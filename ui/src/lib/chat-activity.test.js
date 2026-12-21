@@ -137,3 +137,38 @@ test("activity default expansion follows Work/Code mode and user overrides", () 
   assert.equal(activityDefaultOpen(thinking, "work", { "s1|a": true }), true, "a user override wins");
   assert.equal(activityDefaultOpen({ ...toolOnly, running: true }, "work"), true, "a running group stays open");
 });
+
+test("tool results update status without closing the live group between calls", () => {
+  const messages = [{ role: "thinking", content: "prepare" }, { role: "toolCall", toolCallId: "a" }];
+  const current = () => buildTranscriptRows(messages, { busy: true })[0];
+  const first = current();
+  assert.equal(first.items[1].running, true);
+  messages.push({ role: "toolResult", toolCallId: "a" }, { role: "assistant", content: "" });
+  const gap = current();
+  assert.equal(gap.running, false);
+  assert.equal(activityDefaultOpen(gap, "work"), true);
+  assert.equal(activityDefaultOpen(gap, "code"), true);
+  messages.push({ role: "toolCall", toolCallId: "b" });
+  assert.equal(current().key, first.key);
+  assert.equal(current().pendingToolCount, 1);
+  assert.equal(activityDefaultOpen(current(), "work", { [first.key]: false }), false);
+  messages.push({ role: "toolResult", toolCallId: "b", isError: true });
+  assert.equal(current().failed, true);
+  assert.equal(activityDefaultOpen(current()), true);
+  assert.equal(activityDefaultOpen(buildTranscriptRows(messages)[0]), false);
+  messages.push({ role: "assistant", content: "answer" });
+  assert.equal(activityDefaultOpen(current()), false);
+});
+
+test("parallel tool calls keep their keys when a result is inserted and replay supplies IDs", () => {
+  const a = { role: "toolCall", toolCallId: "a" };
+  const b = { role: "toolCall", toolCallId: "b" };
+  const before = buildTranscriptRows([a, b], { busy: true })[0];
+  const after = buildTranscriptRows([
+    { ...a, id: "entry-a" }, { role: "toolResult", toolCallId: "a" }, b
+  ], { busy: true })[0];
+  assert.equal(after.items[0].key, before.items[0].key);
+  assert.equal(after.items[2].key, before.items[1].key);
+  assert.notEqual(after.items[0].key, after.items[1].key);
+  assert.deepEqual(after.items.filter((item) => item.running).map((item) => item.message.toolCallId), ["b"]);
+});

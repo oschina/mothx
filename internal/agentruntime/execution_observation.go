@@ -153,6 +153,19 @@ func (r *ExecutionRuntime) ObserveAgentEvent(ev agent.Event) (AgentEventObservat
 	r.mu.Unlock()
 
 	switch ev.Type {
+	case agent.EventCompactionStart, agent.EventCompactionEnd:
+		if ev.AgentID != "" || run.ID == "" || run.SessionID == "" {
+			return AgentEventObservation{}, nil
+		}
+		eventType := "compaction_started"
+		if ev.Type == agent.EventCompactionEnd {
+			eventType = "compaction_finished"
+		}
+		_, err := r.RecordEvent(RunEvent{
+			SessionID: run.SessionID, RunID: run.ID, EventType: eventType,
+			Source: run.Source, Status: string(RunStateRunning), Model: run.Model, Mode: run.Mode, Timestamp: time.Now(),
+		})
+		return AgentEventObservation{}, err
 	case agent.EventRetry:
 		retry := retryInfoFromAgentEvent(ev, facts.phase)
 		r.mu.Lock()

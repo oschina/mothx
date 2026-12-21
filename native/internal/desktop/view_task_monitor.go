@@ -78,7 +78,7 @@ func (a *nativeApp) taskMonitorView(p palette) {
 		ui.Box().Style(style.Height(1), style.Background(p.T.Border))
 		ui.ScrollView().Style(style.Grow(1), style.Padding(8, 14, 24, 14)).Children(func() {
 			a.taskMonitorSummary(p)
-			a.taskMonitorConversationDigest(p)
+			ui.DynamicOn(a.digestReply.Get, func(*chatMessage) { a.taskMonitorConversationDigest(p) })
 			a.taskMonitorEnvironment(p)
 			a.taskMonitorSubagentSection(p)
 			a.taskMonitorProcessSection(p)
@@ -169,11 +169,12 @@ func (a *nativeApp) taskMonitorConversationDigest(p palette) {
 		}
 		if !hovered {
 			last := turns[len(turns)-1]
-			line := last.Assistant
-			if line == "" {
-				line = last.User
-			}
-			ui.Text(line).Style(style.FontSize(10), style.LineHeight(1.5), style.TextColor(p.T.TextMuted), style.SingleLine(true), style.Padding(0, 14, 12, 14))
+			ui.Text(func() string {
+				if last.Assistant == "" {
+					return last.User
+				}
+				return last.assistantLabel()
+			}).Style(style.FontSize(10), style.LineHeight(1.5), style.TextColor(p.T.TextMuted), style.SingleLine(true), style.Padding(0, 14, 12, 14))
 			return
 		}
 		ui.Column().Style(style.Padding(0, 10, 12, 10), style.Gap(5)).Children(func() {
@@ -197,7 +198,7 @@ func (a *nativeApp) taskMonitorConversationDigest(p palette) {
 								ui.Box().Style(style.Padding(1, 5), style.Radius(5), style.Background(p.OkBg)).Children(func() {
 									ui.Text("AI").Style(style.FontSize(8.5), style.FontWeight(700), style.TextColor(p.T.Success))
 								})
-								ui.Text(turn.Assistant).Style(style.FontSize(10), style.LineHeight(1.5), style.TextColor(p.T.TextMuted), style.SingleLine(true), style.Grow(1))
+								ui.Text(turn.assistantLabel).Style(style.FontSize(10), style.LineHeight(1.5), style.TextColor(p.T.TextMuted), style.SingleLine(true), style.Grow(1))
 							})
 						}
 					})

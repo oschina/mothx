@@ -11,6 +11,7 @@
   export let workDir = '';
   export let view = 'chat';
   export let busy = false;
+  export let compacting = false;
   export let runPermissions = null;
   export let onViewChange = () => {};
 
@@ -30,7 +31,11 @@
     <div class="chat-session-heading">
       <strong>{title || $t('chat.newSession')}</strong>
       {#if channelLabel}<span>{channelLabel}</span>{/if}
-      {#if busy}<span class="chat-session-run-status"><span class="dot running"></span>{$t('common.running')}</span>{/if}
+      {#if busy}
+        <span class="chat-session-run-status" role="status">
+          <span class="dot running"></span>{$t(compacting ? 'chat.compacting' : 'common.running')}
+        </span>
+      {/if}
       {#if runPermissionsText}<span class="chat-session-permissions-summary">{runPermissionsText}</span>{/if}
     </div>
   </div>

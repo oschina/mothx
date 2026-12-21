@@ -105,7 +105,7 @@ export function createChatRunController(deps = {}) {
     };
   }
 
-  function beginOptimisticRunEvent(targetSessionID = '') {
+  function beginOptimisticRunEvent(targetSessionID = '', compacting = false) {
     const state = getState();
     const target = targetSessionID || state.sessionID || '';
     const id = `local-run-${Date.now()}`;
@@ -122,7 +122,8 @@ export function createChatRunController(deps = {}) {
       timestamp: new Date().toISOString(),
       data: {
         workDir: state.isNewSession ? String(state.workDir || '').trim() : state.activeSessionWorkDir,
-        optimistic: true
+        optimistic: true,
+        compacting
       }
     };
     if (target) {
@@ -265,7 +266,8 @@ export function createChatRunController(deps = {}) {
     const controller = new AbortController();
     const idempotencyKey = newRunRequestKey();
     registerCompletion(runSessionID, controller, { idempotencyKey });
-    const optimisticID = beginOptimisticRunEvent(runSessionID);
+    const compacting = outgoingAttachments.length === 0 && /^\/compact(?:\s|$)/.test(outgoing);
+    const optimisticID = beginOptimisticRunEvent(runSessionID, compacting);
     updateSessionState(runSessionID, (current) => ({
       ...current,
       streamCompleted: false,

@@ -210,6 +210,14 @@ type conversationDigestTurn struct {
 	UserID    string
 	User      string
 	Assistant string
+	liveReply *chatMessage
+}
+
+func (turn conversationDigestTurn) assistantLabel() string {
+	if turn.liveReply != nil {
+		return truncateDigestText(turn.liveReply.liveText().Get(), 110)
+	}
+	return turn.Assistant
 }
 
 func (a *nativeApp) conversationDigest(maxTurns int) []conversationDigestTurn {
@@ -228,6 +236,9 @@ func (a *nativeApp) conversationDigest(maxTurns int) []conversationDigestTurn {
 		case messageAssistant:
 			if current != nil && current.Assistant == "" && m.Text != "" {
 				current.Assistant = truncateDigestText(m.Text, 110)
+				if !m.Done {
+					current.liveReply = m
+				}
 			}
 		}
 	}

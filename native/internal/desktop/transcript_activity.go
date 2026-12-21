@@ -14,6 +14,16 @@ type transcriptRow struct {
 	Message *chatMessage
 	Group   *chatActivity
 	Header  bool
+	// A list retains an equal keyed item. Snapshot structural changes even
+	// when the underlying message pointer stays the same.
+	done     bool
+	hasText  bool
+	images   int
+	decision *decision
+}
+
+func messageTranscriptRow(m *chatMessage) transcriptRow {
+	return transcriptRow{Key: m.ID, Message: m, done: m.Done, hasText: m.Text != "", images: len(m.Images), decision: m.Decision}
 }
 
 // chatActivity groups consecutive messageThought/messageTool blocks. It is
@@ -38,7 +48,7 @@ func (a *nativeApp) transcriptRows() []transcriptRow {
 	for i := 0; i < len(a.messages); {
 		first := a.messages[i]
 		if !isActivityMember(first) {
-			rows = append(rows, transcriptRow{Key: first.ID, Message: first})
+			rows = append(rows, messageTranscriptRow(first))
 			i++
 			continue
 		}
@@ -47,7 +57,7 @@ func (a *nativeApp) transcriptRows() []transcriptRow {
 			last++
 		}
 		if last-i == 1 {
-			rows = append(rows, transcriptRow{Key: first.ID, Message: first})
+			rows = append(rows, messageTranscriptRow(first))
 			i = last
 			continue
 		}

@@ -1528,7 +1528,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterToolModalHints:         "左/右:切换 PgUp/PgDn:翻页 上/下:滚动 Esc/Ctrl+O:关闭",
 		MsgFooterMainHints:              "Tab:模式 Esc:中止 Ctrl+O:详情 Ctrl+E:ESM Ctrl+R:预览 Ctrl+G:事件",
 		MsgFooterApprovalAlert:          "! 需要审批：↑/↓ Enter",
-		MsgFooterAIReviewAlert:          "AI 正在审核 %s · F2 接管",
+		MsgFooterAIReviewAlert:          "AI 正在代理审批中… %s · F2 接管",
 		MsgFooterPermissions:            "权限 · %s",
 		MsgFooterPermMode:               "模式 %s",
 		MsgFooterPermSandbox:            "沙箱 %s",

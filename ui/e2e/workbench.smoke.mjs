@@ -229,7 +229,7 @@ const server = createServer((req, res) => {
     return json(res, 200, {
       sessionId, mode: 'yolo', displayMode: 'work',
       pendingApprovals: sessionId === 'session-e2e-b' && !approvalResolved
-        ? [{ sessionId, approvalId: 'approval-e2e-b', tool: { name: 'bash', args: { command: 'echo hi' } }, summary: 'e2e approval' }]
+        ? [{ sessionId, approvalId: 'approval-e2e-b', reviewing: true, tool: { name: 'bash', args: { command: 'echo hi' } }, summary: 'e2e approval' }]
         : [],
       pendingQuestions: [], capabilities: {}
     });
@@ -360,6 +360,7 @@ server.on('upgrade', (req, socket) => {
         data: JSON.stringify({
           sessionId: 'session-e2e-b',
           approvalId: 'approval-e2e-b',
+          reviewing: true,
           tool: { name: 'bash', args: { command: 'echo hi' } },
           summary: 'e2e approval'
         })
@@ -960,6 +961,29 @@ try {
   assert.equal((await evaluate(cdp, `document.body.textContent`)).match(/alpha-only/g).length, 1);
   assert.equal((await evaluate(cdp, `document.body.textContent`)).match(/beta-only/g).length, 1);
 
+  // The panel and its first call must survive the gap between tools and durable replay.
+  function emitActivity(event, data) {
+    const frame = { type: 'session_event', sessionId: 'session-e2e-a', event, data: JSON.stringify(data) };
+    runsSocket.write(websocketFrame(JSON.stringify(frame), 0x1));
+  }
+  const activity = '.wb-pane[data-selected-tab="session:session-e2e-a"] .activity-group';
+  emitActivity('runtime_event', { sessionId: 'session-e2e-a', execution: { busy: true, running: true } });
+  const call = { tool: 'bash', toolCallId: 'live-a', status: 'running', args: { command: 'pwd' } };
+  emitActivity('tool_event', call);
+  await waitFor(cdp, `document.querySelector('${activity} .tool-call') !== null`);
+  await evaluate(cdp, `window.firstTool = document.querySelector('${activity} .tool-call')`);
+  emitActivity('tool_event', { ...call, status: 'completed', summary: 'done' });
+  await waitFor(cdp, `document.querySelector('${activity}.running') === null`);
+  assert.equal(await evaluate(cdp, 'window.firstTool.isConnected'), true, 'a result collapsed the active panel');
+  emitActivity('tool_event', { ...call, toolCallId: 'live-b' });
+  await waitFor(cdp, `document.querySelectorAll('${activity} .tool-call').length === 2`);
+  emitActivity('transcript', { type: 'message', message: { id: 'persisted-a', role: 'toolCall', toolName: 'bash', toolCallId: 'live-a', arguments: call.args } });
+  emitActivity('tool_event', { ...call, toolCallId: 'live-b', status: 'completed', summary: 'done' });
+  await waitFor(cdp, `document.querySelectorAll('${activity} .tool-result').length === 2`);
+  assert.equal(await evaluate(cdp, 'window.firstTool.isConnected'), true, 'replay replaced the original call');
+  emitActivity('runtime_event', { sessionId: 'session-e2e-a', execution: { busy: false, running: false } });
+  await waitFor(cdp, `document.querySelector('${activity} .activity-trigger')?.getAttribute('aria-expanded') === 'false'`);
+
   // A pending decision for a non-focused session surfaces as a tab badge and
   // in the global attention count without stealing the focused pane.
   await waitFor(cdp, `document.querySelector('.wb-attention') !== null`);
@@ -971,6 +995,7 @@ try {
   // Resolving the decision from the owning pane clears both the tab badge and
   // the global attention entry without touching the other pane.
   await waitFor(cdp, `document.querySelector('.approval-center .approval-actions .primary') !== null`);
+  await waitFor(cdp, `document.querySelector('.approval-review[role="progressbar"][data-indeterminate] .approval-review-indicator')?.offsetHeight > 0`);
   await evaluate(cdp, `document.querySelector('.approval-center .approval-actions .primary').click()`);
   await waitFor(cdp, `document.querySelector('.wb-attention') === null && document.querySelectorAll('.wb-tab-pending').length === 0`);
 

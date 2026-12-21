@@ -38,6 +38,9 @@ type toolDiff struct {
 }
 
 type chatMessage struct {
+	// Lazily bound by the visible Markdown or collapsed thought preview.
+	streamText *ui.Signal[string]
+
 	PlanVersion string
 
 	ID   string
@@ -161,8 +164,10 @@ func embeddedAttachmentBytes(attachments []attachment) int64 {
 }
 
 type decision struct {
-	client  *acpClient
-	sending bool
+	reviewChanged   *ui.Signal[string]
+	deadlineChanged *ui.Signal[time.Time]
+	client          *acpClient
+	sending         bool
 
 	ID            json.RawMessage
 	Kind          string // permission, question, elicitation
@@ -298,14 +303,27 @@ func (a *nativeApp) finishOpenThoughts(keepID string) {
 	}
 }
 
-// applyUpdate folds one session/update notification into the transcript.
-func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
+func (m *chatMessage) liveText() *ui.Signal[string] {
+	if m.streamText == nil || m.streamText.Peek() != m.Text {
+		m.streamText = ui.NewSignal(m.Text)
+	}
+	return m.streamText
+}
+
+func (m *chatMessage) livePreview() string {
+	return thoughtPreview(m.liveText().Get())
+}
+
+// applyUpdate folds one session/update notification into the transcript
+// and returns the affected stream row for incremental rendering.
+// All other updates can change shell state outside the transcript.
+func (a *nativeApp) applyUpdate(n sessionUpdateNotification) *chatMessage {
 	if n.SessionID == "" {
-		return
+		return nil
 	}
 	if n.SessionID != a.currentSession && n.SessionID != a.loadingSession {
 		a.withSessionState(n.SessionID, func() { a.applyUpdate(n) })
-		return
+		return nil
 	}
 	u := n.Update
 	switch u.SessionUpdate {
@@ -321,7 +339,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 				for _, image := range contentImages(u.Content) {
 					m.Images = appendUniqueImage(m.Images, image)
 				}
-				return
+				return nil
 			}
 		}
 		id := "user:" + u.MessageID
@@ -350,6 +368,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		for _, image := range contentImages(u.Content) {
 			m.Images = appendUniqueImage(m.Images, image)
 		}
+		return m
 	case "agent_thought_chunk":
 		id := "thought:" + u.MessageID
 		if u.MessageID == "" {
@@ -364,9 +383,10 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 			m.Text = a.mergeChunk(m.Text, text)
 			a.noteOutputStream(text)
 		}
+		return m
 	case "tool_call", "tool_call_update":
 		if u.ToolCallID == "" {
-			return
+			return nil
 		}
 		a.finishOpenThoughts("")
 		id := "tool:" + u.ToolCallID
@@ -438,7 +458,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		a.commands = u.Commands
 	case "artifact":
 		if u.ArtifactID == "" {
-			return
+			return nil
 		}
 		m := a.upsertMessage("artifact:"+u.ArtifactID, messageArtifact)
 		m.ArtifactID = u.ArtifactID
@@ -450,6 +470,7 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) {
 		m.Done = true
 		a.dropToolArtifactFallbacks(m.Filename)
 	}
+	return nil
 }
 
 // usageCacheProjection is the additive mothx.dev prompt-cache projection.
@@ -814,6 +835,9 @@ func (a *nativeApp) applyApprovalReview(ev sessionEvent) {
 				card.ReviewStatus = status
 			}
 		}
+		if card.reviewChanged != nil {
+			card.reviewChanged.Set(card.ReviewStatus)
+		}
 		return
 	}
 }
@@ -842,6 +866,9 @@ func (a *nativeApp) applyDecisionDeadline(ev sessionEvent) {
 			if deadline, err := time.Parse(time.RFC3339, ev.Deadline); err == nil {
 				message.Decision.Deadline = deadline
 			}
+		}
+		if d := message.Decision; d.deadlineChanged != nil {
+			d.deadlineChanged.Set(d.Deadline)
 		}
 		return
 	}

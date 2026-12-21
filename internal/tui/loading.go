@@ -32,13 +32,16 @@ func formatTokenCount(n int) string {
 // renderLoadingIndicator builds the streaming status line shown in the footer.
 // Returns "" when not thinking. Uses package-level spinnerChars, statusStyle,
 // and warningStyle from app.go. Reuses formatDuration for elapsed formatting.
-func renderLoadingIndicator(tr i18n.Translator, isThinking bool, spinnerIndex int, elapsed time.Duration, streamingTokens int, width int) string {
+func renderLoadingIndicator(tr i18n.Translator, isThinking bool, spinnerIndex int, elapsed time.Duration, streamingTokens int, compacting bool) string {
 	if !isThinking {
 		return ""
 	}
 
 	char := spinnerChars[spinnerIndex%len(spinnerChars)]
 	phrase := tr.Text(i18n.MsgThinkingStatus)
+	if compacting {
+		phrase = tr.Text(i18n.MsgCompacting)
+	}
 
 	var parts []string
 	parts = append(parts, formatDuration(elapsed))
