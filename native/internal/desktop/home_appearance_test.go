@@ -247,7 +247,11 @@ func brightBackgroundApp(t *testing.T, scope string) *nativeApp {
 // completely. The outline in the theme base color keeps it visible without a
 // full-surface veil.
 func TestHomeTitleStaysReadableOverBrightBackground(t *testing.T) {
+	locale := CurrentLocale()
+	t.Cleanup(func() { SetLocale(locale) })
 	a := brightBackgroundApp(t, "app")
+	// Use Latin glyphs for both pixel samples on runners without CJK fonts.
+	SetLocale("en")
 	tt := ui.NewTester(a.view, 1180, 760)
 	t.Cleanup(tt.Close)
 	subtitle, ok := tt.Find(T(" : Make OSCHINA Tokens Harness eXecution"))
