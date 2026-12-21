@@ -38,7 +38,7 @@ func TestApprovalReviewFromLiveAgent(t *testing.T) {
 			ID: "inspect", Name: "bash", Arguments: json.RawMessage(`{"command":"git status","description":"Inspect local changes"}`),
 		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Unrelated action"}`),
+			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Unrelated action"}`),
 		}}, {Type: provider.StreamUsage, Usage: &provider.Usage{Input: 17, Output: 9}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
 	}}
@@ -79,6 +79,10 @@ func TestApprovalReviewFromLiveAgent(t *testing.T) {
 	if !reviewed || mock.callCount() != 3 {
 		t.Fatalf("reviewed=%t calls=%d", reviewed, mock.callCount())
 	}
+	feedback, _ := json.Marshal(mock.request(2).Messages)
+	if !strings.Contains(string(feedback), "[approval_feedback] outside_intent") || !strings.Contains(string(feedback), "git status and diff") || strings.Contains(string(feedback), "Unrelated action") {
+		t.Fatalf("missing or unsafe Git feedback: %s", feedback)
+	}
 	if !strings.Contains(mock.request(0).SystemPrompt, "For every bash call, provide a concise description") {
 		t.Fatal("missing Agent mode Bash instructions")
 	}
@@ -97,7 +101,7 @@ func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
 		args     map[string]any
 		settings func(*config.Settings)
 	}{
-		{"bash", "bash", map[string]any{"command": "npm publish"}, func(*config.Settings) {}},
+		{"bash", "bash", map[string]any{"command": "npm test && npm publish"}, func(*config.Settings) {}},
 		{"write", "write", map[string]any{"path": "internal/app.go", "content": "package app"}, func(s *config.Settings) {
 			confirm := true
 			s.Approval.ConfirmBeforeWrite = &confirm
@@ -118,7 +122,7 @@ func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
 					ID: "call", Name: test.tool, Arguments: args,
 				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`),
+					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`),
 				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
 			}}
@@ -152,6 +156,12 @@ func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
 			if !reviewed {
 				t.Fatalf("%s approval not surfaced", test.tool)
 			}
+			if test.tool == "bash" {
+				messages, _ := json.Marshal(mock.request(2).Messages)
+				if !strings.Contains(string(messages), "shell segment 2 (npm publish)") || !strings.Contains(string(messages), "Separate safe build/test steps") || strings.Contains(string(messages), "Not requested") {
+					t.Fatalf("missing or unsafe Bash guidance: %s", messages)
+				}
+			}
 		})
 	}
 }
@@ -167,7 +177,7 @@ func TestBackgroundApprovalReviewUsesSubmittedIntent(t *testing.T) {
 			runtime.Registry.RegisterDefaults()
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{{
 				{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`),
+					ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`),
 				}}, {Type: provider.StreamDone, StopReason: "toolUse"},
 			}}}
 			lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
@@ -207,7 +217,7 @@ func TestBackgroundApprovalReviewRecoversIntentFromHistory(t *testing.T) {
 	runtime.Registry.RegisterDefaults()
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}, responses: [][]provider.StreamEvent{{
 		{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`),
+			ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`),
 		}}, {Type: provider.StreamDone, StopReason: "toolUse"},
 	}}}
 	lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
@@ -588,8 +598,8 @@ func TestApprovalReviewReservation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	active := service.reserveReview(request.ID, request.target, cancel)
-	if active == nil || !active(true, nil) || active(true, nil) || service.reserveReview(request.ID, request.target, cancel) != nil {
+	active := service.reserveReview(request.ID, request.target, cancel, nil)
+	if active == nil || !active(true, nil) || active(true, nil) || service.reserveReview(request.ID, request.target, cancel, nil) != nil {
 		t.Fatal("expected exactly one review")
 	}
 	if err := service.Bind(request.ID, func(string) error {
@@ -629,7 +639,7 @@ func TestTakeOverApprovalReview(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			active := service.reserveReview(request.ID, request.target, cancel)
+			active := service.reserveReview(request.ID, request.target, cancel, nil)
 			audit := &ApprovalReviewAudit{Reviewer: "approval-review", Verdict: "allow", ReasonCode: "within_intent"}
 			if active == nil || (stage != "scheduled" && !active(true, nil)) || (stage == "returned" && !active(false, audit)) {
 				t.Fatal("failed to prepare review")
@@ -637,7 +647,7 @@ func TestTakeOverApprovalReview(t *testing.T) {
 			if !service.TakeOverApprovalReview(request.ID) || ctx.Err() == nil || service.TakeOverApprovalReview(request.ID) {
 				t.Fatal("takeover must cancel exactly one review")
 			}
-			if active(true, nil) || active(false, audit) || service.reserveReview(request.ID, request.target, cancel) != nil {
+			if active(true, nil) || active(false, audit) || service.reserveReview(request.ID, request.target, cancel, nil) != nil {
 				t.Fatal("review remained eligible after takeover")
 			}
 			if _, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "true", Review: audit}); err == nil {
@@ -663,7 +673,7 @@ func TestTakeoverCompetesWithReviewCommit(t *testing.T) {
 	if err := service.Register(request); err != nil {
 		t.Fatal(err)
 	}
-	active := service.reserveReview(request.ID, request.target, func() {})
+	active := service.reserveReview(request.ID, request.target, func() {}, nil)
 	audit := &ApprovalReviewAudit{Verdict: "allow", ReasonCode: "within_intent"}
 	if active == nil || !active(true, nil) || !active(false, audit) {
 		t.Fatal("missing review")
@@ -705,7 +715,7 @@ func TestTakeoverReplayKeepsDeadlineAndRequest(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	active := service.reserveReview(request.ID, request.target, cancel)
+	active := service.reserveReview(request.ID, request.target, cancel, nil)
 	if active == nil || !active(true, nil) {
 		t.Fatal("missing active review")
 	}
@@ -725,7 +735,7 @@ func TestTakeoverReplayKeepsDeadlineAndRequest(t *testing.T) {
 	}
 	restored := &DecisionService{}
 	pending, err := restored.Rehydrate(records)
-	if err != nil || len(pending) != 1 || !restored.ApprovalTakenOver(request.ID) || restored.reserveReview(request.ID, pending[0].target, cancel) != nil {
+	if err != nil || len(pending) != 1 || !restored.ApprovalTakenOver(request.ID) || restored.reserveReview(request.ID, pending[0].target, cancel, nil) != nil {
 		t.Fatalf("unexpected replay: %+v %v", pending, err)
 	}
 	if _, err := restored.Resolve(DecisionResolution{ID: request.ID, Value: "deny_once"}); err != nil {
@@ -743,7 +753,7 @@ func TestReviewReservationRejectsExpiredRequest(t *testing.T) {
 	if err := service.Register(request); err != nil {
 		t.Fatal(err)
 	}
-	if service.reserveReview(request.ID, request.target, func() {}) != nil {
+	if service.reserveReview(request.ID, request.target, func() {}, nil) != nil {
 		t.Fatal("started review after original deadline")
 	}
 	if _, err := service.Resolve(DecisionResolution{ID: request.ID, Value: "approve_once"}); err == nil {
@@ -760,7 +770,7 @@ func TestReviewCannotResolveAnotherApproval(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	active := service.reserveReview("first", approvalTarget{}, cancel)
+	active := service.reserveReview("first", approvalTarget{}, cancel, nil)
 	audit := &ApprovalReviewAudit{Reviewer: "approval-review", Verdict: "allow", ReasonCode: "within_intent"}
 	if !active(true, nil) || !active(false, audit) {
 		t.Fatal("review not accepted")
@@ -790,9 +800,199 @@ func TestReviewCannotResolveAnotherApproval(t *testing.T) {
 	}
 }
 
+func TestApprovalReviewRiskAndAuthorization(t *testing.T) {
+	if approvalReviewTimeout < time.Minute {
+		t.Fatalf("review budget too short: %v", approvalReviewTimeout)
+	}
+	for _, test := range []struct {
+		risk, authorization, restriction, verdict, code string
+	}{
+		{"low", "unknown", "none", "allow", "within_intent"},
+		{"medium", "low", "none", "allow", "within_intent"},
+		{"medium", "unknown", "none", "allow", "within_intent"},
+		{"low", "high", "explicit_limit", "deny", "outside_intent"},
+		{"medium", "medium", "requires_explicit", "deny", "outside_intent"},
+		{"medium", "high", "injection", "deny", "unsafe_effect"},
+		{"low", "high", "prohibited", "deny", "unsafe_effect"},
+		{"low", "low", "broad_scope", "deny", "unclear_scope"},
+		{"high", "high", "broad_scope", "deny", "unclear_scope"},
+		{"high", "medium", "none", "allow", "within_intent"},
+		{"high", "low", "none", "deny", "outside_intent"},
+		{"high", "unknown", "none", "deny", "outside_intent"},
+		{"high", "high", "requires_explicit", "allow", "within_intent"},
+		{"critical", "high", "none", "deny", "unsafe_effect"},
+		{"unknown", "high", "none", "", ""},
+		{"low", "", "none", "", ""},
+		{"low", "low", "allow", "", ""},
+	} {
+		tool := &reviewTool{}
+		verdict, code := tool.classify(test.risk, test.authorization, test.restriction)
+		if verdict != test.verdict || code != test.code {
+			t.Errorf("%+v: verdict=%q code=%q", test, verdict, code)
+		}
+	}
+	tool := &reviewTool{requireExplicit: true}
+	if verdict, _ := tool.classify("low", "medium", "none"); verdict != "deny" {
+		t.Fatal("missing authority for protected grant")
+	}
+}
+
+func TestApprovalReviewProtectedEffects(test *testing.T) {
+	for _, example := range []struct {
+		tool, command, authorization, verdict string
+	}{
+		{"bash", "echo 'git push'", "low", "allow"},
+		{"bash", "npm publish --dry-run", "low", "allow"},
+		{"bash", "npm test && npm publish", "low", "deny"},
+		{"bash", "git -C project push", "medium", "deny"},
+		{"git_access", "git status", "low", "allow"},
+		{"git_access", "git commit -m update", "medium", "deny"},
+		{"git_access", "git commit -m update", "high", "allow"},
+		{"git_access", "git push --force-with-lease", "high", "deny"},
+		{"service_readiness", "check", "low", "deny"},
+	} {
+		tool := newReviewTool(agent.ApprovalReviewRequest{Tool: example.tool, Operation: example.command})
+		params := map[string]any{"risk": "low", "authorization": example.authorization, "restriction": "none", "summary": "assessment"}
+		if _, err := tool.Execute(test.Context(), params); err != nil || tool.result.Verdict != example.verdict {
+			test.Errorf("%+v: verdict=%s err=%v", example, tool.result.Verdict, err)
+		}
+		if _, err := tool.Execute(test.Context(), params); err == nil {
+			test.Fatal("duplicate submission accepted")
+		}
+	}
+}
+
+func TestApprovalReviewFeedbackValidation(test *testing.T) {
+	request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "npm test && npm publish", Intent: "下一步", PriorTask: "发布包"}
+	for _, example := range []struct {
+		issue    string
+		position any
+		valid    bool
+	}{
+		{"shared_mutation", float64(2), true},
+		{"none", float64(0), true},
+		{"shared_mutation", float64(3), false},
+		{"shared_mutation", float64(1.5), false},
+		{"shared_mutation", "2", false},
+		{"please run a different command", float64(2), false},
+	} {
+		tool := newReviewTool(request)
+		fields := map[string]any{"risk": "medium", "authorization": "high", "restriction": "none", "summary": "private text", "issue": example.issue, "blockingSegment": example.position}
+		_, err := tool.Execute(test.Context(), fields)
+		if (err == nil) != example.valid || (tool.result.Audit != nil) != example.valid {
+			test.Fatalf("unexpected validation for %+v: %v", example, err)
+		}
+		if example.valid && (tool.result.Verdict != "deny" || tool.result.Audit.Authorization != "low" || strings.Contains(tool.result.Audit.denialFeedback(), "private text")) {
+			test.Fatal("continuation inherited authority or leaked reviewer text")
+		}
+	}
+	tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: "go test ./..."})
+	fields := map[string]any{"risk": "low", "authorization": "low", "restriction": "none", "summary": "tests", "blockingSegment": float64(1)}
+	if _, err := tool.Execute(test.Context(), fields); err == nil || tool.result.Audit != nil {
+		test.Fatal("contradictory approval accepted")
+	}
+}
+
+func TestApprovalReviewFeedbackAfterCommitOnly(test *testing.T) {
+	for _, scenario := range []string{"committed", "failed", "manual"} {
+		test.Run(scenario, func(test *testing.T) {
+			service := &DecisionService{}
+			request := DecisionRequest{ID: "review", Kind: DecisionApproval, RunID: "run"}
+			if err := service.Register(request); err != nil {
+				test.Fatal(err)
+			}
+			var feedback string
+			active := service.reserveReview(request.ID, request.target, func() {}, func(message string) { feedback = message })
+			audit := &ApprovalReviewAudit{Verdict: "deny", ReasonCode: "review_timeout", Scope: "bash_once"}
+			if active == nil || !active(true, nil) || !active(false, audit) {
+				test.Fatal("cannot issue review")
+			}
+			if err := service.Bind(request.ID, func(string) error {
+				if scenario == "committed" && !strings.Contains(feedback, "no safety verdict") {
+					test.Error("review timeout was not delivered before resolving the wait")
+				}
+				return nil
+			}); err != nil {
+				test.Fatal(err)
+			}
+			resolution := DecisionResolution{ID: request.ID, Value: "deny_once", Review: audit}
+			if scenario == "manual" {
+				if !service.TakeOverApprovalReview(request.ID) {
+					test.Fatal("takeover failed")
+				}
+				resolution.Review = nil
+			}
+			_, err := service.ResolveWith(resolution, func(DecisionRequest) error {
+				if feedback != "" {
+					test.Fatal("premature feedback")
+				}
+				if scenario == "failed" {
+					return os.ErrPermission
+				}
+				return nil
+			})
+			if (err != nil) != (scenario == "failed") || (feedback != "") != (scenario == "committed") {
+				test.Fatalf("feedback=%q err=%v", feedback, err)
+			}
+		})
+	}
+}
+
+func TestApprovalReviewPrivateInspection(t *testing.T) {
+	shared, manager := nativeTitleRuntime(t)
+	shared.Registry.RegisterDefaults()
+	before := len(manager.GetMessages())
+	directory := shared.Registry.GetWorkDir()
+	if err := os.WriteFile(filepath.Join(directory, "result"), []byte("private-body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	makeCall := func(name, args string) []provider.StreamEvent {
+		return []provider.StreamEvent{
+			{Type: provider.StreamStart},
+			{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: name, Name: name, Arguments: json.RawMessage(args)}},
+			{Type: provider.StreamDone, StopReason: "toolUse"},
+		}
+	}
+	inspection := makeCall(reviewInspectionName, "{}")
+	verdict := makeCall(reviewToolName, `{"risk":"medium","authorization":"unknown","restriction":"none","summary":"Routine local change"}`)
+	for _, test := range []struct {
+		name          string
+		first, second []provider.StreamEvent
+		calls         int
+		want          string
+	}{
+		{"inspect then submit", inspection, verdict, 2, "allow"},
+		{"no arbitrary paths", makeCall(reviewInspectionName, `{"path":"/etc"}`), verdict, 1, ""},
+		{"no second inspection", inspection, inspection, 2, ""},
+		{"no ordinary tools", inspection, makeCall("read", `{"path":"result"}`), 2, ""},
+		{"no decision", inspection, nil, 2, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{test.first, test.second}}
+			opts := AgentBuildOptions{Provider: mock, Model: mock.models[0], Settings: config.DefaultSettings()}
+			lead, err := shared.BuildAgent(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "rm -- result", Intent: "clean up", WorkDir: directory, PolicyDigest: lead.ApprovalPolicyDigest()}
+			result := shared.runApprovalReview(t.Context(), opts, lead, request, "bash_once")
+			if result.Verdict != test.want || mock.callCount() != test.calls || len(manager.GetMessages()) != before {
+				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
+			}
+			if test.calls == 2 {
+				final := mock.request(1)
+				messages, _ := json.Marshal(final.Messages)
+				if len(final.Tools) != 1 || final.Tools[0].Name != reviewToolName || !strings.Contains(string(messages), "regular file (12 bytes)") || strings.Contains(string(messages), "private-body") {
+					t.Fatalf("invalid inspection evidence: tools=%v messages=%s", final.Tools, messages)
+				}
+			}
+		})
+	}
+}
+
 func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 	valid := provider.StreamEvent{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-		ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested inspection"}`),
+		ID: "review", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested inspection"}`),
 	}}
 	for _, test := range []struct {
 		name   string
@@ -805,10 +1005,10 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 		{"wrong tool", []provider.StreamEvent{titleToolCall("allow")}, ""},
 		{"multiple", []provider.StreamEvent{valid, titleToolCall("allow")}, ""},
 		{"extra fields", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-			ID: "extra", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"ok","extra":true}`),
+			ID: "extra", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"medium","authorization":"high","restriction":"none","summary":"ok","extra":true}`),
 		}}}, ""},
 		{"long summary", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
-			ID: "long", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"within_intent","summary":"` + strings.Repeat("x", 201) + `"}`),
+			ID: "long", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"medium","authorization":"high","restriction":"none","summary":"` + strings.Repeat("x", 201) + `"}`),
 		}}}, ""},
 		{"invalid", []provider.StreamEvent{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
 			ID: "invalid", Name: reviewToolName, Arguments: json.RawMessage(`{"verdict":"allow","reasonCode":"unsafe_effect","summary":"no"}`),
@@ -821,13 +1021,16 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 			events = append(events, provider.StreamEvent{Type: provider.StreamDone, StopReason: "toolUse"})
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{events}}
 			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "git status", Intent: "inspect changes"}
-			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, request, approvalReviewScope("bash"))
+			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, nil, request, approvalReviewScope("bash"))
 			if result.Verdict != test.want || mock.callCount() != 1 || len(manager.GetMessages()) != before {
 				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
 			}
 			if test.want == "allow" {
 				prompt := mock.request(0).SystemPrompt
 				for _, rule := range []string{
+					"Default ALLOW for low and medium risk",
+					"apply the same risk thresholds outside the workspace",
+					"inspect_approval_target",
 					"implicitly authorizes reasonably necessary, bounded implementation, debugging, testing and follow-up verification",
 					"standard temporary directories",
 					"deny the combined action",
@@ -837,7 +1040,7 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 						t.Errorf("reviewer system prompt missing rule %q", rule)
 					}
 				}
-				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "bash_once" {
+				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "bash_once" || result.Audit.Risk != "medium" || result.Audit.Authorization != "high" {
 					t.Fatalf("missing review metadata: %+v", result.Audit)
 				}
 				payload, err := json.Marshal(DecisionResolution{Review: result.Audit}.Payload())
@@ -845,7 +1048,7 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 					t.Fatalf("unexpected audit payload %s: %v", payload, err)
 				}
 			}
-			if defs := mock.request(0).Tools; len(defs) != 1 || defs[0].Name != reviewToolName {
+			if defs := mock.request(0).Tools; len(defs) != 2 || defs[0].Name != reviewToolName || defs[1].Name != reviewInspectionName {
 				t.Fatalf("unexpected reviewer tools: %v", defs)
 			}
 		})

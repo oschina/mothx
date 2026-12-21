@@ -34,8 +34,8 @@ func TestExternalFileApprovalOnce(t *testing.T) {
 	settings.Approval.ConfirmBeforeWrite = config.BoolPtr(true)
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
 	for _, response := range []string{
-		`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested file"}`,
-		`{"verdict":"deny","reasonCode":"outside_intent","summary":"Different content"}`,
+		`{"risk":"medium","authorization":"low","restriction":"none","summary":"Bounded file change"}`,
+		`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Different content"}`,
 	} {
 		mock.responses = append(mock.responses, []provider.StreamEvent{
 			{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
@@ -57,7 +57,11 @@ func TestExternalFileApprovalOnce(t *testing.T) {
 		args, _ := json.Marshal(map[string]string{"path": path, "content": content})
 		call := provider.ToolCallBlock{ID: content, Name: "write", Arguments: args}
 		count := 0
+		var feedback string
 		for event := range lead.ExecuteBackgroundToolCall(t.Context(), call, "run") {
+			if event.Type == agent.EventToolExecutionEnd {
+				feedback = event.ToolResult
+			}
 			if event.Type != agent.EventToolApprovalRequest {
 				continue
 			}
@@ -66,6 +70,19 @@ func TestExternalFileApprovalOnce(t *testing.T) {
 			if !eligible || input.Tool != "path_access" || input.Operation != path || !strings.Contains(input.Grant, "write") || !strings.Contains(input.ChangeSummary, content) || event.ApprovalArgs["content"] != nil {
 				t.Fatalf("incorrect external review: %+v", input)
 			}
+			inspection := &reviewInspectionTool{owner: lead, request: input}
+			if backend, sandboxErr := lead.RunSandbox(); sandboxErr == nil && !sandbox.Hosted(backend) {
+				want := "missing"
+				if content != "hello" {
+					want = "regular file (5 bytes)"
+				}
+				if got := inspection.metadata(t.Context(), path, false); got != want {
+					t.Fatalf("external inspection=%q want %q", got, want)
+				}
+			}
+			if inspection.metadata(t.Context(), filepath.Join(directory, "other"), false) != "unknown" {
+				t.Fatal("external inspection escaped its target")
+			}
 			approved, err := sessionRuntime.ReviewUnattendedApproval(t.Context(), lead, "run", event)
 			lead.HandleApprovalResponse(event.ApprovalID, approved)
 			if err != nil || approved != (content == "hello") {
@@ -73,6 +90,9 @@ func TestExternalFileApprovalOnce(t *testing.T) {
 			}
 		}
 		data, err := os.ReadFile(path)
+		if content == "other" && (!strings.Contains(feedback, "[approval_feedback] outside_intent") || !strings.Contains(feedback, "additionalWritablePaths")) {
+			t.Fatalf("no guidance after external denial: %s", feedback)
+		}
 		if count != 1 || err != nil || string(data) != "hello" {
 			t.Fatalf("approvals=%d content=%q err=%v", count, data, err)
 		}
@@ -105,8 +125,8 @@ func TestExternalWritablePathsInSandbox(t *testing.T) {
 	sessionRuntime.Registry.RegisterDefaults()
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
 	for _, response := range []string{
-		`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested copy"}`,
-		`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`,
+		`{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested copy"}`,
+		`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`,
 	} {
 		mock.responses = append(mock.responses, []provider.StreamEvent{
 			{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
@@ -542,9 +562,9 @@ func TestAgentJobInputApproval(t *testing.T) {
 		{"late", "write_stdin", `{"jobId":1,"inputIndex":3,"text":"late"}`, ""},
 	} {
 		if step.verdict != "" {
-			response := `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested action"}`
+			response := `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested action"}`
 			if step.verdict == "deny" {
-				response = `{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`
+				response = `{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`
 			}
 			mock.responses = append(mock.responses, []provider.StreamEvent{
 				{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
@@ -705,9 +725,9 @@ func TestExternalCommandInSandbox(t *testing.T) {
 			params["async"], params["timeout"] = true, timeout
 		}
 		if test.approvals != 0 {
-			response := `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested command"}`
+			response := `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested command"}`
 			if test.id == "denied" {
-				response = `{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`
+				response = `{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`
 			}
 			mock.responses = append(mock.responses, []provider.StreamEvent{
 				{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{

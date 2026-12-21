@@ -380,10 +380,14 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		loop.PlanningRequest = planningRequest
 	}
 	if opts.submissionTool != "" {
-		if !opts.MinimalContext || !opts.AuxiliaryRole || manager != nil || len(registry.All()) != 1 || registry.All()[0].Name() != opts.submissionTool {
-			return nil, fmt.Errorf("isolated submission requires one private tool")
+		submission, _ := registry.Get(reviewToolName)
+		inspection, _ := registry.Get(reviewInspectionName)
+		_, validSubmission := submission.(*reviewTool)
+		_, validInspection := inspection.(*reviewInspectionTool)
+		if !opts.MinimalContext || !opts.AuxiliaryRole || manager != nil || opts.submissionTool != reviewToolName || len(registry.All()) != 2 || !validSubmission || !validInspection {
+			return nil, fmt.Errorf("isolated review requires only private inspection and submission tools")
 		}
-		loop.RequireSingleSubmission(opts.submissionTool)
+		loop.RequireSingleSubmission(reviewToolName, reviewInspectionName)
 	}
 	return agent.NewWithLoopConfig(loop, registry), nil
 }

@@ -118,7 +118,7 @@ func bashParameters(mode string, withJobs, withInput, hosted, remote, withPTY bo
 		required = `["command", "description"]`
 		extraOptions = `			"description": {
 				"type": "string", "minLength": 1, "maxLength": 300,
-				"description": "In the user's language, briefly explain why this command is needed and what it will change or verify. Cover all steps. Omit secrets."
+				"description": "In the user's language, briefly state the goal, target and effects of each step. Mention relevant external writes, uploads or job lifetime. Omit secrets and approval claims."
 			},
 `
 	}
@@ -145,13 +145,13 @@ func bashParameters(mode string, withJobs, withInput, hosted, remote, withPTY bo
 	}
 	options := `			"workDir": {
 				"type": "string",
-				"description": "Existing working directory. In Agent mode, use an absolute path for another project explicitly requested by the user. External write access requires one-time approval for this command."
+				"description": "Existing working directory. In Agent mode, use the exact absolute directory for necessary work outside the workspace. External write access requires one-time approval for this command."
 			},
 			"additionalWritablePaths": {
 				"type": "array",
 				"items": {"type": "string"},
 				"maxItems": 8,
-				"description": "Agent only: smallest existing absolute directories needed for user-requested writes outside the working project, e.g. copy build output. Reviewed together for this command only. No Git metadata writes."
+				"description": "Agent only: smallest existing absolute directories needed for additional writes outside the working project, e.g. copy build output. Reviewed together for this command only. No Git metadata writes."
 			},
 			"timeout": {
 				"type": "integer",

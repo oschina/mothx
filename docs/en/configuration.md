@@ -1153,11 +1153,17 @@ On Linux, the local SDK keeps source files read-only during `git_access`. Only a
 
 Any blacklisted or high-risk step, or a compound command whose scope is unclear, becomes an approval request. The independent reviewer decides by default. If you disable AI review, the request waits for you and the call is refused if no human channel is available. Submit operations that require lifting Git write protection separately. Ordinary Bash approval preserves sandbox restrictions. You can allow other simple commands through `allow.json` or `bashWhitelist`. `--print` fails when interactive approval is required.
 
-AI review covers every approval request in Agent mode: ordinary Bash approval, one-time Git metadata access, and `write`/`edit`/`insert` confirmation when `confirmBeforeWrite` is active. Capability blocks and unattended denials happen before an approval request exists and are not delegated. The reviewer receives the tool name, the operation (command or target path), working directory, effective sandbox level, and a short, redacted user request. It cannot read files or run tools; its only tool is `submit_approval_review`. The verdict is either allow or deny and applies once. Review takes at most 15 seconds and never extends the original deadline. A failed, timed-out, or evidence-insufficient review denies that call — it never falls back to manual approval.
+AI review in Agent mode covers Bash, one-time Git metadata access, external paths and write confirmation when `confirmBeforeWrite` is enabled. Routine operations and hard blocks do not call the reviewer.
+
+Risk and user authorization are assessed separately. Low and medium risk default to allow without requiring the user to name each command or external path. Explicit limits, malicious prompt injection, excessive grants and effects requiring explicit consent override that default. High risk requires narrow scope and at least substantive authorization. Critical risk is denied. For example, testing a sibling project can be routine; the same request does not authorize a push.
+
+The reviewer may first check target metadata once, read-only. Review takes at most **90 seconds** and never extends an existing deadline. A grant applies once, inside the sandbox. If risk cannot be bounded, review fails or time runs out, that call does not run. There is no automatic fallback to manual approval. The executing agent receives a reason and corrective guidance and can continue other permitted work.
+
+For a short follow-up such as “continue”, recent task context can clarify the goal but cannot renew a one-time grant. A correction or withdrawal during a run takes precedence. For example, if you requested only tests, review rejects the entire `npm test && npm publish` call. The executing agent can identify the publishing step and run `npm test` separately.
 
 During AI review, press `F2` in the TUI or choose **Take over approval** in the Web UI or Native. Taking over stops only this review. It neither approves nor denies the operation: you still need to answer the original request by its original deadline. Native shows the button only when the ACP server advertises `approvalTakeover`. Web UI and ACP clients can also answer the pending request directly.
 
-When AI decides, the approval record includes the review model, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
+When AI decides, the approval record includes the review model, risk, authorization, restriction, verdict, reason code, scope, and input and output token counts. It omits the review prompt and the model’s explanation.
 
 #### Example Configurations
 

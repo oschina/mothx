@@ -430,7 +430,7 @@ func TestRuntimeProcessHelper(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			active := service.reserveReview(request.ID, request.target, func() {})
+			active := service.reserveReview(request.ID, request.target, func() {}, nil)
 			if active == nil || !active(true, nil) {
 				t.Fatal("missing review")
 			}

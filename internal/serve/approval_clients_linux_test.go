@@ -55,7 +55,7 @@ func checkApprovalClients(test *testing.T, actions [2]string) {
 			return
 		}
 		if !body.Background {
-			if len(body.Tools) != 1 || body.Tools[0].Name != "submit_approval_review" || reviews.Add(1) != 1 {
+			if len(body.Tools) != 2 || body.Tools[0].Name != "submit_approval_review" || body.Tools[1].Name != "inspect_approval_target" || reviews.Add(1) != 1 {
 				test.Error("unexpected or repeated review")
 				writer.WriteHeader(http.StatusConflict)
 				return

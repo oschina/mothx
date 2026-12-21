@@ -70,25 +70,28 @@ func prepareSubmission(turn *loopTurn, model *provider.Model) {
 	}
 }
 
-func (cfg *AgentLoopConfig) RequireSingleSubmission(name string) {
-	cfg.MaxIterations = 1
+func (cfg *AgentLoopConfig) RequireSingleSubmission(name, inspection string) {
+	cfg.MaxIterations = 2
 	cfg.ToolExecutionMode = "sequential"
 	cfg.CompactionSettings = ctxpkg.CompactionSettings{Enabled: false}
 	cfg.isolated = &isolatedTurnPolicy{
 		prompt: cfg.ExtraContext,
 		prepare: func(turn *loopTurn) []provider.Message {
 			prepareSubmission(turn, cfg.Model)
+			if turn.index > 0 {
+				turn.tools = slices.DeleteFunc(slices.Clone(turn.tools), func(def provider.ToolDefinition) bool { return def.Name != name })
+			}
 			return nil
 		},
 		validate: func(turn loopTurn, calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
-			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || calls[0].Name != name || len(turn.tools) != 1 || turn.tools[0].Name != name {
-				return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("expected exactly one %s call", name)}
+			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || !(calls[0].Name == name || turn.index == 0 && calls[0].Name == inspection) {
+				return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("expected one available private tool call")}
 			}
 			return nil
 		},
 	}
 	cfg.ShouldStopAfterTurn = func(turn ShouldStopAfterTurnContext) bool {
-		return len(turn.ToolResults) == 1 && !turn.ToolResults[0].IsError
+		return len(turn.ToolResults) != 1 || turn.ToolResults[0].IsError || turn.ToolResults[0].ToolName == name
 	}
 }
 

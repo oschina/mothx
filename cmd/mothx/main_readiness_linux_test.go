@@ -190,9 +190,9 @@ func TestManagedReadinessCLI(test *testing.T) {
 			}
 			return &provider.ToolCallBlock{ID: step.name, Name: tools.ReadinessToolName, Arguments: []byte(`{"service":"docker"}`)}
 		}
-		mock.verdict = `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested"}`
+		mock.verdict = `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested"}`
 		if step.name == "deny" {
-			mock.verdict = `{"verdict":"deny","reasonCode":"unclear_scope","summary":"Unclear"}`
+			mock.verdict = `{"risk":"high","authorization":"low","restriction":"unclear_scope","summary":"Unclear"}`
 		}
 		mock.review = func() {
 			if probes.Load() != before {

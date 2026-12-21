@@ -270,7 +270,7 @@ func TestServiceReadinessDurableClaim(test *testing.T) {
 func TestServiceReadinessAIReview(test *testing.T) {
 	endpoint := &memoryReadiness{identity: "host-1", queries: []string{"docker.readiness.v1"}, status: sandbox.ServiceReady}
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
-	for _, response := range []string{`{"verdict":"allow","reasonCode":"within_intent","summary":"Requested check"}`, `{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`} {
+	for _, response := range []string{`{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested check"}`, `{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`} {
 		mock.responses = append(mock.responses, []provider.StreamEvent{
 			{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "review", Name: reviewToolName, Arguments: json.RawMessage(response)}}, {Type: provider.StreamDone, StopReason: "toolUse"},
 		})

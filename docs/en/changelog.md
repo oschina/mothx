@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Agent AI review now allows low- and medium-risk operations by default and assesses external paths by their actual effects. Reviews can check target metadata once, read-only, with a 90-second review budget. The executing agent receives corrective guidance and can identify a blocked step in a compound command. “Continue” does not renew earlier grants.
 - Agent mode now asks for a short description of each Bash command's purpose and expected effects. AI reviewers receive it alongside the command. The TUI, Native and Web UI show the description during approval and before the command in the transcript.
 - The Web UI workbench now offers shortcuts to start a task or reopen a conversation. New chats prompt you to select a working directory before showing suggested tasks. Settings are grouped by purpose, with consistent buttons and selection highlights in both themes.
 - Fixed the background preview overflowing its card and sliders losing track of the pointer during a drag in Native appearance settings. Backgrounds retain the original image colors at 100% opacity, 100% brightness, and zero blur.

@@ -25,19 +25,25 @@ var (
 
 // ApprovalReviewRequest is the bounded, sanitized material given to the
 // independent approval review agent. It intentionally contains no file
-// contents, conversation history, or raw tool arguments beyond the operation
+// contents, full conversation history, or raw tool arguments beyond the operation
 // needed to judge scope.
 type ApprovalReviewRequest struct {
-	Tool          string `json:"tool"`
-	Operation     string `json:"operation"`
-	Description   string `json:"description,omitempty"`
-	WorkDir       string `json:"workDir,omitempty"`
-	Sandbox       string `json:"sandbox,omitempty"`
-	Intent        string `json:"intent"`
-	Async         bool   `json:"async,omitempty"`
-	Grant         string `json:"grant,omitempty"`
-	ChangeSummary string `json:"changeSummary,omitempty"`
-	PolicyDigest  string `json:"-"`
+	Tool          string                                   `json:"tool"`
+	PathAction    string                                   `json:"pathAction,omitempty"`
+	GitMetadata   bool                                     `json:"gitMetadata,omitempty"`
+	Remote        bool                                     `json:"remote,omitempty"`
+	Operation     string                                   `json:"operation"`
+	Description   string                                   `json:"description,omitempty"`
+	WorkDir       string                                   `json:"workDir,omitempty"`
+	Sandbox       string                                   `json:"sandbox,omitempty"`
+	PriorTask     string                                   `json:"priorTask,omitempty"`
+	Intent        string                                   `json:"intent"`
+	Timeout       string                                   `json:"requestedTimeoutSeconds,omitempty"`
+	Async         bool                                     `json:"async,omitempty"`
+	Grant         string                                   `json:"grant,omitempty"`
+	ChangeSummary string                                   `json:"changeSummary,omitempty"`
+	PolicyDigest  string                                   `json:"-"`
+	WritableDirs  [sandbox.MaxExternalWritablePaths]string `json:"-"`
 }
 
 func truncateReviewText(text string, limit int) string {
@@ -234,34 +240,65 @@ func (a *Agent) toolPolicy(toolName string) (string, *tools.HostedCommandEnv) {
 	return fmt.Sprintf("%x", sha256.Sum256(data)), environment
 }
 
-func reviewUserIntent(messages []provider.Message) string {
-	for index := len(messages) - 1; index >= 0; index-- {
+func (a *Agent) setReviewIntent(messages []provider.Message) {
+	a.reviewIntent, a.reviewPriorTask = "", ""
+	remaining := 5
+	for index := len(messages) - 1; index >= 0 && remaining > 0; index-- {
 		message := messages[index]
 		if message.Role != "user" || message.SystemInjected {
 			continue
 		}
-		if strings.TrimSpace(message.Content) == "" {
-			return ""
+		text := reviewUserText(message.Content)
+		remaining--
+		if text == "" {
+			return
 		}
-		if utf8.RuneCountInString(message.Content) > 4096 {
-			return ""
+		if a.reviewIntent == "" {
+			a.reviewIntent = text
+			if !reviewContinuation(text) {
+				return
+			}
+			continue
 		}
-		return sanitizeReviewText(message.Content, 4096)
+		if !reviewContinuation(text) {
+			if utf8.RuneCountInString(text) <= 1024 {
+				a.reviewPriorTask = text
+			}
+			return
+		}
 	}
-	return ""
+}
+
+func reviewUserText(text string) string {
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 4096 {
+		return ""
+	}
+	return sanitizeReviewText(text, 4096)
+}
+
+func reviewContinuation(text string) bool {
+	switch strings.ToLower(strings.TrimRight(text, " .!。！，,")) {
+	case "好", "好的", "继续", "继续吧", "继续推进", "下一步", "好的，继续", "好的，下一步", "好的 下一步", "ok", "continue", "go on", "next", "next step", "proceed":
+		return true
+	}
+	return false
+}
+
+func (request ApprovalReviewRequest) ContinuationOnly() bool {
+	return reviewContinuation(request.Intent)
 }
 
 func (a *Agent) appendReviewIntent(msg provider.Message) {
 	if a.reviewIntent == "" || msg.Role != "user" || msg.SystemInjected {
 		return
 	}
-	update := reviewUserIntent([]provider.Message{msg})
-	combined := a.reviewIntent + "\nUser update: " + update
-	if update == "" || utf8.RuneCountInString(combined) > 4096 {
-		a.reviewIntent = ""
+	update := reviewUserText(msg.Content)
+	prior := strings.TrimSpace(a.reviewPriorTask + "\n" + a.reviewIntent)
+	if update == "" || utf8.RuneCountInString(prior)+utf8.RuneCountInString(update) > 4096 {
+		a.reviewIntent, a.reviewPriorTask = "", ""
 		return
 	}
-	a.reviewIntent = combined
+	a.reviewIntent, a.reviewPriorTask = update, prior
 }
 
 func (a *Agent) AIReviewEnabled() bool {
@@ -271,6 +308,40 @@ func (a *Agent) AIReviewEnabled() bool {
 type pendingApproval struct {
 	ctx      context.Context
 	response chan bool
+}
+
+type approvalFeedbackKey struct{}
+
+func (a *Agent) ApprovalFeedbackReceiver(ctx context.Context, id string) func(string) {
+	a.approvalMu.Lock()
+	if pending := a.pendingApprovals[id]; pending.ctx != nil {
+		ctx = pending.ctx
+	}
+	a.approvalMu.Unlock()
+	feedback, _ := ctx.Value(approvalFeedbackKey{}).(chan string)
+	if feedback == nil {
+		return nil
+	}
+	return func(message string) {
+		select {
+		case feedback <- message:
+		default:
+		}
+	}
+}
+
+func (a *Agent) requestApproval(ctx context.Context, events chan<- Event, callID, name string, args map[string]any) (bool, string) {
+	feedback := make(chan string, 1)
+	ctx = context.WithValue(ctx, approvalFeedbackKey{}, feedback)
+	if a.resolveToolApproval(ctx, events, callID, name, args) {
+		return true, ""
+	}
+	select {
+	case message := <-feedback:
+		return false, "\n[approval_feedback] " + message
+	default:
+		return false, ""
+	}
 }
 
 func (a *Agent) ApprovalResponder(manager *AgentManager, event Event) func(bool) {
@@ -318,12 +389,12 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		}
 	}
 	authority.mu.RLock()
-	intent := authority.reviewIntent
+	intent, priorTask := authority.reviewIntent, authority.reviewPriorTask
 	authority.mu.RUnlock()
 	if intent == "" {
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
-	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PolicyDigest: a.ApprovalPolicyDigest()}
+	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PriorTask: priorTask, PolicyDigest: a.ApprovalPolicyDigest()}
 	if tool == tools.ReadinessToolName {
 		if a.config.Readiness == nil || args["target"] != a.config.Readiness.Target || args["policyDigest"] != request.PolicyDigest || args["agentId"] != string(a.ID()) || args["runId"] != a.config.RunID {
 			return nil, nil, nil, ApprovalReviewRequest{}, false
@@ -335,8 +406,11 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	}
 	if tool == "bash" || tool == "git_access" || (tool == "path_access" && args["operation"] == "bash") {
 		request.Description = BashDescription(args)
+		_, request.Async = tools.BashInvocation(args)
+		if seconds, ok := args["timeout"].(float64); ok {
+			request.Timeout = fmt.Sprint(seconds)
+		}
 	}
-	request.Async, _ = args["async"].(bool)
 	if tool == "bash" && args["stdin"] == true {
 		request.Grant = "Open a run-bound stdin pipe. Each subsequent input and EOF needs separate approval."
 	}
@@ -347,6 +421,13 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		request.ChangeSummary = approvalReviewChangeSummary(tool, args)
 	}
 	if tool == "path_access" {
+		request.PathAction, _ = args["operation"].(string)
+		_, request.GitMetadata = args["gitScope"]
+		paths, err := tools.BashWritablePaths(args)
+		if err != nil {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+		copy(request.WritableDirs[:], paths)
 		request.ChangeSummary, _ = args["changeSummary"].(string)
 	}
 	if tool == "git_access" || tool == "path_access" {
@@ -376,6 +457,7 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	if backend := a.approvalSandbox(); backend != nil {
 		request.Sandbox = backend.Level().String()
 		if remote := sandbox.RemoteTarget(backend); remote != nil && tool == "bash" {
+			request.Remote = true
 			request.Sandbox = remote.Description()
 			request.Grant = "One SSH command only. Local file edits are not synchronized."
 		} else if sandbox.Hosted(backend) && remote == nil {
@@ -383,6 +465,36 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		}
 	}
 	return ctx, a.config.Provider, a.config.Model, request, true
+}
+
+func (owner *Agent) CheckReviewPath(ctx context.Context, request ApprovalReviewRequest, path string, directory bool) bool {
+	if owner == nil || owner.registry == nil || ctx.Err() != nil || request.Remote || !owner.AIReviewEnabled() || request.PolicyDigest == "" || owner.ApprovalPolicyDigest() != request.PolicyDigest {
+		return false
+	}
+	backend, err := owner.RunSandbox()
+	if err != nil || backend == nil || sandbox.RemoteTarget(backend) != nil || sandbox.Hosted(backend) {
+		return false
+	}
+	if _, supported := backend.(interface{ CheckFileAccess(string, bool) error }); !supported {
+		return false
+	}
+	resolved, err := owner.registry.ResolveToolPath(tools.ContextWithRunSandbox(ctx, backend), path, false)
+	if err == nil {
+		return resolved == path
+	}
+	var outside *tools.OutsideWorkspaceError
+	if !errors.As(err, &outside) || request.Tool != "path_access" || owner.config.ValidateExternalPath == nil || outside.Path != path {
+		return false
+	}
+	if directory {
+		if request.PathAction != "bash" || path != request.WorkDir && !slices.Contains(request.WritableDirs[:], path) {
+			return false
+		}
+	} else if request.PathAction == "bash" || path != request.Operation {
+		return false
+	}
+	grant := tools.ExternalPath{Path: path, Directory: directory, Write: request.PathAction != "read"}
+	return owner.validateExternalTargets(grant) == nil && grant.Bind(backend) == nil
 }
 
 type BashDecision struct {
@@ -555,8 +667,11 @@ func (a *Agent) prepareToolPath(ctx context.Context, ch chan<- Event, call provi
 	}
 	request["argsHash"] = grant.ArgsHash
 	digest := a.ApprovalPolicyDigest()
-	if digest == "" || !a.resolveToolApproval(ctx, ch, call.ID, "path_access", request) {
-		return nil, nil, fmt.Errorf("one-time external %s denied for %s", call.Name, grant.Path)
+	if digest == "" {
+		return nil, nil, fmt.Errorf("cannot verify external access policy")
+	}
+	if approved, feedback := a.requestApproval(ctx, ch, call.ID, "path_access", request); !approved {
+		return nil, nil, fmt.Errorf("one-time external %s denied for %s%s", call.Name, grant.Path, feedback)
 	}
 	if ctx.Err() != nil || digest != a.ApprovalPolicyDigest() {
 		return nil, nil, fmt.Errorf("external access approval is no longer valid")

@@ -497,6 +497,7 @@ type Agent struct {
 	// lock (steering injection), and a re-entrant RLock would deadlock.
 	runCtx             atomic.Pointer[context.Context]
 	reviewIntent       string
+	reviewPriorTask    string
 	reviewParent       *Agent
 	backgroundPlanning atomic.Pointer[bool]
 	// droppedEvents counts events skipped because the run context finished while
@@ -1490,7 +1491,11 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 	if newMessage != nil {
 		if a.AIReviewEnabled() {
 			a.mu.Lock()
-			a.reviewIntent = reviewUserIntent(messages[len(messages)-1:])
+			if latest := messages[len(messages)-1]; latest.Role == "user" && !latest.SystemInjected {
+				a.setReviewIntent(messages)
+			} else {
+				a.reviewIntent, a.reviewPriorTask = "", ""
+			}
 			a.mu.Unlock()
 		}
 		plan := a.planning(messages, true)
@@ -1502,7 +1507,7 @@ func (a *Agent) buildBackgroundChatParams(localTurnID string, newMessage *provid
 		// approval requested by the resumed remote run can still be reviewed.
 		a.mu.Lock()
 		if a.reviewIntent == "" {
-			a.reviewIntent = reviewUserIntent(messages)
+			a.setReviewIntent(messages)
 		}
 		a.mu.Unlock()
 	}
@@ -1680,7 +1685,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	runStart := time.Now()
 	if a.AIReviewEnabled() {
 		a.mu.Lock()
-		a.reviewIntent = reviewUserIntent(a.messages)
+		a.setReviewIntent(a.messages)
 		a.mu.Unlock()
 	}
 	a.setRunContext(runCtx)
@@ -3113,14 +3118,15 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 			request["agentId"] = string(a.ID())
 			policyDigest := a.ApprovalPolicyDigest()
-			gitAccessApproved = a.resolveToolApproval(ctx, ch, tc.ID, "git_access", request)
+			var feedback string
+			gitAccessApproved, feedback = a.requestApproval(ctx, ch, tc.ID, "git_access", request)
 			if gitAccessApproved && a.ApprovalPolicyDigest() != policyDigest {
 				reason := "Approval policy changed while waiting for confirmation; retry the operation"
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
 			}
 			if !gitAccessApproved {
-				reason := "Git metadata access denied; .git is protected by the sandbox"
+				reason := "Git metadata access denied; .git is protected by the sandbox" + feedback
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
 			}
@@ -3164,7 +3170,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			request = maps.Clone(request)
 			request["approvalOnce"] = true
 		}
-		approved := a.resolveToolApproval(ctx, ch, tc.ID, tc.Name, request)
+		approved, feedback := a.requestApproval(ctx, ch, tc.ID, tc.Name, request)
 		if approved && readiness != nil && (!maps.Equal(request, readiness.request()) || !readiness.valid(ctx, a, params)) {
 			reason := "service readiness request changed or cancelled"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
@@ -3176,7 +3182,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			return toolResult(reason, nil, true)
 		}
 		if !approved {
-			reason := "Tool execution denied by reviewer"
+			reason := "Tool execution denied by reviewer" + feedback
 			a.sendEvent(ch, Event{
 				Type:       EventToolExecutionEnd,
 				ToolCallID: tc.ID,
@@ -3305,7 +3311,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		result, err = tool.Execute(toolCtx, params)
 	}
 	if result.PermissionDenied && (result.Diagnostic == nil || result.Diagnostic.ServiceSignal == "") && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
-		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. Only for user-requested writes outside this project, declare the smallest necessary existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
+		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. For necessary external work use the exact workDir; for extra writes declare only the smallest existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
 	resultContent := result.Text

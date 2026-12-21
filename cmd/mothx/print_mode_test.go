@@ -37,7 +37,7 @@ func (mock *printReviewProvider) Chat(ctx context.Context, params provider.ChatP
 			call = mock.first(params)
 		}
 	case 2:
-		if len(params.Tools) == 1 && params.Tools[0].Name == "submit_approval_review" {
+		if len(params.Tools) == 2 && params.Tools[0].Name == "submit_approval_review" && params.Tools[1].Name == "inspect_approval_target" {
 			if mock.review != nil {
 				mock.review()
 			}
@@ -54,8 +54,8 @@ func (mock *printReviewProvider) Chat(ctx context.Context, params provider.ChatP
 
 func TestRunPrintAIApproval(t *testing.T) {
 	for _, test := range []struct{ name, path, verdict, reason string }{
-		{"allow", "result", `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested"}`, "within_intent"},
-		{"deny", "result", `{"verdict":"deny","reasonCode":"unclear_scope","summary":"Unclear"}`, "unclear_scope"},
+		{"allow", "result", `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested"}`, "within_intent"},
+		{"deny", "result", `{"risk":"high","authorization":"low","restriction":"unclear_scope","summary":"Unclear"}`, "unclear_scope"},
 		{"invalid", "result", `{"verdict":"ask_user","reasonCode":"unclear_scope","summary":"Unclear"}`, "review_failed"},
 		{"blocked", ".git/config", "", ""},
 	} {

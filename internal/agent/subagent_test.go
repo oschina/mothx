@@ -380,7 +380,7 @@ func TestSubAgentReviewUsesParentIntentAndChildWorkspace(t *testing.T) {
 	lead.reviewIntent = "Fix the tests"
 	lead.appendReviewIntent(provider.NewUserMessage("Keep changes local"))
 	_, _, _, request, ok := owner.ApprovalReviewInput("request", "write", args)
-	if !ok || request.Intent != "Fix the tests\nUser update: Keep changes local" || request.WorkDir != workDir || request.Operation != filepath.Join(workDir, "app.go") {
+	if !ok || request.Intent != "Keep changes local" || request.PriorTask != "Fix the tests" || request.WorkDir != workDir || request.Operation != filepath.Join(workDir, "app.go") {
 		t.Fatalf("unexpected child approval material: %+v", request)
 	}
 	if child.resolveToolApproval(t.Context(), nil, "call", "write", args) || caller != child {

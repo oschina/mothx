@@ -189,7 +189,7 @@ func TestServiceReadinessHosted(test *testing.T) {
 	}
 	calls(0)
 	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
-	for _, response := range []string{`{"verdict":"deny","reasonCode":"outside_intent","summary":"Not requested"}`, `{"verdict":"allow","reasonCode":"within_intent","summary":"Requested check"}`} {
+	for _, response := range []string{`{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`, `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested check"}`} {
 		mock.responses = append(mock.responses, []provider.StreamEvent{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "review", Name: reviewToolName, Arguments: json.RawMessage(response)}}, {Type: provider.StreamDone, StopReason: "toolUse"}})
 	}
 	options := AgentBuildOptions{ID: "lead", RunID: "query-run", Mode: ModeAgent, Provider: mock, Model: mock.models[0], Settings: settings}

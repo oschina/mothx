@@ -6196,7 +6196,7 @@ func (s *server) requestAgentPermission(ctx context.Context, sessionID, toolCall
 	defer stopDeadlineReminders()
 	var reviews chan agentruntime.ApprovalReview
 	if rt != nil && parent != nil {
-		if review := rt.runtime.PrepareApprovalReview(parent, id, toolName, args); review != nil {
+		if review := rt.runtime.PrepareApprovalReviewContext(ctx, parent, id, toolName, args); review != nil {
 			s.notifyApprovalReview(sessionID, id, "reviewing")
 			reviews = make(chan agentruntime.ApprovalReview, 1)
 			go func() { reviews <- review() }()
