@@ -709,10 +709,7 @@ func (a *App) appendToolExecutionStart(toolCallID, toolName string, toolArgs map
 	}
 	a.toolResults = append(a.toolResults, runningEntry)
 	a.messages = append(a.messages, "")
-	runningLine := formatToolExecutionStartWithTranslator(a.translator, runningEntry)
-	if runningLine != "" {
-		a.messages[msgIdx] = toolStyle.Render(runningLine)
-	}
+	a.messages[msgIdx] = a.renderToolResult(runningEntry)
 	a.updateViewportContent()
 }
 

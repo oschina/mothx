@@ -46,6 +46,13 @@ func (a *App) isToolMessageIndex(idx int) bool {
 }
 
 func (a *App) renderToolResult(result toolResult) string {
+	if result.toolName == "bash" {
+		header := toolStyle.Render(formatBashCommandLine(a.translator, result, a.compactMode))
+		if a.compactMode || result.status == toolResultStatusRunning {
+			return header
+		}
+		return renderBashToolResult(header, result)
+	}
 	if result.status == toolResultStatusRunning {
 		return toolStyle.Render(formatToolExecutionStartWithTranslator(a.translator, result))
 	}
@@ -59,12 +66,6 @@ func (a *App) renderToolResult(result toolResult) string {
 			return toolStyle.Render(fmt.Sprintf("%s %s", header, failure))
 		}
 		return toolStyle.Render(header + "\n" + failure)
-	}
-	if result.toolName == "bash" {
-		if a.compactMode {
-			return toolStyle.Render(formatBashCommandLine(a.translator, result))
-		}
-		return renderBashToolResult(a.translator, result)
 	}
 	if result.status == toolResultStatusInterrupted {
 		// The tool never produced a result (the run was canceled or the stream
@@ -102,8 +103,7 @@ func (a *App) renderToolResult(result toolResult) string {
 	return toolStyle.Render(fmt.Sprintf("%s%s%s", formatToolHeader(result), sep, summary))
 }
 
-func renderBashToolResult(tr i18n.Translator, result toolResult) string {
-	header := toolStyle.Render(formatBashCommandLine(tr, result))
+func renderBashToolResult(header string, result toolResult) string {
 	summary := result.summary
 	if summary == "" && result.status == toolResultStatusInterrupted {
 		// An interrupted command has no output; the header already carries the

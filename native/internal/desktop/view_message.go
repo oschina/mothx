@@ -246,6 +246,9 @@ func (a *nativeApp) toolCard(p palette, m *chatMessage) {
 			a.repaint()
 		})
 		if m.ToolExpanded {
+			if description := commandDescription(m.ToolInput); m.ToolKind == "execute" && description != "" {
+				ui.Text(description).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.Padding(4, 10, 8, 10)).Selectable()
+			}
 			if input := prettyToolInput(m.ToolInput); input != "" {
 				ui.Box().Style(s.Height(1), s.Background(p.T.Border))
 				ui.Text(T("输入")).Style(s.FontSize(9.5), s.FontWeight(600), s.TextColor(p.T.TextMuted), s.Padding(8, 10, 0, 10))

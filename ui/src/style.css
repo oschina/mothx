@@ -3022,6 +3022,11 @@ label span:first-child { margin-bottom: 2px; }
   .activity-tool-names { display: none; }
   .activity-preview { max-width: 100%; }
 }
+.bash-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
 .tool-target {
   min-width: 0;
   overflow: hidden;
@@ -3391,6 +3396,7 @@ label span:first-child { margin-bottom: 2px; }
   text-transform: uppercase;
 }
 .bash-block pre {
+  overflow-wrap: anywhere;
   margin: 0;
   border-top: 0;
   padding: 6px 12px 10px;

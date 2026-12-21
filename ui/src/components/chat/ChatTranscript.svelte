@@ -82,11 +82,16 @@
         <div class="tool-title">
           <span class="dot" class:running={item.running}></span>
           <strong>{item.message.callView?.label || item.message.toolName}</strong>
-          {#if item.message.callView?.target}
+          {#if item.message.callView?.kind === 'bash' && item.message.callView.description}
+            <span class="bash-description">{item.message.callView.description}</span>
+          {:else if item.message.callView?.target}
             <span class="tool-target">{item.message.callView.target}</span>
           {/if}
           {#if item.message.toolCallId}<em>{shortID(item.message.toolCallId)}</em>{/if}
         </div>
+        {#if item.message.callView?.kind === 'bash' && item.message.callView.description}
+          <div class="bash-block"><pre>{item.message.callView.target}</pre></div>
+        {/if}
         {#if item.message.callView?.details?.length}
           <div class="tool-call-tags">
             {#each item.message.callView.details as detail}

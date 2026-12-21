@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tools"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -67,14 +68,7 @@ func formatToolArgsWithTranslator(tr i18n.Translator, toolName string, args map[
 	return strings.Join(parts, "\n")
 }
 
-func formatToolExecutionStart(result toolResult) string {
-	return formatToolExecutionStartWithTranslator(i18n.New(i18n.LanguageEN), result)
-}
-
 func formatToolExecutionStartWithTranslator(tr i18n.Translator, result toolResult) string {
-	if result.toolName == "bash" {
-		return formatBashCommandLine(tr, result)
-	}
 	header := formatToolHeader(result)
 	switch result.toolName {
 	case "grep", "find":
@@ -89,13 +83,20 @@ func formatToolExecutionStartWithTranslator(tr i18n.Translator, result toolResul
 	return header + " running"
 }
 
-func formatBashCommandLine(tr i18n.Translator, result toolResult) string {
+func formatBashCommandLine(tr i18n.Translator, result toolResult, compact bool) string {
 	command := bashCommand(result)
 	if command == "" {
 		command = tr.Text(i18n.MsgToolCommandUnavailable)
 	}
 	command = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(command), "\r\n", "; "), "\n", "; ")
 	command = truncate(command, 160)
+	if description := agent.BashDescription(result.toolArgs); description != "" {
+		if compact {
+			command = truncate(description, 80) + " → " + command
+		} else {
+			command = description + "\n  " + command
+		}
+	}
 	return fmt.Sprintf("🔧 [bash] %s (%s)", command, bashCommandStatus(tr, result))
 }
 

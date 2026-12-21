@@ -337,6 +337,9 @@ func permissionPrompt(input map[string]any) string {
 		return ""
 	}
 	if command, ok := input["command"].(string); ok && command != "" {
+		if description := commandDescription(input); description != "" {
+			return description + "\n" + command
+		}
 		return command
 	}
 	if path, ok := input["path"].(string); ok && path != "" {

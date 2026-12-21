@@ -968,10 +968,12 @@ try {
   }
   const activity = '.wb-pane[data-selected-tab="session:session-e2e-a"] .activity-group';
   emitActivity('runtime_event', { sessionId: 'session-e2e-a', execution: { busy: true, running: true } });
-  const call = { tool: 'bash', toolCallId: 'live-a', status: 'running', args: { command: 'pwd' } };
+  const call = { tool: 'bash', toolCallId: 'live-a', status: 'running', args: { command: 'pwd', description: 'Check the working directory' } };
   emitActivity('tool_event', call);
   await waitFor(cdp, `document.querySelector('${activity} .tool-call') !== null`);
   await evaluate(cdp, `window.firstTool = document.querySelector('${activity} .tool-call')`);
+  assert.equal(await evaluate(cdp, "window.firstTool.querySelector('.bash-description').innerText"), call.args.description);
+  assert.equal(await evaluate(cdp, "window.firstTool.querySelector('.bash-block pre').innerText"), call.args.command);
   emitActivity('tool_event', { ...call, status: 'completed', summary: 'done' });
   await waitFor(cdp, `document.querySelector('${activity}.running') === null`);
   assert.equal(await evaluate(cdp, 'window.firstTool.isConnected'), true, 'a result collapsed the active panel');
@@ -981,6 +983,7 @@ try {
   emitActivity('tool_event', { ...call, toolCallId: 'live-b', status: 'completed', summary: 'done' });
   await waitFor(cdp, `document.querySelectorAll('${activity} .tool-result').length === 2`);
   assert.equal(await evaluate(cdp, 'window.firstTool.isConnected'), true, 'replay replaced the original call');
+  assert.equal(await evaluate(cdp, "window.firstTool.querySelector('.bash-description').innerText"), call.args.description);
   emitActivity('runtime_event', { sessionId: 'session-e2e-a', execution: { busy: false, running: false } });
   await waitFor(cdp, `document.querySelector('${activity} .activity-trigger')?.getAttribute('aria-expanded') === 'false'`);
 

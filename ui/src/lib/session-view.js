@@ -430,6 +430,7 @@ export function buildToolCallView(toolName, args, invalidArguments = '', tr = (k
     return {
       kind: 'bash',
       label: tr('chat.tool.bash.label'),
+      description: typeof value.description === 'string' ? value.description.trim() : '',
       target: value.command || tr('chat.tool.bash.missing'),
       details,
       raw,

@@ -146,6 +146,32 @@ func TestRenderBashToolResultKeepsOutputRaw(t *testing.T) {
 	}
 }
 
+func TestBashDescriptionPrecedesCommand(t *testing.T) {
+	for _, compact := range []bool{true, false} {
+		app := newInterruptTestApp(t)
+		app.compactMode = compact
+		app.handleAgentEvent(agent.Event{
+			Type: agent.EventToolExecutionStart, ToolCallID: "check", ToolName: "bash",
+			ToolArgs: map[string]any{"description": "检查改动\n并验证", "command": "git diff\nmake test"},
+		})
+		check := func(row string, singleLine bool) {
+			t.Helper()
+			text := stripANSI(row)
+			before, _, found := strings.Cut(text, "git diff; make test")
+			if !found || !strings.Contains(before, "检查改动 并验证") || strings.Count(text, "检查改动") != 1 || strings.Contains(before, "\n") == singleLine {
+				t.Fatalf("singleLine=%t unexpected Bash row: %q", singleLine, text)
+			}
+		}
+		idx := app.toolResults[0].msgIndex
+		check(app.renderMessageAt(idx), compact)
+		app.handleAgentEvent(agent.Event{
+			Type: agent.EventToolExecutionEnd, ToolCallID: "check", ToolName: "bash", ToolResult: "ok",
+		})
+		check(app.renderMessageAt(idx), compact)
+		check(app.renderExpandedToolResultAt(0), false)
+	}
+}
+
 func TestRenderBashCommandLineShowsCommandAndExitStatus(t *testing.T) {
 	app := &App{compactMode: true, translator: i18n.New(i18n.LanguageEN)}
 	result := toolResult{

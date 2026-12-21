@@ -402,8 +402,10 @@ func (a *nativeApp) applyUpdate(n sessionUpdateNotification) *chatMessage {
 			m.ToolStatus = u.Status
 		}
 		if u.RawInput != nil {
-			m.ToolTitle = toolTitle(m.ToolTitle, u.RawInput)
 			m.ToolInput = u.RawInput
+		}
+		if u.RawInput != nil || (u.Title != "" && m.ToolKind == "execute") {
+			m.ToolTitle = toolTitle(m.ToolTitle, m.ToolInput)
 		}
 		if text := toolContentText(u.Content, u.RawOutput); text != "" {
 			m.ToolText = truncateToolText(text, maxToolTextChars)
@@ -1073,10 +1075,20 @@ func trimJSON(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
+func commandDescription(input map[string]any) string {
+	description, _ := input["description"].(string)
+	return truncateOneLine(description, 300)
+}
+
 func toolTitle(title string, input map[string]any) string {
 	command, _ := input["command"].(string)
 	path, _ := input["path"].(string)
 	switch {
+	case command != "" && (title == "bash" || strings.HasPrefix(title, "bash: ")):
+		if description := commandDescription(input); description != "" {
+			return "bash: " + truncateOneLine(description, 60) + " → " + truncateOneLine(command, 80)
+		}
+		return "bash: " + truncateOneLine(command, 80)
 	case title != "" && command != "":
 		return title + " · " + truncateOneLine(command, 80)
 	case title != "":

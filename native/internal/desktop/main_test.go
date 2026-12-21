@@ -102,6 +102,25 @@ func TestUserEchoReplacesOptimisticMessage(t *testing.T) {
 	}
 }
 
+func TestBashDescriptionSurvivesTitleUpdate(t *testing.T) {
+	a := testApp()
+	a.currentSession = "s1"
+	input := map[string]any{"command": "go test", "description": "检查改动"}
+	update := sessionUpdate{SessionUpdate: "tool_call", ToolCallID: "c1", Title: "bash: go test", Kind: "execute", RawInput: input}
+	a.applyUpdate(sessionUpdateNotification{SessionID: "s1", Update: update})
+	if got := a.messages[0].ToolTitle; got != "bash: 检查改动 → go test" {
+		t.Fatal(got)
+	}
+	update.SessionUpdate, update.Status, update.RawInput = "tool_call_update", "completed", nil
+	a.applyUpdate(sessionUpdateNotification{SessionID: "s1", Update: update})
+	if got := a.messages[0].ToolTitle; got != "bash: 检查改动 → go test" {
+		t.Fatal(got)
+	}
+	if got := permissionPrompt(input); got != "检查改动\ngo test" {
+		t.Fatal(got)
+	}
+}
+
 func TestToolCallMergesUpdates(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
