@@ -817,6 +817,17 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
 			}
 			if test.want == "allow" {
+				prompt := mock.request(0).SystemPrompt
+				for _, rule := range []string{
+					"implicitly authorizes reasonably necessary, bounded implementation, debugging, testing and follow-up verification",
+					"standard temporary directories",
+					"deny the combined action",
+					"For service_readiness allow one status check only",
+				} {
+					if !strings.Contains(prompt, rule) {
+						t.Errorf("reviewer system prompt missing rule %q", rule)
+					}
+				}
 				if result.Audit == nil || result.Audit.Model != "review-model" || result.Audit.Scope != "bash_once" {
 					t.Fatalf("missing review metadata: %+v", result.Audit)
 				}
