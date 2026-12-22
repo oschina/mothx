@@ -172,7 +172,7 @@ npm uninstall -g mothx-installer
 🖥️  OS      → Bash only, with the same approval policy as YOLO.
 ```
 
-Switch modes with `/mode agent|yolo|os` or press `Tab`. Use `/plan` for read-only planning.
+Switch modes with `/mode agent|yolo|os`. Use `/plan` for read-only planning.
 
 
 ![Three Safety Modes](assets/image/modes-en.webp)

@@ -50,10 +50,6 @@ func isCommandInput(input string) bool {
 	return strings.HasPrefix(trimmed, "/") && !strings.ContainsAny(trimmed, "\r\n")
 }
 
-func (a *App) commandInputActive() bool {
-	return isCommandInput(a.input.Value())
-}
-
 func (a *App) commandNameInputActive() bool {
 	value := a.input.Value()
 	return isCommandInput(value) && !strings.ContainsAny(value, " \t")

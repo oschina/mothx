@@ -419,7 +419,7 @@ workflow_cancel   # 取消 workflow 运行
 |--------|------|
 | `Enter` | 提交提示 |
 | `Alt+Enter` / `Ctrl+J` | 插入换行 |
-| `Tab` | 循环模式（plan → agent → yolo） |
+| `Tab` | 补全命令或参数 |
 | `Esc` | 中止当前操作、审批或问题 |
 | `Ctrl+O` | 打开/关闭工具详情弹窗 |
 | `Ctrl+G` | 切换简洁/完整事件显示 |

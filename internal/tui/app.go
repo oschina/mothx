@@ -1298,13 +1298,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, tea.Batch(flushCmd, submitCmd)
 		case tea.KeyTab:
 			flushCmd := a.flushInputQueue()
-			if a.commandSuggestionsVisible() && a.applySelectedCommandSuggestion() {
-				return a, flushCmd
-			}
-			if a.commandInputActive() {
-				return a, flushCmd
-			}
-			a.cycleMode()
+			a.handleCommandSuggestionKey(msg)
 			return a, flushCmd
 		case tea.KeyUp:
 			flushCmd := a.flushInputQueue()

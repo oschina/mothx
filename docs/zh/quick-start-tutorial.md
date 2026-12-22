@@ -73,7 +73,7 @@ mothx -P "Hello, MothX!"
 | 🔧 **Agent** | `mothx --mode agent` | 标准沙盒内开发（默认） |
 | 🚀 **YOLO** | `mothx --mode yolo` | 默认关闭沙盒，跳过常规审批 |
 
-在交互模式中，按 `Tab` 或输入 `/mode plan|agent|yolo` 切换。
+在交互模式中，输入 `/mode agent|yolo|os` 切换。
 
 ---
 
@@ -122,7 +122,7 @@ mothx -P "生成 API 文档"
 |--------|------|
 | `Enter` | 提交 prompt |
 | `Alt+Enter` | 换行 |
-| `Tab` | 切换模式 |
+| `Tab` | 补全命令或参数 |
 | `Esc` | 中止当前操作 |
 | `Ctrl+O` | 打开工具详情 |
 | `Ctrl+G` | 切换简洁/完整事件显示（默认简洁） |

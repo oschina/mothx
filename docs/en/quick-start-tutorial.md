@@ -73,7 +73,7 @@ That's it — you're coding with AI!
 | 🔧 **Agent** | `mothx --mode agent` | Development in the standard sandbox (default) |
 | 🚀 **YOLO** | `mothx --mode yolo` | Skips routine approvals and runs without a sandbox by default |
 
-In interactive mode, press `Tab` or type `/mode plan|agent|yolo` to switch.
+In interactive mode, type `/mode agent|yolo|os` to switch.
 
 ---
 
@@ -122,7 +122,7 @@ mothx -P "Generate API documentation"
 |----------|----------|
 | `Enter` | Submit prompt |
 | `Alt+Enter` | New line |
-| `Tab` | Switch mode |
+| `Tab` | Complete a command or argument |
 | `Esc` | Abort current operation |
 | `Ctrl+O` | Open tool details |
 | `Ctrl+G` | Toggle simple/full event display (simple by default) |

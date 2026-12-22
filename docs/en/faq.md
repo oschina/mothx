@@ -258,9 +258,7 @@ mothx --debug
 mothx --mode plan
 
 # Interactive
-/mode plan
-
-# Or press Tab to cycle through modes
+/plan
 ```
 
 ---

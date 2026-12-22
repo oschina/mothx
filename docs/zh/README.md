@@ -127,7 +127,7 @@ npm uninstall -g mothx-installer
 
 
 ![三种安全模式](assets/image/modes-zh.webp)
-用 `/mode agent|yolo|os` 或按 `Tab` 切换模式。输入 `/plan` 开始只读规划。
+用 `/mode agent|yolo|os` 切换模式。输入 `/plan` 开始只读规划。
 
 ---
 

@@ -258,9 +258,7 @@ mothx --debug
 mothx --mode plan
 
 # 交互式
-/mode plan
-
-# 或按 Tab 键循环切换
+/plan
 ```
 
 ---

@@ -233,7 +233,7 @@ mothx --mode yolo
 |----------|----------|
 | `Enter` | Submit the current prompt |
 | `Alt+Enter` / `Ctrl+J` | Insert a newline in the prompt editor |
-| `Tab` | Cycle mode (`plan` → `agent` → `yolo`) |
+| `Tab` | Complete a command or argument |
 | `Esc` | Abort the current operation, approval, or question prompt |
 | `Ctrl+O` | Open the latest tool/details modal; press again, `Esc`, or `q` to close |
 | `Ctrl+E` | Open the ESM progress panel; press again, `Esc`, or `q` to close |

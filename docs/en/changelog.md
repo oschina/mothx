@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use `/mode` to switch execution modes in the TUI. Tab now only completes commands and arguments in the prompt.
 - Fixed approved Git pushes failing before SSH authentication because the Linux sandbox blocked UID lookup. Both legacy default deny lists are recognized automatically. Other custom lists are unchanged. Git failures now distinguish user lookup, public key authentication and host key verification errors.
 - Overlaps between legacy `allowedRead` and `deniedPaths` now mask the denied paths without blocking unrelated commands.
 - Agent AI review now allows low- and medium-risk operations by default and assesses external paths by their actual effects. Reviews can check target metadata once, read-only, with a 90-second review budget. The executing agent receives corrective guidance and can identify a blocked step in a compound command. “Continue” does not renew earlier grants.

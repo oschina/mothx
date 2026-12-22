@@ -227,7 +227,7 @@ mothx --mode yolo
 |--------|------|
 | `Enter` | 提交当前 prompt |
 | `Alt+Enter` / `Ctrl+J` | 在 prompt 编辑器中插入换行 |
-| `Tab` | 循环切换模式（`plan` → `agent` → `yolo`） |
+| `Tab` | 补全命令或参数 |
 | `Esc` | 中止当前操作、审批或问题提示 |
 | `Ctrl+O` | 打开最新工具/详情 Modal；再次按下、`Esc` 或 `q` 可关闭 |
 | `Ctrl+E` | 打开 ESM 进度面板；再次按下、`Esc` 或 `q` 可关闭 |

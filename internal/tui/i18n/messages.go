@@ -6,7 +6,7 @@ const (
 	MsgKeyboardShortcutsTitle             MessageID = "commands.keyboard_shortcuts"
 	MsgShortcutSubmitInput                MessageID = "commands.shortcut.submit_input"
 	MsgShortcutInsertNewline              MessageID = "commands.shortcut.insert_newline"
-	MsgShortcutCycleMode                  MessageID = "commands.shortcut.cycle_mode"
+	MsgShortcutCompleteCommand            MessageID = "commands.shortcut.complete_command"
 	MsgShortcutAbort                      MessageID = "commands.shortcut.abort"
 	MsgShortcutToolDetails                MessageID = "commands.shortcut.tool_details"
 	MsgShortcutESMProgress                MessageID = "commands.shortcut.esm_progress"
@@ -602,7 +602,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgKeyboardShortcutsTitle:             "Keyboard shortcuts:",
 		MsgShortcutSubmitInput:                "Submit input",
 		MsgShortcutInsertNewline:              "Insert newline in input",
-		MsgShortcutCycleMode:                  "Cycle mode (agent/yolo/os)",
+		MsgShortcutCompleteCommand:            "Complete command or argument",
 		MsgShortcutAbort:                      "Abort current operation",
 		MsgShortcutToolDetails:                "Open latest tool details",
 		MsgShortcutESMProgress:                "Open Supervisor Mode progress",
@@ -937,7 +937,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterTokenRate:                  "%s tok/s",
 		MsgFooterLastDuration:               "last %s",
 		MsgFooterToolModalHints:             "Left/Right:switch PgUp/PgDn:page Up/Down:scroll Esc/Ctrl+O:close",
-		MsgFooterMainHints:                  "Tab:mode Esc:abort Ctrl+O:details Ctrl+E:ESM Ctrl+R:preview Ctrl+G:events",
+		MsgFooterMainHints:                  "/mode Esc:abort Ctrl+O:details Ctrl+E:ESM Ctrl+R:preview Ctrl+G:events",
 		MsgFooterApprovalAlert:              "! APPROVAL REQUIRED: ↑/↓ Enter",
 		MsgFooterAIReviewAlert:              "AI is reviewing %s · F2 take over",
 		MsgFooterPermissions:                "Permissions · %s",
@@ -1114,7 +1114,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgKeyboardShortcutsTitle:             "键盘快捷键：",
 		MsgShortcutSubmitInput:                "提交输入",
 		MsgShortcutInsertNewline:              "在输入中插入换行",
-		MsgShortcutCycleMode:                  "循环切换模式（agent/yolo/os）",
+		MsgShortcutCompleteCommand:            "补全命令或参数",
 		MsgShortcutAbort:                      "中止当前操作",
 		MsgShortcutToolDetails:                "打开最新工具详情",
 		MsgShortcutESMProgress:                "打开 Supervisor Mode 进度",
@@ -1526,7 +1526,7 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgFooterTokenRate:              "%s Token/s",
 		MsgFooterLastDuration:           "上次用时 %s",
 		MsgFooterToolModalHints:         "左/右:切换 PgUp/PgDn:翻页 上/下:滚动 Esc/Ctrl+O:关闭",
-		MsgFooterMainHints:              "Tab:模式 Esc:中止 Ctrl+O:详情 Ctrl+E:ESM Ctrl+R:预览 Ctrl+G:事件",
+		MsgFooterMainHints:              "/mode Esc:中止 Ctrl+O:详情 Ctrl+E:ESM Ctrl+R:预览 Ctrl+G:事件",
 		MsgFooterApprovalAlert:          "! 需要审批：↑/↓ Enter",
 		MsgFooterAIReviewAlert:          "AI 正在代理审批中… %s · F2 接管",
 		MsgFooterPermissions:            "权限 · %s",

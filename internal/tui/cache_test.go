@@ -3538,16 +3538,14 @@ func TestModeCommandShowsOSPermissions(t *testing.T) {
 	}
 }
 
-func TestCycleModeShowsOSLabel(t *testing.T) {
-	settings := config.DefaultSettings()
-	settings.TUILang = "en"
-	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
-	a.cycleMode()
-	if a.mode != "os" {
-		t.Fatalf("mode after cycling from yolo = %q, want os", a.mode)
-	}
-	if got := stripANSI(a.messages[len(a.messages)-1]); !strings.Contains(got, "OS - Bash only, sandbox off by default") {
-		t.Fatalf("OS mode label = %q", got)
+func TestTabPreservesModeAndInput(t *testing.T) {
+	for _, input := range []string{"", "draft"} {
+		a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
+		a.input = a.input.SetValue(input)
+		a.Update(tea.KeyMsg{Type: tea.KeyTab})
+		if a.mode != "agent" || a.input.Value() != input {
+			t.Fatalf("Tab on %q: mode = %q, input = %q", input, a.mode, a.input.Value())
+		}
 	}
 }
 
@@ -3558,7 +3556,7 @@ func TestModeSwitchKeepsActiveRunAndQueue(t *testing.T) {
 	app.run = run
 	app.isThinking = true
 	app.pendingSubmissions = []*tuiSubmission{{mode: "agent", text: "queued"}}
-	app.cycleMode()
+	app.processInput("/mode yolo")
 	if app.mode != "yolo" {
 		t.Fatalf("selected mode = %s", app.mode)
 	}
@@ -4187,7 +4185,7 @@ func TestInitThenProcessInputStillInjectsSessionHistory(t *testing.T) {
 	}
 }
 
-func TestCycleModeReregistersManagedAgent(t *testing.T) {
+func TestTabPreservesManagedAgent(t *testing.T) {
 	tmp := t.TempDir()
 	cwd := filepath.Join(tmp, "project")
 	if err := os.MkdirAll(cwd, 0755); err != nil {
@@ -4226,16 +4224,17 @@ func TestCycleModeReregistersManagedAgent(t *testing.T) {
 		t.Fatalf("initial agent %s was not registered", firstID)
 	}
 
-	app.cycleMode()
+	before := app.agent
+	app.Update(tea.KeyMsg{Type: tea.KeyTab})
 
-	if app.agent == nil {
-		t.Fatal("agent is nil after cycleMode")
+	if app.agent != before || app.mode != "agent" {
+		t.Fatal("Tab changed the active agent or mode")
 	}
 	if _, ok := mgr.Get(app.agent.ID()); !ok {
-		t.Fatalf("rebuilt agent %s was not registered", app.agent.ID())
+		t.Fatalf("active agent %s was not registered", app.agent.ID())
 	}
 	if got := mgr.Count(); got != 1 {
-		t.Fatalf("manager count after cycleMode = %d, want 1", got)
+		t.Fatalf("manager count after Tab = %d, want 1", got)
 	}
 }
 

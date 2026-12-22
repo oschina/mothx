@@ -612,7 +612,7 @@ The `/sessions` picker supports Up/Down to select, Enter to switch, `n` to start
 |----------|----------|
 | `Enter` | Submit the current prompt |
 | `Alt+Enter` / `Ctrl+J` | Insert a newline in the prompt editor |
-| `Tab` | Cycle mode (`agent` → `yolo` → `os`) |
+| `Tab` | Complete a command or argument |
 | `Esc` | Abort current operation, approval, or question prompt |
 | `Ctrl+O` | Open latest tool/details modal; press again, `Esc`, or `q` to close |
 | `Ctrl+E` | Open the ESM progress panel; press again, `Esc`, or `q` to close |

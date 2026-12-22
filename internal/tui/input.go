@@ -356,59 +356,6 @@ func (a *App) finishRequestTimer() {
 	}
 }
 
-func (a *App) cycleMode() {
-	var next string
-	switch a.mode {
-	case "plan":
-		next = "agent"
-	case "agent":
-		next = "yolo"
-	case "yolo":
-		next = "os"
-	case "os":
-		next = "agent"
-	default:
-		next = "agent"
-	}
-	// The short-cycle shortcut must persist exactly like /mode. Writing a.mode
-	// directly would leave the session replaying its previous mode.
-	if err := a.applyModeSelection(next); err != nil {
-		a.addCommandError(err.Error())
-		return
-	}
-
-	if a.isThinking || a.run != nil {
-		a.addCommandStatus(a.translator.Text(i18n.MsgModeNextSubmission, strings.ToUpper(a.mode)))
-		return
-	}
-	if a.agent != nil {
-		// Rebuild agent with new mode through the shared Runtime.
-		oldMessages, oldMessageIDs := a.agent.GetHistoryState()
-		a.finishManagedAgent(fmt.Errorf("mode changed"))
-		runtimeAgent, err := a.buildRuntimeAgent()
-		if err != nil {
-			a.addCommandError(fmt.Sprintf("Failed to rebuild agent: %v", err))
-			return
-		}
-		a.agent = runtimeAgent
-		a.agent.LoadHistoryState(oldMessages, oldMessageIDs)
-		a.registerManagedAgent()
-	}
-
-	var modeLabel string
-	switch a.mode {
-	case "plan":
-		modeLabel = "🗒 PLAN - Read-only mode"
-	case "agent":
-		modeLabel = "🔧 AGENT - Sandboxed bash, approvals as needed"
-	case "yolo":
-		modeLabel = "🚀 YOLO - Full access, sandbox off by default (may access outside the workspace with host process permissions)"
-	case "os":
-		modeLabel = "🖥 OS - Bash only, sandbox off by default (may access outside the workspace with host process permissions)"
-	}
-	a.addMessage(statusStyle.Render(fmt.Sprintf("Mode: %s", modeLabel)))
-}
-
 func (a *App) recordInputHistory(input string) {
 	input = strings.TrimSpace(input)
 	if input == "" {

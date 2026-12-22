@@ -57,7 +57,7 @@ func commandHelpText(translators ...i18n.Translator) string {
 	lines = append(lines,
 		shortcut("Enter", i18n.MsgShortcutSubmitInput),
 		shortcut("Alt+Enter/Ctrl+J", i18n.MsgShortcutInsertNewline),
-		shortcut("Tab", i18n.MsgShortcutCycleMode),
+		shortcut("Tab", i18n.MsgShortcutCompleteCommand),
 		shortcut("Esc", i18n.MsgShortcutAbort),
 		shortcut("Ctrl+O", i18n.MsgShortcutToolDetails),
 		shortcut("Ctrl+E", i18n.MsgShortcutESMProgress),

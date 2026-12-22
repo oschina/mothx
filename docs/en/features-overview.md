@@ -420,7 +420,7 @@ See the [Workflow Mode](workflow.md) documentation for full syntax and best prac
 |----------|----------|
 | `Enter` | Submit prompt |
 | `Alt+Enter` / `Ctrl+J` | Insert newline |
-| `Tab` | Cycle mode (plan → agent → yolo) |
+| `Tab` | Complete a command or argument |
 | `Esc` | Abort current operation, approval, or question |
 | `Ctrl+O` | Open/close tool details modal |
 | `Ctrl+G` | Toggle simple/full event display |
