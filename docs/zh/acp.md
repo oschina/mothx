@@ -288,6 +288,8 @@ MCP 服务器由 IDE 客户端配置，并在创建或加载会话时传递给 M
 
 ### 步骤 1：安装 MothX
 
+> ⚠️ **重要提醒 / Important notice:** 当前 npm 无法登陆，疑似遭受了供应链攻击，请勿通过 npm 安装，当前正在寻求 npm 申诉账号中。 / We cannot currently log in to npm, which appears to have suffered a supply-chain attack. Please do not install via npm; we are currently appealing the npm account.
+
 ```bash
 npm install -g mothx-installer
 # 或
@@ -317,6 +319,8 @@ go install github.com/oschina/mothx/cmd/mothx@latest
 ## 示例：JetBrains IDE 集成
 
 ### 步骤 1：安装 MothX
+
+> ⚠️ **重要提醒 / Important notice:** 当前 npm 无法登陆，疑似遭受了供应链攻击，请勿通过 npm 安装，当前正在寻求 npm 申诉账号中。 / We cannot currently log in to npm, which appears to have suffered a supply-chain attack. Please do not install via npm; we are currently appealing the npm account.
 
 ```bash
 npm install -g mothx-installer

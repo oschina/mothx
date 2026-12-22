@@ -1,5 +1,7 @@
 > **Rename notice:** VibeCoding is now **MothX**. This legacy npm install name is `vibecoding-installer`; use `mothx-installer` (`npm install -g mothx-installer`) for new installs and future updates.
 
+> ⚠️ **重要提醒 / Important notice:** 当前 npm 无法登陆，疑似遭受了供应链攻击，请勿通过 npm 安装，当前正在寻求 npm 申诉账号中。 / We cannot currently log in to npm, which appears to have suffered a supply-chain attack. Please do not install via npm; we are currently appealing the npm account.
+
 # vibecoding-installer compatibility package
 
 This package is kept for a smooth transition to **MothX**.

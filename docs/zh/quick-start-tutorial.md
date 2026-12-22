@@ -4,8 +4,10 @@
 
 ## 第一步：安装（30 秒）
 
+> ⚠️ **重要提醒 / Important notice:** 当前 npm 无法登陆，疑似遭受了供应链攻击，请勿通过 npm 安装，当前正在寻求 npm 申诉账号中。 / We cannot currently log in to npm, which appears to have suffered a supply-chain attack. Please do not install via npm; we are currently appealing the npm account.
+
 ```bash
-# 方式一：npm（推荐，自动下载对应平台二进制文件）
+# 方式一：npm（当前不可用，请勿使用）
 npm install -g mothx-installer
 
 # 方式二：PyPI

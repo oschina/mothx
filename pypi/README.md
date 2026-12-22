@@ -220,6 +220,8 @@ PyPI wheels are published for 10 targets:
 | macOS | x86_64, arm64 |
 | Windows | x64, arm64 |
 
+> ⚠️ **重要提醒 / Important notice:** 当前 npm 无法登陆，疑似遭受了供应链攻击，请勿通过 npm 安装，当前正在寻求 npm 申诉账号中。 / We cannot currently log in to npm, which appears to have suffered a supply-chain attack. Please do not install via npm; we are currently appealing the npm account.
+
 The remaining prebuilt targets — LoongArch64 and RISC-V64 on Linux, plus FreeBSD, OpenBSD, and NetBSD — are available via `npm install -g mothx-installer` or the one-line installer.
 
 ## Diagnostics
