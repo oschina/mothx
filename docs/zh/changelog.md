@@ -89,6 +89,10 @@
 - **火山引擎新增模型：`minimax-m4`**
   - `volcengine`、`volcengine-agentplan` 与 `volcengine-codingplan` 预设新增 `minimax-m4`：MiniMax 推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入。标准版声明实测 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
 
+- **火山引擎新增模型：`doubao-seed-2-2-turbo-261215`、`coze-2-2-turbo-261215`、`doubao-seed-2.2-turbo`、`coze-2.2-turbo`**
+  - 标准版 `volcengine` 新增 `doubao-seed-2-2-turbo-261215` 与 `coze-2-2-turbo-261215`；`volcengine-agentplan` 与 `volcengine-codingplan` 两个套餐版新增 `doubao-seed-2.2-turbo` 与 `coze-2.2-turbo`。四个模型均为推理模型，1,048,576 tokens 上下文窗口，支持文本+图片输入；标准版声明 262,144 tokens 输出上限，套餐版沿用统一的 100,000 tokens 输出上限。
+  - `doubao-seed-2.2` 与 `doubao-seed-2-2` 模型 ID 现同样使用 Doubao Seed 的 `minimal`/`low`/`medium`/`high` 思考强度刻度。
+
 - **超出上下文窗口的历史可使用主动阅读式压缩。** 每次摘要请求都在独立的临时 Agent 中运行，不继承主 Agent 的系统提示词、会话元数据或工具；待压缩内容能放入窗口时最多执行 10 轮，唯一可用的工具是 `submit_checkpoint({"summary":"..."})`。如果预计超出窗口或供应商因请求过大而拒绝，临时 Agent 会收到概览，并可用只读的 `context_read` 和 `context_search` 访问内存中的待压缩历史，在翻页之间保留有长度限制的工作笔记，轮数上限根据阅读量在 10 至 100 轮之间调整（末轮只能提交）。传输重试不消耗轮数；预算耗尽或内容仍然放不下时，MothX 沿安全消息边界分段并逐段传递摘要。只有成功提交的检查点才能替换历史，取消或失败绝不提交局部摘要。
 
 ### 🔧 改进

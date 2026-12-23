@@ -1272,9 +1272,11 @@ func deepSeekV41ReasoningEffort(level provider.ThinkingLevel) string {
 
 func isDoubaoSeedModel(modelID string) bool {
 	lower := strings.ToLower(modelID)
-	// Match doubao-seed-2.1-turbo, doubao-seed-2-1-turbo-260628, doubao-seed-evolving, etc.
+	// Match doubao-seed-2.1-turbo, doubao-seed-2-1-turbo-260628, doubao-seed-2.2-turbo, doubao-seed-2-2-turbo-261215, doubao-seed-evolving, etc.
 	return strings.Contains(lower, "doubao-seed-2.1") ||
 		strings.Contains(lower, "doubao-seed-2-1") ||
+		strings.Contains(lower, "doubao-seed-2.2") ||
+		strings.Contains(lower, "doubao-seed-2-2") ||
 		strings.Contains(lower, "doubao-seed-evolving")
 }
 

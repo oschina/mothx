@@ -89,6 +89,10 @@
 - **New Volcengine Model: `minimax-m4`**
   - Added `minimax-m4` to the `volcengine`, `volcengine-agentplan`, and `volcengine-codingplan` presets: MiniMax's reasoning model with a 1,048,576-token context window and text+image input. The standard channel declares the verified 262,144-token output ceiling, while the plan channels use their shared 100,000-token output cap.
 
+- **New Volcengine Models: `doubao-seed-2-2-turbo-261215`, `coze-2-2-turbo-261215`, `doubao-seed-2.2-turbo`, `coze-2.2-turbo`**
+  - Added `doubao-seed-2-2-turbo-261215` and `coze-2-2-turbo-261215` to the standard `volcengine` preset, and `doubao-seed-2.2-turbo` and `coze-2.2-turbo` to the `volcengine-agentplan` and `volcengine-codingplan` presets. All four are reasoning models with a 1,048,576-token context window and text+image input. The standard channel declares a 262,144-token output cap, while the plan channels keep their shared 100,000-token cap.
+  - `doubao-seed-2.2` and `doubao-seed-2-2` model IDs now also use the Doubao Seed `minimal`/`low`/`medium`/`high` thinking-effort scale.
+
 - **Adaptive context compaction for histories larger than the context window.** Each summary request runs in an isolated transient agent that inherits no parent system prompt, session metadata or tools; when the selected material fits, it has up to 10 turns and only `submit_checkpoint({"summary":"..."})`. If the request is estimated over the window or the provider rejects its size, the agent receives an overview plus read-only `context_read` and `context_search` tools over the selected history in memory, can keep bounded work notes between pages, and gets a reading budget scaled from 10 to 100 turns (only submission is available on the last turn). Transport retries do not consume turns; if the budget is exhausted or the material still does not fit, MothX splits it at safe message boundaries and carries the summary forward. Only a successfully submitted checkpoint replaces history, and cancellation or failure never commits a partial summary.
 
 ### 🔧 Improvements

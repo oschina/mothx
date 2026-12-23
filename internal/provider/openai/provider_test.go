@@ -1153,6 +1153,8 @@ func TestIsDoubaoSeedModel(t *testing.T) {
 	}{
 		{"doubao-seed-2.1-turbo", true},
 		{"doubao-seed-2-1-turbo-260628", true},
+		{"doubao-seed-2.2-turbo", true},
+		{"doubao-seed-2-2-turbo-261215", true},
 		{"doubao-seed-evolving", true},
 		{"doubao-seed-2-0-lite", false},
 	}

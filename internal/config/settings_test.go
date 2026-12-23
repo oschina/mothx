@@ -854,6 +854,45 @@ func TestVolcengineChannelsMiniMaxM4Defaults(t *testing.T) {
 	}
 }
 
+func TestVolcengineChannelsTurbo22Defaults(t *testing.T) {
+	s := DefaultSettings()
+	cases := []struct {
+		providerName string
+		modelIDs     []string
+		maxTokens    int
+	}{
+		{providerName: "volcengine", modelIDs: []string{"doubao-seed-2-2-turbo-261215", "coze-2-2-turbo-261215"}, maxTokens: 262144},
+		{providerName: "volcengine-agentplan", modelIDs: []string{"doubao-seed-2.2-turbo", "coze-2.2-turbo"}, maxTokens: 100000},
+		{providerName: "volcengine-codingplan", modelIDs: []string{"doubao-seed-2.2-turbo", "coze-2.2-turbo"}, maxTokens: 100000},
+	}
+	for _, tc := range cases {
+		for _, modelID := range tc.modelIDs {
+			model := s.GetModelConfig(tc.providerName, modelID)
+			if model == nil {
+				t.Fatalf("%s missing %s", tc.providerName, modelID)
+			}
+			if !model.Reasoning {
+				t.Fatalf("%s %s Reasoning = false, want true", tc.providerName, modelID)
+			}
+			if model.ContextWindow != 1048576 {
+				t.Fatalf("%s %s ContextWindow = %d, want 1048576", tc.providerName, modelID, model.ContextWindow)
+			}
+			if model.MaxTokens != tc.maxTokens {
+				t.Fatalf("%s %s MaxTokens = %d, want %d", tc.providerName, modelID, model.MaxTokens, tc.maxTokens)
+			}
+			wantInput := []string{"text", "image"}
+			if len(model.Input) != len(wantInput) {
+				t.Fatalf("%s %s Input = %#v, want %#v", tc.providerName, modelID, model.Input, wantInput)
+			}
+			for i := range wantInput {
+				if model.Input[i] != wantInput[i] {
+					t.Fatalf("%s %s Input = %#v, want %#v", tc.providerName, modelID, model.Input, wantInput)
+				}
+			}
+		}
+	}
+}
+
 func TestVolcenginePlanModelsUseSharedMaxTokens(t *testing.T) {
 	s := DefaultSettings()
 	for _, providerName := range []string{"volcengine-agentplan", "volcengine-codingplan"} {
