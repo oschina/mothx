@@ -946,6 +946,7 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		{ID: "kimi-k3", Name: "Kimi-K3", Reasoning: true, ContextWindow: 1000000, MaxTokens: 262144, Input: []string{"text", "image"}},
 		{ID: "kimi-k3.1-pro", Name: "Kimi-K3.1-Pro", Reasoning: true, ContextWindow: 1000000, MaxTokens: 262144, Input: []string{"text", "image"}, Compat: &ModelCompat{ThinkingFormat: "kimi"}},
 		{ID: "kimi-k3.1-pro-highspeed", Name: "Kimi-K3.1-Pro-HighSpeed", Reasoning: true, ContextWindow: 1000000, MaxTokens: 262144, Input: []string{"text", "image"}, Compat: &ModelCompat{ThinkingFormat: "kimi"}},
+		{ID: "kimi-k3.2-flash", Name: "Kimi-K3.2-Flash", Reasoning: true, ContextWindow: 1000000, MaxTokens: 262144, Input: []string{"text", "image"}, Compat: &ModelCompat{ThinkingFormat: "kimi"}},
 		{ID: "mimo-v2.5-pro", Name: "MiMo-V2.5-Pro", Reasoning: true, ContextWindow: 1048576, MaxTokens: 131072, Input: []string{"text", "image"}},
 		{ID: "mimo-v2.6-pro-ultraspeed", Name: "MiMo-V2.6-Pro-UltraSpeed", Reasoning: true, ContextWindow: 1048576, MaxTokens: 131072, Input: []string{"text", "image"}},
 		{ID: "minimax-m2.7", Name: "MiniMax-M2.7", Reasoning: true, ContextWindow: 262144, MaxTokens: 131072, Input: []string{"text"}},

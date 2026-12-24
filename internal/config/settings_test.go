@@ -276,6 +276,7 @@ func TestMoarkModelMaxTokens(t *testing.T) {
 		"kimi-k3":                  262144,
 		"kimi-k3.1-pro":            262144,
 		"kimi-k3.1-pro-highspeed":  262144,
+		"kimi-k3.2-flash":          262144,
 		"glm-5":                    32768,
 		"qwen3.7-plus":             65536,
 		"minimax-m2.7":             131072,
@@ -718,6 +719,29 @@ func TestMoarkKimiK31ProDefaults(t *testing.T) {
 				t.Fatalf("%s %s compat = %#v, want kimi thinking format", providerName, modelID, model.Compat)
 			}
 		}
+	}
+}
+
+func TestMoarkKimiK32FlashDefaults(t *testing.T) {
+	s := DefaultSettings()
+	model := s.GetModelConfig("moark", "kimi-k3.2-flash")
+	if model == nil {
+		t.Fatal("moark missing kimi-k3.2-flash")
+	}
+	if !model.Reasoning || model.ContextWindow != 1000000 || model.MaxTokens != 262144 {
+		t.Fatalf("moark kimi-k3.2-flash = %#v, want reasoning model with 1M context and 262144 max tokens", model)
+	}
+	wantInput := []string{"text", "image"}
+	if len(model.Input) != len(wantInput) {
+		t.Fatalf("moark kimi-k3.2-flash input = %#v, want %#v", model.Input, wantInput)
+	}
+	for i := range wantInput {
+		if model.Input[i] != wantInput[i] {
+			t.Fatalf("moark kimi-k3.2-flash input = %#v, want %#v", model.Input, wantInput)
+		}
+	}
+	if model.Compat == nil || model.Compat.ThinkingFormat != "kimi" {
+		t.Fatalf("moark kimi-k3.2-flash compat = %#v, want kimi thinking format", model.Compat)
 	}
 }
 
@@ -1246,6 +1270,7 @@ func TestRoutedProviderModelMaxTokensAreExplicit(t *testing.T) {
 			"kimi-k3":                  262144,
 			"kimi-k3.1-pro":            262144,
 			"kimi-k3.1-pro-highspeed":  262144,
+			"kimi-k3.2-flash":          262144,
 			"glm-5":                    32768,
 			"qwen3.7-plus":             65536,
 			"minimax-m2.7":             131072,

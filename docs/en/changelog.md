@@ -83,6 +83,9 @@
 - **New Moark Model: `MiniMax-M4`**
   - Added `MiniMax-M4` to the `moark` provider: MiniMax's multimodal reasoning model with a live-verified 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking strength uses the verified `reasoning_effort` parameter with MiniMax's documented `low`/`medium`/`high`/`xhigh`/`max` scale (MothX's `minimal` folds onto `low`); MiniMax-M4 always reasons (adaptive thinking), so an explicit off leaves the endpoint's default enabled mode.
 
+- **New Moark Model: `kimi-k3.2-flash`**
+  - Added `kimi-k3.2-flash` to the `moark` provider: a multimodal reasoning model with a 1M-token context window, a 262,144-token output ceiling, and text+image input. Thinking strength uses the verified `reasoning_effort` parameter through the `kimi` thinking format (`low`/`high`/`max`; MothX's `minimal`/`low` map to `low`, `medium`/`high` to `high`, and `xhigh`/`max` to `max`).
+
 - **New MiniMax Model: `MiniMax-M4`**
   - Added `MiniMax-M4` to the official `minimax` provider (Anthropic-compatible endpoint) with the same model-side parameters verified live for the Moark entry: a 1,048,576-token context window, a 262,144-token output ceiling, and text+image+video input. Thinking is enabled by default and intensity rides the adaptive `output_config.effort` format, whose `low`/`medium`/`high`/`xhigh`/`max` scale matches MiniMax-M4's documented effort levels (MothX's `minimal` folds onto `low`).
 

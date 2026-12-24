@@ -2,7 +2,7 @@
 
 > 由 `docs/scripts/generate-models.py` 依据 `internal/config/settings.go`（`defaultProviderConfigs`）与 `internal/provider/vendor_*.go` 生成，请勿手工编辑；运行 `make docs-models` 重新生成。
 
-本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**581 个模型**。
+本文档是 MothX 内置供应商与模型的完整参考：共 **63 个供应商**、**582 个模型**。
 
 ## API 类型说明
 
@@ -32,7 +32,7 @@
 
 | 供应商 | Provider | Vendor | API 协议 | Thinking 格式 | 模型数 |
 |--------|----------|--------|----------|--------------|--------|
-| Moark | `moark` | moark | openai-chat | - | 43 |
+| Moark | `moark` | moark | openai-chat | - | 44 |
 | DeepSeek（官方 · Anthropic） | `deepseek-anthropic` | - | anthropic-messages | - | 2 |
 | DeepSeek（官方） | `deepseek-openai` | - | openai-responses | - | 2 |
 | 小米 MiMo | `xiaomi` | - | openai-chat | xiaomi | 2 |
@@ -137,6 +137,7 @@ Vendor `moark` · BaseURL `https://api.moark.com/v1` · API `openai-chat` · API
 | `kimi-k3` | 1M | 262K | **是** | text,image | - | - | - | - |
 | `kimi-k3.1-pro` | 1M | 262K | **是** | text,image | - | - | - | - |
 | `kimi-k3.1-pro-highspeed` | 1M | 262K | **是** | text,image | - | - | - | - |
+| `kimi-k3.2-flash` | 1M | 262K | **是** | text,image | - | - | - | - |
 | `mimo-v2.5-pro` | 1M | 131K | **是** | text,image | - | - | - | - |
 | `mimo-v2.6-pro-ultraspeed` | 1M | 131K | **是** | text,image | - | - | - | - |
 | `minimax-m2.7` | 262K | 131K | **是** | text | - | - | - | - |
@@ -1278,13 +1279,13 @@ xhigh    // 最高
 
 ## 汇总统计
 
-- 支持推理（reasoning）的模型：**473**
+- 支持推理（reasoning）的模型：**474**
 
 ### 上下文长度分布
 
 | 区间 | 数量 |
 |------|------|
-| 1M+ | 248 |
+| 1M+ | 249 |
 | 500K-1M | 6 |
 | 200K-500K | 217 |
 | 100K-200K | 82 |
@@ -1296,7 +1297,7 @@ xhigh    // 最高
 
 | 模态 | 数量 |
 |------|------|
-| text/image | 337 |
+| text/image | 338 |
 | text | 209 |
 | text/image/video | 34 |
 | text/image/audio/video | 1 |

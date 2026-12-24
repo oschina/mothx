@@ -83,6 +83,9 @@
 - **Moark 新增模型：`MiniMax-M4`**
   - `moark` 供应商新增 `MiniMax-M4`：MiniMax 多模态推理模型，实测 1,048,576 tokens 上下文窗口、262,144 tokens 最大输出，支持文本+图片+视频输入。思考强度通过实测验证的 `reasoning_effort` 参数使用 MiniMax 官方 `low`/`medium`/`high`/`xhigh`/`max` 档位（MothX 的 `minimal` 映射为 `low`）；MiniMax-M4 始终思考（adaptive thinking），显式 off 会保留服务端默认开启状态。
 
+- **Moark 新增模型：`kimi-k3.2-flash`**
+  - `moark` 供应商新增 `kimi-k3.2-flash`：多模态推理模型，1M tokens 上下文窗口，262,144 tokens 最大输出，支持文本+图片输入。思考强度通过 `kimi` 思考格式使用经过验证的 `reasoning_effort` 参数（`low`/`high`/`max`；MothX 的 `minimal`/`low` 映射为 `low`，`medium`/`high` 映射为 `high`，`xhigh`/`max` 映射为 `max`）。
+
 - **MiniMax 新增模型：`MiniMax-M4`**
   - 官方 `minimax` 提供商（Anthropic 兼容端点）新增 `MiniMax-M4`，模型侧参数与 Moark 条目一致（实测 1,048,576 tokens 上下文窗口、262,144 tokens 输出上限，支持文本+图片+视频输入）。默认开启思考，思考强度沿用 adaptive `output_config.effort` 格式，其 `low`/`medium`/`high`/`xhigh`/`max` 档位与 MiniMax-M4 官方档位一一对应（MothX 的 `minimal` 映射为 `low`）。
 
