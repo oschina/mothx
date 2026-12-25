@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/provider"
 )
 
 // TestExtendBudgetToolIsLeadOnly pins the registration boundary: the model-facing
@@ -61,5 +62,74 @@ func TestResolveIterationBudget(t *testing.T) {
 	}
 	if override.Soft != 90 {
 		t.Fatalf("override soft = %d, want the supplied soft limit 90", override.Soft)
+	}
+}
+
+func TestEndlessOnlyRemovesLeadIterationLimit(t *testing.T) {
+	for _, role := range []string{"lead", "child", "auxiliary", "disabled"} {
+		t.Run(role, func(t *testing.T) {
+			runtime, mock := mailboxBuildFixture(t)
+			runtime.Mailbox.SetRunningPredicate(func() bool { return false })
+			if _, _, err := runtime.ApplyEndlessCommand(nil); err != nil {
+				t.Fatal(err)
+			}
+			opts := mailboxBuildOptions(role, mock)
+			opts.MaxIterations = 1
+			switch role {
+			case "child":
+				opts.ParentID = "lead"
+			case "auxiliary":
+				opts.AuxiliaryRole = true
+			case "disabled":
+				if _, _, err := runtime.ApplyEndlessCommand(nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts.Provider = &scriptedTitleProvider{models: mock.Models(), responses: [][]provider.StreamEvent{
+				{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "first", Name: "noop", Arguments: []byte(`{}`)}}, {Type: provider.StreamDone, StopReason: "tool_use"}},
+				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "finished"}, {Type: provider.StreamDone, StopReason: "stop"}},
+			}}
+			built, err := runtime.BuildAgent(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := agent.TaskIncomplete
+			if role == "lead" {
+				want = agent.TaskSuccess
+			}
+			if got := runAgentToTerminalStatus(t, built, "go"); got != want {
+				t.Fatalf("terminal status = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestEndlessLeadBudget(t *testing.T) {
+	for _, source := range []RuntimeSource{SourceTUI, SourceWebUI, SourceWeChat} {
+		t.Run(string(source), func(t *testing.T) {
+			runtime, mock := mailboxBuildFixtureWithSource(t, source)
+			for _, step := range []struct {
+				args                      []string
+				enabled, changed, invalid bool
+			}{
+				{[]string{"status"}, false, false, false},
+				{nil, true, true, false},
+				{[]string{"on"}, true, false, false},
+				{[]string{"off", "extra"}, true, false, true},
+				{[]string{"status"}, true, false, false},
+				{[]string{"off"}, false, true, false},
+			} {
+				enabled, changed, err := runtime.ApplyEndlessCommand(step.args)
+				if enabled != step.enabled || changed != step.changed || (err != nil) != step.invalid {
+					t.Fatalf("args %v: enabled=%t changed=%t err=%v", step.args, enabled, changed, err)
+				}
+				if _, err := runtime.BuildAgent(mailboxBuildOptions("lead", mock)); err != nil {
+					t.Fatal(err)
+				}
+				if _, registered := runtime.Registry.Get(agent.IterationBudgetToolName); registered == enabled {
+					t.Fatalf("endless=%t, renewal tool registered=%t", enabled, registered)
+				}
+			}
+		})
 	}
 }

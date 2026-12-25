@@ -164,6 +164,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	r.mu.RLock()
 	runtimeSource := r.Source
+	endless := r.endless
 	sandboxMgr := r.SandboxMgr
 	if opts.SandboxMgr != nil {
 		sandboxMgr = opts.SandboxMgr
@@ -214,6 +215,9 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 			return nil, fmt.Errorf("invalid or already consumed run policy")
 		}
 		settings, opts.Allow = &admission.settings, admission.allow
+		if sessionBuild && opts.ParentID == "" && !opts.AuxiliaryRole && !opts.MinimalContext && !opts.SyntheticContinuation {
+			registry = registry.WithRunTools(admission.mediaTools)
+		}
 	}
 	if settings == nil {
 		settings = resourceSettings
@@ -300,11 +304,11 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	budgetPolicy := agent.IterationBudgetPolicy{}
 	lead := sessionBuild && !opts.AuxiliaryRole && opts.ParentID == ""
 	if lead {
-		// ResolveIterationBudget always yields an enabled policy (hard > soft), so a
-		// lead build always receives the renewal tool; the guard keeps the invariant
-		// explicit.
 		budgetPolicy = ResolveIterationBudget(opts.IterationBudget, opts.MaxIterations)
-		if budgetPolicy.Enabled() {
+		if endless {
+			opts.MaxIterations = -1
+			registry.Remove(agent.IterationBudgetToolName)
+		} else if budgetPolicy.Enabled() {
 			registry.Register(agent.NewExtendBudgetTool())
 		}
 	}

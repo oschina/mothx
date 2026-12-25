@@ -94,6 +94,17 @@ func TestACPStdioProcessSessionModelOptions(t *testing.T) {
 	}
 
 	first, firstOptions := newSession(2, []string{extraDir})
+	if got := configOptionCurrent(firstOptions, "endless"); got != "false" {
+		t.Fatalf("initial endless = %q", got)
+	}
+	sendACPRequest(t, stdin, map[string]any{
+		"jsonrpc": "2.0", "id": 39, "method": "session/set_config_option",
+		"params": map[string]any{"sessionId": first, "configId": "endless", "value": true},
+	})
+	endlessOptions := assertACPResponseID(t, reader, 39)["result"].(map[string]any)["configOptions"].([]any)
+	if got := configOptionCurrent(endlessOptions, "endless"); got != "true" {
+		t.Fatalf("updated endless = %q", got)
+	}
 	if got := configOptionCurrent(firstOptions, "model"); got != "process-test/process-model-2" {
 		t.Fatalf("first session model = %q, want requested model process-test/process-model-2", got)
 	}

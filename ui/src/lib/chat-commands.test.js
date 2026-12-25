@@ -15,7 +15,8 @@ test('slash commands ask the supplied translator for every description', () => {
     seen.push(key);
     return key;
   });
-  assert.equal(items.length, 18);
+  assert.equal(items.length, 19);
+  assert.equal(items.find(item => item.insert === '/endless').description, 'chat.command.endless');
   assert.equal(items.find(item => item.insert === '/plan ').description, 'chat.command.plan');
   assert.equal(seen.length, items.length);
   assert.equal(items[0].description, 'chat.command.clear');
@@ -30,7 +31,7 @@ test('esm commands keep their explicit insert text', () => {
 
 test('trigger items strip the leading slash and preserve command values', () => {
   const items = buildCommandTriggerItems(zh);
-  assert.equal(items.length, 24);
+  assert.equal(items.length, 25);
   assert.equal(items[0].value, '/clear');
   assert.equal(items[0].label, 'clear');
   assert.equal(items[0].insert, '/clear');

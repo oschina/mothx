@@ -31,6 +31,7 @@ import (
 type SessionRuntime struct {
 	mu           sync.RWMutex
 	closed       bool
+	endless      bool
 	ID           string
 	Source       RuntimeSource
 	EntrySource  RuntimeSource
@@ -492,6 +493,9 @@ func (r *SessionRuntime) BindSession(manager *session.Manager, requested Runtime
 	if previousID != "" && previousID != header.ID {
 		r.ActiveSkills = nil
 	}
+	if previousID != "" && previousID != header.ID || r.Manager != nil && r.Manager.GetSessionDir() != manager.GetSessionDir() {
+		r.endless = false
+	}
 	r.ID = header.ID
 	r.Source = resolved.Source
 	r.EntrySource = entrySource
@@ -900,6 +904,7 @@ func (r *SessionRuntime) ConfigOptions() []SessionConfigOption {
 	// durable sandbox column; do not advertise a toggle whose state would be
 	// lost across reloads.
 	options = append(options,
+		SessionConfigOption{Type: "boolean", ID: ConfigOptionEndless, Name: "Endless", Category: "endless", CurrentValue: strconv.FormatBool(r.EndlessEnabled())},
 		SessionConfigOption{Type: "boolean", ID: ConfigOptionBrowser, Name: "Browser", Category: "browser", CurrentValue: strconv.FormatBool(browserEnabled)},
 		SessionConfigOption{Type: "boolean", ID: ConfigOptionWebSearch, Name: "Web search", Category: "web_search", CurrentValue: strconv.FormatBool(webSearchEnabled)},
 	)
@@ -1055,6 +1060,18 @@ func (r *SessionRuntime) SetConfigOption(id, value string) error {
 	}
 	if id == ConfigOptionExpert {
 		return r.SetExpert(value)
+	}
+	if id == ConfigOptionEndless {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return err
+		}
+		action := "off"
+		if enabled {
+			action = "on"
+		}
+		_, _, err = r.ApplyEndlessCommand([]string{action})
+		return err
 	}
 	p, providerName, currentModel, currentMode, currentThinking := r.ConfigSnapshot()
 	if p == nil {

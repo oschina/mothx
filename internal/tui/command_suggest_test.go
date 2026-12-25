@@ -4,10 +4,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+func TestEndlessCommandUpdatesCachedAgent(t *testing.T) {
+	app, runtime, _ := newSkillRuntimeApp(t)
+	app.ensureAgent()
+	for _, command := range []string{"/endless", "/endless status", "/endless off"} {
+		previous := app.agent
+		app.handleCommand(command)
+		if app.agent == nil || (previous == app.agent) != (command == "/endless status") {
+			t.Fatalf("unexpected agent rebuild for %s", command)
+		}
+		if _, ok := runtime.Registry.Get(agent.IterationBudgetToolName); ok != (command == "/endless off") {
+			t.Fatalf("unexpected renewal tool registration for %s", command)
+		}
+	}
+}
 
 func TestCommandSuggestionsForSlash(t *testing.T) {
 	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)

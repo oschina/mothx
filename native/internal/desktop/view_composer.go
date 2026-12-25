@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"github.com/oschina/mothx/native/internal/kit"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -67,6 +68,11 @@ func (a *nativeApp) composer(p palette) {
 					return a.attachClipboardImage()
 				})
 				in.OnTextKey(func(k ui.TextKey) bool {
+					if k.Key == ui.KeyTab && k.Mods == 0 && a.featureEnabled("sessionEndless") && strings.HasPrefix(k.Text(), "/e") && strings.HasPrefix("/endless", k.Text()) {
+						a.draft = "/endless "
+						k.SetText(a.draft)
+						return true
+					}
 					if k.Key == ui.KeyEnter && k.Mods == 0 {
 						text := strings.TrimSpace(k.Text())
 						if text == "" && len(a.attachments) == 0 {
@@ -89,6 +95,19 @@ func (a *nativeApp) composer(p palette) {
 					a.attachmentMenu(p)
 					a.capabilitiesMenu(p)
 					a.modeMenu(p)
+					if a.featureEnabled("sessionEndless") {
+						label := T("开启主 Agent 无限轮数")
+						button := ui.Button("∞").Key("endless").Style(composerButtonStyle(p)...)
+						if a.endlessEnabled() {
+							label = T("关闭主 Agent 无限轮数")
+							button.Style(s.Background(p.T.Accent), s.TextColor(p.T.Background))
+						}
+						button.Label(label).Tooltip(label + " · /endless").Disabled(a.running || a.creatingSession || a.endlessPending)
+						button.OnClick(func() {
+							a.setConfigOption("endless", strconv.FormatBool(!a.endlessEnabled()))
+							a.repaint()
+						})
+					}
 					// The workspace picker projects the shell's recent-directory
 					// history (Desktop's desktop-store convenience) plus the native
 					// picker. Selection semantics stay in applyWorkspaceChoice.
@@ -110,7 +129,7 @@ func (a *nativeApp) composer(p palette) {
 							}
 						}
 					}, composerMenuOptions()...).Key("workspace-picker").
-						Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.creatingSession)
+						Style(composerButtonStyle(p)...).Disabled(a.creatingSession)
 					workspaceBtn.Tooltip(T("已打开会话时修改会话工作目录；否则选择下一个新会话目录"))
 					ui.Spacer()
 					a.expertMenu(p)
@@ -200,7 +219,7 @@ func (a *nativeApp) sendButton(p palette, ready bool) {
 		})
 		return
 	}
-	empty := (!ready && len(a.attachments) == 0) || a.conn != connReady
+	empty := (!ready && len(a.attachments) == 0) || a.conn != connReady || a.endlessPending
 	b := ui.ButtonBase().Key("send").Style(s.Width(30), s.Height(30), s.Radius(999), s.Justify(s.Center), s.Align(s.Center), s.Background(p.T.Accent)).Disabled(empty)
 	b.Style(s.Hover(s.Background(p.T.AccentHover)))
 	b.Children(func() {

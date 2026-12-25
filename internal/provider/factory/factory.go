@@ -186,6 +186,7 @@ func CreateWithOptions(settings *config.Settings, providerName, modelID string, 
 			Provider:      providerName,
 			Reasoning:     preset.Reasoning,
 			Input:         provider.InputsForAPI(resolved.API, preset.Input),
+			InputAPI:      resolved.API,
 			ContextWindow: preset.ContextWindow,
 			MaxTokens:     preset.MaxTokens,
 		}, settings), nil
@@ -215,6 +216,7 @@ func modelsForAPI(providerName, api string, configs []config.ModelConfig) []*pro
 	models := ConvertModelConfigs(providerName, configs)
 	for _, model := range models {
 		model.Input = provider.InputsForAPI(api, model.Input)
+		model.InputAPI = api
 	}
 	return applyLearnedModelCompat(providerName, models)
 }

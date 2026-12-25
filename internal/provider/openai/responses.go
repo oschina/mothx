@@ -611,17 +611,17 @@ func (p *Provider) convertResponsesInput(params provider.ChatParams) []responses
 		messages = limitImageHistory(messages, maxImages)
 	}
 	items := make([]responsesInputItem, 0, len(messages))
-	var pendingImages []responsesContentBlock
-	flushImages := func() {
-		if len(pendingImages) == 0 {
+	var pendingMedia []responsesContentBlock
+	flushMedia := func() {
+		if len(pendingMedia) == 0 {
 			return
 		}
-		items = append(items, responsesInputItem{Type: "message", Role: "user", Content: pendingImages})
-		pendingImages = nil
+		items = append(items, responsesInputItem{Type: "message", Role: "user", Content: pendingMedia})
+		pendingMedia = nil
 	}
 	for _, msg := range messages {
 		if msg.Role != "toolResult" {
-			flushImages()
+			flushMedia()
 		}
 		switch msg.Role {
 		case "toolResult":
@@ -632,13 +632,12 @@ func (p *Provider) convertResponsesInput(params provider.ChatParams) []responses
 				output = responseCustomToolOutput(msg)
 			}
 			items = append(items, responsesInputItem{Type: itemType, CallID: msg.ToolCallID, Output: output})
-			// Responses API function_call_output is text-only. Preserve images
-			// as a following user message, but only after the complete run of
-			// function outputs (handled by the normal input ordering).
 			if msg.ToolKind != "custom" {
 				for _, c := range msg.Contents {
 					if c.Type == "image" && c.Image != nil {
-						pendingImages = append(pendingImages, responsesContentBlock{Type: "input_image", ImageURL: fmt.Sprintf("data:%s;base64,%s", c.Image.MimeType, c.Image.Data)})
+						pendingMedia = append(pendingMedia, responsesContentBlock{Type: "input_image", ImageURL: fmt.Sprintf("data:%s;base64,%s", c.Image.MimeType, c.Image.Data)})
+					} else if c.Type == "audio" && c.Audio != nil {
+						pendingMedia = append(pendingMedia, responsesContentBlock{Type: "input_audio", AudioURL: mediaSourceURL(c.Audio.MimeType, c.Audio.Data, c.Audio.URL), Format: audioInputFormat(c.Audio)})
 					}
 				}
 			}
@@ -671,7 +670,7 @@ func (p *Provider) convertResponsesInput(params provider.ChatParams) []responses
 			items = append(items, responsesInputItem{Type: "message", Role: role, Content: content})
 		}
 	}
-	flushImages()
+	flushMedia()
 	return items
 }
 

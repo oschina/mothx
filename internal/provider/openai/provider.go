@@ -1398,17 +1398,17 @@ func (p *Provider) convertMessages(params provider.ChatParams, forceAssistantRea
 	if maxImages := p.maxImagesPerRequestForRequest(params); maxImages > 0 {
 		inputMessages = limitImageHistory(inputMessages, maxImages)
 	}
-	var pendingToolImages []openAIContentBlock
-	flushToolImages := func() {
-		if len(pendingToolImages) == 0 {
+	var pendingToolMedia []openAIContentBlock
+	flushToolMedia := func() {
+		if len(pendingToolMedia) == 0 {
 			return
 		}
-		messages = append(messages, openAIMessage{Role: "user", Content: pendingToolImages})
-		pendingToolImages = nil
+		messages = append(messages, openAIMessage{Role: "user", Content: pendingToolMedia})
+		pendingToolMedia = nil
 	}
 	for _, msg := range inputMessages {
 		if msg.Role != "toolResult" {
-			flushToolImages()
+			flushToolMedia()
 		}
 		// OpenAI-compatible tool messages require both the call ID and the
 		// function name. Kimi validates the name as part of matching a tool
@@ -1417,21 +1417,14 @@ func (p *Provider) convertMessages(params provider.ChatParams, forceAssistantRea
 		if msg.Role == "toolResult" {
 			om.Role = "tool"
 			if len(msg.Contents) > 0 {
-				// Rich tool result: send text as tool message, images as supplementary user message
 				om.Content = responseToolOutput(msg)
 				messages = append(messages, om)
-				// Collect image blocks for a supplementary user message. Defer
-				// emitting that user message until all consecutive tool results
-				// have been emitted; Kimi requires tool responses to stay adjacent
-				// to the preceding assistant tool_calls.
-				var imageBlocks []openAIContentBlock
 				for _, c := range msg.Contents {
 					if c.Type == "image" && c.Image != nil {
-						imageBlocks = append(imageBlocks, openAIContentBlock{Type: "image_url", ImageURL: p.openAIImage(c.Image)})
+						pendingToolMedia = append(pendingToolMedia, openAIContentBlock{Type: "image_url", ImageURL: p.openAIImage(c.Image)})
+					} else if c.Type == "audio" && c.Audio != nil {
+						pendingToolMedia = append(pendingToolMedia, openAIContentBlock{Type: "input_audio", InputAudio: p.openAIInputAudioPart(c.Audio)})
 					}
-				}
-				if len(imageBlocks) > 0 {
-					pendingToolImages = append(pendingToolImages, imageBlocks...)
 				}
 				continue
 			}
@@ -1491,7 +1484,7 @@ func (p *Provider) convertMessages(params provider.ChatParams, forceAssistantRea
 		}
 		messages = append(messages, om)
 	}
-	flushToolImages()
+	flushToolMedia()
 	return messages
 }
 

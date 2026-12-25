@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+- `read_video` labels each image with its frame timestamp and sampling interval (start inclusive, end exclusive). Missing timestamps are marked unknown and empty intervals are not filled with neighboring frames.
+- Opt in to on-demand media reads per Web message (`preprocessMedia: true` on Run submission). Compatible media is sent directly first. In Agent and Yolo modes the lead can inspect current attachments with `media_info`. Depending on model support, `read_video` samples 1–4 equal time bins and `read_audio` selects a track and up to 60 seconds of mono 16 kHz WAV per call. Samples do not cover the full video.
+- Media tools use `/usr/bin/ffmpeg` and `/usr/bin/ffprobe` only inside a local Linux sandbox supporting stdin. Each call has 20 seconds; a Run allows up to 16 probes and 16 MiB of returned media. Non-streamable files may fail and unavailable durations are marked unknown. Originals stay intact. There is no unsandboxed retry.
+- When opted in without on-demand tools, compatible sandboxes can attempt an initial preview (up to four encoding keyframes and the first three minutes of audio). Up to three files share a 20-second preview budget per message.
+- Click ∞ in the Web or Native composer, or use `/endless`, to toggle unlimited main agent iterations for the current session. Use `/endless on`, `/endless off` or `/endless status` for explicit control. It defaults to off and preserves time limits and sub-agent limits.
+
 - Preview audio and video in the Web composer and see whether the model is expected to receive the media or only a workspace file reference. Oversized requests no longer clear the draft or existing attachments.
-- Gemini presets on Google AI and Vertex AI now accept audio and video. Anthropic Messages connections, including the default MiniMax connection, keep these files in the workspace instead of reporting them as sent to the model. The default inline limit remains 7 MiB per file.
+- Gemini presets on Google AI and Vertex AI now accept audio and video. MothX inlines up to 11 MiB of raw media per request, prioritizing newer messages and then attachment order. Skipped files stay in the workspace and history remains intact. Other media-capable protocols retain the 7 MiB per-file limit.
+- Web and Chat Completions requests now share a 16 MiB body limit including Base64 encoding and message text. Anthropic Messages connections, including the default MiniMax connection, keep media files in the workspace instead of reporting them as sent to the model.
 - Use `/mode` to switch execution modes in the TUI. Tab now only completes commands and arguments in the prompt.
 - Fixed approved Git pushes failing before SSH authentication because the Linux sandbox blocked UID lookup. Both legacy default deny lists are recognized automatically. Other custom lists are unchanged. Git failures now distinguish user lookup, public key authentication and host key verification errors.
 - Overlaps between legacy `allowedRead` and `deniedPaths` now mask the denied paths without blocking unrelated commands.

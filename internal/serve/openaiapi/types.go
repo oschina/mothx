@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/agentruntime"
+	"github.com/oschina/mothx/internal/provider"
 )
 
 // --- OpenAI-compatible request types ---
@@ -77,6 +78,7 @@ type ResponsesCapabilityOverview struct {
 
 // SessionCapabilities are the effective runtime capabilities for a session.
 type SessionCapabilities struct {
+	Endless         bool   `json:"endless"`
 	ID              string `json:"id,omitempty"`
 	WorkDir         string `json:"workDir,omitempty"`
 	Active          bool   `json:"active"`
@@ -117,6 +119,7 @@ type SessionRuntimePatch struct {
 
 // SessionRuntimeSnapshot is the structured WebUI view for runtime state.
 type SessionRuntimeSnapshot struct {
+	Endless          bool                                   `json:"endless"`
 	PlanVersion      string                                 `json:"planVersion,omitempty"`
 	SessionID        string                                 `json:"sessionId"`
 	Mode             string                                 `json:"mode"`
@@ -427,16 +430,17 @@ type ModelListResponse struct {
 
 // ModelItem represents one model in the list.
 type ModelItem struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name,omitempty"`
-	Object        string   `json:"object"`
-	Created       int64    `json:"created"`
-	OwnedBy       string   `json:"owned_by"`
-	Provider      string   `json:"provider,omitempty"`
-	Input         []string `json:"input,omitempty"`
-	Reasoning     bool     `json:"reasoning"`
-	ContextWindow int      `json:"contextWindow,omitempty"`
-	MaxTokens     int      `json:"maxTokens,omitempty"`
+	MediaLimits   *provider.MediaLimits `json:"mediaLimits,omitempty"`
+	ID            string                `json:"id"`
+	Name          string                `json:"name,omitempty"`
+	Object        string                `json:"object"`
+	Created       int64                 `json:"created"`
+	OwnedBy       string                `json:"owned_by"`
+	Provider      string                `json:"provider,omitempty"`
+	Input         []string              `json:"input,omitempty"`
+	Reasoning     bool                  `json:"reasoning"`
+	ContextWindow int                   `json:"contextWindow,omitempty"`
+	MaxTokens     int                   `json:"maxTokens,omitempty"`
 }
 
 // ModelCatalogResponse is the response for GET /api/models/catalog. It lists

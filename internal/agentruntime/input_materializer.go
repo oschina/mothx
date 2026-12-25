@@ -66,11 +66,19 @@ type PreparedInput struct {
 // idempotency is enforced here; durable submission reservation and existing-Run
 // reuse are handled by the Runtime admission layer.
 type InputSubmission struct {
+	runModel                *provider.Model
+	runPolicy               *PolicySnapshot
+	PreprocessMedia         bool
 	Text                    string
 	Resources               []PreparedInput
 	KnowledgeBaseReferences []KnowledgeBaseReference
 	KnowledgeCapsules       []KnowledgeCapsule
 	IdempotencyKey          string
+}
+
+func (input InputSubmission) WithRunPolicy(model *provider.Model, policy *PolicySnapshot) InputSubmission {
+	input.runModel, input.runPolicy = model, policy
+	return input
 }
 
 // ResourceIDs returns the canonical Runtime resource IDs in submission order.
@@ -119,19 +127,15 @@ func (r InputResource) Prepared() PreparedInput {
 // InputPolicy contains reliability limits applied before an input file enters
 // the project workspace. It does not select file value or parse documents.
 type InputPolicy struct {
-	MaxImageBytes  int64
-	MaxFileBytes   int64
-	MaxImagePixels int64
-	// MaxInlineMediaBytes caps the audio/video payload BuildUserMessage may
-	// inline into a provider request. Larger media stay workspace files with a
-	// manifest note because OpenAI-compatible base64 media inputs are limited
-	// (Qwen-Omni accepts at most a 10MB base64 payload).
+	MaxImageBytes       int64
+	MaxFileBytes        int64
+	MaxImagePixels      int64
 	MaxInlineMediaBytes int64
 	DraftMaxAge         time.Duration
 }
 
 func DefaultInputPolicy() InputPolicy {
-	return InputPolicy{MaxImageBytes: 20 << 20, MaxFileBytes: 50 << 20, MaxImagePixels: 40_000_000, MaxInlineMediaBytes: 7 << 20, DraftMaxAge: 24 * time.Hour}
+	return InputPolicy{MaxImageBytes: 20 << 20, MaxFileBytes: 50 << 20, MaxImagePixels: 40_000_000, MaxInlineMediaBytes: provider.MaxInlineMediaBytes, DraftMaxAge: 24 * time.Hour}
 }
 
 // InputMaterializer owns project-relative input files and their session-backed
@@ -778,6 +782,15 @@ func detectInputMediaType(path string) (string, error) {
 		return "", err
 	}
 	detected := http.DetectContentType(buf[:n])
+	if n >= 12 && string(buf[4:12]) == "ftypM4A " {
+		return "audio/mp4", nil
+	}
+	if n >= 9 && string(buf[:9]) == "#!AMR-WB\n" {
+		return "audio/amr-wb", nil
+	}
+	if n >= 6 && string(buf[:6]) == "#!AMR\n" {
+		return "audio/amr", nil
+	}
 	if detected != "application/octet-stream" && detected != "application/zip" {
 		return detected, nil
 	}
@@ -934,6 +947,7 @@ func (r *SessionRuntime) CleanupInputResources(ctx context.Context, now time.Tim
 // the model inspects with tools. Inline media is the only user-input content
 // conversion, so adapters never build provider media blocks.
 func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmission) (provider.Message, error) {
+	model, policy := input.runModel, input.runPolicy
 	if err := r.ensureOpen(); err != nil {
 		return provider.Message{}, err
 	}
@@ -951,7 +965,10 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	r.mu.RLock()
 	inputs := r.Inputs
 	sessionID := r.ID
-	model := r.Model
+	if model == nil {
+		model = r.Model
+	}
+	registry := r.Registry
 	r.mu.RUnlock()
 	if inputs == nil || sessionID == "" {
 		return provider.Message{}, fmt.Errorf("input materializer is not bound to a session")
@@ -966,26 +983,80 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	}
 
 	var mediaBlocks []provider.ContentBlock
+	processor := mediaProcessor{workDir: inputs.workDir, remaining: 3}
+	onDemand := false
+	if input.PreprocessMedia && policy != nil && policy.admission != nil && policy.admission.runtime == r {
+		onDemand = len(policy.admission.mediaTools) > 0
+		if !onDemand && policy.admission.failure == nil {
+			processor.backend = mediaBackend(policy.admission.backend)
+		}
+	} else if input.PreprocessMedia && policy == nil && registry != nil {
+		processor.backend = mediaBackend(registry.GetSandbox())
+	}
+	mediaCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	limits := model.MediaLimits()
+	limits.PerFile = min(limits.PerFile, inputs.policy.MaxInlineMediaBytes)
 	delivery := make(map[string]string, len(records))
 	for _, record := range records {
 		if record.Kind != AttachmentAudio && record.Kind != AttachmentVideo {
 			continue
 		}
 		kind := string(record.Kind)
-		if !model.SupportsInput(kind) {
-			delivery[record.ID] = "workspace file only: the selected model does not support " + kind + " input"
+		if err := ctx.Err(); err != nil {
+			return provider.Message{}, err
+		}
+		supported := model.SupportsInput(kind)
+		format := audioWireFormat(record.MediaType)
+		convert := !supported || record.Bytes > limits.PerFile || (record.Kind == AttachmentAudio && format != "wav" && format != "mp3")
+		canConvert := model.SupportsInput("audio") || (record.Kind == AttachmentVideo && model.SupportsInput("image"))
+		var data []byte
+		var err error
+		if onDemand && convert && canConvert {
+			delivery[record.ID] = "not inlined; inspect by ID with media_info and read relevant time ranges using the available media tools"
 			continue
 		}
-		if record.Bytes > inputs.policy.MaxInlineMediaBytes {
-			delivery[record.ID] = fmt.Sprintf("workspace file only: media is %d bytes, above the %d-byte inline limit", record.Bytes, inputs.policy.MaxInlineMediaBytes)
+		if input.PreprocessMedia && convert && canConvert {
+			if processor.backend != nil && processor.remaining > 0 && mediaCtx.Err() == nil {
+				data, err = inputs.readVerifiedData(record)
+				if err != nil {
+					return provider.Message{}, err
+				}
+				blocks, note := processor.convert(mediaCtx, data, record.Kind, model, &limits)
+				if err := ctx.Err(); err != nil {
+					return provider.Message{}, err
+				}
+				if len(blocks) > 0 {
+					mediaBlocks = append(mediaBlocks, blocks...)
+					delivery[record.ID] = "derived media only: " + note
+					continue
+				}
+			}
+			delivery[record.ID] = "preprocessing unavailable or unsuccessful; "
+		}
+		if !supported {
+			delivery[record.ID] += "workspace file only: the selected model does not support " + kind + " input"
 			continue
 		}
-		data, err := inputs.readVerifiedData(record)
+		if record.Bytes > limits.PerFile {
+			delivery[record.ID] += fmt.Sprintf("workspace file only: media is %d bytes, above the %d-byte inline limit", record.Bytes, limits.PerFile)
+			continue
+		}
+		if !limits.Reserve(record.Bytes) {
+			delivery[record.ID] += "workspace file only: not enough remaining inline media budget for this request"
+			if onDemand {
+				delivery[record.ID] += "; inspect by ID using the available media tools"
+			}
+			continue
+		}
+		if data == nil {
+			data, err = inputs.readVerifiedData(record)
+		}
 		if err != nil {
 			return provider.Message{}, err
 		}
 		mediaBlocks = append(mediaBlocks, mediaContentBlock(record, data))
-		delivery[record.ID] = "inline " + kind + " content attached to this message"
+		delivery[record.ID] += "inline " + kind + " content attached to this message"
 	}
 
 	text := strings.TrimSpace(input.Text)

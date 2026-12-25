@@ -345,6 +345,31 @@ func (r *Registry) Register(t Tool) {
 	r.tools[name] = t
 }
 
+func (r *Registry) WithRunTools(extra []Tool) *Registry {
+	if len(extra) == 0 {
+		return r
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	view := &Registry{
+		tools: make(map[string]Tool), ownedTools: make(map[string][]string),
+		workDir: r.workDir, sandbox: r.sandbox, jobManager: r.jobManager, skillsMgr: r.skillsMgr,
+		fileLocks: r.fileLocks, imageHint: r.imageHint, envVars: copyEnvVars(r.envVars),
+		additionalDirs: append([]string(nil), r.additionalDirs...),
+	}
+	for _, name := range r.order {
+		if existing := r.tools[name]; existing != nil {
+			view.Register(existing)
+		}
+	}
+	for _, tool := range extra {
+		if _, exists := view.tools[tool.Name()]; !exists {
+			view.Register(tool)
+		}
+	}
+	return view
+}
+
 // Get returns a tool by name.
 func (r *Registry) Get(name string) (Tool, bool) {
 	r.mu.RLock()

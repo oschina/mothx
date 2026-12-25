@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentModeOptionsFromCapabilities, createSessionRuntimeManager, displayModeFromSnapshot, mediaPreview } from "./chat-runtime-state.js";
+import { agentModeOptionsFromCapabilities, createSessionRuntimeManager, displayModeFromSnapshot, mediaPreview, mediaPreviews } from "./chat-runtime-state.js";
+
+test('only eligible media consume the shared budget, in attachment order', () => {
+  const clip = { mediaType: 'audio/wav', dataUrl: 'data:audio/wav;base64,AA==', size: 6 };
+  const attachments = [{ ...clip, mediaType: 'video/mp4' }, clip, clip, { ...clip, size: 4 }];
+  const statuses = (total) => mediaPreviews(attachments, ['audio'], 10, total).map((item) => item.status);
+  assert.deepEqual(statuses(10), ['fileOnly', 'eligible', 'overBudget', 'eligible']);
+  assert.deepEqual(statuses(undefined), ['fileOnly', 'eligible', 'eligible', 'eligible']);
+});
 
 test('media hints follow model changes and the server inline limit', () => {
   for (const kind of ['audio', 'video']) {

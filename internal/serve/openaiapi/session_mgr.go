@@ -1520,7 +1520,7 @@ func (s *Server) activeSessionInfo(id string) (*ActiveSessionInfo, error) {
 func (s *Server) CapabilityOverview() CapabilityOverview {
 	defaults := s.defaultSessionCapabilities("", false, false)
 	overview := CapabilityOverview{
-		MaxInlineMediaBytes: agentruntime.DefaultInputPolicy().MaxInlineMediaBytes,
+		MaxInlineMediaBytes: provider.DefaultInlineMediaBytes,
 		MaxRunRequestBytes:  maxRunRequestBytes,
 		Modes:               agentruntime.SelectableModes(),
 		Features: map[string]CapabilityFeature{
@@ -1621,6 +1621,7 @@ func (s *Server) runtimeSnapshotFromCapabilities(caps *SessionCapabilities) *Ses
 		return &SessionRuntimeSnapshot{Capabilities: map[string]SessionCapabilityState{}}
 	}
 	snapshot := &SessionRuntimeSnapshot{
+		Endless:          caps.Endless,
 		SessionID:        caps.ID,
 		Mode:             caps.Mode,
 		DisplayMode:      normalizedDisplayMode(caps.DisplayMode),
@@ -2278,6 +2279,7 @@ func (s *Server) capabilitiesFromSession(sess *APISession, active bool, persiste
 	}
 	caps := s.defaultSessionCapabilities(sess.WorkDir, active, persisted)
 	caps.ID = sess.ID
+	caps.Endless = sess.Runtime.EndlessEnabled()
 	mode, err := s.resolveSessionMode(sess, "")
 	if err == nil {
 		caps.Mode = mode

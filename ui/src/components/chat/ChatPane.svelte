@@ -151,6 +151,7 @@
     const saved = composerKey ? readComposerDraft(composerKey) : { text: '', attachments: [], missingAttachments: [] };
     prompt = saved.text;
     pendingAttachments = saved.attachments;
+    preprocessMedia = false;
     composerDirty = false;
     composerHydrated = true;
     if (saved.missingAttachments.length > 0) {
@@ -203,6 +204,8 @@
   let dirBrowserOpen = false;
   let sessionCreated = false;
   let pendingAttachments = [];
+  let preprocessMedia = false;
+  $: if (!pendingAttachments.some((item) => /^(audio|video)\//i.test(item.mediaType))) preprocessMedia = false;
   let chatScroll;
   let retrySubmitting = false;
   let sessionToolKey = '__new__';
@@ -213,6 +216,7 @@
   let subAgentModalLoading = false;
   let subAgentModalError = '';
   let newSessionMode = '';
+  let newSessionEndless = false;
   let runtimeDisplayMode = 'work';
   let runtimeUpdating = false;
   let approvalHistory = [];
@@ -352,6 +356,7 @@
       optimisticRunEventID,
       prompt,
       pendingAttachments,
+      preprocessMedia,
       maxRunRequestBytes: $capabilities?.maxRunRequestBytes,
       apiEnabled,
       selectedModelSupportsImages,
@@ -359,6 +364,7 @@
       selectedModelID,
       providerID,
       newSessionMode,
+      newSessionEndless,
       selectedTeamID,
       selectedTeamInvalid,
       activeSkills,
@@ -536,6 +542,7 @@
   $: {
     const nextSession = sessionID;
     if (nextSession !== prevSession) {
+      newSessionEndless = false;
       if (prevSession) forgetSessionStateStore(prevSession);
       invalidateHistoryLoads();
       scrollController.resetSessionState();
@@ -1000,6 +1007,7 @@
   <ChatComposer
     bind:prompt
     bind:pendingAttachments
+    bind:preprocessMedia
     {apiEnabled}
     {busy}
     {canStop}
@@ -1009,6 +1017,7 @@
     {sessionID}
     modelSupportsImages={selectedModelSupportsImages}
     modelInputs={activeModel?.input}
+    mediaLimits={activeModel?.mediaLimits}
     {activeSkills}
     {availableSkills}
     {sessionTools}
@@ -1032,6 +1041,11 @@
     {pendingApprovalCount}
     runPermissions={activeRunPermissions}
     onSend={sendPrompt}
+    endless={isNewSession ? newSessionEndless : !!effectiveSessionRuntime?.endless}
+    onEndlessChange={(enabled) => {
+      if (isNewSession) newSessionEndless = enabled;
+      else runController.setEndless(enabled);
+    }}
     onStop={stop}
     onDirty={() => { composerDirty = true; }}
     onSelectModel={selectModel}

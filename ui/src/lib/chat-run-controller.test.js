@@ -112,6 +112,40 @@ test('oversized encoded requests keep the draft and do not allocate a session', 
   assert.equal(state.pendingAttachments.length, 1);
 });
 
+test('preprocessing is submitted only when selected for attached media', async (t) => {
+  const { controller, state } = makeController(t);
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const payloads = [];
+  globalThis.fetch = async (url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return Response.json({ command: true, message: 'ok' });
+  };
+  for (const enabled of [false, true]) {
+    state.preprocessMedia = enabled;
+    state.pendingAttachments = [{ kind: 'file', filename: 'clip.mp4', mediaType: 'video/mp4', dataUrl: 'data:video/mp4;base64,AA==' }];
+    await controller.sendPrompt();
+  }
+  assert.deepEqual(payloads.map((payload) => payload.preprocessMedia), [undefined, true]);
+});
+
+test('endless toggle refreshes runtime without submitting the draft or attachments', async (t) => {
+  const { controller, state, calls } = makeController(t, { clearComposerInput: () => assert.fail('cleared draft') });
+  state.pendingAttachments = [{ kind: 'image', filename: 'draft.png' }];
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const payloads = [];
+  globalThis.fetch = async (_, options) => {
+    payloads.push(JSON.parse(options.body));
+    return Response.json({ command: true });
+  };
+  await controller.setEndless(true);
+  await controller.setEndless(false);
+  assert.deepEqual(payloads.map(payload => payload.message), ['/endless on', '/endless off']);
+  assert.deepEqual(payloads.map(payload => payload.attachments), [[], []]);
+  assert.equal(calls.runtimeLoads.length, 2);
+});
+
 test('manual compaction is visible while the command is pending', async (t) => {
   const { controller, state, sessionId } = makeController(t);
   state.prompt = '/compact';
@@ -136,6 +170,7 @@ test('sendPrompt guards double submit while session allocation is in flight', as
   state.sessionID = '';
   state.isNewSession = true;
   state.workDir = '/repo';
+  state.newSessionEndless = true;
   let resolveAllocation;
   const callsByUrl = [];
   const originalFetch = globalThis.fetch;
@@ -173,6 +208,7 @@ test('sendPrompt guards double submit while session allocation is in flight', as
   assert.equal(callsByUrl.filter(([url]) => String(url).endsWith('/runs')).length, 1);
   const runCall = callsByUrl.find(([url]) => String(url).endsWith('/runs'));
   assert.equal(JSON.parse(runCall[1].body).mode, 'agent');
+  assert.equal(JSON.parse(runCall[1].body).endless, true);
   assert.equal(state.prompt, '');
   assert.equal(getSessionState(sessionId).completion, null);
   assert.equal(calls.sessionCreated, 1);

@@ -2178,6 +2178,7 @@ func (s *server) handleInitialize(req rpcRequest) {
 			"features": []string{
 				"sessionConfigProvider",
 				"sessionDraftConfigOptions",
+				"sessionEndless",
 				"sessionDelete",
 				"sessionSetTitle",
 				"sessionListCwd",

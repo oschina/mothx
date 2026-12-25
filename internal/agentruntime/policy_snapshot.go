@@ -12,6 +12,7 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
@@ -69,17 +70,18 @@ type PolicySnapshot struct {
 }
 
 type admittedPolicy struct {
-	used      atomic.Bool
-	runtime   *SessionRuntime
-	session   *session.Manager
-	registry  *tools.Registry
-	runID     string
-	directory string
-	mode      string
-	settings  config.Settings
-	allow     *config.AllowConfig
-	backend   sandbox.Sandbox
-	failure   error
+	mediaTools []tools.Tool
+	used       atomic.Bool
+	runtime    *SessionRuntime
+	session    *session.Manager
+	registry   *tools.Registry
+	runID      string
+	directory  string
+	mode       string
+	settings   config.Settings
+	allow      *config.AllowConfig
+	backend    sandbox.Sandbox
+	failure    error
 }
 
 func (snapshot PolicySnapshot) IntentFields() map[string]any {
@@ -124,6 +126,8 @@ type PolicySnapshotOptions struct {
 }
 
 type PolicySubmission struct {
+	Input      InputSubmission
+	Model      *provider.Model
 	RunID      string
 	Agent      *agent.Agent
 	Text       string
@@ -161,6 +165,10 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 		return PolicySnapshot{}, err
 	}
 	turn, version := opts.submissionPlan(mode)
+	if opts.admission != nil && !opts.Planning && !turn.ReadOnly && (mode == ModeAgent || mode == ModeYolo) {
+		opts.admission.mediaTools = opts.admission.newMediaTools(opts.Submission.Input, opts.Submission.Model)
+		opts.Registry = opts.Registry.WithRunTools(opts.admission.mediaTools)
+	}
 	snapshot := PolicySnapshot{
 		Source:          p.Source,
 		Mode:            mode,

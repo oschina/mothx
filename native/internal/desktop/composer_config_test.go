@@ -6,6 +6,34 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestEndlessButtonMatchesModeHeight(t *testing.T) {
+	app := testApp()
+	app.features = map[string]bool{"sessionEndless": true}
+	view := ui.NewTester(app.view, 1180, 760)
+	mode, hasMode := view.AccessNamed(app.modeLabel())
+	endless, hasEndless := view.AccessNamed(T("开启主 Agent 无限轮数"))
+	if !hasMode || !hasEndless || mode.Bounds.H == 0 || mode.Bounds.H != endless.Bounds.H || mode.Bounds.Y != endless.Bounds.Y {
+		t.Fatalf("composer buttons misaligned: mode=%v endless=%v", mode.Bounds, endless.Bounds)
+	}
+}
+
+func TestEndlessDraftAndSession(t *testing.T) {
+	app := testApp()
+	app.features = map[string]bool{"sessionEndless": true}
+	if !app.endlessCommand("/endless") || !app.endlessEnabled() || app.currentSession != "" {
+		t.Fatal("draft toggle failed")
+	}
+	app.currentSession = "existing"
+	app.configOptions = []configOption{{ID: "endless", CurrentValue: "false"}}
+	if app.endlessEnabled() {
+		t.Fatal("draft selection leaked into existing session")
+	}
+	app.configOptions[0].CurrentValue = "true"
+	if !app.endlessEnabled() || app.endlessCommand("hello") {
+		t.Fatal("session projection failed")
+	}
+}
+
 func TestDraftConfigSelectionStaysLocal(t *testing.T) {
 	a := testApp()
 	a.configOptions = []configOption{

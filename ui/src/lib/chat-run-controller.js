@@ -213,10 +213,10 @@ export function createChatRunController(deps = {}) {
     }
   }
 
-  async function submitPrompt() {
+  async function submitPrompt(command) {
     const state = getState();
-    const outgoing = String(state.prompt || '').trim();
-    const outgoingAttachments = state.pendingAttachments || [];
+    const outgoing = command || String(state.prompt || '').trim();
+    const outgoingAttachments = command ? [] : state.pendingAttachments || [];
     if ((!outgoing && outgoingAttachments.length === 0) || !state.apiEnabled) return;
     const outgoingImages = outgoingAttachments.filter((a) => a.kind === 'image');
     if (outgoingImages.length > 0 && !state.selectedModelSupportsImages) {
@@ -234,10 +234,12 @@ export function createChatRunController(deps = {}) {
       model: state.selectedModelID || 'default',
       provider: state.providerID || undefined,
       mode: creatingSession && state.newSessionMode ? state.newSessionMode : undefined,
+      endless: creatingSession && state.newSessionEndless ? true : undefined,
       expertId: creatingSession && !state.selectedTeamInvalid ? state.selectedTeamID || undefined : undefined,
       tools: state.visibleSessionTools ? Object.keys(state.visibleSessionTools).filter((key) => state.visibleSessionTools[key]) : [],
       skills: state.activeSkills,
       attachments: outgoingAttachments.map(({ kind, filename, mediaType, dataUrl, size }) => ({ kind, filename, mediaType, dataUrl, size })),
+      preprocessMedia: state.preprocessMedia && outgoingAttachments.length ? true : undefined,
       transcript: true,
       workDir: String(state.workDir || '').trim() || undefined
     };
@@ -306,7 +308,7 @@ export function createChatRunController(deps = {}) {
       refreshSessions().catch(() => {});
     }
     deps.scrollChatToBottom?.({ force: true });
-    deps.clearComposerInput?.();
+    if (!command) deps.clearComposerInput?.();
     try {
       // The run is submitted to the server and events are received via
       // WebSocket/SSE. Keep this key for the full submission attempt so a
@@ -326,6 +328,7 @@ export function createChatRunController(deps = {}) {
           effects: { forceScroll: true }
         }));
         markCompletion(runSessionID, submitResult.error ? 'failed' : 'completed');
+        if (/^\/endless(?:\s|$)/.test(outgoing)) await loadRuntime(runSessionID, runLifecycle);
         return;
       }
       recordAcceptedRun(runSessionID, controller, submitResult, idempotencyKey);
@@ -396,13 +399,13 @@ export function createChatRunController(deps = {}) {
     }
   }
 
-  async function sendPrompt() {
+  async function sendPrompt(command) {
     // Reserve submission synchronously so a double Enter/click cannot allocate
     // two session IDs while the first /api/session-id request is still in flight.
     if (submitInFlight) return;
     submitInFlight = true;
     try {
-      await submitPrompt();
+      await submitPrompt(command);
     } finally {
       submitInFlight = false;
     }
@@ -529,7 +532,8 @@ export function createChatRunController(deps = {}) {
   }
 
   return {
-    sendPrompt,
+    sendPrompt: () => sendPrompt(),
+    setEndless: (enabled) => sendPrompt(enabled ? '/endless on' : '/endless off'),
     retryRun,
     stop,
     reloadRunStatus

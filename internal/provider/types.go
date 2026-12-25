@@ -474,11 +474,38 @@ type ModelPricing struct {
 	CacheWrite float64 `json:"cacheWrite"`
 }
 
+const (
+	DefaultInlineMediaBytes = 7 << 20
+	MaxInlineMediaBytes     = 11 << 20
+)
+
+type MediaLimits struct {
+	PerFile int64 `json:"perFile"`
+	Total   int64 `json:"total,omitempty"`
+	used    int64
+}
+
+func (limits *MediaLimits) Reserve(size int64) bool {
+	if size < 0 || size > limits.PerFile || (limits.Total > 0 && size > limits.Total-limits.used) {
+		return false
+	}
+	limits.used += size
+	return true
+}
+
+func (m *Model) MediaLimits() MediaLimits {
+	if m != nil && (m.InputAPI == "google-gemini" || m.InputAPI == "google-vertex") {
+		return MediaLimits{PerFile: MaxInlineMediaBytes, Total: MaxInlineMediaBytes}
+	}
+	return MediaLimits{PerFile: DefaultInlineMediaBytes}
+}
+
 // Model represents a model available from a provider.
 type Model struct {
 	ID            string       `json:"id"`
 	Name          string       `json:"name"`
 	Provider      string       `json:"provider"`
+	InputAPI      string       `json:"-"`
 	Reasoning     bool         `json:"reasoning"` // supports extended thinking
 	Input         []string     `json:"input"`     // "text", "image", "audio", "video"
 	Cost          ModelPricing `json:"cost"`

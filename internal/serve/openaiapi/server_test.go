@@ -1547,6 +1547,33 @@ func TestModelsHandler(t *testing.T) {
 
 // --- Model catalog handler test ---
 
+func TestModelCatalogMediaLimits(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Providers = map[string]*config.ProviderConfig{
+		"custom": {API: "google-gemini", Models: []config.ModelConfig{{ID: "omni", Input: []string{"text", "audio"}}}},
+	}
+	server := &Server{settings: settings, providerName: "custom"}
+	response := httptest.NewRecorder()
+	server.handleModelCatalog(response, httptest.NewRequest(http.MethodGet, "/api/models/catalog", nil))
+	var catalog ModelCatalogResponse
+	if err := json.NewDecoder(response.Body).Decode(&catalog); err != nil || len(catalog.Data) != 1 {
+		t.Fatalf("catalog error: %v, models: %d", err, len(catalog.Data))
+	}
+	limits := catalog.Data[0].MediaLimits
+	if limits == nil || limits.PerFile != 11<<20 || limits.Total != limits.PerFile {
+		t.Fatalf("unexpected media limits: %+v", limits)
+	}
+}
+
+func TestChatRejectsOversizedMediaRequest(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(strings.Repeat(" ", maxRunRequestBytes+1)))
+	response := httptest.NewRecorder()
+	new(Server).handleChatCompletions(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", response.Code)
+	}
+}
+
 func TestModelCatalogHandler(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Providers = map[string]*config.ProviderConfig{
@@ -3836,7 +3863,7 @@ func TestIsWebSearchAvailableFromSettings(t *testing.T) {
 
 func TestCapabilityOverviewMediaLimits(t *testing.T) {
 	overview := newTestServer(t).CapabilityOverview()
-	if overview.MaxInlineMediaBytes != agentruntime.DefaultInputPolicy().MaxInlineMediaBytes || overview.MaxRunRequestBytes != maxRunRequestBytes {
+	if overview.MaxInlineMediaBytes != provider.DefaultInlineMediaBytes || overview.MaxRunRequestBytes != maxRunRequestBytes {
 		t.Fatalf("unexpected inline and request limits: %d, %d", overview.MaxInlineMediaBytes, overview.MaxRunRequestBytes)
 	}
 }

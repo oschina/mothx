@@ -3115,6 +3115,7 @@ const channelCommandHelp = `可用聊天命令：
 /sessions               - 查看当前活跃会话
 /mode [agent|yolo|os] - 查看或切换会话模式
 /compact                - 压缩当前会话上下文
+/endless [on|off|status] - 切换主 Agent 的循环次数限制
 /help                   - 显示此帮助
 /more                   - 继续接收微信未发送完的消息`
 
@@ -3289,7 +3290,7 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 			return "Channel sessions always run in yolo mode.", nil
 		}
 		return fmt.Sprintf("✅ Mode set to %s.", resolved), nil
-	case "/compact":
+	case "/endless", "/compact":
 		sess, release, err := d.acquireCommandSession(msg.Platform, msg.UserID)
 		if err != nil {
 			return "❌ No active session.", nil
@@ -3297,6 +3298,16 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 		defer release()
 		sess.Lock()
 		defer sess.Unlock()
+		if cmd == "/endless" {
+			enabled, _, err := sess.Runtime.ApplyEndlessCommand(parts[1:])
+			if err != nil {
+				return err.Error(), nil
+			}
+			if enabled {
+				return "Endless 已开启，当前会话的主 Agent 不限循环次数。", nil
+			}
+			return "Endless 已关闭，主 Agent 使用默认循环次数限制。", nil
+		}
 		if err := sess.Manager.Reload(); err != nil {
 			return fmt.Sprintf("Session reload failed: %v", err), nil
 		}

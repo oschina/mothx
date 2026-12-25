@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -34,6 +35,44 @@ func (a *nativeApp) removeAttachment(i int) {
 	a.reconcileAttachmentNames()
 }
 
+func (a *nativeApp) endlessEnabled() bool {
+	if a.currentSession == "" {
+		return a.draftConfig["endless"] == "true"
+	}
+	option := a.configOptionByID("endless")
+	return option != nil && option.CurrentValue == "true"
+}
+
+func (a *nativeApp) endlessCommand(text string) bool {
+	parts := strings.Fields(text)
+	if len(parts) == 0 || parts[0] != "/endless" {
+		return false
+	}
+	if !a.featureEnabled("sessionEndless") {
+		a.showErrorToast(T("当前后端不支持 Endless"))
+		return true
+	}
+	enabled := a.endlessEnabled()
+	switch {
+	case len(parts) == 1:
+		enabled = !enabled
+	case len(parts) == 2 && strings.EqualFold(parts[1], "status"):
+		a.showToast("Endless: " + strconv.FormatBool(enabled))
+	case len(parts) == 2 && strings.EqualFold(parts[1], "on"):
+		enabled = true
+	case len(parts) == 2 && strings.EqualFold(parts[1], "off"):
+		enabled = false
+	default:
+		a.showErrorToast("/endless [on|off|status]")
+		return true
+	}
+	if enabled != a.endlessEnabled() {
+		a.setConfigOption("endless", strconv.FormatBool(enabled))
+	}
+	a.draft = ""
+	return true
+}
+
 func (a *nativeApp) send() {
 	text := strings.TrimSpace(a.draft)
 	// Like Desktop, an attachment on its own is a prompt: a pasted screenshot
@@ -43,6 +82,9 @@ func (a *nativeApp) send() {
 	}
 	if a.conn != connReady {
 		a.appendMessage(&chatMessage{ID: a.nextLocalMessageID("error"), Kind: messageSystem, Text: "尚未连接到 MothX ACP。", Done: true})
+		return
+	}
+	if a.endlessPending || a.endlessCommand(text) {
 		return
 	}
 	if a.currentSession == "" && a.draftSource == "new-task" &&
@@ -350,7 +392,13 @@ func (a *nativeApp) setConfigOption(configID, value string) {
 		return
 	}
 	sessionID := a.currentSession
+	if configID == "endless" {
+		a.endlessPending = true
+	}
 	go func() {
+		if configID == "endless" {
+			defer a.dispatch(func() { a.endlessPending = false })
+		}
 		raw, err := client.Call("session/set_config_option", map[string]any{
 			"sessionId": sessionID,
 			"configId":  configID,

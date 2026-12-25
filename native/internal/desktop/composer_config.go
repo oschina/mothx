@@ -27,6 +27,7 @@ var draftConfigOrder = []string{
 	"expert",
 	"browser",
 	"web_search",
+	"endless",
 }
 
 // qualifiedModelChoice projects one provider catalog model into the canonical
@@ -329,8 +330,12 @@ func (a *nativeApp) modelMenu(p palette) {
 			m.Item(T("使用默认模型")).Disabled(true)
 		}
 	}, composerMenuOptions()...).Key("model-menu").
-		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
+		Style(composerButtonStyle(p)...).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换供应商、模型与思考级别"))
+}
+
+func composerButtonStyle(p palette) []s.Attr {
+	return []s.Attr{s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)}
 }
 
 func (a *nativeApp) modeMenu(p palette) {
@@ -346,7 +351,7 @@ func (a *nativeApp) modeMenu(p palette) {
 			})
 		}
 	}, composerMenuOptions()...).Key("mode-menu").
-		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
+		Style(composerButtonStyle(p)...).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换 Agent / Plan / Yolo / OS 模式"))
 }
 
@@ -383,7 +388,7 @@ func (a *nativeApp) expertMenu(p palette) {
 			})
 		}
 	}, composerMenuOptions()...).Key("expert-menu").
-		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
+		Style(composerButtonStyle(p)...).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("选择当前会话的主角团"))
 }
 
@@ -527,7 +532,7 @@ func (a *nativeApp) capabilitiesMenu(p palette) {
 			})
 		}
 	}, composerMenuOptions()...).Key("capabilities-menu").
-		Style(s.FontSize(10.5), s.TextColor(p.T.TextMuted), s.Padding(4, 6), s.Radius(7)).Disabled(a.running || a.creatingSession)
+		Style(composerButtonStyle(p)...).Disabled(a.running || a.creatingSession)
 	btn.Tooltip(T("切换浏览器与 Web 搜索能力"))
 }
 

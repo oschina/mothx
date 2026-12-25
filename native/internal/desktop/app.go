@@ -155,6 +155,7 @@ type nativeApp struct {
 
 	running            bool
 	creatingSession    bool
+	endlessPending     bool
 	status             string
 	awaitingUserEcho   bool
 	localUserMessageID string

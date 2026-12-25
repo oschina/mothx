@@ -7,6 +7,25 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 )
 
+func TestMediaBudgetPrefersLatestTurnWithoutChangingHistory(t *testing.T) {
+	model := &provider.Model{InputAPI: "google-gemini", Input: []string{"audio", "video"}}
+	agent := &Agent{config: AgentLoopConfig{Model: model}}
+	data := strings.Repeat("AAAA", (6<<20)/3)
+	messages := []provider.Message{
+		{Role: "user", Contents: []provider.ContentBlock{{Type: "video", Video: &provider.VideoContent{Data: data}}}},
+		{Role: "user", Contents: []provider.ContentBlock{{Type: "audio", Audio: &provider.AudioContent{Data: data}}}},
+	}
+	result := agent.stripUnsupportedMedia(messages)
+	if !strings.Contains(result[0].Contents[0].Text, "inline media limit") || result[1].Contents[0].Audio == nil || messages[0].Contents[0].Video == nil {
+		t.Fatal("expected a request-local placeholder only for the older video")
+	}
+	model.InputAPI = "openai-chat"
+	result = agent.stripUnsupportedMedia(messages)
+	if result[0].Contents[0].Video == nil || result[1].Contents[0].Audio == nil {
+		t.Fatal("per-file limit must not impose an aggregate cap")
+	}
+}
+
 func TestSupportsInputUsesModelCapabilities(t *testing.T) {
 	a := &Agent{config: AgentLoopConfig{Model: &provider.Model{ID: "omni", Input: []string{"text", "audio"}}}}
 	if !a.supportsInput("audio") {

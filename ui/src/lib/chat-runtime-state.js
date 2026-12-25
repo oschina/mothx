@@ -25,6 +25,17 @@ export function mediaPreview(attachment, inputs, limit) {
   return { kind, status: limit > 0 ? 'eligible' : 'unknown' };
 }
 
+export function mediaPreviews(attachments, inputs, limit, total) {
+  let remaining = total > 0 ? total : Infinity;
+  return attachments.map((attachment) => {
+    const preview = mediaPreview(attachment, inputs, limit);
+    if (preview?.status !== 'eligible') return preview;
+    if (attachment.size > remaining) return { ...preview, status: 'overBudget' };
+    remaining -= attachment.size;
+    return preview;
+  });
+}
+
 // Boolean { key: enabled } map directly usable by the session tool options.
 export function enabledToolsFromCapabilities(snapshot) {
   return Object.fromEntries(

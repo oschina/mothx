@@ -1678,8 +1678,10 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	wallClock := time.Duration(0)
 	if a.config.IterationBudget.Enabled() {
 		policy := a.config.IterationBudget.Normalize(a.config.MaxIterations)
-		budget = newIterationBudget(policy, a.config.MaxIterations)
-		runCtx = contextWithIterationBudget(runCtx, budget)
+		if a.config.MaxIterations > 0 {
+			budget = newIterationBudget(policy, a.config.MaxIterations)
+			runCtx = contextWithIterationBudget(runCtx, budget)
+		}
 		wallClock = policy.MaxWallClock
 	}
 	runStart := time.Now()

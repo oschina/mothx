@@ -1507,7 +1507,7 @@ func TestChannelHelpCommand(t *testing.T) {
 			if err != nil {
 				t.Fatalf("handleCommand(/help): %v", err)
 			}
-			for _, command := range []string{"/new", "/clear", "/status", "/sessions", "/mode", "/compact", "/help"} {
+			for _, command := range []string{"/new", "/clear", "/status", "/sessions", "/mode", "/compact", "/endless", "/help"} {
 				if !strings.Contains(reply, command) {
 					t.Errorf("help reply missing %q: %q", command, reply)
 				}

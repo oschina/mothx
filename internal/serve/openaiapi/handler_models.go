@@ -82,11 +82,16 @@ func (s *Server) handleModelCatalog(w http.ResponseWriter, r *http.Request) {
 			if m == nil {
 				continue
 			}
-			items = append(items, ModelItem{
+			item := ModelItem{
 				ID: m.ID, Name: m.Name, Object: "model", Created: created, OwnedBy: "vibecoding",
 				Provider: providerID, Input: append([]string(nil), m.Input...), Reasoning: m.Reasoning,
 				ContextWindow: m.ContextWindow, MaxTokens: m.MaxTokens,
-			})
+			}
+			if m.SupportsInput("audio") || m.SupportsInput("video") {
+				limits := m.MediaLimits()
+				item.MediaLimits = &limits
+			}
+			items = append(items, item)
 		}
 	}
 

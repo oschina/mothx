@@ -559,7 +559,7 @@ func (p *Provider) convertMessages(params provider.ChatParams) []googleContent {
 
 func (p *Provider) convertToolResultRun(messages []provider.Message, start int) (googleContent, int) {
 	content := googleContent{Role: googleRole("toolResult")}
-	var imageParts []googlePart
+	var mediaParts []googlePart
 	i := start
 	for i < len(messages) && messages[i].Role == "toolResult" {
 		msg := messages[i]
@@ -572,14 +572,14 @@ func (p *Provider) convertToolResultRun(messages []provider.Message, start int) 
 		content.Parts = append(content.Parts, googlePart{FunctionResponse: functionResponse})
 		for _, block := range msg.Contents {
 			if block.Type == "image" && block.Image != nil {
-				imageParts = append(imageParts, googlePart{InlineData: &googleInlineData{MimeType: block.Image.MimeType, Data: block.Image.Data}})
+				mediaParts = append(mediaParts, googlePart{InlineData: &googleInlineData{MimeType: block.Image.MimeType, Data: block.Image.Data}})
+			} else if block.Type == "audio" && block.Audio != nil {
+				mediaParts = append(mediaParts, googlePart{InlineData: &googleInlineData{MimeType: block.Audio.MimeType, Data: block.Audio.Data}})
 			}
 		}
 		i++
 	}
-	// Keep all function responses first; attach tool images in the same user
-	// turn afterward so no later function response is separated from the run.
-	content.Parts = append(content.Parts, imageParts...)
+	content.Parts = append(content.Parts, mediaParts...)
 	return content, i
 }
 

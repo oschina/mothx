@@ -718,6 +718,37 @@ func TestBuildUserMessageRespectsMediaProtocol(t *testing.T) {
 	}
 }
 
+func TestBuildUserMessageMediaBudget(t *testing.T) {
+	root, workDir, mgr := inputTestSession(t)
+	materializer, err := NewInputMaterializer(root, workDir, DefaultInputPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := mgr.GetHeader().ID
+	video := prepareTestMedia(t, materializer, sessionID, "run-media", "webui", AttachmentVideo, "scene.mp4", "video/mp4", bytes.Repeat(mp4Payload(), 8<<16))
+	audio := prepareTestMedia(t, materializer, sessionID, "run-media", "webui", AttachmentAudio, "clip.wav", "audio/wav", bytes.Repeat(wavPayload(), 4<<16))
+	small := prepareTestMedia(t, materializer, sessionID, "run-media", "webui", AttachmentAudio, "small.wav", "audio/wav", wavPayload())
+	input := InputSubmission{Resources: []PreparedInput{video.Prepared(), audio.Prepared(), small.Prepared()}}
+	for _, test := range []struct {
+		api, firstKind, reason string
+	}{
+		{"google-vertex", "video", "remaining inline media budget"},
+		{"openai-chat", "audio", "above the 7340032-byte inline limit"},
+	} {
+		t.Run(test.api, func(t *testing.T) {
+			model := &provider.Model{InputAPI: test.api, Input: []string{"audio", "video"}}
+			runtime := &SessionRuntime{ID: sessionID, WorkDir: workDir, Inputs: materializer, Model: model}
+			msg, err := runtime.BuildUserMessage(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(msg.Contents) != 3 || msg.Contents[1].Type != test.firstKind || msg.Contents[2].Audio == nil || msg.Contents[2].Audio.Bytes != len(wavPayload()) || !strings.Contains(msg.Content, test.reason) {
+				t.Fatalf("unexpected inline selection: %s", msg.Content)
+			}
+		})
+	}
+}
+
 func TestBuildUserMessageSkipsInlineMediaOverLimit(t *testing.T) {
 	root, workDir, mgr := inputTestSession(t)
 	policy := DefaultInputPolicy()

@@ -28,6 +28,7 @@ import (
 const maxRunRequestBytes = 16 << 20
 
 type submitRunRequest struct {
+	Endless  bool   `json:"endless,omitempty"`
 	Message  string `json:"message"`
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model"`
@@ -40,6 +41,7 @@ type submitRunRequest struct {
 	Skills           []string                     `json:"skills"`
 	Images           []string                     `json:"images"` // legacy image-only WebUI payload
 	Attachments      []submitRunAttachmentRequest `json:"attachments"`
+	PreprocessMedia  bool                         `json:"preprocessMedia,omitempty"`
 	Transcript       bool                         `json:"transcript"`
 	WorkDir          string                       `json:"workDir"`
 	remoteBackground bool
@@ -58,6 +60,10 @@ type submitRunAttachmentRequest struct {
 }
 
 func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest, source, mode, runID string) (json.RawMessage, *agentruntime.PolicySnapshot, error) {
+	return marshalRunInputPolicySnapshot(s, sess, req, source, mode, runID, agentruntime.InputSubmission{}, nil)
+}
+
+func marshalRunInputPolicySnapshot(s *Server, sess *APISession, req submitRunRequest, source, mode, runID string, input agentruntime.InputSubmission, model *provider.Model) (json.RawMessage, *agentruntime.PolicySnapshot, error) {
 	activeSkills := make([]string, 0)
 	if sess != nil {
 		for name, enabled := range sess.ActiveSkills {
@@ -81,7 +87,7 @@ func marshalRunPolicySnapshot(s *Server, sess *APISession, req submitRunRequest,
 			settings = sess.Runtime.SettingsSnapshot()
 		}
 	}
-	submission := &agentruntime.PolicySubmission{RunID: runID, Text: req.Message, Background: req.remoteBackground}
+	submission := &agentruntime.PolicySubmission{RunID: runID, Text: req.Message, Background: req.remoteBackground, Input: input, Model: model}
 	if sess != nil {
 		submission.Runtime, submission.Execution = sess.Runtime, sess.executionRuntime()
 		submission.MultiAgent, submission.Workflows = sess.MultiAgent, sess.Workflows
@@ -311,18 +317,20 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		idempotencyScope = retryIdempotencyScope(retryContext.Intent.ID, retryContext.RetryOf)
 	}
 	requestFP := requestFingerprint(struct {
-		Message     string                       `json:"message"`
-		Provider    string                       `json:"provider,omitempty"`
-		Model       string                       `json:"model"`
-		Mode        string                       `json:"mode"`
-		ExpertID    string                       `json:"expertId,omitempty"`
-		Tools       []string                     `json:"tools"`
-		Skills      []string                     `json:"skills"`
-		Images      []string                     `json:"images"`
-		Attachments []submitRunAttachmentRequest `json:"attachments"`
-		Trace       bool                         `json:"transcript"`
-		WorkDir     string                       `json:"workDir"`
-	}{req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir})
+		Endless         bool                         `json:"endless,omitempty"`
+		Message         string                       `json:"message"`
+		Provider        string                       `json:"provider,omitempty"`
+		Model           string                       `json:"model"`
+		Mode            string                       `json:"mode"`
+		ExpertID        string                       `json:"expertId,omitempty"`
+		Tools           []string                     `json:"tools"`
+		Skills          []string                     `json:"skills"`
+		Images          []string                     `json:"images"`
+		Attachments     []submitRunAttachmentRequest `json:"attachments"`
+		Trace           bool                         `json:"transcript"`
+		WorkDir         string                       `json:"workDir"`
+		PreprocessMedia bool                         `json:"preprocessMedia,omitempty"`
+	}{req.Endless, req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir, req.PreprocessMedia})
 
 	// Resolve workDir. Sessions created client-side (e.g. by the Web UI)
 	// are not persisted yet; fall back to the default workDir for those,
@@ -731,7 +739,6 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	// admission. The adapter only decodes its transport envelope; Runtime owns
 	// project materialization, metadata, and the path manifest.
 	var input agentruntime.RunInput
-	var msg provider.Message
 	if isRetry {
 		if len(req.Attachments) == 0 && len(req.Images) > 0 {
 			// Old intents may still contain data URLs. Re-materialize them through
@@ -742,12 +749,8 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 				setSubmitIngressEventID(ingresses, idempotencyKey)
 				input, err = sess.Runtime.AcceptInput(r.Context(), runID, req.Message, ingresses)
 			}
-			if err == nil {
-				msg, err = sess.Runtime.BuildUserMessage(r.Context(), input)
-			}
 		} else {
 			input = storedSubmitRunInput(req)
-			msg, err = sess.Runtime.BuildUserMessage(r.Context(), input)
 		}
 	} else {
 		ingresses, ingressErr := submitRunAttachmentIngresses(req)
@@ -757,10 +760,8 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		}
 		setSubmitIngressEventID(ingresses, idempotencyKey)
 		input, err = sess.Runtime.AcceptInput(r.Context(), runID, req.Message, ingresses)
-		if err == nil {
-			msg, err = sess.Runtime.BuildUserMessage(r.Context(), input)
-		}
 	}
+	input.PreprocessMedia = req.PreprocessMedia
 	if err != nil {
 		failSubmit(http.StatusBadRequest, err, "invalid_message", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidMessage", "The submitted message or attachment is invalid.", agentruntime.RetryNone, false)
 		return
@@ -776,7 +777,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	// Freeze the durable policy after Runtime input normalization so the recorded
 	// request and effective tool set match Agent construction below.
 	req.remoteBackground = !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName)
-	policySnapshot, admittedPolicy, err := marshalRunPolicySnapshot(s, sess, req, runSource, mode, runID)
+	policySnapshot, admittedPolicy, err := marshalRunInputPolicySnapshot(s, sess, req, runSource, mode, runID, input, currentModel)
 	if err != nil {
 		failSubmit(http.StatusInternalServerError, err, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)
 		return
@@ -788,6 +789,17 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		}
 	} else {
 		intent.Policy = policySnapshot
+	}
+	msg, err := sess.Runtime.BuildUserMessage(r.Context(), input.WithRunPolicy(currentModel, admittedPolicy))
+	if err != nil {
+		failSubmit(http.StatusBadRequest, err, "invalid_message", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidMessage", "The submitted message or attachment is invalid.", agentruntime.RetryNone, false)
+		return
+	}
+	if !isRetry && req.Endless {
+		if err := sess.Runtime.SetConfigOption(agentruntime.ConfigOptionEndless, "true"); err != nil {
+			failSubmit(http.StatusConflict, err, "endless_failed", "conflict_error", agentruntime.FailurePolicy, agentruntime.PhaseAdmission, "run.error.endlessFailed", "Could not enable unlimited iterations.", agentruntime.RetryNone, false)
+			return
+		}
 	}
 
 	// Responses background keeps its provider-specific remote driver, while the

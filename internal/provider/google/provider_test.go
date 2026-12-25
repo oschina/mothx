@@ -271,6 +271,18 @@ func TestConvertMessagesToolResultUsesTextContents(t *testing.T) {
 	}
 }
 
+func TestAudioToolDelivery(t *testing.T) {
+	client := &Provider{}
+	clip := provider.ContentBlock{Type: "audio", Audio: &provider.AudioContent{MimeType: "audio/wav", Format: "wav", Data: "YQ=="}}
+	contents := client.convertMessages(provider.ChatParams{Messages: []provider.Message{
+		provider.NewToolResultMessageWithContents("a", "read_audio", "clip", []provider.ContentBlock{clip}, false),
+		provider.NewToolResultMessage("b", "media_info", "metadata", false),
+	}})
+	if len(contents) != 1 || len(contents[0].Parts) != 3 || contents[0].Parts[1].FunctionResponse == nil || contents[0].Parts[2].InlineData == nil || contents[0].Parts[2].InlineData.Data != "YQ==" {
+		t.Fatalf("audio after function results: %#v", contents)
+	}
+}
+
 func TestConvertMessagesGroupsConsecutiveToolResults(t *testing.T) {
 	p := &Provider{}
 	contents := p.convertMessages(provider.ChatParams{

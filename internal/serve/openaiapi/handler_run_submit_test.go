@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -1368,6 +1370,53 @@ func TestSubmitRunArtifactToolDisabledByDefault(t *testing.T) {
 	for _, tool := range call.Tools {
 		if tool.Name == "publish_artifact" {
 			t.Fatalf("publish_artifact was offered while WebUI artifacts were disabled: %#v", call.Tools)
+		}
+	}
+}
+
+func TestSubmitRunMediaPreprocessSnapshot(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		req := submitRunRequest{PreprocessMedia: enabled, Attachments: []submitRunAttachmentRequest{{DataURL: "data:audio/wav;base64,AA=="}}}
+		input := agentruntime.RunInput{Resources: []agentruntime.PreparedInput{{ResourceID: "clip", Kind: agentruntime.AttachmentAudio}}}
+		data, err := marshalNormalizedSubmitRunRequest(req, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored submitRunRequest
+		if err := json.Unmarshal(data, &stored); err != nil || stored.PreprocessMedia != enabled || strings.Contains(string(data), "base64") {
+			t.Fatalf("unexpected preprocessing snapshot, enabled=%v, err=%v", enabled, err)
+		}
+	}
+}
+
+func TestSubmitRunMediaTools(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a local Linux sandbox")
+	}
+	server, recorder := newHistoryRecordingServer(t)
+	if _, err := sandbox.NewManager(server.cfg.GetWorkDir()).GetForLevel(sandbox.LevelStandard); err != nil {
+		t.Skip(err)
+	}
+	server.model.Input = []string{"text", "audio", "image"}
+	response := submitRun(t, server, "media-tool-session", `{"message":"inspect audio","mode":"agent","preprocessMedia":true,"attachments":[{"kind":"audio","filename":"clip.amr","mediaType":"audio/amr","dataUrl":"data:audio/amr;base64,IyFBTVIKAAE=","size":8}]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("submit status %d: %s", response.Code, response.Body.String())
+	}
+	call := waitForProviderCall(t, recorder)
+	seen := make(map[string]bool)
+	for _, definition := range call.Tools {
+		seen[definition.Name] = true
+	}
+	if !seen["media_info"] || !seen["read_audio"] || seen["read_video"] {
+		t.Fatalf("unexpected audio tool set: %v", seen)
+	}
+	last := call.Messages[len(call.Messages)-1]
+	if !strings.Contains(messageText(last), "not inlined; inspect by ID") {
+		t.Fatalf("expected on-demand manifest: %s", messageText(last))
+	}
+	for _, block := range last.Contents {
+		if block.Audio != nil {
+			t.Fatal("unexpected eager audio")
 		}
 	}
 }

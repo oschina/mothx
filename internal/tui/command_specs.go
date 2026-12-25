@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/oschina/mothx/internal/tui/i18n"
+import (
+	"github.com/oschina/mothx/internal/agentruntime"
+	"github.com/oschina/mothx/internal/tui/i18n"
+)
 
 // CommandSpec keeps slash-command syntax stable while localizing user-facing
 // descriptions. Syntax is protocol text and must remain English.
@@ -28,6 +31,7 @@ var commandSpecs = []CommandSpec{
 	{Name: "/paste-image", Value: "/paste-image", Usage: "/paste-image", Description: i18n.MsgCommandPasteImageDescription},
 	{Name: "/clear", Value: "/clear", Usage: "/clear", Description: i18n.MsgCommandClearDescription},
 	{Name: "/compact", Value: "/compact", Usage: "/compact", Description: i18n.MsgCommandCompactDescription},
+	{Name: "/endless", Value: "/endless", Usage: agentruntime.EndlessUsage, Description: i18n.MsgCommandEndlessDescription},
 	{Name: "/sessions", Value: "/sessions", Usage: "/sessions [ls|set <id>|clear|del <id>|fork]", Description: i18n.MsgCommandSessionsDescription},
 	{Name: "/expert", Value: "/expert ", Usage: "/expert [list|show <id>|bind <id>|unbind|switch <id>]", Description: i18n.MsgCommandExpertDescription},
 	{Name: "/mcpmgr", Value: "/mcpmgr ", Usage: "/mcpmgr [project|global]", Description: i18n.MsgCommandMCPMgrDescription},

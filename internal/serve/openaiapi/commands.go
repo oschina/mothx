@@ -60,6 +60,21 @@ func (s *Server) handleCommand(sess *APISession, input string, runIDs ...string)
 		return s.cmdSessionsForSession(sess, parts)
 	case "/status":
 		return s.cmdStatus(sess)
+	case "/endless":
+		if sess == nil {
+			return &CommandResult{Message: "No active session.", Error: true}
+		}
+		enabled, changed, err := sess.Runtime.ApplyEndlessCommand(parts[1:])
+		if err != nil {
+			return &CommandResult{Message: err.Error(), Error: true}
+		}
+		if changed {
+			s.publishSessionRuntime(sess)
+		}
+		if enabled {
+			return &CommandResult{Message: "Endless ON · Main agent iterations are unlimited for this session."}
+		}
+		return &CommandResult{Message: "Endless OFF · The main agent's iteration limit applies."}
 	case "/compact":
 		return s.cmdCompact(sess)
 	case "/subagent":
@@ -763,6 +778,7 @@ func (s *Server) cmdHelp() *CommandResult {
   /sessions               - List active sessions
   /sessions del <id>      - Delete a session
   /compact                - Trigger context compaction
+  /endless [on|off|status] - Toggle the main agent's iteration limit
   /subagent [on|off|status] - Toggle subagent mode
   /alloweditpath [add <glob>|remove <glob>|clear] - Auto-edit path whitelist
   /allowautoedit [on|off] [global] - Toggle full auto-edit in agent mode

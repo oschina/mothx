@@ -1108,6 +1108,35 @@ func TestConvertMessagesKeepsImageToolResponsesAdjacent(t *testing.T) {
 	}
 }
 
+func TestAudioToolDelivery(t *testing.T) {
+	client := &Provider{}
+	clip := provider.ContentBlock{Type: "audio", Audio: &provider.AudioContent{MimeType: "audio/wav", Format: "wav", Data: "YQ=="}}
+	params := provider.ChatParams{Messages: []provider.Message{
+		provider.NewAssistantMessage([]provider.ContentBlock{
+			{Type: "toolCall", ToolCall: &provider.ToolCallBlock{ID: "a", Name: "read_audio"}},
+			{Type: "toolCall", ToolCall: &provider.ToolCallBlock{ID: "b", Name: "media_info"}},
+		}),
+		provider.NewToolResultMessageWithContents("a", "read_audio", "clip", []provider.ContentBlock{clip}, false),
+		provider.NewToolResultMessage("b", "media_info", "metadata", false),
+	}}
+	messages := client.convertMessages(params, false)
+	if len(messages) != 4 || messages[2].Role != "tool" || messages[3].Role != "user" {
+		t.Fatalf("order: %#v", messages)
+	}
+	blocks, _ := messages[3].Content.([]openAIContentBlock)
+	if len(blocks) != 1 || blocks[0].InputAudio == nil || blocks[0].InputAudio.Data != "YQ==" {
+		t.Fatalf("audio: %#v", blocks)
+	}
+	items := client.convertResponsesInput(params)
+	if len(items) < 3 || items[len(items)-3].CallID != "a" || items[len(items)-2].CallID != "b" || items[len(items)-1].Role != "user" {
+		t.Fatalf("order: %#v", items)
+	}
+	parts, _ := items[len(items)-1].Content.([]responsesContentBlock)
+	if len(parts) != 1 || parts[0].AudioURL != "data:audio/wav;base64,YQ==" {
+		t.Fatalf("audio: %#v", parts)
+	}
+}
+
 func TestDeepSeekReasoningEffort(t *testing.T) {
 	cases := []struct {
 		level provider.ThinkingLevel

@@ -630,6 +630,8 @@ try {
       headerHeight: header?.getBoundingClientRect().height ?? 0,
       configCollapsed: document.querySelector('.composer-config-panel') === null,
       hasConfigToggle: document.querySelector('.composer-config-toggle') !== null,
+      controlHeights: ['.composer-config-toggle', '.endless-toggle', '.skill-picker-toggle', '.tool-menu-toggle']
+        .map(selector => document.querySelector(selector).getBoundingClientRect().height),
       modeBadge: document.querySelector('.composer-config-mode')?.textContent?.trim() || '',
       hasStandaloneRuntimeToggle: document.querySelector('.runtime-toggle') !== null,
     };
@@ -640,6 +642,7 @@ try {
   assert.equal(composerSession.hasNewSessionButton, false, 'session workdir must not add a duplicate new-session button');
   assert.ok(composerSession.headerHeight <= 60, `session workdir must not grow the header (${composerSession.headerHeight}px)`);
   assert.ok(composerSession.hasConfigToggle, 'composer must expose a compact model/expert config toggle');
+  assert.deepEqual(composerSession.controlHeights, [28, 28, 28, 28], 'composer controls must share the compact height');
   assert.equal(composerSession.configCollapsed, true, 'provider/model/expert controls must start collapsed');
   assert.equal(composerSession.modeBadge, 'yolo', 'config toggle must show the current agent mode');
   assert.equal(composerSession.hasStandaloneRuntimeToggle, false, 'agent mode must be merged into the config toggle, not a separate control');

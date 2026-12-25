@@ -21,11 +21,12 @@
   import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
   import { formatFileSize, shortID } from '../../lib/format.js';
   import { compactWorkDir } from '../../lib/chat-session-summary.js';
-  import { agentModeOptionsFromCapabilities, mediaPreview } from '../../lib/chat-runtime-state.js';
+  import { agentModeOptionsFromCapabilities, mediaPreviews } from '../../lib/chat-runtime-state.js';
   import { capabilities, setError } from '../../lib/stores.js';
 
   export let prompt = '';
   export let pendingAttachments = [];
+  export let preprocessMedia = false;
   export let apiEnabled = true;
   export let busy = false;
   export let canStop = false;
@@ -35,6 +36,7 @@
   export let sessionID = '';
   export let modelSupportsImages = false;
   export let modelInputs = undefined;
+  export let mediaLimits = undefined;
   export let activeSkills = [];
   export let availableSkills = [];
   export let sessionTools = {};
@@ -58,6 +60,8 @@
   export let pendingApprovalCount = 0;
   export let runPermissions = null;
   export let onSend = () => {};
+  export let endless = false;
+  export let onEndlessChange = () => {};
   export let onStop = () => {};
   export let onDirty = () => {};
   export let onSelectModel = () => {};
@@ -83,7 +87,8 @@
   let toolMenuBtn;
 
   $: agentModeOptions = agentModeOptionsFromCapabilities($capabilities);
-  $: inlineLimit = $capabilities?.maxInlineMediaBytes;
+  $: inlineLimit = mediaLimits?.perFile ?? $capabilities?.maxInlineMediaBytes;
+  $: previews = mediaPreviews(pendingAttachments, modelInputs, inlineLimit, mediaLimits?.total);
   $: commandTriggerItems = buildCommandTriggerItems($t);
   $: commandTriggers = [{ char: '/', boundary: 'start', type: 'command', items: commandTriggerItems, insert: (item) => item.insert }];
   $: commandEditor = composerTextarea ? textFieldAdapter(composerTextarea) : undefined;
@@ -181,7 +186,7 @@
     {#if pendingAttachments.length > 0}
       <div class="composer-attachments">
         {#each pendingAttachments as attachment, idx (attachment)}
-          {@const media = mediaPreview(attachment, modelInputs, inlineLimit)}
+          {@const media = previews[idx]}
           {@const filename = attachment.filename || attachment.name}
           <div class="composer-attachment" class:image={attachment.kind === 'image'} class:media={media !== null}>
             {#if attachment.kind === 'image' && attachment.dataUrl}
@@ -202,12 +207,22 @@
                 <video controls muted playsinline preload="metadata" src={attachment.dataUrl} aria-label={filename}></video>
               {/if}
               <span class="media-delivery" aria-live="polite" data-status={media.status}>
-                {$t(`chat.media.${media.status}`, { limit: inlineLimit / 1048576 })}
+                {#if preprocessMedia}
+                  {$t('chat.media.tryPreprocess')}
+                {:else}
+                  {$t(`chat.media.${media.status}`, { limit: (media.status === 'overBudget' ? mediaLimits.total : inlineLimit) / 1048576 })}
+                {/if}
               </span>
             {/if}
           </div>
         {/each}
       </div>
+      {#if previews.some(Boolean)}
+        <label class="composer-media-option">
+          <input type="checkbox" bind:checked={preprocessMedia} disabled={busy} />
+          {$t('chat.media.preprocess')}
+        </label>
+      {/if}
     {/if}
     <TriggerMenu editor={commandEditor} triggers={commandTriggers}>
       <TriggerMenuInput>
@@ -364,6 +379,9 @@
         <span class="composer-config-mode">{runtimeMode}</span>
         <ChevronDown class="runtime-chevron" size={14} strokeWidth={1.8} aria-hidden="true" />
       </button>
+      <button type="button" class="icon-btn endless-toggle" aria-pressed={endless}
+        title={$t('chat.command.endless')} aria-label={$t('chat.command.endless')}
+        disabled={!apiEnabled || busy || runtimeUpdating} on:click={() => onEndlessChange(!endless)}>∞</button>
       <div bind:this={skillPicker} class="skill-picker" aria-label={$t('chat.skills.active')}>
         <button type="button" class="skill-picker-toggle" disabled={!apiEnabled || busy} on:click={() => (showSkillPicker = !showSkillPicker)} aria-expanded={showSkillPicker}>
           <span>{$t('chat.skills.active')}</span>

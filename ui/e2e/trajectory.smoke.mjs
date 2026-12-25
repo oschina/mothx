@@ -37,7 +37,7 @@ const server = createServer((req, res) => {
   if (url.pathname === '/api/sessions') return json(res, 200, { sessions: [session], total: 1 });
   if (url.pathname === '/api/session-bindings') return json(res, 200, []);
   if (url.pathname === '/api/settings') return json(res, 200, {});
-  if (url.pathname === '/api/capabilities') return json(res, 200, { maxInlineMediaBytes: 4, maxRunRequestBytes: 1024 });
+  if (url.pathname === '/api/capabilities') return json(res, 200, { maxInlineMediaBytes: 2, maxRunRequestBytes: 1024 });
   if (url.pathname === '/api/cron') return json(res, 200, { enabled: false, running: false, jobs: [] });
   if (url.pathname === '/api/memory') return json(res, 200, { enabled: false, content: '' });
   if (url.pathname === '/api/stats/summary') return json(res, 200, {});
@@ -45,7 +45,7 @@ const server = createServer((req, res) => {
   if (url.pathname === '/v1/models') return json(res, 200, { data: [{ id: 'trajectory-model', owned_by: 'e2e' }] });
   if (url.pathname === '/api/models/catalog') return json(res, 200, {
     object: 'list', providers: ['e2e'], defaultProvider: 'e2e', defaultModel: 'trajectory-model',
-    data: [{ id: 'trajectory-model', name: 'Trajectory Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'audio'] }],
+    data: [{ id: 'trajectory-model', name: 'Trajectory Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'audio'], mediaLimits: { perFile: 4, total: 4 } }],
   });
   if (url.pathname === '/api/session-tools/catalog') return json(res, 200, { tools: [] });
   if (url.pathname === '/api/sessions/session-e2e/messages') return json(res, 200, { messages: [{ id: 'user-1', seq: 1, role: 'user', content: 'Inspect repository' }], hasMore: false });
@@ -237,15 +237,22 @@ try {
     transfer.items.add(new File(['RIFF'], 'clip.wav', { type: 'audio/wav' }));
     transfer.items.add(new File(['mp4'], 'clip.mp4', { type: 'video/mp4' }));
     transfer.items.add(new File(['large'], 'large.mp4', { type: 'video/mp4' }));
+    transfer.items.add(new File(['RIFF'], 'second.wav', { type: 'audio/wav' }));
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitFor(cdp, `document.querySelectorAll('.media-delivery').length === 3`);
-  assert.deepEqual(await evaluate(cdp, `Array.from(document.querySelectorAll('.media-delivery'), el => el.dataset.status)`), ['eligible', 'fileOnly', 'overLimit']);
+  await waitFor(cdp, `document.querySelectorAll('.media-delivery').length === 4`);
+  assert.deepEqual(await evaluate(cdp, `Array.from(document.querySelectorAll('.media-delivery'), el => el.dataset.status)`), ['eligible', 'fileOnly', 'overLimit', 'overBudget']);
   assert.equal(await evaluate(cdp, `document.querySelector('audio[aria-label="clip.wav"]').controls`), true);
   assert.equal(await evaluate(cdp, `document.querySelector('video[aria-label="clip.mp4"]').controls`), true);
   await evaluate(cdp, `document.querySelector('.composer-attachment button[aria-label$="clip.wav"]').click()`);
-  await waitFor(cdp, `!document.querySelector('.composer audio') && document.querySelectorAll('.composer video').length === 2`);
+  await waitFor(cdp, `document.querySelectorAll('.composer audio').length === 1 && document.querySelectorAll('.composer video').length === 2`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.composer-attachment:last-child .media-delivery').dataset.status`), 'eligible');
+  assert.equal(await evaluate(cdp, `document.querySelector('.composer-media-option input').checked`), false);
+  await evaluate(cdp, `document.querySelector('.composer-media-option input').focus()`);
+  await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await waitFor(cdp, `document.querySelector('.composer-media-option input').checked && document.querySelector('.media-delivery').textContent.includes('关键帧')`);
 } finally {
   if (cdp) {
     cdp.socket.close();

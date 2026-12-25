@@ -832,6 +832,28 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 		}
 	case "/paste-image":
 		return a.handlePasteImageCommand()
+	case "/endless":
+		if a.isThinking {
+			a.addCommandError(a.translator.Text(i18n.MsgCommandRunningCannotOpen, "/endless"))
+			return nil
+		}
+		if err := a.ensureRuntime(); err != nil {
+			a.addCommandError(err.Error())
+			return nil
+		}
+		enabled, changed, err := a.runtime.ApplyEndlessCommand(parts[1:])
+		if err != nil {
+			a.addCommandError(err.Error())
+			return nil
+		}
+		if changed {
+			a.rebuildAgentWithCurrentConfig(fmt.Errorf("endless mode changed"))
+		}
+		if enabled {
+			a.addCommandStatus(a.translator.Text(i18n.MsgEndlessOn))
+		} else {
+			a.addCommandStatus(a.translator.Text(i18n.MsgEndlessOff))
+		}
 	case "/compact":
 		if a.isThinking {
 			a.addCommandError(a.translator.Text(i18n.MsgCompactRunning))

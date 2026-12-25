@@ -270,6 +270,7 @@ func TestNegativeMaxIterationsDoesNotEnforceLoopCap(t *testing.T) {
 	a := NewWithLoopConfig(AgentLoopConfig{
 		Config:               Config{ID: "unbounded", Provider: scripted, Model: scripted.models[0], Mode: "yolo"},
 		MaxIterations:        -1,
+		IterationBudget:      IterationBudgetPolicy{Soft: 2, Hard: 3, MaxWallClock: time.Hour},
 		MaxConsecutiveNoText: 1000,
 	}, registry)
 	status, reason, _ := collectTerminalEventsWithin(t, a.Run(context.Background(), "finish"), 120*time.Second)

@@ -49,6 +49,17 @@ func mediaBlockKind(block provider.ContentBlock) string {
 
 const unsupportedMediaTemplate = "[%s unavailable: the selected model does not support %s input; the original file remains available in the project workspace]"
 
+func inlineMediaSize(block provider.ContentBlock) int64 {
+	var data string
+	switch {
+	case block.Audio != nil:
+		data = block.Audio.Data
+	case block.Video != nil:
+		data = block.Video.Data
+	}
+	return int64(len(strings.TrimRight(data, "="))) * 3 / 4
+}
+
 // stripUnsupportedMedia rewrites media content blocks the selected model
 // cannot accept into explicit placeholder text before the request crosses the
 // provider boundary, for example after a mid-session model switch. The rewrite
@@ -58,7 +69,9 @@ const unsupportedMediaTemplate = "[%s unavailable: the selected model does not s
 func (a *Agent) stripUnsupportedMedia(messages []provider.Message) []provider.Message {
 	rewritten := false
 	out := make([]provider.Message, len(messages))
-	for i, msg := range messages {
+	limits := a.config.Model.MediaLimits()
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
 		out[i] = msg
 		if len(msg.Contents) == 0 {
 			continue
@@ -67,12 +80,15 @@ func (a *Agent) stripUnsupportedMedia(messages []provider.Message) []provider.Me
 		changed := false
 		for _, block := range msg.Contents {
 			kind := mediaBlockKind(block)
-			if kind == "" || a.supportsInput(kind) {
+			supported := kind == "" || a.supportsInput(kind)
+			if supported && ((kind != "audio" && kind != "video") || limits.Reserve(inlineMediaSize(block))) {
 				blocks = append(blocks, block)
 				continue
 			}
 			text := fmt.Sprintf(unsupportedMediaTemplate, kind, kind)
-			if kind == "image" {
+			if supported {
+				text = fmt.Sprintf("[%s unavailable: inline media limit reached for this request]", kind)
+			} else if kind == "image" {
 				text = "[image unavailable: the selected model does not support image input]"
 			}
 			blocks = append(blocks, provider.ContentBlock{Type: "text", Text: text})
