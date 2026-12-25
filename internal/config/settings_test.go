@@ -990,7 +990,7 @@ func TestMinimaxM31FlashDefaults(t *testing.T) {
 	if !model.Reasoning || model.ContextWindow != 1000000 {
 		t.Fatalf("MiniMax-M3.1-Flash = %#v, want reasoning model with 1M context", model)
 	}
-	wantInput := []string{"text", "image", "video"}
+	wantInput := []string{"text", "image"}
 	if len(model.Input) != len(wantInput) {
 		t.Fatalf("MiniMax-M3.1-Flash input = %#v, want %#v", model.Input, wantInput)
 	}
@@ -1019,7 +1019,7 @@ func TestMinimaxMiniMaxM4Defaults(t *testing.T) {
 	if !model.Reasoning || model.ContextWindow != 1048576 {
 		t.Fatalf("MiniMax-M4 = %#v, want reasoning model with 1M context", model)
 	}
-	wantInput := []string{"text", "image", "video"}
+	wantInput := []string{"text", "image"}
 	if len(model.Input) != len(wantInput) {
 		t.Fatalf("MiniMax-M4 input = %#v, want %#v", model.Input, wantInput)
 	}

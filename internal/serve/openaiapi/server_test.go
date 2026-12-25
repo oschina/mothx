@@ -3834,6 +3834,13 @@ func TestIsWebSearchAvailableFromSettings(t *testing.T) {
 	}
 }
 
+func TestCapabilityOverviewMediaLimits(t *testing.T) {
+	overview := newTestServer(t).CapabilityOverview()
+	if overview.MaxInlineMediaBytes != agentruntime.DefaultInputPolicy().MaxInlineMediaBytes || overview.MaxRunRequestBytes != maxRunRequestBytes {
+		t.Fatalf("unexpected inline and request limits: %d, %d", overview.MaxInlineMediaBytes, overview.MaxRunRequestBytes)
+	}
+}
+
 func TestCapabilityOverviewReportsResponsesModelProfile(t *testing.T) {
 	srv := newTestServer(t)
 	falseValue := false

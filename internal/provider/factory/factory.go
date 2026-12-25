@@ -85,8 +85,8 @@ func CreateWithOptions(settings *config.Settings, providerName, modelID string, 
 
 	pc := config.ResolveProviderConfig(providerName, settings)
 	apiKey := settings.ResolveKey(providerName)
-	models := applyLearnedModelCompat(providerName, ConvertModelConfigs(providerName, pc.Models))
 	resolved := provider.ResolveAdapterConfig(pc)
+	models := modelsForAPI(providerName, resolved.API, pc.Models)
 	httpOpts := provider.HTTPClientOptions{
 		ProxyURL:    pc.HTTPProxy,
 		ForceHTTP11: pc.ForceHTTP11,
@@ -185,7 +185,7 @@ func CreateWithOptions(settings *config.Settings, providerName, modelID string, 
 			Name:          preset.Name,
 			Provider:      providerName,
 			Reasoning:     preset.Reasoning,
-			Input:         config.CloneStringSlice(preset.Input),
+			Input:         provider.InputsForAPI(resolved.API, preset.Input),
 			ContextWindow: preset.ContextWindow,
 			MaxTokens:     preset.MaxTokens,
 		}, settings), nil
@@ -208,7 +208,15 @@ func ResolvedModels(settings *config.Settings, providerName string) []*provider.
 		return nil
 	}
 	pc := config.ResolveProviderConfig(providerName, settings)
-	return applyLearnedModelCompat(providerName, ConvertModelConfigs(providerName, pc.Models))
+	return modelsForAPI(providerName, provider.ResolveAdapterConfig(pc).API, pc.Models)
+}
+
+func modelsForAPI(providerName, api string, configs []config.ModelConfig) []*provider.Model {
+	models := ConvertModelConfigs(providerName, configs)
+	for _, model := range models {
+		model.Input = provider.InputsForAPI(api, model.Input)
+	}
+	return applyLearnedModelCompat(providerName, models)
 }
 
 // ProviderSortPriority ranks well-known providers before custom ones so the

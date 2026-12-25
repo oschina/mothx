@@ -4813,6 +4813,8 @@ button.stop-btn:disabled {
 .composer-attachments {
   display: flex;
   flex-wrap: wrap;
+  max-height: 36dvh;
+  overflow-y: auto;
   gap: 8px;
   padding: 0 0 10px;
 }
@@ -4830,6 +4832,26 @@ button.stop-btn:disabled {
   font-size: 12px;
   box-shadow: var(--shadow-sm);
   transition: border-color var(--moth-motion-fast) ease, box-shadow var(--moth-motion-fast) ease;
+}
+.composer-attachment.media {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 320px;
+}
+.composer-attachment :is(audio, video, .media-delivery) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+}
+.composer-attachment video {
+  max-height: 18dvh;
+  background: black;
+  border-radius: 6px;
+}
+.media-delivery {
+  color: var(--text);
+  font-size: 12px;
 }
 .composer-attachment:hover {
   border-color: var(--hover-border);

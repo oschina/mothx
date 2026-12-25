@@ -16,6 +16,15 @@ export function displayModeFromSnapshot(snapshot) {
   return snapshot?.displayMode === 'code' ? 'code' : 'work';
 }
 
+export function mediaPreview(attachment, inputs, limit) {
+  const kind = attachment.mediaType?.split('/')[0]?.toLowerCase();
+  if (!['audio', 'video'].includes(kind) || !attachment.dataUrl?.startsWith('data:')) return null;
+  if (limit > 0 && attachment.size > limit) return { kind, status: 'overLimit' };
+  if (!Array.isArray(inputs)) return { kind, status: 'unknown' };
+  if (!inputs.some((input) => input.trim().toLowerCase() === kind)) return { kind, status: 'fileOnly' };
+  return { kind, status: limit > 0 ? 'eligible' : 'unknown' };
+}
+
 // Boolean { key: enabled } map directly usable by the session tool options.
 export function enabledToolsFromCapabilities(snapshot) {
   return Object.fromEntries(

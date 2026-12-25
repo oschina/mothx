@@ -40,9 +40,11 @@ type CapabilityFeature struct {
 
 // CapabilityOverview is returned by GET /api/capabilities.
 type CapabilityOverview struct {
-	Modes    []string                     `json:"modes"`
-	Features map[string]CapabilityFeature `json:"features"`
-	Defaults SessionCapabilities          `json:"defaults"`
+	MaxInlineMediaBytes int64                        `json:"maxInlineMediaBytes"`
+	MaxRunRequestBytes  int64                        `json:"maxRunRequestBytes"`
+	Modes               []string                     `json:"modes"`
+	Features            map[string]CapabilityFeature `json:"features"`
+	Defaults            SessionCapabilities          `json:"defaults"`
 	// AttachmentDownload is provider-neutral and reflects an optional resolver
 	// on the active provider. It is separate from Responses-specific details.
 	AttachmentDownload bool                         `json:"attachmentDownload"`

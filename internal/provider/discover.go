@@ -204,6 +204,9 @@ func FetchDiscoveredModels(ctx context.Context, client *http.Client, endpoint, a
 	if err != nil {
 		return nil, fmt.Errorf("parse models response: %v", err)
 	}
+	for index := range models {
+		models[index].Input = InputsForAPI(api, models[index].Input)
+	}
 	return models, nil
 }
 

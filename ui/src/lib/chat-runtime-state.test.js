@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentModeOptionsFromCapabilities, createSessionRuntimeManager, displayModeFromSnapshot } from "./chat-runtime-state.js";
+import { agentModeOptionsFromCapabilities, createSessionRuntimeManager, displayModeFromSnapshot, mediaPreview } from "./chat-runtime-state.js";
+
+test('media hints follow model changes and the server inline limit', () => {
+  for (const kind of ['audio', 'video']) {
+    const file = { kind: 'file', mediaType: `${kind}/mp4`, size: 100, dataUrl: `data:${kind}/mp4;base64,AA==` };
+    assert.deepEqual(mediaPreview(file, [kind], 100), { kind, status: 'eligible' });
+    assert.equal(mediaPreview(file, ['text'], 100).status, 'fileOnly');
+    assert.equal(mediaPreview(file, [kind], 99).status, 'overLimit');
+    assert.equal(mediaPreview(file, undefined, 100).status, 'unknown');
+    assert.equal(mediaPreview(file, [kind], undefined).status, 'unknown');
+    assert.equal(mediaPreview({ ...file, dataUrl: 'https://example.invalid' }, [kind], 100), null);
+  }
+});
 
 function harness(overrides = {}) {
 	let runtime = null;

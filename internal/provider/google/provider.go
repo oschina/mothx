@@ -37,11 +37,11 @@ func DefaultModels(providerName string) []*provider.Model {
 	return []*provider.Model{
 		{
 			ID: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", Provider: providerName, Reasoning: true,
-			Input: []string{"text", "image"}, ContextWindow: 1000000, MaxTokens: 65536,
+			Input: []string{"text", "image", "audio", "video"}, ContextWindow: 1000000, MaxTokens: 65536,
 		},
 		{
 			ID: "gemini-2.5-flash", Name: "Gemini 2.5 Flash", Provider: providerName, Reasoning: true,
-			Input: []string{"text", "image"}, ContextWindow: 1000000, MaxTokens: 65536,
+			Input: []string{"text", "image", "audio", "video"}, ContextWindow: 1000000, MaxTokens: 65536,
 		},
 	}
 }
@@ -530,7 +530,12 @@ func (p *Provider) convertMessages(params provider.ChatParams) []googleContent {
 				}
 			case "audio":
 				if block.Audio != nil {
-					content.Parts = append(content.Parts, googlePart{InlineData: &googleInlineData{MimeType: block.Audio.MimeType, Data: block.Audio.Data}})
+					mimeType := block.Audio.MimeType
+					switch strings.ToLower(mimeType) {
+					case "audio/wave", "audio/x-wav", "audio/vnd.wave":
+						mimeType = "audio/wav"
+					}
+					content.Parts = append(content.Parts, googlePart{InlineData: &googleInlineData{MimeType: mimeType, Data: block.Audio.Data}})
 				}
 			case "video":
 				if block.Video != nil {

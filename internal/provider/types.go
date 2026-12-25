@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -487,6 +488,17 @@ type Model struct {
 	Temperature   *float64     `json:"temperature,omitempty"` // nil = use API default
 	TopP          *float64     `json:"topP,omitempty"`        // nil = use API default
 	Compat        *ModelCompat `json:"compat,omitempty"`
+}
+
+func InputsForAPI(api string, declared []string) []string {
+	inputs := slices.Clone(declared)
+	if !strings.EqualFold(strings.TrimSpace(api), "anthropic-messages") {
+		return inputs
+	}
+	return slices.DeleteFunc(inputs, func(kind string) bool {
+		kind = strings.TrimSpace(kind)
+		return strings.EqualFold(kind, "audio") || strings.EqualFold(kind, "video")
+	})
 }
 
 // SupportsInput reports whether the model declares support for one input

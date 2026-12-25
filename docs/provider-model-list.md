@@ -429,20 +429,20 @@ BaseURL `https://generativelanguage.googleapis.com/v1beta/models` · API `google
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `gemini-2.0-flash` | 1M | 8K | 否 | text,image | 0.1 | 0.4 | 0.025 | 0 |
-| `gemini-2.0-flash-lite` | 1M | 8K | 否 | text,image | 0.075 | 0.3 | 0 | 0 |
-| `gemini-2.5-flash` | 1M | 66K | **是** | text,image | 0.3 | 2.5 | 0.03 | 0 |
-| `gemini-2.5-flash-lite` | 1M | 66K | **是** | text,image | 0.1 | 0.4 | 0.01 | 0 |
-| `gemini-2.5-pro` | 1M | 66K | **是** | text,image | 1.25 | 10 | 0.125 | 0 |
-| `gemini-3-flash-preview` | 1M | 66K | **是** | text,image | 0.5 | 3 | 0.05 | 0 |
-| `gemini-3-pro-preview` | 1M | 66K | **是** | text,image | 2 | 12 | 0.2 | 0 |
-| `gemini-3.1-flash-lite` | 1M | 66K | **是** | text,image | 0.25 | 1.5 | 0.025 | 0 |
-| `gemini-3.1-flash-lite-preview` | 1M | 66K | **是** | text,image | 0.25 | 1.5 | 0.025 | 0 |
-| `gemini-3.1-pro-preview` | 1M | 66K | **是** | text,image | 2 | 12 | 0.2 | 0 |
-| `gemini-3.1-pro-preview-customtools` | 1M | 66K | **是** | text,image | 2 | 12 | 0.2 | 0 |
-| `gemini-3.5-flash` | 1M | 66K | **是** | text,image | 1.5 | 9 | 0.15 | 0 |
-| `gemini-flash-latest` | 1M | 66K | **是** | text,image | 1.5 | 9 | 0.15 | 0 |
-| `gemini-flash-lite-latest` | 1M | 66K | **是** | text,image | 0.25 | 1.5 | 0.025 | 0 |
+| `gemini-2.0-flash` | 1M | 8K | 否 | text,image,audio,video | 0.1 | 0.4 | 0.025 | 0 |
+| `gemini-2.0-flash-lite` | 1M | 8K | 否 | text,image,audio,video | 0.075 | 0.3 | 0 | 0 |
+| `gemini-2.5-flash` | 1M | 66K | **是** | text,image,audio,video | 0.3 | 2.5 | 0.03 | 0 |
+| `gemini-2.5-flash-lite` | 1M | 66K | **是** | text,image,audio,video | 0.1 | 0.4 | 0.01 | 0 |
+| `gemini-2.5-pro` | 1M | 66K | **是** | text,image,audio,video | 1.25 | 10 | 0.125 | 0 |
+| `gemini-3-flash-preview` | 1M | 66K | **是** | text,image,audio,video | 0.5 | 3 | 0.05 | 0 |
+| `gemini-3-pro-preview` | 1M | 66K | **是** | text,image,audio,video | 2 | 12 | 0.2 | 0 |
+| `gemini-3.1-flash-lite` | 1M | 66K | **是** | text,image,audio,video | 0.25 | 1.5 | 0.025 | 0 |
+| `gemini-3.1-flash-lite-preview` | 1M | 66K | **是** | text,image,audio,video | 0.25 | 1.5 | 0.025 | 0 |
+| `gemini-3.1-pro-preview` | 1M | 66K | **是** | text,image,audio,video | 2 | 12 | 0.2 | 0 |
+| `gemini-3.1-pro-preview-customtools` | 1M | 66K | **是** | text,image,audio,video | 2 | 12 | 0.2 | 0 |
+| `gemini-3.5-flash` | 1M | 66K | **是** | text,image,audio,video | 1.5 | 9 | 0.15 | 0 |
+| `gemini-flash-latest` | 1M | 66K | **是** | text,image,audio,video | 1.5 | 9 | 0.15 | 0 |
+| `gemini-flash-lite-latest` | 1M | 66K | **是** | text,image,audio,video | 0.25 | 1.5 | 0.025 | 0 |
 | `gemma-4-26b-a4b-it` | 262K | 33K | **是** | text,image | - | - | - | - |
 | `gemma-4-31b-it` | 262K | 33K | **是** | text,image | - | - | - | - |
 
@@ -454,16 +454,16 @@ BaseURL `https://aiplatform.googleapis.com/v1/publishers/google/models` · API `
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `gemini-2.5-flash` | 1M | 66K | **是** | text,image | 0.3 | 2.5 | 0.03 | 0 |
-| `gemini-2.5-flash-lite` | 1M | 66K | **是** | text,image | 0.1 | 0.4 | 0.01 | 0 |
-| `gemini-2.5-pro` | 1M | 66K | **是** | text,image | 1.25 | 10 | 0.125 | 0 |
-| `gemini-3-flash-preview` | 1M | 66K | **是** | text,image | 0.5 | 3 | 0.05 | 0 |
-| `gemini-3.1-flash-lite` | 1M | 66K | **是** | text,image | 0.25 | 1.5 | 0.025 | 0 |
-| `gemini-3.1-pro-preview` | 1M | 66K | **是** | text,image | 2 | 12 | 0.2 | 0 |
-| `gemini-3.1-pro-preview-customtools` | 1M | 66K | **是** | text,image | 2 | 12 | 0.2 | 0 |
-| `gemini-3.5-flash` | 1M | 66K | **是** | text,image | 1.5 | 9 | 0.15 | 0 |
-| `gemini-flash-latest` | 1M | 66K | **是** | text,image | 1.5 | 9 | 0.15 | 0 |
-| `gemini-flash-lite-latest` | 1M | 66K | **是** | text,image | 0.25 | 1.5 | 0.025 | 0 |
+| `gemini-2.5-flash` | 1M | 66K | **是** | text,image,audio,video | 0.3 | 2.5 | 0.03 | 0 |
+| `gemini-2.5-flash-lite` | 1M | 66K | **是** | text,image,audio,video | 0.1 | 0.4 | 0.01 | 0 |
+| `gemini-2.5-pro` | 1M | 66K | **是** | text,image,audio,video | 1.25 | 10 | 0.125 | 0 |
+| `gemini-3-flash-preview` | 1M | 66K | **是** | text,image,audio,video | 0.5 | 3 | 0.05 | 0 |
+| `gemini-3.1-flash-lite` | 1M | 66K | **是** | text,image,audio,video | 0.25 | 1.5 | 0.025 | 0 |
+| `gemini-3.1-pro-preview` | 1M | 66K | **是** | text,image,audio,video | 2 | 12 | 0.2 | 0 |
+| `gemini-3.1-pro-preview-customtools` | 1M | 66K | **是** | text,image,audio,video | 2 | 12 | 0.2 | 0 |
+| `gemini-3.5-flash` | 1M | 66K | **是** | text,image,audio,video | 1.5 | 9 | 0.15 | 0 |
+| `gemini-flash-latest` | 1M | 66K | **是** | text,image,audio,video | 1.5 | 9 | 0.15 | 0 |
+| `gemini-flash-lite-latest` | 1M | 66K | **是** | text,image,audio,video | 0.25 | 1.5 | 0.025 | 0 |
 
 ---
 
@@ -854,9 +854,9 @@ Vendor `minimax` · BaseURL `https://api.minimaxi.com/anthropic` · API `anthrop
 
 | 模型 | Context | MaxTokens | 推理 | 输入 | Prompt $/M | Completion $/M | Cache Read $/M | Cache Write $/M |
 |------|---------|-----------|------|------|-----------|----------------|----------------|-----------------|
-| `MiniMax-M4` | 1M | 262K | **是** | text,image,video | - | - | - | - |
-| `MiniMax-M3.1-Flash` | 1M | 1M | **是** | text,image,video | - | - | - | - |
-| `MiniMax-M3` | 1M | 128K | **是** | text,image,video | - | - | - | - |
+| `MiniMax-M4` | 1M | 262K | **是** | text,image | - | - | - | - |
+| `MiniMax-M3.1-Flash` | 1M | 1M | **是** | text,image | - | - | - | - |
+| `MiniMax-M3` | 1M | 128K | **是** | text,image | - | - | - | - |
 | `MiniMax-M2.7` | 205K | 131K | **是** | text | - | - | - | - |
 | `MiniMax-M2.7-highspeed` | 205K | 131K | **是** | text | - | - | - | - |
 | `MiniMax-M2.5` | 197K | 131K | **是** | text | - | - | - | - |
@@ -1297,7 +1297,7 @@ xhigh    // 最高
 
 | 模态 | 数量 |
 |------|------|
-| text/image | 338 |
+| text/image | 317 |
 | text | 209 |
-| text/image/video | 34 |
-| text/image/audio/video | 1 |
+| text/image/video | 31 |
+| text/image/audio/video | 25 |

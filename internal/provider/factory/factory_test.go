@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,50 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/provider/anthropic"
 )
+
+func TestMediaInputsMatchCatalogAndProtocol(t *testing.T) {
+	settings := config.DefaultSettings()
+	declared := []string{"text", " Audio ", "image", "VIDEO"}
+	settings.Providers["custom"] = &config.ProviderConfig{
+		API: "anthropic-messages", BaseURL: "https://example.invalid", APIKey: "test",
+		Models: []config.ModelConfig{{ID: "omni", Input: slices.Clone(declared)}},
+	}
+	for _, test := range []struct {
+		provider, model string
+		audio, video    bool
+	}{
+		{"google-gemini", "gemini-2.5-flash", true, true},
+		{"google-vertex", "gemini-2.5-pro", true, true},
+		{"minimax", "MiniMax-M4", false, false},
+		{"moark", "MiniMax-M4", false, true},
+		{"custom", "omni", false, false},
+	} {
+		t.Run(test.provider, func(t *testing.T) {
+			settings.Providers[test.provider].APIKey = "test"
+			client, selected, err := Create(settings, test.provider, test.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			catalog := ResolvedModels(settings, test.provider)
+			index := slices.IndexFunc(catalog, func(model *provider.Model) bool { return model.ID == test.model })
+			if index < 0 {
+				t.Fatalf("missing model %s", test.model)
+			}
+			for _, model := range []*provider.Model{selected, catalog[index], client.GetModel(test.model)} {
+				if !model.SupportsInput("image") || model.SupportsInput("audio") != test.audio || model.SupportsInput("video") != test.video {
+					t.Fatalf("unexpected capabilities for %s: %+v", test.model, model)
+				}
+			}
+		})
+	}
+	if !slices.Equal(settings.Providers["custom"].Models[0].Input, declared) {
+		t.Fatal("protocol filtering mutated settings")
+	}
+	_, fallback, err := Create(settings, "custom", "qwen3.8-omni-flash")
+	if err != nil || !fallback.SupportsInput("image") || fallback.SupportsInput("audio") || fallback.SupportsInput("video") {
+		t.Fatalf("unexpected synthetic model: %+v, %v", fallback, err)
+	}
+}
 
 func TestCreateRecordsReasoningEffortFallback(t *testing.T) {
 	t.Setenv("MOTHX_DIR", t.TempDir())

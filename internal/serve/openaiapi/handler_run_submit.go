@@ -25,6 +25,8 @@ import (
 	"github.com/oschina/mothx/internal/tools"
 )
 
+const maxRunRequestBytes = 16 << 20
+
 type submitRunRequest struct {
 	Message  string `json:"message"`
 	Provider string `json:"provider,omitempty"`
@@ -292,7 +294,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		return
 	}
 	var req submitRunRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRunRequestBytes)).Decode(&req); err != nil {
 		writeSubmitError(w, http.StatusBadRequest, err, "invalid_json", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidJSON", "The request body is not valid JSON.", agentruntime.RetryNone, false)
 		return
 	}

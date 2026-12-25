@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preview audio and video in the Web composer and see whether the model is expected to receive the media or only a workspace file reference. Oversized requests no longer clear the draft or existing attachments.
+- Gemini presets on Google AI and Vertex AI now accept audio and video. Anthropic Messages connections, including the default MiniMax connection, keep these files in the workspace instead of reporting them as sent to the model. The default inline limit remains 7 MiB per file.
 - Use `/mode` to switch execution modes in the TUI. Tab now only completes commands and arguments in the prompt.
 - Fixed approved Git pushes failing before SSH authentication because the Linux sandbox blocked UID lookup. Both legacy default deny lists are recognized automatically. Other custom lists are unchanged. Git failures now distinguish user lookup, public key authentication and host key verification errors.
 - Overlaps between legacy `allowedRead` and `deniedPaths` now mask the denied paths without blocking unrelated commands.

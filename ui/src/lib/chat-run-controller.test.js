@@ -98,6 +98,20 @@ function makeController(t, overrides = {}) {
   return { controller: createChatRunController(deps), state, calls, sessionId };
 }
 
+test('oversized encoded requests keep the draft and do not allocate a session', async (t) => {
+  const { controller, state, calls } = makeController(t);
+  state.sessionID = '';
+  state.isNewSession = true;
+  state.maxRunRequestBytes = 512;
+  state.prompt = '字'.repeat(170);
+  state.pendingAttachments = [{ kind: 'file', filename: 'clip.mp4', dataUrl: 'data:video/mp4;base64,AA==' }];
+  await controller.sendPrompt();
+  assert.deepEqual(calls.errors, ['chat.error.requestTooLarge']);
+  assert.equal(calls.allocated.length, 0);
+  assert.equal(state.prompt.length, 170);
+  assert.equal(state.pendingAttachments.length, 1);
+});
+
 test('manual compaction is visible while the command is pending', async (t) => {
   const { controller, state, sessionId } = makeController(t);
   state.prompt = '/compact';

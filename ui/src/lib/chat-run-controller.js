@@ -229,6 +229,23 @@ export function createChatRunController(deps = {}) {
       return;
     }
 
+    const payload = {
+      message: outgoing,
+      model: state.selectedModelID || 'default',
+      provider: state.providerID || undefined,
+      mode: creatingSession && state.newSessionMode ? state.newSessionMode : undefined,
+      expertId: creatingSession && !state.selectedTeamInvalid ? state.selectedTeamID || undefined : undefined,
+      tools: state.visibleSessionTools ? Object.keys(state.visibleSessionTools).filter((key) => state.visibleSessionTools[key]) : [],
+      skills: state.activeSkills,
+      attachments: outgoingAttachments.map(({ kind, filename, mediaType, dataUrl, size }) => ({ kind, filename, mediaType, dataUrl, size })),
+      transcript: true,
+      workDir: String(state.workDir || '').trim() || undefined
+    };
+    if (outgoingAttachments.length && state.maxRunRequestBytes > 0 && new Blob([JSON.stringify(payload)]).size > state.maxRunRequestBytes) {
+      setError(tr()('chat.error.requestTooLarge', { limit: state.maxRunRequestBytes / 1048576 }));
+      return;
+    }
+
     let runSessionID = state.sessionID;
     let creatingExplicitSession = false;
     if (!runSessionID) {
@@ -294,25 +311,7 @@ export function createChatRunController(deps = {}) {
       // The run is submitted to the server and events are received via
       // WebSocket/SSE. Keep this key for the full submission attempt so a
       // transport-level retry can reconcile rather than create another Run.
-      const config = getState();
-      const submitResult = await submitRunWithReconcile(`/api/sessions/${encodeURIComponent(runSessionID)}/runs`, {
-        message: outgoing,
-        model: config.selectedModelID || 'default',
-        provider: config.providerID || undefined,
-        mode: creatingSession && config.newSessionMode ? config.newSessionMode : undefined,
-        expertId: creatingSession && !config.selectedTeamInvalid ? config.selectedTeamID || undefined : undefined,
-        tools: config.visibleSessionTools ? Object.keys(config.visibleSessionTools).filter((key) => config.visibleSessionTools[key]) : [],
-        skills: config.activeSkills,
-        attachments: outgoingAttachments.map((a) => ({
-          kind: a.kind,
-          filename: a.filename,
-          mediaType: a.mediaType,
-          dataUrl: a.dataUrl,
-          size: a.size
-        })),
-        transcript: true,
-        workDir: String(config.workDir || '').trim() || undefined
-      }, {
+      const submitResult = await submitRunWithReconcile(`/api/sessions/${encodeURIComponent(runSessionID)}/runs`, payload, {
         signal: controller.signal,
         headers: { 'Idempotency-Key': idempotencyKey },
         tr: tr()

@@ -2,6 +2,10 @@ package provider
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -42,11 +46,22 @@ func TestParseDiscoveredModels(t *testing.T) {
 	if got[0].ID != "gemini-2.0-flash" || got[0].Name != "Gemini 2.0 Flash" {
 		t.Fatalf("unexpected Gemini model: %#v", got[0])
 	}
-	if got[0].ContextWindow != 1048576 || got[0].Reasoning || len(got[0].Input) != 2 || got[0].Input[1] != "image" {
+	if got[0].ContextWindow != 1048576 || got[0].Reasoning || !slices.Equal(got[0].Input, []string{"text", "image", "audio", "video"}) {
 		t.Fatalf("Gemini preset not applied: %#v", got[0])
 	}
 	if got[1].ID != "gpt-4o" || got[1].ContextWindow != 128000 || got[1].MaxTokens != 4096 || len(got[1].Input) != 2 {
 		t.Fatalf("unexpected OpenAI model: %#v", got[1])
+	}
+}
+
+func TestFetchDiscoveredModelsFiltersUnsupportedMedia(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, _ = io.WriteString(w, `[{"id":"omni","input_modalities":["text","image","audio","video"]}]`)
+	}))
+	defer server.Close()
+	models, err := FetchDiscoveredModels(t.Context(), server.Client(), server.URL, "anthropic-messages", "", nil)
+	if err != nil || len(models) != 1 || !slices.Equal(models[0].Input, []string{"text", "image"}) {
+		t.Fatalf("discovered models = %+v, err = %v", models, err)
 	}
 }
 

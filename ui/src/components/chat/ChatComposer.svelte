@@ -21,7 +21,7 @@
   import { buildCommandTriggerItems } from '../../lib/chat-commands.js';
   import { formatFileSize, shortID } from '../../lib/format.js';
   import { compactWorkDir } from '../../lib/chat-session-summary.js';
-  import { agentModeOptionsFromCapabilities } from '../../lib/chat-runtime-state.js';
+  import { agentModeOptionsFromCapabilities, mediaPreview } from '../../lib/chat-runtime-state.js';
   import { capabilities, setError } from '../../lib/stores.js';
 
   export let prompt = '';
@@ -34,6 +34,7 @@
   export let workDir = '';
   export let sessionID = '';
   export let modelSupportsImages = false;
+  export let modelInputs = undefined;
   export let activeSkills = [];
   export let availableSkills = [];
   export let sessionTools = {};
@@ -82,6 +83,7 @@
   let toolMenuBtn;
 
   $: agentModeOptions = agentModeOptionsFromCapabilities($capabilities);
+  $: inlineLimit = $capabilities?.maxInlineMediaBytes;
   $: commandTriggerItems = buildCommandTriggerItems($t);
   $: commandTriggers = [{ char: '/', boundary: 'start', type: 'command', items: commandTriggerItems, insert: (item) => item.insert }];
   $: commandEditor = composerTextarea ? textFieldAdapter(composerTextarea) : undefined;
@@ -118,6 +120,13 @@
   async function handleFileSelect(event) {
     const files = Array.from(event.target.files || []);
     if (files.length === 0) return;
+    const maxBytes = $capabilities?.maxRunRequestBytes;
+    const encodedSize = files.reduce((total, file) => total + 4 * Math.ceil(file.size / 3), 0);
+    if (maxBytes > 0 && encodedSize + pendingAttachments.reduce((total, file) => total + (file.dataUrl?.length || 0), 0) >= maxBytes) {
+      setError($t('chat.error.requestTooLarge', { limit: maxBytes / 1048576 }));
+      event.target.value = '';
+      return;
+    }
     let rejectedImages = false;
     try {
       const results = await Promise.all(files.map((file) => readFile(file).catch((err) => {
@@ -171,11 +180,13 @@
     <div class="composer-row">
     {#if pendingAttachments.length > 0}
       <div class="composer-attachments">
-        {#each pendingAttachments as attachment, idx}
-          <div class="composer-attachment" class:image={attachment.kind === 'image'}>
+        {#each pendingAttachments as attachment, idx (attachment)}
+          {@const media = mediaPreview(attachment, modelInputs, inlineLimit)}
+          {@const filename = attachment.filename || attachment.name}
+          <div class="composer-attachment" class:image={attachment.kind === 'image'} class:media={media !== null}>
             {#if attachment.kind === 'image' && attachment.dataUrl}
               <img src={attachment.dataUrl} alt={attachment.filename || attachment.name} />
-            {:else}
+            {:else if !media}
               <span class="file-icon"><FileText size={18} strokeWidth={1.8} aria-hidden="true" /></span>
             {/if}
             <div class="attachment-meta">
@@ -183,7 +194,17 @@
               <em>{attachment.mediaType}</em>
               <em>{formatFileSize(attachment.size)}</em>
             </div>
-            <button type="button" aria-label={$t('chat.removeAttachment')} on:click={() => removeAttachment(idx)}>×</button>
+            <button type="button" aria-label={`${$t('chat.removeAttachment')}: ${filename}`} on:click={() => removeAttachment(idx)}>×</button>
+            {#if media}
+              {#if media.kind === 'audio'}
+                <audio controls preload="metadata" src={attachment.dataUrl} aria-label={filename}></audio>
+              {:else}
+                <video controls muted playsinline preload="metadata" src={attachment.dataUrl} aria-label={filename}></video>
+              {/if}
+              <span class="media-delivery" aria-live="polite" data-status={media.status}>
+                {$t(`chat.media.${media.status}`, { limit: inlineLimit / 1048576 })}
+              </span>
+            {/if}
           </div>
         {/each}
       </div>

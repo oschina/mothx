@@ -804,7 +804,7 @@ func TestConvertMessagesAudioVideoInlineData(t *testing.T) {
 	contents := p.convertMessages(provider.ChatParams{Messages: []provider.Message{{
 		Role: "user",
 		Contents: []provider.ContentBlock{
-			{Type: "audio", Audio: &provider.AudioContent{MimeType: "audio/wav", Data: "YXVkaW8="}},
+			{Type: "audio", Audio: &provider.AudioContent{MimeType: "audio/wave", Data: "YXVkaW8="}},
 			{Type: "video", Video: &provider.VideoContent{MimeType: "video/mp4", Data: "dmlkZW8="}},
 		},
 	}}})

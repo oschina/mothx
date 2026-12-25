@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/dao"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tools"
 )
@@ -590,9 +595,39 @@ func TestBuildUserMessageInlinesAudioVideoForCapableModel(t *testing.T) {
 	sessionID := mgr.GetHeader().ID
 	audio := prepareTestMedia(t, materializer, sessionID, "run-media", "cli", AttachmentAudio, "clip.bin", "audio/wav", wavPayload())
 	video := prepareTestMedia(t, materializer, sessionID, "run-media", "cli", AttachmentVideo, "scene.bin", "video/mp4", mp4Payload())
+	type geminiPart struct {
+		InlineData struct {
+			MimeType string
+			Data     []byte
+		}
+	}
+	requests := make(chan []geminiPart, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var payload struct {
+			Contents []struct{ Parts []geminiPart }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil || len(payload.Contents) != 1 {
+			t.Errorf("expected one Gemini message: %v", err)
+		} else {
+			select {
+			case requests <- payload.Contents[0].Parts:
+			default:
+				t.Error("duplicate Gemini request")
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n")
+	}))
+	defer server.Close()
+	settings := config.DefaultSettings()
+	settings.Providers["google-gemini"] = &config.ProviderConfig{BaseURL: server.URL, APIKey: "test"}
+	client, model, err := factory.Create(settings, "google-gemini", "gemini-2.5-flash")
+	if err != nil {
+		t.Fatal(err)
+	}
 	runtime := &SessionRuntime{
 		ID: sessionID, WorkDir: workDir, Inputs: materializer,
-		Model: &provider.Model{ID: "omni", Input: []string{"text", "image", "audio", "video"}},
+		Model: model,
 	}
 	msg, err := runtime.BuildUserMessage(t.Context(), InputSubmission{Text: "analyze", Resources: []PreparedInput{audio.Prepared(), video.Prepared()}})
 	if err != nil {
@@ -618,6 +653,20 @@ func TestBuildUserMessageInlinesAudioVideoForCapableModel(t *testing.T) {
 		!strings.Contains(msg.Content, audio.RelativePath) {
 		t.Fatalf("manifest = %q", msg.Content)
 	}
+	for event := range client.Chat(t.Context(), provider.ChatParams{ModelID: model.ID, Messages: []provider.Message{msg}}) {
+		if event.Error != nil {
+			t.Fatal(event.Error)
+		}
+	}
+	select {
+	case parts := <-requests:
+		if len(parts) != 3 || parts[1].InlineData.MimeType != "audio/wav" || !bytes.Equal(parts[1].InlineData.Data, wavPayload()) ||
+			parts[2].InlineData.MimeType != "video/mp4" || !bytes.Equal(parts[2].InlineData.Data, mp4Payload()) {
+			t.Error("Gemini request has incorrect media types or payloads")
+		}
+	default:
+		t.Fatal("missing Gemini request")
+	}
 }
 
 func TestBuildUserMessageKeepsMediaPathOnlyForIncapableModel(t *testing.T) {
@@ -640,6 +689,32 @@ func TestBuildUserMessageKeepsMediaPathOnlyForIncapableModel(t *testing.T) {
 		if !strings.Contains(msg.Content, "the selected model does not support audio input") || !strings.Contains(msg.Content, audio.RelativePath) {
 			t.Fatalf("manifest = %q", msg.Content)
 		}
+	}
+}
+
+func TestBuildUserMessageRespectsMediaProtocol(t *testing.T) {
+	root, workDir, mgr := inputTestSession(t)
+	materializer, err := NewInputMaterializer(root, workDir, DefaultInputPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := mgr.GetHeader().ID
+	video := prepareTestMedia(t, materializer, sessionID, "run-media", "webui", AttachmentFile, "scene.mp4", "video/mp4", mp4Payload())
+	settings := config.DefaultSettings()
+	settings.Providers["minimax"] = &config.ProviderConfig{APIKey: "test", Models: []config.ModelConfig{
+		{ID: "MiniMax-M4", Input: []string{"text", "image", "video"}},
+	}}
+	_, model, err := factory.Create(settings, "minimax", "MiniMax-M4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := &SessionRuntime{ID: sessionID, WorkDir: workDir, Inputs: materializer, Model: model}
+	msg, err := runtime.BuildUserMessage(t.Context(), InputSubmission{Resources: []PreparedInput{video.Prepared()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msg.Contents) != 0 || !strings.Contains(msg.Content, video.RelativePath) || !strings.Contains(msg.Content, "workspace file only") || strings.Contains(msg.Content, "inline video") {
+		t.Fatalf("unexpected video delivery: %q", msg.Content)
 	}
 }
 

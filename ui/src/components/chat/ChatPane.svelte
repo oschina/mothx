@@ -352,6 +352,7 @@
       optimisticRunEventID,
       prompt,
       pendingAttachments,
+      maxRunRequestBytes: $capabilities?.maxRunRequestBytes,
       apiEnabled,
       selectedModelSupportsImages,
       isNewSession,
@@ -1007,6 +1008,7 @@
     {workDir}
     {sessionID}
     modelSupportsImages={selectedModelSupportsImages}
+    modelInputs={activeModel?.input}
     {activeSkills}
     {availableSkills}
     {sessionTools}

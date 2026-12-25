@@ -1520,7 +1520,9 @@ func (s *Server) activeSessionInfo(id string) (*ActiveSessionInfo, error) {
 func (s *Server) CapabilityOverview() CapabilityOverview {
 	defaults := s.defaultSessionCapabilities("", false, false)
 	overview := CapabilityOverview{
-		Modes: agentruntime.SelectableModes(),
+		MaxInlineMediaBytes: agentruntime.DefaultInputPolicy().MaxInlineMediaBytes,
+		MaxRunRequestBytes:  maxRunRequestBytes,
+		Modes:               agentruntime.SelectableModes(),
 		Features: map[string]CapabilityFeature{
 			"multiAgent": {Available: true, Default: defaults.MultiAgent},
 			"workflows":  {Available: true, Default: defaults.Workflows},
