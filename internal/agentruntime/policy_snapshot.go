@@ -40,8 +40,10 @@ type PolicySandboxSnapshot struct {
 
 // PolicyToolsSnapshot is the final mode-filtered tool surface for one run.
 type PolicyToolsSnapshot struct {
-	Effective []string             `json:"effective"`
-	Readiness *tools.ReadinessTool `json:"readiness,omitempty"`
+	WorkspaceMediaPaths []string             `json:"workspaceMediaPaths,omitempty"`
+	MediaModes          []string             `json:"mediaModes,omitempty"`
+	Effective           []string             `json:"effective"`
+	Readiness           *tools.ReadinessTool `json:"readiness,omitempty"`
 }
 
 // PolicyApprovalSnapshot describes who decides approval requests for one run.
@@ -70,18 +72,18 @@ type PolicySnapshot struct {
 }
 
 type admittedPolicy struct {
-	mediaTools []tools.Tool
-	used       atomic.Bool
-	runtime    *SessionRuntime
-	session    *session.Manager
-	registry   *tools.Registry
-	runID      string
-	directory  string
-	mode       string
-	settings   config.Settings
-	allow      *config.AllowConfig
-	backend    sandbox.Sandbox
-	failure    error
+	mediaReader tools.MediaReader
+	used        atomic.Bool
+	runtime     *SessionRuntime
+	session     *session.Manager
+	registry    *tools.Registry
+	runID       string
+	directory   string
+	mode        string
+	settings    config.Settings
+	allow       *config.AllowConfig
+	backend     sandbox.Sandbox
+	failure     error
 }
 
 func (snapshot PolicySnapshot) IntentFields() map[string]any {
@@ -166,8 +168,7 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 	}
 	turn, version := opts.submissionPlan(mode)
 	if opts.admission != nil && !opts.Planning && !turn.ReadOnly && (mode == ModeAgent || mode == ModeYolo) {
-		opts.admission.mediaTools = opts.admission.newMediaTools(opts.Submission.Input, opts.Submission.Model)
-		opts.Registry = opts.Registry.WithRunTools(opts.admission.mediaTools)
+		opts.admission.mediaReader = opts.admission.newMediaReader(opts.Submission.Input, opts.Submission.Model)
 	}
 	snapshot := PolicySnapshot{
 		Source:          p.Source,
@@ -186,6 +187,10 @@ func (p ExecutionPolicy) BuildPolicySnapshot(opts PolicySnapshotOptions) (Policy
 		readiness = opts.Registry.ResolveReadiness(opts.Backend, snapshot.Sandbox.Capabilities)
 	}
 	snapshot.Tools = buildPolicyToolsSnapshot(mode, opts.Registry, opts.Backend, opts.Planning || turn.ReadOnly, noTools, readiness)
+	if opts.admission != nil && opts.admission.mediaReader != nil {
+		snapshot.Tools.MediaModes = opts.admission.mediaReader.Modes()
+		snapshot.Tools.WorkspaceMediaPaths = slices.Clone(opts.Submission.Input.WorkspaceMediaPaths)
+	}
 	if readiness != nil {
 		snapshot.Approval.Triggers = append(snapshot.Approval.Triggers, tools.ReadinessToolName)
 	}

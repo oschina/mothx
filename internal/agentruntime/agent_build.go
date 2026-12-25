@@ -216,7 +216,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 		}
 		settings, opts.Allow = &admission.settings, admission.allow
 		if sessionBuild && opts.ParentID == "" && !opts.AuxiliaryRole && !opts.MinimalContext && !opts.SyntheticContinuation {
-			registry = registry.WithRunTools(admission.mediaTools)
+			registry = registry.WithMediaReader(admission.mediaReader)
 		}
 	}
 	if settings == nil {

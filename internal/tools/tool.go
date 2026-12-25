@@ -345,8 +345,8 @@ func (r *Registry) Register(t Tool) {
 	r.tools[name] = t
 }
 
-func (r *Registry) WithRunTools(extra []Tool) *Registry {
-	if len(extra) == 0 {
+func (r *Registry) WithMediaReader(media MediaReader) *Registry {
+	if media == nil {
 		return r
 	}
 	r.mu.RLock()
@@ -359,12 +359,11 @@ func (r *Registry) WithRunTools(extra []Tool) *Registry {
 	}
 	for _, name := range r.order {
 		if existing := r.tools[name]; existing != nil {
+			if _, ok := existing.(*ReadTool); ok {
+				view.Register(&ReadTool{registry: view, media: media})
+				continue
+			}
 			view.Register(existing)
-		}
-	}
-	for _, tool := range extra {
-		if _, exists := view.tools[tool.Name()]; !exists {
-			view.Register(tool)
 		}
 	}
 	return view

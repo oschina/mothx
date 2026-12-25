@@ -236,10 +236,7 @@ func SerializeConversation(messages []provider.Message) string {
 
 		switch msg.Role {
 		case "user":
-			content := msg.Content
-			if content == "" {
-				content = serializeContentBlocks(msg.Contents)
-			}
+			content := compactionContent(msg)
 			sb.WriteString(fmt.Sprintf("User: %s\n\n", content))
 
 		case "assistant":
@@ -262,10 +259,7 @@ func SerializeConversation(messages []provider.Message) string {
 			sb.WriteString("\n\n")
 
 		case "toolResult":
-			content := msg.Content
-			if content == "" {
-				content = serializeContentBlocks(msg.Contents)
-			}
+			content := compactionContent(msg)
 			sb.WriteString(fmt.Sprintf("Tool Result [%s]: %s\n\n", msg.ToolName, truncateString(content, 500)))
 		}
 	}
@@ -283,6 +277,37 @@ func serializeTextBlocks(blocks []provider.ContentBlock) string {
 	return sb.String()
 }
 
+func mediaMarker(block provider.ContentBlock) string {
+	switch block.Type {
+	case "image":
+		if image := block.Image; image != nil {
+			if image.Width > 0 && image.Height > 0 {
+				return fmt.Sprintf("[image: %s, %dx%d]", image.MimeType, image.Width, image.Height)
+			}
+			return fmt.Sprintf("[image: %s]", image.MimeType)
+		}
+		return "[image]"
+	case "audio":
+		return "[audio]"
+	case "video":
+		return "[video]"
+	}
+	return ""
+}
+
+func compactionContent(message provider.Message) string {
+	if message.Content == "" {
+		return serializeContentBlocks(message.Contents)
+	}
+	parts := []string{message.Content}
+	for _, block := range message.Contents {
+		if marker := mediaMarker(block); marker != "" {
+			parts = append(parts, marker)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 func serializeContentBlocks(blocks []provider.ContentBlock) string {
 	var parts []string
 	for _, block := range blocks {
@@ -291,12 +316,8 @@ func serializeContentBlocks(blocks []provider.ContentBlock) string {
 			if block.Text != "" {
 				parts = append(parts, block.Text)
 			}
-		case "image":
-			if block.Image != nil {
-				parts = append(parts, fmt.Sprintf("[image: %s]", block.Image.MimeType))
-			} else {
-				parts = append(parts, "[image]")
-			}
+		case "image", "audio", "video":
+			parts = append(parts, mediaMarker(block))
 		case "thinking":
 			parts = append(parts, fmt.Sprintf("[thinking: %s]", block.Thinking))
 		case "toolCall":
@@ -697,34 +718,32 @@ func summarizeToolResult(ctx context.Context, msg provider.Message, p provider.P
 	return summarizeToolResultWithOptions(ctx, msg, p, model, systemPrompt, CompactOptions{})
 }
 
+func toolSummaryContent(msg provider.Message) string {
+	var parts []string
+	for _, block := range msg.Contents {
+		switch {
+		case block.Type == "text" && block.Text != "":
+			parts = append(parts, block.Text)
+		case block.Type == "thinking" && block.Thinking != "":
+			parts = append(parts, block.Thinking)
+		}
+	}
+	if len(parts) > 0 {
+		msg.Content = strings.Join(parts, "\n")
+	}
+	if strings.TrimSpace(msg.Content) == "" {
+		msg.Content = "Tool completed with no text output."
+	}
+	return compactionContent(msg)
+}
+
 func summarizeToolResultWithOptions(ctx context.Context, msg provider.Message, p provider.Provider, model *provider.Model, systemPrompt string, options CompactOptions) (string, error) {
 	if options.Summarize != nil {
 		toolName := msg.ToolName
 		if toolName == "" {
 			toolName = "tool"
 		}
-		toolOutput := msg.Content
-		if len(msg.Contents) > 0 {
-			var parts []string
-			for _, block := range msg.Contents {
-				switch block.Type {
-				case "text":
-					if block.Text != "" {
-						parts = append(parts, block.Text)
-					}
-				case "thinking":
-					if block.Thinking != "" {
-						parts = append(parts, block.Thinking)
-					}
-				}
-			}
-			if len(parts) > 0 {
-				toolOutput = strings.Join(parts, "\n")
-			}
-		}
-		if strings.TrimSpace(toolOutput) == "" {
-			toolOutput = "Tool completed with no output."
-		}
+		toolOutput := toolSummaryContent(msg)
 		prompt := fmt.Sprintf("%s\n\n<tool_result name=%q>\n%s\n</tool_result>\nSubmit the concise summary using submit_checkpoint exactly once.", fmt.Sprintf(largeToolResultCompressionInstruction, toolName), toolName, toolOutput)
 		return options.Summarize(ctx, []provider.Message{provider.NewUserMessage(prompt)}, 2048)
 	}
@@ -758,28 +777,7 @@ func summarizeToolResultOnceWithOptions(ctx context.Context, msg provider.Messag
 	// Do not send a standalone toolResult message. Provider protocols require a
 	// tool result to follow an assistant tool call, which is not present in this
 	// independent sub-request. Encode the result as delimited user text instead.
-	toolOutput := msg.Content
-	if len(msg.Contents) > 0 {
-		var parts []string
-		for _, block := range msg.Contents {
-			switch block.Type {
-			case "text":
-				if block.Text != "" {
-					parts = append(parts, block.Text)
-				}
-			case "thinking":
-				if block.Thinking != "" {
-					parts = append(parts, block.Thinking)
-				}
-			}
-		}
-		if len(parts) > 0 {
-			toolOutput = strings.Join(parts, "\n")
-		}
-	}
-	if strings.TrimSpace(toolOutput) == "" {
-		toolOutput = "Tool completed with no output."
-	}
+	toolOutput := toolSummaryContent(msg)
 	prompt := fmt.Sprintf("%s\n\n<tool_result name=%q>\n%s\n</tool_result>",
 		fmt.Sprintf(largeToolResultCompressionInstruction, toolName), toolName, toolOutput)
 	params := provider.ChatParams{

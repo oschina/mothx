@@ -1389,6 +1389,88 @@ func TestSubmitRunMediaPreprocessSnapshot(t *testing.T) {
 	}
 }
 
+func TestSubmitRunWorkspaceMediaRetry(t *testing.T) {
+	server, recorder := newHistoryRecordingServer(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/sessions/media-retry/runs", strings.NewReader(`{"message":"inspect","workspaceMediaPaths":["clip.wav"]}`))
+	request = request.WithContext(context.WithValue(request.Context(), retryRunContextKey{}, retryRunContext{Intent: agentruntime.ExecutionIntent{ID: "media-intent"}, RetryOf: "previous"}))
+	response := httptest.NewRecorder()
+	server.HandleSubmitRun(response, request)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "retry_policy_conflict") || len(recorder.recordedCalls()) != 0 {
+		t.Fatalf("unexpected retry: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestSubmitRunWorkspaceMedia(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires local Linux sandbox")
+	}
+	server, recorder := newHistoryRecordingServer(t)
+	if _, err := sandbox.NewManager(server.cfg.GetWorkDir()).GetForLevel(sandbox.LevelStandard); err != nil {
+		t.Skip(err)
+	}
+	server.model.Input = []string{"text", "audio"}
+	if err := os.WriteFile(filepath.Join(server.cfg.GetWorkDir(), "clip.wav"), []byte("RIFF1234WAVEprivate payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	response := submitRun(t, server, "workspace-media-session", `{"message":"inspect audio","mode":"agent","workspaceMediaPaths":["clip.wav"]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("submit: %d %s", response.Code, response.Body.String())
+	}
+	call := waitForProviderCall(t, recorder)
+	last := messageText(call.Messages[len(call.Messages)-1])
+	if !strings.Contains(last, `"clip.wav"`) || strings.Contains(last, "private payload") {
+		t.Fatalf("unexpected workspace manifest: %s", last)
+	}
+	for _, tool := range call.Tools {
+		if tool.Name == "read" && strings.Contains(string(tool.Parameters), `"track"`) && strings.Contains(string(tool.Parameters), `"silence"`) && strings.Contains(tool.Description, "mediaMode=silence") {
+			return
+		}
+	}
+	t.Fatal("workspace audio controls missing")
+}
+
+func TestSubmitRunWorkspaceMediaScenes(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a local Linux sandbox")
+	}
+	for _, capabilities := range []struct{ vision, audio bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		vision, audio := capabilities.vision, capabilities.audio
+		t.Run(fmt.Sprintf("vision=%t/audio=%t", vision, audio), func(t *testing.T) {
+			server, recorder := newHistoryRecordingServer(t)
+			directory := server.cfg.GetWorkDir()
+			if _, err := sandbox.NewManager(directory).GetForLevel(sandbox.LevelStandard); err != nil {
+				t.Skip(err)
+			}
+			server.model.Input = []string{"text"}
+			if vision {
+				server.model.Input = append(server.model.Input, "image")
+			}
+			if audio {
+				server.model.Input = append(server.model.Input, "audio")
+			}
+			if err := os.WriteFile(filepath.Join(directory, "clip.mp4"), []byte("private video payload"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			response := submitRun(t, server, "workspace-video-session", `{"message":"inspect changes","mode":"agent","workspaceMediaPaths":["clip.mp4"]}`)
+			if response.Code != http.StatusAccepted {
+				t.Fatalf("submit: %d %s", response.Code, response.Body.String())
+			}
+			call := waitForProviderCall(t, recorder)
+			for _, tool := range call.Tools {
+				if tool.Name == "read" {
+					for mode, enabled := range map[string]bool{"scenes": vision, "silence": audio, "timeline": vision && audio} {
+						if strings.Contains(string(tool.Parameters), `"`+mode+`"`) != enabled || strings.Contains(tool.Description, "mediaMode="+mode) != enabled {
+							t.Fatalf("%s navigation did not respect the selected model (vision=%t, audio=%t)", mode, vision, audio)
+						}
+					}
+					return
+				}
+			}
+			t.Fatal("workspace video reader missing")
+		})
+	}
+}
+
 func TestSubmitRunMediaTools(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires a local Linux sandbox")
@@ -1404,14 +1486,18 @@ func TestSubmitRunMediaTools(t *testing.T) {
 	}
 	call := waitForProviderCall(t, recorder)
 	seen := make(map[string]bool)
+	var readSchema string
 	for _, definition := range call.Tools {
 		seen[definition.Name] = true
+		if definition.Name == "read" {
+			readSchema = string(definition.Parameters)
+		}
 	}
-	if !seen["media_info"] || !seen["read_audio"] || seen["read_video"] {
+	if seen["media_info"] || seen["read_audio"] || seen["read_video"] || !strings.Contains(readSchema, `"mediaMode"`) || !strings.Contains(readSchema, `"track"`) || !strings.Contains(readSchema, `"silence"`) || strings.Contains(readSchema, `"frames"`) || strings.Contains(readSchema, `"scenes"`) || strings.Contains(readSchema, `"timeline"`) {
 		t.Fatalf("unexpected audio tool set: %v", seen)
 	}
 	last := call.Messages[len(call.Messages)-1]
-	if !strings.Contains(messageText(last), "not inlined; inspect by ID") {
+	if !strings.Contains(messageText(last), "not inlined; use read") {
 		t.Fatalf("expected on-demand manifest: %s", messageText(last))
 	}
 	for _, block := range last.Contents {

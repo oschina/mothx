@@ -1200,6 +1200,27 @@ func TestSummarizeToolResultUsesValidStandaloneUserMessage(t *testing.T) {
 	}
 }
 
+func TestMediaCompactionKeepsDescriptionsWithoutPayloads(t *testing.T) {
+	clip := provider.Message{Role: "toolResult", ToolName: "read", Content: "[12,15)s", Contents: []provider.ContentBlock{
+		{Type: "audio", Audio: &provider.AudioContent{Data: "PRIVATE_DATA", URL: "PRIVATE_URL"}},
+		{Type: "video", Video: &provider.VideoContent{Data: "PRIVATE_DATA"}},
+		{Type: "image", Image: &provider.ImageContent{MimeType: "image/jpeg", Width: 480, Height: 270, Data: "PRIVATE_DATA"}},
+	}}
+	messages := []provider.Message{clip}
+	for _, text := range []string{SerializeConversation(messages), NewCompactionReader(messages).entries[0].text, toolSummaryContent(clip)} {
+		for _, want := range []string{"[12,15)s", "[audio]", "[video]", "480x270"} {
+			if strings.Count(text, want) != 1 || strings.Contains(text, "PRIVATE_") {
+				t.Fatalf("unexpected media summary %q", text)
+			}
+		}
+	}
+	clip.Role = "user"
+	clip.Content = ""
+	if text := SerializeConversation([]provider.Message{clip}); !strings.Contains(text, "[audio]") || !strings.Contains(text, "[video]") {
+		t.Fatalf("missing media-only user input: %s", text)
+	}
+}
+
 func TestMediaTokenEstimateAccountsForEachPayload(t *testing.T) {
 	audio := provider.ContentBlock{Type: "audio", Audio: &provider.AudioContent{Bytes: 1024 * 1024}}
 	video := provider.ContentBlock{Type: "video", Video: &provider.VideoContent{Data: "YWJj"}}

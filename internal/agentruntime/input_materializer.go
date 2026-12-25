@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,7 @@ type InputSubmission struct {
 	runModel                *provider.Model
 	runPolicy               *PolicySnapshot
 	PreprocessMedia         bool
+	WorkspaceMediaPaths     []string
 	Text                    string
 	Resources               []PreparedInput
 	KnowledgeBaseReferences []KnowledgeBaseReference
@@ -875,7 +877,7 @@ func (r *SessionRuntime) AttachPreparedInput(ctx context.Context, text string, r
 		return InputSubmission{}, fmt.Errorf("input materializer is not bound to a session")
 	}
 	submission := InputSubmission{Text: text, Resources: append([]PreparedInput(nil), resources...)}
-	for _, resource := range submission.Resources {
+	for index, resource := range submission.Resources {
 		if resource.ResourceID == "" {
 			return InputSubmission{}, fmt.Errorf("prepared input resource ID is required")
 		}
@@ -886,6 +888,7 @@ func (r *SessionRuntime) AttachPreparedInput(ctx context.Context, text string, r
 		if record.Status == "deleted" || record.Status == "missing" {
 			return InputSubmission{}, fmt.Errorf("prepared input %s is unavailable (status %s)", record.ID, record.Status)
 		}
+		submission.Resources[index] = record.Prepared()
 	}
 	return submission, nil
 }
@@ -952,6 +955,13 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 		return provider.Message{}, err
 	}
 	knowledge := formatKnowledgeCapsules(input.KnowledgeCapsules)
+	if len(input.WorkspaceMediaPaths) > 0 {
+		if policy == nil || policy.admission == nil || policy.admission.runtime != r || policy.admission.mediaReader == nil || !slices.Equal(policy.Tools.WorkspaceMediaPaths, input.WorkspaceMediaPaths) {
+			return provider.Message{}, fmt.Errorf("workspace media requires a local sandbox and up to 16 existing regular media files with non-hidden project-relative paths")
+		}
+		paths, _ := json.Marshal(input.WorkspaceMediaPaths)
+		input.Text = strings.TrimSpace(input.Text + "\n\n[Workspace media paths for read; not inlined] " + string(paths))
+	}
 	if len(input.Resources) == 0 {
 		text := strings.TrimSpace(input.Text)
 		if knowledge != "" {
@@ -986,7 +996,7 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	processor := mediaProcessor{workDir: inputs.workDir, remaining: 3}
 	onDemand := false
 	if input.PreprocessMedia && policy != nil && policy.admission != nil && policy.admission.runtime == r {
-		onDemand = len(policy.admission.mediaTools) > 0
+		onDemand = policy.admission.mediaReader != nil
 		if !onDemand && policy.admission.failure == nil {
 			processor.backend = mediaBackend(policy.admission.backend)
 		}
@@ -1013,7 +1023,7 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 		var data []byte
 		var err error
 		if onDemand && convert && canConvert {
-			delivery[record.ID] = "not inlined; inspect by ID with media_info and read relevant time ranges using the available media tools"
+			delivery[record.ID] = "not inlined; use read with the listed path for metadata, then start/end in seconds for relevant ranges"
 			continue
 		}
 		if input.PreprocessMedia && convert && canConvert {
@@ -1045,7 +1055,7 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 		if !limits.Reserve(record.Bytes) {
 			delivery[record.ID] += "workspace file only: not enough remaining inline media budget for this request"
 			if onDemand {
-				delivery[record.ID] += "; inspect by ID using the available media tools"
+				delivery[record.ID] += "; inspect with read using the listed path"
 			}
 			continue
 		}

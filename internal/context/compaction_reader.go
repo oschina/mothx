@@ -28,19 +28,24 @@ func NewCompactionReader(messages []provider.Message) *CompactionReader {
 		text := message.Content
 		if len(message.Contents) > 0 {
 			var parts []string
+			hasText := false
 			for _, block := range message.Contents {
 				switch block.Type {
 				case "text":
+					hasText = hasText || block.Text != ""
 					parts = append(parts, block.Text)
 				case "toolCall":
 					if call := block.ToolCall; call != nil {
 						parts = append(parts, fmt.Sprintf("[%s %s] %s", call.Name, call.ID, call.Arguments))
 					}
 				case "image", "audio", "video":
-					parts = append(parts, "["+block.Type+"]")
+					parts = append(parts, mediaMarker(block))
 				}
 			}
 			if len(parts) > 0 {
+				if !hasText && text != "" && message.Role != "assistant" {
+					parts = append([]string{text}, parts...)
+				}
 				text = strings.Join(parts, "\n")
 			}
 		}

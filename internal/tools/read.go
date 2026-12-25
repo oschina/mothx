@@ -1,12 +1,17 @@
 package tools
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/oschina/mothx/internal/imageproc"
@@ -17,7 +22,19 @@ import (
 // ReadTool reads file contents.
 type ReadTool struct {
 	registry *Registry
+	media    MediaReader
 }
+
+type MediaReader interface {
+	Modes() []string
+	ReadMedia(context.Context, string, map[string]any, func(imageproc.Mode) imageproc.Policy) (ToolResult, bool, error)
+}
+
+const (
+	MaxSceneScanSeconds   = 120
+	MaxSilenceScanSeconds = 300
+	MaxAudioClipSeconds   = 60
+)
 
 // NewReadTool creates a new read tool.
 func NewReadTool(r *Registry) *ReadTool {
@@ -27,7 +44,21 @@ func NewReadTool(r *Registry) *ReadTool {
 func (t *ReadTool) Name() string { return "read" }
 
 func (t *ReadTool) Description() string {
-	return "Read the contents of a file. Supports text files and images (jpg, png, gif, webp). For text files, output is truncated at 2000 lines or 50KB. Use offset/limit for large files. For images, use imageMode=detail when OCR, screenshots, diagrams, or small text require more visual detail."
+	description := "Read text and images (jpg, png, gif, webp). Use offset/limit for large text files; output is truncated at 50KB. Use imageMode=detail for OCR, screenshots, diagrams or small text."
+	if t.media != nil {
+		description += " For authorized media files, use the listed path alone for metadata, or start/end in seconds for a time range."
+		modes := t.media.Modes()
+		if slices.Contains(modes, "scenes") {
+			description += fmt.Sprintf(" Video samples can miss events. Use mediaMode=scenes with start/end (up to %ds) to locate abrupt visual changes without returning images, then mediaMode=video to inspect short intervals at those timestamps.", MaxSceneScanSeconds)
+		}
+		if slices.Contains(modes, "silence") {
+			description += fmt.Sprintf(" Use mediaMode=silence with start/end (up to %ds) to locate sound and quiet ranges without returning audio, then mediaMode=audio to listen. Sound does not imply speech.", MaxSilenceScanSeconds)
+		}
+		if slices.Contains(modes, "timeline") {
+			description += fmt.Sprintf(" For video with sound, use mediaMode=timeline (up to %ds) to find visual changes near sound starts or stops, then inspect the suggested times.", MaxSceneScanSeconds)
+		}
+	}
+	return description
 }
 
 func (t *ReadTool) PromptSnippet() string {
@@ -43,7 +74,7 @@ func (t *ReadTool) PromptGuidelines() []string {
 }
 
 func (t *ReadTool) Parameters() json.RawMessage {
-	return json.RawMessage(`{
+	base := json.RawMessage(`{
 		"type": "object",
 		"properties": {
 			"path": {
@@ -81,6 +112,52 @@ func (t *ReadTool) Parameters() json.RawMessage {
 		},
 		"required": ["path"]
 	}`)
+	if t.media == nil {
+		return base
+	}
+	var schema struct {
+		Type       string         `json:"type"`
+		Properties map[string]any `json:"properties"`
+		Required   []string       `json:"required"`
+	}
+	if json.Unmarshal(base, &schema) != nil {
+		return base
+	}
+	fields := schema.Properties
+	modes := t.media.Modes()
+	modeDescription := "Default info without a range; with a range use the file's native type."
+	if slices.Contains(modes, "audio") {
+		modeDescription += fmt.Sprintf(" Select audio to listen to up to %ds of an audio track.", MaxAudioClipSeconds)
+	}
+	if slices.Contains(modes, "silence") {
+		modeDescription += " Select silence for a text timeline of an audio or video track (optional track and channel, no audioMode)."
+	}
+	if slices.Contains(modes, "scenes") {
+		modeDescription += " Select scenes for candidate video change times (start/end only, no frame or audio options)."
+	}
+	if slices.Contains(modes, "timeline") {
+		modeDescription += " Select timeline for a text-only joint scan of video and sound (start/end, optional track and channel)."
+	}
+	fields["mediaMode"] = map[string]any{"type": "string", "enum": modes, "description": modeDescription}
+	if len(modes) > 1 {
+		for _, name := range []string{"start", "end"} {
+			fields[name] = map[string]any{"type": "number", "minimum": 0, "maximum": 864000, "description": "Seconds on the original timeline in [start,end)."}
+		}
+	}
+	for _, mode := range modes {
+		switch mode {
+		case "video":
+			fields["imageMode"].(map[string]any)["description"] = "Image or sampled frame quality. Use detail for small text. Video raw returns the extracted JPEG without further resizing, subject to size limits. Crop uses source frame pixels before resizing."
+			fields["frames"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "description": "Sample one frame per equal time bin, default 1"}
+			fields["width"] = map[string]any{"type": "integer", "minimum": 128, "maximum": 1920, "description": "Maximum video frame width, default 960 in auto mode. Omit for raw."}
+		case "audio":
+			fields["track"] = map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based audio track, default 0."}
+			fields["audioMode"] = map[string]any{"type": "string", "enum": []string{"speech", "detail"}, "description": "speech (default): 16 kHz mono. detail: source sample rate and mono/stereo channels. Both return 16-bit PCM WAV. Use short intervals for detail."}
+			fields["channel"] = map[string]any{"type": "integer", "minimum": 0, "description": "Isolate one zero-based channel within the selected audio track, e.g. 0 left or 1 right for stereo."}
+		}
+	}
+	encoded, _ := json.Marshal(schema)
+	return encoded
 }
 
 // imageMimeType maps file extensions to MIME types.
@@ -103,7 +180,16 @@ func (t *ReadTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return ToolResult{}, fmt.Errorf("invalid path: %w", err)
 	}
 
-	// Check for image files
+	if t.media != nil {
+		if result, handled, err := t.media.ReadMedia(ctx, path, params, t.registry.ImagePolicy); handled || err != nil {
+			return result, err
+		}
+	}
+	for _, key := range []string{"mediaMode", "start", "end", "frames", "width", "track", "channel", "audioMode"} {
+		if _, exists := params[key]; exists {
+			return ToolResult{}, fmt.Errorf("media options require an authorized media file in this run")
+		}
+	}
 	ext := strings.ToLower(filepath.Ext(path))
 	if mimeType, ok := imageMimeType[ext]; ok {
 		policy, err := t.imageReadPolicy(params)
@@ -121,29 +207,25 @@ func (t *ReadTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		if err != nil {
 			return ToolResult{}, fmt.Errorf("cannot read image file: %w", err)
 		}
-		image := provider.ImageContent{
-			Data:           base64.StdEncoding.EncodeToString(result.Data),
-			MimeType:       result.MimeType,
-			Width:          result.Meta.Width,
-			Height:         result.Meta.Height,
-			Bytes:          result.Meta.Bytes,
-			OriginalWidth:  result.Meta.OriginalWidth,
-			OriginalHeight: result.Meta.OriginalHeight,
-			OriginalBytes:  result.Meta.OriginalBytes,
-			Detail:         result.Meta.Detail,
-			Scale:          result.Meta.Scale,
-			Cropped:        result.Meta.Cropped,
-			CropX:          result.Meta.CropX,
-			CropY:          result.Meta.CropY,
-			CropWidth:      result.Meta.CropWidth,
-			CropHeight:     result.Meta.CropHeight,
-		}
 		desc := imageDescription(path, mimeType, result)
-		return NewImageToolResultWithContent(desc, image), nil
+		return NewImageToolResultWithContent(desc, PreparedImageContent(result)), nil
 	}
 
-	// Read text file
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return ToolResult{}, fmt.Errorf("cannot read file: %w", err)
+	}
+	defer file.Close()
+	reader := bufio.NewReader(file)
+	header, _ := reader.Peek(512)
+	mime := http.DetectContentType(header)
+	if strings.HasPrefix(mime, "audio/") || strings.HasPrefix(mime, "video/") || MediaFileKind(path) != "" {
+		return ToolResult{}, fmt.Errorf("audio/video cannot be read as text; attach the file with media reading enabled for this message")
+	}
+	if bytes.IndexByte(header, 0) >= 0 {
+		return ToolResult{}, fmt.Errorf("binary file cannot be read as text")
+	}
+	data, err := io.ReadAll(reader)
 	if err != nil {
 		return ToolResult{}, fmt.Errorf("cannot read file: %w", err)
 	}
@@ -188,6 +270,27 @@ func (t *ReadTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	}
 
 	return NewTextToolResult(result), nil
+}
+
+func PreparedImageContent(result imageproc.Result) provider.ImageContent {
+	meta := result.Meta
+	return provider.ImageContent{
+		Data: base64.StdEncoding.EncodeToString(result.Data), MimeType: result.MimeType,
+		Width: meta.Width, Height: meta.Height, Bytes: meta.Bytes,
+		OriginalWidth: meta.OriginalWidth, OriginalHeight: meta.OriginalHeight, OriginalBytes: meta.OriginalBytes,
+		Detail: meta.Detail, Scale: meta.Scale, Cropped: meta.Cropped,
+		CropX: meta.CropX, CropY: meta.CropY, CropWidth: meta.CropWidth, CropHeight: meta.CropHeight,
+	}
+}
+
+func MediaFileKind(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".aac", ".amr", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".wma":
+		return "audio"
+	case ".avi", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".webm", ".wmv", ".3gp":
+		return "video"
+	}
+	return ""
 }
 
 func (t *ReadTool) imageReadPolicy(params map[string]any) (imageproc.Policy, error) {

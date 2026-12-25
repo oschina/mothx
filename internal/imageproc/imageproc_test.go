@@ -36,6 +36,22 @@ func TestPrepareBytesResizesJPEG(t *testing.T) {
 	}
 }
 
+func TestPrepareBytesBoundsAfterCrop(t *testing.T) {
+	data := encodeTestJPEG(t, 400, 320)
+	policy := DefaultPolicy(ModeDetail)
+	policy.Crop = &Crop{X: 200, Y: 10, Width: 150, Height: 300}
+	policy.MaxWidth, policy.MaxHeight = 100, 160
+	result, err := PrepareBytes(data, policy)
+	if err != nil || result.Meta.Width != 80 || result.Meta.Height != 160 || !result.Meta.Cropped || result.Meta.OriginalWidth != 400 {
+		t.Fatalf("cropped portrait: %+v %v", result.Meta, err)
+	}
+	policy.MaxHeight = 0
+	result, err = PrepareBytes(data, policy)
+	if err != nil || result.Meta.Width != 100 || result.Meta.Height != 200 {
+		t.Fatalf("width only: %+v %v", result.Meta, err)
+	}
+}
+
 func TestPrepareBytesRawPreservesPNG(t *testing.T) {
 	data := encodeTestPNG(t, 12, 8)
 	result, err := PrepareBytes(data, DefaultPolicy(ModeRaw))

@@ -499,6 +499,19 @@ func TestReadToolExecute(t *testing.T) {
 	}
 }
 
+func TestReadToolRejectsMediaAsText(t *testing.T) {
+	dir := t.TempDir()
+	tool := NewReadTool(NewRegistry(dir, sandbox.NewNoneSandbox()))
+	for name, payload := range map[string]string{"clip.MP4": "opaque", "clip.bin": "RIFF1234WAVEdata", "voice.amr": "#!AMR\n", "binary.dat": "text\x00binary"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(payload), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := tool.Execute(t.Context(), map[string]any{"path": name}); err == nil || result.Text != "" || len(result.Contents) != 0 {
+			t.Fatalf("%s returned binary data", name)
+		}
+	}
+}
+
 func TestReadToolImage(t *testing.T) {
 	tmpDir := t.TempDir()
 

@@ -36,6 +36,8 @@ type Policy struct {
 	MaxFileBytes   int64
 	MaxPixels      int
 	MaxLongEdge    int
+	MaxWidth       int
+	MaxHeight      int
 	MaxOutputBytes int
 	Crop           *Crop
 }
@@ -167,6 +169,14 @@ func PrepareBytes(data []byte, policy Policy) (Result, error) {
 	}
 
 	targetW, targetH, scale := scaledDimensions(sourceW, sourceH, policy.MaxLongEdge)
+	if policy.MaxWidth > 0 && targetW > policy.MaxWidth {
+		scale = float64(policy.MaxWidth) / float64(sourceW)
+		targetW, targetH = policy.MaxWidth, max(1, int(math.Round(float64(sourceH)*scale)))
+	}
+	if policy.MaxHeight > 0 && targetH > policy.MaxHeight {
+		scale = float64(policy.MaxHeight) / float64(sourceH)
+		targetW, targetH = max(1, int(math.Round(float64(sourceW)*scale))), policy.MaxHeight
+	}
 	needsResize := targetW != sourceW || targetH != sourceH
 	needsTranscode := sourceMime != "image/png" && sourceMime != "image/jpeg"
 	tooLarge := policy.MaxOutputBytes > 0 && len(data) > policy.MaxOutputBytes
@@ -212,6 +222,7 @@ func normalizePolicy(policy Policy) Policy {
 		mode = ModeAuto
 	}
 	base := DefaultPolicy(mode)
+	base.MaxWidth, base.MaxHeight = policy.MaxWidth, policy.MaxHeight
 	if policy.MaxFileBytes > 0 {
 		base.MaxFileBytes = policy.MaxFileBytes
 	}

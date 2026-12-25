@@ -7,6 +7,65 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 )
 
+func TestMediaHistoryFitsReadResultsWithoutChangingReplay(t *testing.T) {
+	model := &provider.Model{Input: []string{"audio", "image"}, ContextWindow: 1700}
+	runner := &Agent{config: AgentLoopConfig{Config: Config{Model: model, MaxTokens: 500}}}
+	old := provider.NewToolResultMessageWithContents("old", "read", "Track 0 [2,9)s", []provider.ContentBlock{
+		{Type: "text", Text: "Track 0 [2,9)s"},
+		{Type: "audio", Audio: &provider.AudioContent{Bytes: 2 << 20, Data: "YWJj"}},
+	}, false)
+	usage := &provider.Usage{Input: 8000}
+	latest := provider.NewToolResultMessageWithContents("new", "read", "frame at 12s", []provider.ContentBlock{
+		{Type: "image", Image: &provider.ImageContent{Width: 256, Height: 256, Data: "YWJj"}},
+	}, false)
+	runner.messages = []provider.Message{old, {Role: "assistant", Usage: usage}, latest}
+	projected, err := runner.prepareRequestMessages(provider.NewSystemInjectedUserMessage("context"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projected) != 4 || projected[1].ToolCallID != "old" || !strings.Contains(projected[1].Content, "Track 0 [2,9)s") || !strings.Contains(projected[1].Content, "1 audio") || len(projected[1].Contents) != 0 || projected[2].Usage != nil || projected[3].Contents[0].Image == nil {
+		t.Fatalf("unexpected projection: %+v", projected)
+	}
+	if runner.messages[0].Contents[1].Audio == nil || runner.messages[1].Usage != usage {
+		t.Fatal("request changed original history")
+	}
+	model.ContextWindow = 32000
+	restored := runner.buildRequestMessages(provider.Message{})
+	if restored[1].Contents[1].Audio == nil || restored[2].Usage != usage {
+		t.Fatal("larger budget did not restore original audio and usage")
+	}
+	model.Input = []string{"text"}
+	textOnly := runner.buildRequestMessages(provider.Message{})
+	if textOnly[2].Usage != nil || !strings.Contains(textOnly[1].Content, "audio unavailable") {
+		t.Fatal("model switch retained stale usage or lost explanation")
+	}
+}
+
+func TestMediaHistoryKeepsFrameGroupsAndUserImages(t *testing.T) {
+	model := &provider.Model{Input: []string{"image"}}
+	runner := &Agent{config: AgentLoopConfig{Config: Config{Model: model, Provider: provider.NewMockProvider("groq", []*provider.Model{model}, nil)}}}
+	frame := provider.ContentBlock{Type: "image", Image: &provider.ImageContent{Width: 64, Height: 64, Data: "YWJj"}}
+	history := []provider.Message{
+		{Role: "user", Contents: []provider.ContentBlock{frame}},
+		provider.NewToolResultMessageWithContents("first", "read", "frames at 1s and 2s", []provider.ContentBlock{frame, frame}, false),
+		{Role: "assistant"},
+		provider.NewToolResultMessageWithContents("second", "read", "frames at 3s and 4s", []provider.ContentBlock{frame, frame}, false),
+		{Role: "assistant"},
+		provider.NewToolResultMessageWithContents("third", "read", "frames at 5s and 6s", []provider.ContentBlock{frame, frame}, false),
+	}
+	got := runner.fitReadMedia(history)
+	if err := runner.validateImageRequestBudget(got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got[0].Contents) != 1 || len(got[1].Contents) != 0 || !strings.Contains(got[1].Content, "2 images") || len(got[3].Contents) != 2 || len(got[5].Contents) != 2 || len(history[1].Contents) != 2 {
+		t.Fatal("expected only the oldest frame group to be omitted")
+	}
+	runner.config.Provider = nil
+	if restored := runner.fitReadMedia(history); len(restored[1].Contents) != 2 {
+		t.Fatal("old frames did not return after provider switch")
+	}
+}
+
 func TestMediaBudgetPrefersLatestTurnWithoutChangingHistory(t *testing.T) {
 	model := &provider.Model{InputAPI: "google-gemini", Input: []string{"audio", "video"}}
 	agent := &Agent{config: AgentLoopConfig{Model: model}}

@@ -36,15 +36,16 @@ type submitRunRequest struct {
 	// ExpertID is an optional identity choice made with a new WebUI chat. The
 	// binding itself stays Runtime-owned and is applied only after the request
 	// has resolved the session's authoritative work directory.
-	ExpertID         string                       `json:"expertId,omitempty"`
-	Tools            []string                     `json:"tools"`
-	Skills           []string                     `json:"skills"`
-	Images           []string                     `json:"images"` // legacy image-only WebUI payload
-	Attachments      []submitRunAttachmentRequest `json:"attachments"`
-	PreprocessMedia  bool                         `json:"preprocessMedia,omitempty"`
-	Transcript       bool                         `json:"transcript"`
-	WorkDir          string                       `json:"workDir"`
-	remoteBackground bool
+	ExpertID            string                       `json:"expertId,omitempty"`
+	Tools               []string                     `json:"tools"`
+	Skills              []string                     `json:"skills"`
+	Images              []string                     `json:"images"` // legacy image-only WebUI payload
+	Attachments         []submitRunAttachmentRequest `json:"attachments"`
+	PreprocessMedia     bool                         `json:"preprocessMedia,omitempty"`
+	WorkspaceMediaPaths []string                     `json:"workspaceMediaPaths,omitempty"`
+	Transcript          bool                         `json:"transcript"`
+	WorkDir             string                       `json:"workDir"`
+	remoteBackground    bool
 }
 
 // submitRunAttachmentRequest is a thin WebUI/API transport envelope. dataUrl
@@ -304,7 +305,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		writeSubmitError(w, http.StatusBadRequest, err, "invalid_json", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidJSON", "The request body is not valid JSON.", agentruntime.RetryNone, false)
 		return
 	}
-	if strings.TrimSpace(req.Message) == "" && len(req.Images) == 0 && len(req.Attachments) == 0 {
+	if strings.TrimSpace(req.Message) == "" && len(req.Images) == 0 && len(req.Attachments) == 0 && len(req.WorkspaceMediaPaths) == 0 {
 		writeSubmitError(w, http.StatusBadRequest, nil, "message_required", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.messageRequired", "message is required", agentruntime.RetryNone, false)
 		return
 	}
@@ -317,20 +318,21 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		idempotencyScope = retryIdempotencyScope(retryContext.Intent.ID, retryContext.RetryOf)
 	}
 	requestFP := requestFingerprint(struct {
-		Endless         bool                         `json:"endless,omitempty"`
-		Message         string                       `json:"message"`
-		Provider        string                       `json:"provider,omitempty"`
-		Model           string                       `json:"model"`
-		Mode            string                       `json:"mode"`
-		ExpertID        string                       `json:"expertId,omitempty"`
-		Tools           []string                     `json:"tools"`
-		Skills          []string                     `json:"skills"`
-		Images          []string                     `json:"images"`
-		Attachments     []submitRunAttachmentRequest `json:"attachments"`
-		Trace           bool                         `json:"transcript"`
-		WorkDir         string                       `json:"workDir"`
-		PreprocessMedia bool                         `json:"preprocessMedia,omitempty"`
-	}{req.Endless, req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir, req.PreprocessMedia})
+		Endless             bool                         `json:"endless,omitempty"`
+		Message             string                       `json:"message"`
+		Provider            string                       `json:"provider,omitempty"`
+		Model               string                       `json:"model"`
+		Mode                string                       `json:"mode"`
+		ExpertID            string                       `json:"expertId,omitempty"`
+		Tools               []string                     `json:"tools"`
+		Skills              []string                     `json:"skills"`
+		Images              []string                     `json:"images"`
+		Attachments         []submitRunAttachmentRequest `json:"attachments"`
+		Trace               bool                         `json:"transcript"`
+		WorkDir             string                       `json:"workDir"`
+		PreprocessMedia     bool                         `json:"preprocessMedia,omitempty"`
+		WorkspaceMediaPaths []string                     `json:"workspaceMediaPaths,omitempty"`
+	}{req.Endless, req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir, req.PreprocessMedia, req.WorkspaceMediaPaths})
 
 	// Resolve workDir. Sessions created client-side (e.g. by the Web UI)
 	// are not persisted yet; fall back to the default workDir for those,
@@ -371,7 +373,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	}
 	// Slash commands execute synchronously with TUI parity and never create a
 	// durable Run; the client renders the result as a chat message.
-	if !reconcileOnly && !isRetry && len(req.Images) == 0 && len(req.Attachments) == 0 {
+	if !reconcileOnly && !isRetry && len(req.Images) == 0 && len(req.Attachments) == 0 && len(req.WorkspaceMediaPaths) == 0 {
 		if result := s.handleCommand(sess, req.Message); result != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"sessionId": sess.ID,
@@ -416,6 +418,10 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	}
 	if reconcileOnly {
 		writeError(w, http.StatusConflict, "response run is still active", "conflict_error")
+		return
+	}
+	if isRetry && len(req.WorkspaceMediaPaths) > 0 {
+		writeSubmitError(w, http.StatusConflict, nil, "retry_policy_conflict", "conflict_error", agentruntime.FailurePolicy, agentruntime.PhaseAdmission, "run.error.retryPolicyConflict", "Workspace media access is scoped to one run. Submit a new request with the current paths.", agentruntime.RetryNone, false)
 		return
 	}
 	// A composer may select a team before its first message. Apply that
@@ -751,6 +757,9 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 			}
 		} else {
 			input = storedSubmitRunInput(req)
+			if req.PreprocessMedia && len(input.Resources) > 0 {
+				input, err = sess.Runtime.AttachPreparedInput(r.Context(), input.Text, input.Resources)
+			}
 		}
 	} else {
 		ingresses, ingressErr := submitRunAttachmentIngresses(req)
@@ -762,6 +771,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		input, err = sess.Runtime.AcceptInput(r.Context(), runID, req.Message, ingresses)
 	}
 	input.PreprocessMedia = req.PreprocessMedia
+	input.WorkspaceMediaPaths = req.WorkspaceMediaPaths
 	if err != nil {
 		failSubmit(http.StatusBadRequest, err, "invalid_message", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidMessage", "The submitted message or attachment is invalid.", agentruntime.RetryNone, false)
 		return
@@ -776,7 +786,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 	}
 	// Freeze the durable policy after Runtime input normalization so the recorded
 	// request and effective tool set match Agent construction below.
-	req.remoteBackground = !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName)
+	req.remoteBackground = !forceAgentLoopFromRequest(r) && len(input.Resources) == 0 && len(input.WorkspaceMediaPaths) == 0 && s.responsesBackgroundEnabled() && strings.EqualFold(providerName, configuredProviderName)
 	policySnapshot, admittedPolicy, err := marshalRunInputPolicySnapshot(s, sess, req, runSource, mode, runID, input, currentModel)
 	if err != nil {
 		failSubmit(http.StatusInternalServerError, err, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)

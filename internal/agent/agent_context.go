@@ -67,7 +67,7 @@ func inlineMediaSize(block provider.ContentBlock) int64 {
 // model restores them. Nothing is silently dropped — the placeholder names the
 // modality and the reason.
 func (a *Agent) stripUnsupportedMedia(messages []provider.Message) []provider.Message {
-	rewritten := false
+	firstChanged := len(messages)
 	out := make([]provider.Message, len(messages))
 	limits := a.config.Model.MediaLimits()
 	for i := len(messages) - 1; i >= 0; i-- {
@@ -99,13 +99,20 @@ func (a *Agent) stripUnsupportedMedia(messages []provider.Message) []provider.Me
 		}
 		if changed {
 			out[i].Contents = blocks
-			rewritten = true
+			firstChanged = i
 		}
 	}
-	if !rewritten {
+	if firstChanged == len(messages) {
 		return messages
 	}
+	clearProjectedUsage(out[firstChanged+1:])
 	return out
+}
+
+func clearProjectedUsage(messages []provider.Message) {
+	for index := range messages {
+		messages[index].Usage = nil
+	}
 }
 
 const unsupportedImageToolResultMessage = "tool result contains image content, but the selected model does not support image input; select a vision-capable model to continue"
@@ -332,7 +339,7 @@ func (a *Agent) buildRequestMessagesLocked(sessionContextMsg provider.Message) [
 	}
 	allMessages = append(allMessages, a.messages...)
 	allMessages = repairDanglingToolCalls(allMessages)
-	return a.stripUnsupportedMedia(allMessages)
+	return a.fitReadMedia(a.stripUnsupportedMedia(allMessages))
 }
 
 // repairDanglingToolCalls returns a copy of messages where every assistant
@@ -579,8 +586,12 @@ func (a *Agent) replaceLargestToolResultForContext(estimatedTokens, budgetTokens
 	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
 	bestIndex := -1
 	bestTokens := 0
+	lastAssistant := lastAssistantIndex(a.messages)
 	for i, msg := range a.messages {
 		if msg.Role != "toolResult" || isContextGuardToolResult(msg) {
+			continue
+		}
+		if i < lastAssistant && msg.ToolName == "read" && measureReadMedia(msg, imageRequestBudget{}).hasMedia() {
 			continue
 		}
 		replacement := contextGuardToolResult(msg, estimatedTokens, budgetTokens, contextWindow, reserveTokens, contextGuardSpill{}, false)

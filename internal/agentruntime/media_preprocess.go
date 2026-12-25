@@ -19,13 +19,23 @@ import (
 )
 
 const (
-	mediaInput        = " -v error -max_alloc 67108864 -protocol_whitelist pipe -format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,mp3,flac,aac,amr,avi -threads 1"
-	mediaProbe        = "exec /usr/bin/env -i /usr/bin/ffprobe" + mediaInput + " -show_entries format=duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic -of json pipe:0"
+	mediaInput        = " -v error -max_alloc 67108864 -protocol_whitelist pipe,cache -read_ahead_limit -1 -format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,wav,mp3,flac,aac,amr,avi -threads 1"
+	mediaSeekablePipe = "cache:pipe:0"
+	mediaProbe        = "exec /usr/bin/env -i /usr/bin/ffprobe" + mediaInput + " -show_entries format=format_name,duration:stream=codec_type,codec_name,width,height,sample_rate,channels:stream_disposition=attached_pic -of json " + mediaSeekablePipe
 	mediaDecode       = "exec /usr/bin/env -i /usr/bin/ffmpeg -nostdin -filter_threads 1" + mediaInput
-	mediaFrames       = mediaDecode + " -skip_frame nokey -i pipe:0 -map 0:V:0 -an -vf 'scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,tile=2x2' -frames:v 1 -threads 1 -c:v mjpeg -f image2pipe pipe:1"
-	mediaAudio        = mediaDecode + " -i pipe:0 -map 0:a:0 -vn -t 180 -ac 1 -ar 16000 -c:a pcm_s16le -f s16le pipe:1"
+	mediaFrames       = mediaDecode + " -skip_frame nokey -i " + mediaSeekablePipe + " -map 0:V:0 -an -vf 'scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,tile=2x2' -frames:v 1 -threads 1 -c:v mjpeg -f image2pipe pipe:1"
+	mediaAudio        = mediaDecode + " -i " + mediaSeekablePipe + " -map 0:a:0 -vn -t 180 -ac 1 -ar 16000 -c:a pcm_s16le -f s16le pipe:1"
+	mediaPreroll      = 2.0
 	pcmBytesPerSecond = 16000 * 2
 )
+
+func mediaDecodeFrom(start float64) string {
+	command := mediaDecode
+	if start > mediaPreroll {
+		command += fmt.Sprintf(" -copyts -start_at_zero -ss %.6f -noaccurate_seek", start-mediaPreroll)
+	}
+	return command + " -i " + mediaSeekablePipe
+}
 
 type mediaOutput struct {
 	data     bytes.Buffer
@@ -80,17 +90,17 @@ func (processor *mediaProcessor) runWithDiagnostics(ctx context.Context, command
 	return output.data.Bytes()
 }
 
-func pcmWAV(pcm []byte) []byte {
+func pcmWAV(pcm []byte, rate, channels int) []byte {
 	data := make([]byte, 44+len(pcm))
 	copy(data, "RIFF")
 	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
 	copy(data[8:], "WAVEfmt ")
 	binary.LittleEndian.PutUint32(data[16:], 16)
 	binary.LittleEndian.PutUint16(data[20:], 1)
-	binary.LittleEndian.PutUint16(data[22:], 1)
-	binary.LittleEndian.PutUint32(data[24:], 16000)
-	binary.LittleEndian.PutUint32(data[28:], pcmBytesPerSecond)
-	binary.LittleEndian.PutUint16(data[32:], 2)
+	binary.LittleEndian.PutUint16(data[22:], uint16(channels))
+	binary.LittleEndian.PutUint32(data[24:], uint32(rate))
+	binary.LittleEndian.PutUint32(data[28:], uint32(rate*channels*2))
+	binary.LittleEndian.PutUint16(data[32:], uint16(channels*2))
 	binary.LittleEndian.PutUint16(data[34:], 16)
 	copy(data[36:], "data")
 	binary.LittleEndian.PutUint32(data[40:], uint32(len(pcm)))
@@ -98,12 +108,28 @@ func pcmWAV(pcm []byte) []byte {
 	return data
 }
 
+type audioTrack struct {
+	codec          string
+	rate, channels int
+}
+
 type mediaInfo struct {
-	durationSeconds float64
-	videoCodec      string
-	width, height   int
-	audioCodec      string
-	audioTracks     int
+	durationSeconds   float64
+	durationEstimated bool
+	videoCodec        string
+	width, height     int
+	audioTracks       []audioTrack
+}
+
+func (info mediaInfo) durationText(format string) string {
+	if info.durationSeconds <= 0 {
+		return "unknown"
+	}
+	text := fmt.Sprintf(format, info.durationSeconds)
+	if info.durationEstimated {
+		return "estimated " + text
+	}
+	return text
 }
 
 func (processor *mediaProcessor) probe(ctx context.Context, data []byte) (mediaInfo, bool) {
@@ -116,10 +142,15 @@ func (processor *mediaProcessor) probe(ctx context.Context, data []byte) (mediaI
 
 func parseMediaInfo(data []byte) (mediaInfo, bool) {
 	var probe struct {
-		Format  struct{ Duration string }
+		Format struct {
+			Name     string `json:"format_name"`
+			Duration string
+		}
 		Streams []struct {
 			Type          string `json:"codec_type"`
 			Codec         string `json:"codec_name"`
+			SampleRate    string `json:"sample_rate"`
+			Channels      int
 			Width, Height int
 			Disposition   struct {
 				AttachedPic int `json:"attached_pic"`
@@ -132,6 +163,10 @@ func parseMediaInfo(data []byte) (mediaInfo, bool) {
 	}
 	if seconds, err := strconv.ParseFloat(probe.Format.Duration, 64); err == nil && seconds > 0 && !math.IsInf(seconds, 0) {
 		info.durationSeconds = seconds
+		switch probe.Format.Name {
+		case "aac", "mp3", "amr":
+			info.durationEstimated = true
+		}
 	}
 	for _, stream := range probe.Streams {
 		switch stream.Type {
@@ -146,13 +181,17 @@ func parseMediaInfo(data []byte) (mediaInfo, bool) {
 				info.videoCodec, info.width, info.height = stream.Codec, stream.Width, stream.Height
 			}
 		case "audio":
-			if info.audioTracks == 0 {
-				info.audioCodec = stream.Codec
+			rate, err := strconv.Atoi(stream.SampleRate)
+			if err != nil || rate < 0 || rate > 768000 {
+				rate = 0
 			}
-			info.audioTracks++
+			if stream.Channels < 0 || stream.Channels > 64 {
+				return mediaInfo{}, false
+			}
+			info.audioTracks = append(info.audioTracks, audioTrack{codec: stream.Codec, rate: rate, channels: stream.Channels})
 		}
 	}
-	return info, info.videoCodec != "" || info.audioCodec != ""
+	return info, info.videoCodec != "" || len(info.audioTracks) > 0 && info.audioTracks[0].codec != ""
 }
 
 func (processor *mediaProcessor) convert(ctx context.Context, data []byte, kind AttachmentKind, model *provider.Model, limits *provider.MediaLimits) ([]provider.ContentBlock, string) {
@@ -161,11 +200,7 @@ func (processor *mediaProcessor) convert(ctx context.Context, data []byte, kind 
 		return nil, ""
 	}
 	var blocks []provider.ContentBlock
-	duration := "unknown"
-	if info.durationSeconds > 0 {
-		duration = fmt.Sprintf("%.2f seconds", info.durationSeconds)
-	}
-	notes := []string{"source duration: " + duration, fmt.Sprintf("source audio tracks: %d", info.audioTracks)}
+	notes := []string{"source duration: " + info.durationText("%.2f seconds"), fmt.Sprintf("source audio tracks: %d", len(info.audioTracks))}
 	if info.videoCodec != "" {
 		notes = append(notes, fmt.Sprintf("source video: %s %dx%d", info.videoCodec, info.width, info.height))
 	}
@@ -178,7 +213,7 @@ func (processor *mediaProcessor) convert(ctx context.Context, data []byte, kind 
 			notes = append(notes, "preview only: first up to four encoding keyframes in reading order, not representative of the full video")
 		}
 	}
-	if info.audioCodec != "" && model.SupportsInput("audio") {
+	if len(info.audioTracks) > 0 && info.audioTracks[0].codec != "" && model.SupportsInput("audio") {
 		pcm := processor.run(ctx, mediaAudio, data, 180*pcmBytesPerSecond)
 		if len(pcm)%2 == 0 {
 			var sent int
@@ -187,12 +222,12 @@ func (processor *mediaProcessor) convert(ctx context.Context, data []byte, kind 
 				if !limits.Reserve(int64(length + 44)) {
 					break
 				}
-				blocks = append(blocks, mediaContentBlock(InputResource{Kind: AttachmentAudio, MediaType: "audio/wav"}, pcmWAV(pcm[:length])))
+				blocks = append(blocks, mediaContentBlock(InputResource{Kind: AttachmentAudio, MediaType: "audio/wav"}, pcmWAV(pcm[:length], 16000, 1)))
 				pcm = pcm[length:]
 				sent += length
 			}
 			if sent > 0 {
-				notes = append(notes, fmt.Sprintf("first audio track (%s): first %.2f seconds as sequential mono WAV segments (up to 60 seconds each)", info.audioCodec, float64(sent)/pcmBytesPerSecond))
+				notes = append(notes, fmt.Sprintf("first audio track (%s): first %.2f seconds as sequential mono WAV segments (up to 60 seconds each)", info.audioTracks[0].codec, float64(sent)/pcmBytesPerSecond))
 			}
 		}
 	}

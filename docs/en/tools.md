@@ -40,7 +40,7 @@ Calls report their start in the order the model emitted them, so a later call's 
 
 | Tool | Category | Action | Execution Security | Availability |
 |------|----------|--------|-------------------|--------------|
-| [`read`](#read---file-reading) | File System | Read file content (supports images and pagination) | Read-only access allowed | All modes |
+| [`read`](#read---file-reading) | File System | Read text, images and authorized audio or video | Read-only access allowed | Media options only in eligible Agent and Yolo sessions |
 | [`write`](#write---file-writing) | File System | Create or overwrite files | Requires Standard/Yolo | CLI, ACP, Serve, Channels |
 | [`edit`](#edit---precise-file-modification) | File System | Atomic text replacements | Requires Standard/Yolo | CLI, ACP, Serve, Channels |
 | [`insert`](#insert---structural-file-insertion) | File System | Insert content at a structural file position | Requires Standard/Yolo | CLI, ACP, Serve, Channels |
@@ -92,7 +92,7 @@ Read file contents with support for pagination (vital for handling large source 
 #### Image File Support:
 If the file path ends with a supported image extension (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`), the tool automatically encodes the image content in Base64 and returns a rich content block with its MIME type, which enables multimodal models to "see" the image.
 
-#### Example Payload:
+#### Text example:
 ```json
 {
   "path": "src/main.go",
@@ -100,6 +100,60 @@ If the file path ends with a supported image extension (`.png`, `.jpg`, `.jpeg`,
   "limit": 50
 }
 ```
+
+#### Inspect audio and video on demand
+
+In Agent or Yolo mode, the lead agent can inspect media authorized for this Run. Enable `preprocessMedia` for submitted attachments or list project files in `workspaceMediaPaths`. This requires a local Linux sandbox with stdin support and FFmpeg and FFprobe with the `cache` protocol. Pass just `path` to check duration, dimensions and audio tracks. For clips, `start` and `end` are seconds on the original playback timeline, start inclusive and end exclusive.
+
+For example, to find a dialog that flashed briefly in a screen recording, an image-capable model can first scan for visual changes with `read`:
+
+```json
+{"path":"clips/demo.mp4","mediaMode":"scenes","start":0,"end":30}
+```
+
+The scan uses FFmpeg's `scdet` filter to compare adjacent downscaled RGB frames and returns text only. Each scan covers up to 120 seconds and 14,400 frames. If there are more than 12 candidates, the scan divides the requested range into 12 equal bins and lists the strongest change per occupied bin. Motion or flashes can trigger detection, while fades or small changes can go undetected. No candidates does not mean the picture was static.
+
+If the scan reports `1.300000` and `1.400000`, inspect the frame starting at the first timestamp rather than relying on uniform sampling to catch it:
+
+```json
+{"path":"clips/demo.mp4","mediaMode":"video","start":1.3,"end":1.4,"frames":1,"imageMode":"detail"}
+```
+
+Regular video reads still divide the range into `frames` equal bins and return the first frame in each nonempty bin (default 1, maximum 4).
+
+#### Locate quiet and audible ranges
+
+Audio-capable models can scan a recording or video soundtrack before choosing which clips to hear. For example, inspect the second audio track of a screen recording:
+
+```json
+{"path":"clips/demo.mp4","mediaMode":"silence","track":1,"start":0,"end":300}
+```
+
+Scan up to 300 seconds at a time. The text result lists actual decoded coverage and approximate `quiet` and `sound` intervals, without sending audio. `track` defaults to 0. Without `channel`, a peak on any channel counts as sound, with no downmix. You can also isolate one channel. Both indices are zero-based.
+
+The scan uses FFmpeg's `astats` filter to detect peaks at or above −45 dBFS in roughly 20 ms windows. It joins sound separated by pauses shorter than 0.5 seconds. Noise can exceed the threshold and soft voices can fall below it; this is not speech detection. Each result lists up to 12 sound ranges of at most 60 seconds each and gives a continuation time if more remain.
+
+For a result such as `sound [3.650000,3.850000)`, keep the same track and channel settings to listen on the original timeline:
+
+```json
+{"path":"clips/demo.mp4","mediaMode":"audio","track":1,"start":3.65,"end":3.85}
+```
+
+`audioMode` only applies to playback. The default `speech` returns mono 16 kHz audio; `detail` preserves the source rate and mono or stereo channels. Scene scans, silence scans, frame reads and audio clips share the Run's 16-decode budget. Identical cached requests require no new decode. Text-only scans do not consume the 16 MiB media output allowance.
+
+#### Match visual and sound changes
+
+Use `mediaMode: "timeline"` on a video with a soundtrack to find moments such as a screen change close to a notification sound. The model must accept both images and audio. Scan up to 120 seconds, optionally selecting a `track` and `channel`. Playback options such as `frames`, `crop` and `audioMode` are not accepted.
+
+```json
+{"path":"clips/demo.mp4","mediaMode":"timeline","track":1,"channel":0,"start":2.25,"end":7.25}
+```
+
+The text-only result pairs visual changes with sound starts or stops within 250 ms, closest first, using each change at most once. Unpaired changes follow in time order, up to 12 entries total. Matching happens before truncation. Narrow the interval if changes are dense. Scan and track boundaries do not count as sound changes by themselves. Timing does not establish causation.
+
+For example, if the picture changes at 3.20 seconds and sound starts near 3.25 seconds, use `video` starting at 3.20 and `audio` for the suggested `[2.70,3.75)` clip with the same track and channel. For video without a soundtrack, use `scenes` instead.
+
+The first joint scan runs one FFmpeg process and counts one decode per stream. It shares the Run's scan cache with `scenes` and `silence`. Switching tracks or channels for the same file and interval reuses the cached visual changes.
 
 ---
 
