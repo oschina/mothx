@@ -8,9 +8,10 @@ import (
 
 func highlightCount(t *testing.T, text string, hl *ui.TextHighlight) int {
 	t.Helper()
-	tester := ui.NewTester(func() {
+	tester := newTestWindow(t, func() {
 		ui.Text(text).HighlightText(hl)
 	}, 400, 120)
+	defer tester.Close()
 	tester.Frame()
 	return hl.Count()
 }
@@ -73,7 +74,7 @@ func TestSidebarSearchInputFiltersWhileTyping(t *testing.T) {
 		{SessionID: "s2", Title: "Beta task", Cwd: "/workspace/beta"},
 	}
 
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	field, ok := tester.AccessByRole(ui.RoleTextField, T("搜索会话"))
 	if !ok {
 		t.Fatalf("sidebar search input not found: %v", tester.AccessAll())

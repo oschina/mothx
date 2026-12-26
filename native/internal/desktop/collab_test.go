@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func subagentTestApp(t *testing.T) *nativeApp {
@@ -67,7 +65,7 @@ func TestSubagentDisplayAndDialog(t *testing.T) {
 	if !ok || info.AgentID != "a1" {
 		t.Fatalf("selected info = %+v", info)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"子代理", "🧭 架构师", "critic", "已审阅接口", "已思考", "grep"} {
 		if !strings.Contains(texts, want) {

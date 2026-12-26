@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func setActivityTranscript(a *nativeApp, messages ...*chatMessage) {
@@ -153,7 +151,7 @@ func TestTranscriptActivityHeadlessExpandCollapseAndProgress(t *testing.T) {
 		&chatMessage{ID: "thought:t2", Kind: messageThought, Text: "second reasoning", Done: true},
 		&chatMessage{ID: "tool:b", Kind: messageTool, ToolID: "b", ToolTitle: "bash: test", ToolStatus: "failed", Done: true},
 	)
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "思考中…") {
 		t.Fatalf("running activity label missing: %q", tt.Texts())
 	}
@@ -202,7 +200,7 @@ func TestTranscriptActivityEnglishAndToolOnlyLabels(t *testing.T) {
 		&chatMessage{ID: "tool:a", Kind: messageTool, ToolID: "a", ToolTitle: "read_file", ToolStatus: "completed", Done: true},
 		&chatMessage{ID: "tool:b", Kind: messageTool, ToolID: "b", ToolTitle: "edit", ToolStatus: "failed", Done: true},
 	)
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	assertNoChineseUI(t, "tool activity", tt.Texts())
 	if !textPresent(tt, "Tool activity") || !textPresent(tt, "2 tools") || !textPresent(tt, "1 failed") {
 		t.Fatalf("English tool activity labels = %q", tt.Texts())
@@ -227,7 +225,7 @@ func TestTranscriptActivityDigestJumpUsesDisplayRowIndex(t *testing.T) {
 	if index := a.transcriptRowIndex(rows, user); index != 4 {
 		t.Fatalf("expanded display index = %d, want 4", index)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !a.jumpToDigestTurn("u2") {
 		t.Fatalf("digest jump lost its user anchor")
 	}

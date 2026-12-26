@@ -234,7 +234,7 @@ func TestKnowledgeScheduleAndFormattingProjections(t *testing.T) {
 
 func TestKnowledgePanelRendersACPProjection(t *testing.T) {
 	a := knowledgeTestApp(t, fullKnowledgeFeatures())
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{
 		"目录知识库", "新建知识库",
 		"名称", "知识源目录", "选择目录", "预处理类型", "供应商", "模型", "模式",
@@ -258,7 +258,7 @@ func TestKnowledgePanelRendersACPProjection(t *testing.T) {
 func TestKnowledgeSourcesTabRendersWithoutReadingFiles(t *testing.T) {
 	a := knowledgeTestApp(t, fullKnowledgeFeatures())
 	a.knowledge.Insights[knowledgeTestBase().ID].Tab = 1
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"来源浏览", "入门指南", "guide/intro.md", "indexed · 2.0 KB · 3 个分块"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("sources tab missing %q; texts = %q", want, tt.Texts())
@@ -271,7 +271,7 @@ func TestKnowledgeFeatureGatesHideOptionalProjections(t *testing.T) {
 		"manageApplicationSettings": true,
 		"manageKnowledgeBases":      true,
 	})
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("保存配置") || !tt.HasText("知识源目录") {
 		t.Fatalf("base knowledge card missing: %q", tt.Texts())
 	}
@@ -287,7 +287,8 @@ func TestKnowledgeFeatureGatesHideOptionalProjections(t *testing.T) {
 		"knowledgeRuns":             true,
 		"knowledgeSources":          true,
 	})
-	tt = ui.NewTester(gated.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, gated.view, 1180, 760)
 	if !tt.HasText("索引历史") || !tt.HasText("来源浏览") {
 		t.Fatalf("insights tabs missing with their features: %q", tt.Texts())
 	}
@@ -298,7 +299,8 @@ func TestKnowledgeFeatureGatesHideOptionalProjections(t *testing.T) {
 	unsupported := testApp()
 	unsupported.themeSet = true
 	unsupported.setFeatures(map[string]bool{})
-	tt = ui.NewTester(func() {
+	tt.Close()
+	tt = newTestWindow(t, func() {
 		p := unsupported.applyTheme()
 		ui.Column().Style(s.Padding(16)).Children(func() {
 			unsupported.settingsKnowledgePane(p)
@@ -311,7 +313,7 @@ func TestKnowledgeFeatureGatesHideOptionalProjections(t *testing.T) {
 
 func TestKnowledgeNewDraftRendersInline(t *testing.T) {
 	a := knowledgeTestApp(t, fullKnowledgeFeatures())
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if err := tt.Click("新建知识库"); err != nil {
 		t.Fatalf("click new knowledge base: %v", err)
 	}
@@ -422,7 +424,7 @@ func TestKnowledgeSetupReadFailuresAreProjected(t *testing.T) {
 	a := knowledgeTestApp(t, fullKnowledgeFeatures())
 	a.knowledge.SetupErrors = []string{"读取供应商目录失败：boom"}
 	a.knowledge.MCPErr = "读取 MCP 配置失败：boom"
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{
 		"读取供应商目录失败：boom",
 		"读取 MCP 配置失败：boom",

@@ -210,7 +210,7 @@ func TestComposerTakesDroppedFiles(t *testing.T) {
 	a.draftCwd = a.workspace
 	file := writeAttachmentTestFile(t, t.TempDir(), "dropped.txt", "hello")
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	// The attachment button sits inside the composer box, so its box is a
 	// reliable point inside the drop target.
 	rect, ok := tt.Find("+")

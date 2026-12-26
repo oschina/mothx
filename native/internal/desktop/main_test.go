@@ -28,6 +28,37 @@ func testApp() *nativeApp {
 
 func repaintAll() { kit.Repaint() }
 
+func newTestWindow(test *testing.T, view func(), width, height float32) *ui.Tester {
+	test.Helper()
+	window := ui.NewTester(view, width, height)
+	test.Cleanup(window.Close)
+	return window
+}
+
+func TestWindowCleanupUnsubscribesFromRepaint(test *testing.T) {
+	updates := 0
+	disposed := false
+	test.Cleanup(func() {
+		before := updates
+		repaintAll()
+		if !disposed || updates != before {
+			test.Errorf("finished window: disposed=%v, updates=%d, want %d", disposed, updates, before)
+		}
+	})
+	newTestWindow(test, func() {
+		ui.OnCleanup(func() { disposed = true })
+		ui.Effect(func() {
+			kit.RepaintSignal().Get()
+			updates++
+		})
+	}, 64, 64)
+	before := updates
+	repaintAll()
+	if disposed || updates != before+1 {
+		test.Errorf("live window: disposed=%v, updates=%d, want %d", disposed, updates, before+1)
+	}
+}
+
 func TestUpdateReducerAggregatesChunks(t *testing.T) {
 	a := testApp()
 	a.currentSession = "s1"
@@ -185,7 +216,7 @@ func TestSidebarTaskTreeGroupsProjectsRecentAndUngrouped(t *testing.T) {
 func TestEmptyViewRendersNativeChatShell(t *testing.T) {
 	a := testApp()
 	a.dark = true
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText(nativeChineseSlogan) {
 		t.Fatalf("empty state tagline missing: %q", tt.Texts())
 	}
@@ -207,7 +238,7 @@ func TestChatViewRendersMessages(t *testing.T) {
 		{ID: "a", Kind: messageAssistant, Text: "你好，这是 **原生** 回复。", Done: true},
 	}
 	a.messageIndex = map[string]*chatMessage{"u": a.messages[0], "a": a.messages[1]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("认识 MothX Native") {
 		t.Fatalf("session title missing: %q", tt.Texts())
 	}
@@ -227,7 +258,7 @@ func TestChatViewPreservesSoftLineBreaks(t *testing.T) {
 		{ID: "a", Kind: messageAssistant, Text: "First line\nSecond line", Done: true},
 	}
 	a.messageIndex = map[string]*chatMessage{"a": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("First line\nSecond line") {
 		t.Fatalf("soft break collapsed: %q", tt.Texts())
 	}
@@ -298,7 +329,7 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	nativeIsMac, nativeIsLinux = false, false
 	a := testApp()
 	a.dark = true
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	if !tester.HasText("MothX") {
 		t.Fatalf("title bar brand missing: %q", tester.Texts())
 	}
@@ -315,7 +346,8 @@ func TestTitleBarDistinguishesMacAndOtherPlatforms(t *testing.T) {
 	nativeIsMac = true
 	a = testApp()
 	a.dark = true
-	tester = ui.NewTester(a.view, 1180, 760)
+	tester.Close()
+	tester = newTestWindow(t, a.view, 1180, 760)
 	tester.SetTitleBar(ui.TitleBar{Height: nativeTitleBarHeightMac, Left: 78})
 	if !tester.HasText("Make OSCHINA Tokens Harness eXecution") {
 		t.Fatalf("macOS title bar tagline missing: %q", tester.Texts())
@@ -378,7 +410,7 @@ func TestLinuxTitleBarClearsResizeStrip(t *testing.T) {
 	a := testApp()
 	a.dark = true
 	const width, height = 1180, 760
-	tester := ui.NewTester(a.view, float32(width), float32(height))
+	tester := newTestWindow(t, a.view, float32(width), float32(height))
 
 	close, ok := tester.Find("关闭窗口")
 	if !ok {
@@ -412,7 +444,7 @@ func TestVersionFollowsRuntimeAndStripsTagPrefix(t *testing.T) {
 		t.Fatalf("version = %q, want 1.3.108", got)
 	}
 	a.dark = true
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("v1.3.108") {
 		t.Fatalf("title bar did not follow the runtime version: %q", tt.Texts())
 	}
@@ -423,7 +455,7 @@ func TestGlobeButtonTogglesLocale(t *testing.T) {
 	t.Cleanup(func() { SetLocale("zh") })
 	a := testApp()
 	a.dark = true
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	if _, ok := tester.Find("切换语言"); !ok {
 		t.Fatalf("language globe missing: %q", tester.Texts())
 	}
@@ -467,7 +499,7 @@ func TestThoughtHeaderShowsElapsedTime(t *testing.T) {
 		{ID: "t", Kind: messageThought, Text: "reasoning", Done: true, Collapsed: true, ThoughtDuration: 12 * time.Second},
 	}
 	a.messageIndex = map[string]*chatMessage{"t": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("已思考 · 12s") {
 		t.Fatalf("thought header missing elapsed time: %q", tt.Texts())
 	}
@@ -666,7 +698,7 @@ func TestSettingsPageRendersNativeApplicationForm(t *testing.T) {
 		Defaults: applicationSettingsDefaults{DefaultMode: "yolo", EnablePlanTool: true, EnableArtifact: true, EnableACPArtifact: false, Authored: true, UpdateCheck: true},
 	}
 	a.settingsForm = applicationSettingsFormFromView(a.settingsView)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	want := []string{
 		"应用设置",
 		"默认模式与审批", "默认模式", "高级安全设置",
@@ -785,7 +817,7 @@ func TestSettingsViewIsThreePane(t *testing.T) {
 		"manageStats":               true,
 	})
 	a.openSettings()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, text := range []string{"分类", "条目", "返回对话", "应用设置"} {
 		if !tt.HasText(text) {
 			t.Fatalf("settings shell missing %q: %q", text, tt.Texts())
@@ -807,7 +839,7 @@ func TestSettingsViewFiltersSectionsByCapability(t *testing.T) {
 	})
 	a.openSettings()
 	a.setSettingsCategory("agent")
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("应用") {
 		t.Fatalf("application section should be visible: %q", tt.Texts())
 	}
@@ -821,7 +853,7 @@ func TestSettingsLocalPagesAreReal(t *testing.T) {
 	a.dark = true
 	a.setFeatures(map[string]bool{})
 	a.openSettings()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 
 	a.setSettingsTab("appearance")
 	repaintAll()
@@ -856,7 +888,7 @@ func TestSettingsProvidersPanelIsReal(t *testing.T) {
 	// A directly selected provider tab must not start a load during rendering.
 	a.providers.Loading = false
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{
 		"供应商目录", "默认供应商与模型", "保存默认值",
 		"选择默认供应商和模型，保存后用于新会话。",
@@ -883,7 +915,7 @@ func TestSettingsBackToChatRestoresChatShell(t *testing.T) {
 		Defaults: applicationSettingsDefaults{DefaultMode: "yolo", EnablePlanTool: true, EnableArtifact: true, EnableACPArtifact: true, Authored: true, UpdateCheck: true},
 	}
 	a.settingsForm = applicationSettingsFormFromView(a.settingsView)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("应用设置") {
 		t.Fatalf("settings did not open: %q", tt.Texts())
 	}
@@ -1011,7 +1043,7 @@ func TestDecisionCardRendersInlineAndResolves(t *testing.T) {
 		Options: []decisionOption{{ID: "yes", Label: "继续"}, {ID: "no", Label: "停止"}},
 	}
 	a.appendMessage(&chatMessage{ID: "decision:req-2", Kind: messageDecision, Decision: d})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"继续吗", "请确认是否继续", "继续", "停止"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("decision card missing %q: %q", want, tt.Texts())
@@ -1091,7 +1123,7 @@ func TestStreamAndApprovalKeepMountedChatInteractive(t *testing.T) {
 	for i := range 60 {
 		a.appendMessage(&chatMessage{ID: strconv.Itoa(i), Kind: messageUser, Text: "history " + strconv.Itoa(i), Done: true})
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	list := a.list
 	send := func(method string, params any) {
 		t.Helper()
@@ -1177,7 +1209,7 @@ func TestStreamAndApprovalKeepMountedChatInteractive(t *testing.T) {
 func TestDispatchedSessionUpdatesReachMountedChat(t *testing.T) {
 	a := testApp()
 	a.post = func(fn func()) { fn() }
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.Frame()
 	session := listedSession{SessionID: "async-session", Title: "Async session title"}
 	a.dispatch(func() { a.sessionsLoaded = true; a.sessions = []listedSession{session} })

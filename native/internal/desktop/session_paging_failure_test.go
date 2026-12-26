@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/kit"
 )
 
@@ -24,7 +23,7 @@ func TestFailedSidebarPageRequestDisarmsAutomaticFill(t *testing.T) {
 	a.setClient(client)
 	queue := installDispatchQueue(a)
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	tt.Frame()
 	queue.drain()
@@ -70,7 +69,7 @@ func TestFailedPageRendersRetryAction(t *testing.T) {
 	page.Err = "读取会话分页失败：boom"
 	a.setSessionPage(page)
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "重试加载会话分页") {
 		t.Fatalf("failed branch has no retry action: %q", tt.Texts())

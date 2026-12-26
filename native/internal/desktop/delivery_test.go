@@ -3,8 +3,6 @@ package desktop
 import (
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func deliveryTestApp(t *testing.T) *nativeApp {
@@ -79,7 +77,7 @@ func TestDeliveryFailureMetadata(t *testing.T) {
 
 func TestDeliveryPanelRendersRetryOnlyForRetryable(t *testing.T) {
 	a := deliveryTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"投递失败", "feishu · chat-9 · send", "可重试", "不可重试", "失败", "transport_error", "重试"} {
 		if !strings.Contains(texts, want) {
@@ -91,7 +89,7 @@ func TestDeliveryPanelRendersRetryOnlyForRetryable(t *testing.T) {
 func TestDeliveryCapabilityGating(t *testing.T) {
 	a := deliveryTestApp(t)
 	a.setFeatures(map[string]bool{"manageChannels": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if textPresent(tt, "投递失败") {
 		t.Fatalf("delivery section must be hidden without manageDeliveries: %q", tt.Texts())
 	}

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func skillHubTestApp(t *testing.T, features map[string]bool) *nativeApp {
@@ -385,7 +383,7 @@ func TestSkillHubConfigHeadlessUIAndSecretSafety(t *testing.T) {
 	a.skillhub.Markets[0].Token = "native-typed-secret-never-rendered"
 	a.skillhub.Tab = 1
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	want := []string{
 		"浏览市场", "市场配置", "默认行为", "默认市场", "默认安装范围",
 		"官方推荐 Handles", "市场源", "skillhub.cn", "clawhub.ai",
@@ -408,7 +406,7 @@ func TestSkillHubBrowseHeadlessUI(t *testing.T) {
 	skillHubTestCatalog(a)
 	a.skillhub.Tab = 0
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	want := []string{
 		"市场目录", "/workspace/project", "skillhub.cn", "安装目录",
 		"Project skills · project · /workspace/project/.skills",
@@ -431,7 +429,7 @@ func TestSkillHubCapabilityGateRendersNativeUnsupportedPane(t *testing.T) {
 	a.skillhub.Tab = 0
 	a.skillhub.ConfigLoaded = true
 	a.applySkillHubConfigView(skillHubTestConfigView())
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "manageSkillHubCatalog") {
 		t.Fatalf("missing catalog gate text: %q", tt.Texts())
 	}
@@ -468,7 +466,7 @@ func TestSkillHubAddMarketDetailAndUninstallDialogs(t *testing.T) {
 		},
 		Readme: "# PDF Toolkit\n\nRead and write PDFs.",
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range []string{"PDF Toolkit", "Read and write PDFs", "文件（0）", "安装目标", "更新", "激活", "卸载", "关闭"} {
 		if text == "文件（0）" {
 			continue
@@ -594,7 +592,7 @@ func TestSkillHubSortRowMirrorsDesktopOptions(t *testing.T) {
 	a.skillhub.SelectedMarket = "skillhub.cn"
 	a.skillhub.Sort = ""
 	a.skillhub.Category = ""
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"排序", "下载", "Star", "最新"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("skillhub sort row missing %q: %q", want, tt.Texts())
@@ -626,7 +624,7 @@ func TestSkillHubDetailShowsSecurityEvaluationAndDownloadSources(t *testing.T) {
 		SecurityReports: json.RawMessage(`{"yuandun":{"status":"SAFE"}}`),
 		Evaluation:      json.RawMessage(`{"score":9}`),
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"安全报告", "\"status\": \"SAFE\"", "评估", "\"score\": 9", "下载来源", "https://mirror.example/pdf.zip"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("skillhub detail missing %q: %q", want, tt.Texts())
@@ -642,7 +640,7 @@ func TestSkillHubDetailLoadingStateDoesNotDereferenceNilDetail(t *testing.T) {
 	a.skillhub.DetailOpen = true
 	a.skillhub.DetailBusy = true
 	a.skillhub.Detail = nil
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "正在读取技能详情…") {
 		t.Fatalf("detail loading state missing: %q", tt.Texts())
 	}

@@ -59,7 +59,12 @@ make native-build   # native/build/ 下的 stripped 二进制
 
 无头 tester 离线渲染全部设置页与主视图；英文扫描对未翻译中文 UI 直接失败，
 像素探针固定背景图/veil/外壳的绘制顺序。改动后台运行路由或面板失效逻辑时，
-在 `native/` 内跑 `go test -race ./...`。
+使用 `make -C native test-race`。
+
+两个 Native 测试目标均串行运行。Linux 上需要 systemd 用户管理器和 cgroup v2。
+编译器、测试及其子进程共用 1.5 GiB 内存、单核 80% CPU、128 个任务和 10 分钟时限，
+禁用该组的交换空间。无法施加或核实限额，或启动时系统可用内存不足 3 GiB，
+均不启动测试。直接运行 `go test` 会绕过这些限制；`GOMEMLIMIT` 本身不是内存硬上限。
 
 ## 项目结构
 

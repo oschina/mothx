@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestPublishArtifactFallbackCardDedupedByCanonicalArtifact(t *testing.T) {
@@ -113,7 +111,7 @@ func TestSessionMenuExposesTranscriptCopyAndExport(t *testing.T) {
 	a.currentSession = "s1"
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "hello", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if err := tt.Click("会话操作"); err != nil {
 		t.Fatalf("open session menu: %v", err)

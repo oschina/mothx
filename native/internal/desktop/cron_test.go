@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func cronTestJobs() []cronJobView {
@@ -185,7 +183,7 @@ func TestCronDraftValidationAndRequestBuilders(t *testing.T) {
 
 func TestCronPanelHeadlessRendersJobsAndActions(t *testing.T) {
 	a := cronTestApp(t, map[string]bool{"manageCron": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	want := []string{
 		"定时任务", "调度器运行中", "2 个任务",
 		"每日报告", "一次性清理", "已启用", "已暂停", "单次", "yolo", "agent",
@@ -219,7 +217,7 @@ func TestCronPanelShowsNotReadyStateWithoutProvider(t *testing.T) {
 		t.Fatalf("not-ready jobs = %+v, want empty", a.cron.Jobs)
 	}
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range []string{"定时任务未就绪", "还没有定时任务", "0 个任务"} {
 		if !textPresent(tt, text) {
 			t.Fatalf("not-ready panel missing %q: %q", text, tt.Texts())
@@ -263,7 +261,7 @@ func TestCronCapabilityGatePreventsLoadAndForm(t *testing.T) {
 
 func TestCronEditorDialogRendersAndPrefills(t *testing.T) {
 	a := cronTestApp(t, map[string]bool{"manageCron": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if err := tt.Click("新建任务"); err != nil {
 		t.Fatalf("click new task: %v", err)
 	}
@@ -303,7 +301,7 @@ func TestCronDeleteRequiresNativeConfirmation(t *testing.T) {
 	if !a.cron.PendingDelete || a.cron.PendingDeleteID != "cron-once" {
 		t.Fatalf("delete request state = %+v", a.cron)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range []string{"删除定时任务？", "一次性清理", "确认删除", "取消", "共享 Cron 存储"} {
 		if !textPresent(tt, text) {
 			t.Fatalf("delete dialog missing %q: %q", text, tt.Texts())

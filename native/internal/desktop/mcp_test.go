@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func mcpBoolPtr(value bool) *bool { return &value }
@@ -239,7 +237,7 @@ func TestMCPDeleteRequestReplacesRemainingList(t *testing.T) {
 
 func TestMCPPanelHeadlessRendersServersAndActions(t *testing.T) {
 	a := mcpTestApp(t, map[string]bool{"manageMcp": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	want := []string{
 		"MCP 服务器", "配置文件：/tmp/mcp.json", "完整替换列表",
 		"filesystem", "remote", "stdio: npx", "http: https://mcp.example.org/api",
@@ -284,7 +282,7 @@ func TestMCPCapabilityGatePreventsLoadAndForm(t *testing.T) {
 func TestMCPEditorDialogRendersTransportFields(t *testing.T) {
 	a := mcpTestApp(t, map[string]bool{"manageMcp": true})
 	a.openMCPNewDraft()
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range []string{
 		"新建 MCP 服务器", "名称", "类型", "启用该服务器", "命令", "参数（空格分隔；含空格的参数用引号包住）",
 		"请求头", "环境变量", "添加请求头", "添加环境变量", "保存", "取消",
@@ -324,7 +322,7 @@ func TestMCPDeleteRequiresNativeConfirmation(t *testing.T) {
 	if !a.mcp.PendingDelete || a.mcp.PendingDeleteIndex != 1 {
 		t.Fatalf("delete request state = %+v", a.mcp)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range []string{"删除 MCP 服务器？", "remote", "确认删除", "取消", "完整替换服务器列表"} {
 		if !textPresent(tt, text) {
 			t.Fatalf("delete dialog missing %q: %q", text, tt.Texts())

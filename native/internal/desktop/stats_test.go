@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func statsTestApp(t *testing.T) *nativeApp {
@@ -108,7 +106,7 @@ func TestStatsPanelRendersProjection(t *testing.T) {
 	}
 	a.applyStatsViews(&summary, &series)
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"使用统计", "会话", "运行", "Tokens", "成本", "2.0K"} {
 		if !strings.Contains(texts, want) {

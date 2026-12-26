@@ -3,8 +3,6 @@ package desktop
 import (
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestSurfaceDirectionFollowsSidebarOrder(t *testing.T) {
@@ -31,7 +29,7 @@ func TestSurfaceDirectionFollowsSidebarOrder(t *testing.T) {
 func TestSwitchingSessionsClearsPreviousSlideDirection(t *testing.T) {
 	a := testApp()
 	a.page = "home"
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.Frame()
 	a.page = ""
 	a.currentSession = "first"
@@ -73,7 +71,7 @@ func TestSurfaceNameMirrorsRenderedPage(t *testing.T) {
 // a later frame is further along, and the shell settles at the rail width.
 func TestSidebarCollapseSpringsTheColumnWidth(t *testing.T) {
 	a := testApp()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.Frame()
 	tt.Advance(time.Second)
 
@@ -143,7 +141,7 @@ func TestSidebarCollapseSpringsTheColumnWidth(t *testing.T) {
 // still builds the rail, and the shell settles with no animation pending.
 func TestShellCollapseAnimatesWithoutLosingTheShell(t *testing.T) {
 	a := testApp()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 
 	if !tt.HasText(T("本地模式 · ACP")) {
 		t.Fatal("the expanded sidebar did not render")
@@ -173,7 +171,7 @@ func TestShellCollapseAnimatesWithoutLosingTheShell(t *testing.T) {
 // clicking within the same surface does not start a new direction.
 func TestSurfaceTransitionFollowsClickedRow(t *testing.T) {
 	a := testApp()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 
 	a.page = "library"
 	repaintAll()
@@ -211,7 +209,7 @@ func TestSurfaceTransitionFollowsClickedRow(t *testing.T) {
 // from the row the person actually clicked last.
 func TestSurfaceTransitionRemembersTheLastRowOnTheSameSurface(t *testing.T) {
 	a := testApp()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 
 	a.noteNavPress(nativeSurfaceOrder["experts"])
 	a.settingsOpen = true
@@ -239,7 +237,7 @@ func TestSurfaceTransitionRemembersTheLastRowOnTheSameSurface(t *testing.T) {
 
 func TestSurfaceTransitionFollowsNavigationOrder(t *testing.T) {
 	a := testApp()
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 
 	a.page = "skills"
 	repaintAll()

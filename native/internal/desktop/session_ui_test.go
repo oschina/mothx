@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func sidebarTestApp(t *testing.T) *nativeApp {
@@ -31,7 +29,7 @@ func sidebarTestApp(t *testing.T) *nativeApp {
 
 func TestSidebarTaskTreeUsesProjectsRecentAndUngrouped(t *testing.T) {
 	a := sidebarTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"项目", "Alpha", "最近", "未归类", "Open Task", "会话操作"} {
 		if !textPresent(tt, want) {
@@ -59,7 +57,7 @@ func TestSidebarTaskTreeUsesProjectsRecentAndUngrouped(t *testing.T) {
 // the branch keep moving while it settles, and the branch ends fully open.
 func TestProjectBranchExpandsWithMotion(t *testing.T) {
 	a := sidebarTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	countBranchRows := func() int {
 		n := 0
@@ -107,7 +105,7 @@ func TestSidebarRailKeepsNewSessionActionAboveNavigation(t *testing.T) {
 	a.currentSession = "s1"
 	a.currentTitle = "Open Task"
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	newChat, ok := tt.Find("新建会话")
 	home, okHome := tt.Find("首页")
@@ -127,7 +125,7 @@ func TestSidebarRailKeepsNewSessionActionAboveNavigation(t *testing.T) {
 
 func TestSidebarSessionMenuOpensDialogWithoutHistoryView(t *testing.T) {
 	a := sidebarTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if err := tt.Click("会话操作"); err != nil {
 		t.Fatalf("open session menu: %v", err)
@@ -150,7 +148,7 @@ func TestSessionMenuDisablesBusySessionActions(t *testing.T) {
 	a := sidebarTestApp(t)
 	a.currentSession = "s1"
 	a.running = true
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if err := tt.Click("会话操作"); err != nil {
 		t.Fatalf("open session menu: %v", err)
@@ -428,7 +426,7 @@ func TestDedicatedMainPagesRender(t *testing.T) {
 	a.knowledge.Loaded = true
 
 	a.page = "skills"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"技能 · 指令", "来自 ACP available_commands_update：项目技能与内置指令，点击注入到输入框。", "管理本地技能", "市场配置", "技能市场", "review"} {
 		if !textPresent(tt, want) {
@@ -436,14 +434,16 @@ func TestDedicatedMainPagesRender(t *testing.T) {
 		}
 	}
 	a.page = "automation"
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"自动化", "定时任务", "新建任务"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("automation page missing %q: %q", want, tt.Texts())
 		}
 	}
 	a.page = "library"
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"资料库", "知识库", "管理知识库"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("library page missing %q: %q", want, tt.Texts())
@@ -464,7 +464,7 @@ func TestDedicatedPageDialogsRenderOutsideSettings(t *testing.T) {
 	a.cron.Loaded = true
 	a.openCronNewDraft()
 	a.page = "automation"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	if a.settingsOpen {
 		t.Fatal("page dialog test unexpectedly opened settings")
@@ -479,7 +479,8 @@ func TestDedicatedPageDialogsRenderOutsideSettings(t *testing.T) {
 	a.skillhub.SessionID = "s1"
 	a.skillhub.DetailOpen = true
 	a.skillhub.Detail = &skillHubDetail{Skill: skillHubSkill{Market: "skillhub.cn", ID: "review", Name: "review"}}
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "review") {
 		t.Fatalf("skills page detail dialog missing: %q", tt.Texts())
 	}
@@ -503,7 +504,7 @@ func TestHomeQuickPromptsInsertDraft(t *testing.T) {
 	a := testApp()
 	a.dark = true
 	a.themeSet = true
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"会议纪要", "邮件起草", "项目计划", "办公事务与知识生产"} {
 		if !textPresent(tt, want) {
@@ -533,7 +534,7 @@ func TestEnglishLocaleRendersShellLabels(t *testing.T) {
 	a.sessions = []listedSession{{SessionID: "s1", Cwd: "/work", Title: "Task", UpdatedAt: "2026-11-11T09:00:00Z"}}
 	a.projects = []projectView{{ID: "p1", Name: "Alpha"}}
 	a.setFeatures(map[string]bool{"projects": true, "sessionMeta": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"New task", "Search sessions", "History", "Skills", "Automation", "Library", "Settings", "Projects", "Recent", "Ungrouped"} {
 		if !textPresent(tt, want) {
@@ -554,7 +555,7 @@ func TestLanguageButtonSwitchesLocale(t *testing.T) {
 	a.settingsOpen = true
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	if err := tt.Click("English"); err != nil {
 		t.Fatalf("click English: %v", err)
@@ -596,7 +597,7 @@ func TestEnglishLocaleRendersDedicatedPages(t *testing.T) {
 	}}
 
 	a.page = "skills"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"Skills", "Skill marketplace", "Manage local skills", "Marketplace configuration", "Online skills"} {
 		if !textPresent(tt, want) {
@@ -607,14 +608,16 @@ func TestEnglishLocaleRendersDedicatedPages(t *testing.T) {
 		t.Fatalf("home preset metadata leaks into skills page: %q", tt.Texts())
 	}
 	a.page = "automation"
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"Automation · Scheduled tasks", "New task", "Scheduled tasks", "Enabled", "Run agents on a schedule (cron scheduler lives while the desktop is online)."} {
 		if !textPresent(tt, want) {
 			t.Fatalf("English automation page missing %q: %q", want, tt.Texts())
 		}
 	}
 	a.page = "library"
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"Library", "Knowledge bases", "Manage knowledge bases", "Docs", "Manage directory indexes, scan status, and MCP usage configuration."} {
 		if !textPresent(tt, want) {
 			t.Fatalf("English library page missing %q: %q", want, tt.Texts())
@@ -636,7 +639,7 @@ func TestSkillsMarketShowsFriendlySessionState(t *testing.T) {
 	a.themeSet = true
 	a.setFeatures(map[string]bool{"manageSkillHubCatalog": true})
 	a.page = "skills"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"The skill marketplace needs an active session", "New task", "Open or create a conversation first"} {
 		if !textPresent(tt, want) {
@@ -656,7 +659,7 @@ func TestConnectionFailureStopsSidebarLoadingPlaceholder(t *testing.T) {
 	a.dark = true
 	a.themeSet = true
 	a.setConn(connFailed, "ACP unavailable")
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if tt.HasText("Loading tasks…") {
 		t.Fatalf("sidebar stayed in loading state after ACP failure: %q", tt.Texts())
@@ -673,13 +676,14 @@ func TestSidebarShowsBackgroundAttentionCount(t *testing.T) {
 	SetLocale("en")
 	a.currentSession = "s1"
 	a.sessions[1].Meta.LastRun = &sessionLastRun{Status: "waiting_for_approval"}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !tt.HasText("1 background sessions need attention") {
 		t.Fatalf("sidebar attention count missing: %q", tt.Texts())
 	}
 	a.currentSession = "s2"
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	if tt.HasText("background sessions need attention") {
 		t.Fatalf("attention count must exclude the current session: %q", tt.Texts())
 	}
@@ -688,7 +692,7 @@ func TestSidebarShowsBackgroundAttentionCount(t *testing.T) {
 func TestSidebarSwitchAfterTranscriptMount(t *testing.T) {
 	a := sidebarTestApp(t)
 	a.setFeatures(map[string]bool{"sessionHistoryPaging": true})
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, item := range a.sessions {
 		if err := tt.Click(item.Title); err != nil {
 			t.Fatal(err)

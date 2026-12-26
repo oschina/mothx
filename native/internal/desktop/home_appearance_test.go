@@ -80,7 +80,7 @@ func backgroundProbe(t *testing.T, theme, scope, page string, opacity, brightnes
 	a.home.backgroundOpacity = opacity
 	a.home.backgroundBrightness = brightness
 	a.home.backgroundBlur = blur
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	img := tt.Image()
 	tt.Close()
 	return img
@@ -162,7 +162,7 @@ func TestBackgroundBrightnessAndBlurApplyTogether(t *testing.T) {
 	a.home.backgroundOpacity = 1
 	a.home.backgroundBrightness = 2
 	a.home.backgroundBlur = 10
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	img := tt.Image()
 	tt.Close()
 	// The two halves become (240,160,80) and (80,160,240) at 200% brightness.
@@ -182,8 +182,7 @@ func TestHomeBackgroundBrightnessKeepsComposerSurfaceReadable(t *testing.T) {
 	a.home.backgroundScope = "home"
 	a.home.backgroundOpacity = 1
 	a.home.backgroundBrightness = 1.5
-	tt := ui.NewTester(a.view, 1180, 760)
-	t.Cleanup(tt.Close)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	// 150% brightness keeps a white background white; the composer keeps its
 	// own translucent surface above the image instead of a full-surface veil.
 	assertPixelNear(t, tt.Image(), 600, 752, [3]uint8{255, 255, 255}, 3)
@@ -252,8 +251,7 @@ func TestHomeTitleStaysReadableOverBrightBackground(t *testing.T) {
 	a := brightBackgroundApp(t, "app")
 	// Use Latin glyphs for both pixel samples on runners without CJK fonts.
 	SetLocale("en")
-	tt := ui.NewTester(a.view, 1180, 760)
-	t.Cleanup(tt.Close)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	subtitle, ok := tt.Find(T(" : Make OSCHINA Tokens Harness eXecution"))
 	if !ok {
 		t.Fatalf("home subtitle missing: %q", tt.Texts())
@@ -282,8 +280,7 @@ func TestChatMarkdownStaysReadableOverBrightBackground(t *testing.T) {
 	a.currentSession = "s1"
 	a.messages = []*chatMessage{{ID: "m1", Kind: messageAssistant, Text: "reply on the picture", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"m1": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
-	t.Cleanup(tt.Close)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	reply, ok := tt.Find("reply on the picture")
 	if !ok {
 		t.Fatalf("assistant reply missing: %q", tt.Texts())
@@ -302,7 +299,7 @@ func TestHomePromptCardTextIsLeftAligned(t *testing.T) {
 	a := testApp()
 	a.dark = true
 	a.themeSet = true
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 
 	tag, ok := tt.Find("记录")
 	if !ok {

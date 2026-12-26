@@ -482,7 +482,7 @@ func TestServeApplyViewHydratesTheGroupedEditor(t *testing.T) {
 
 func TestServePanelHeadlessRendersGroupedCards(t *testing.T) {
 	a := serveTestApp(t, map[string]bool{"manageServeConfig": true})
-	tt := ui.NewTester(a.view, 1180, 3200)
+	tt := newTestWindow(t, a.view, 1180, 3200)
 	for _, want := range []string{
 		"运行时 / API", "监听地址", "Web UI 目录", "请求超时（秒）",
 		"后台运行最大时长（秒）", "最大并发请求数", "默认模式",
@@ -533,7 +533,7 @@ func TestServePanelHidesInactiveSettings(t *testing.T) {
 	a.serve.Form.ToolMode = "sse_event"
 	a.serve.Form.LobsterMode = false
 	a.serve.Form.LobsterConfigured = false
-	tt := ui.NewTester(a.view, 1180, 3200)
+	tt := newTestWindow(t, a.view, 1180, 3200)
 	for _, hidden := range []string{"Cron 检查间隔（秒）", "Memory 文件路径", "工具详情", "Lobster 模式"} {
 		if hasExactText(tt, hidden) {
 			t.Fatalf("inactive serve setting %q is still visible: %q", hidden, tt.Texts())

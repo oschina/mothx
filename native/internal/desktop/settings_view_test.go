@@ -53,7 +53,7 @@ func TestSettingsStandaloneThreePaneView(t *testing.T) {
 		"manageEnv":                 true,
 	}, "agent", "application")
 
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 
 	// Three panes: category rail, section rail, and scrollable detail content.
 	for _, want := range []string{
@@ -157,7 +157,7 @@ func TestSettingsCategorySwitchSlidesRailAndPane(t *testing.T) {
 		"manageExperts":             true,
 		"manageEnv":                 true,
 	}, "appearance", "appearance")
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	tt.Advance(time.Second)
 
 	if got := a.settingsCategoryMarker.Peek(); got != settingsMarkerY(0) {
@@ -199,7 +199,7 @@ func TestSettingsCategorySwitchSlidesRailAndPane(t *testing.T) {
 
 func TestSettingsSectionSwitchSlidesPaneBothWays(t *testing.T) {
 	a := settingsTestApp(t, nil, "system", "runtime")
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	tt.Advance(time.Second)
 
 	if err := tt.Click("关于"); err != nil {
@@ -265,7 +265,7 @@ func TestSettingsManagedPaneNamesServiceWithoutLoading(t *testing.T) {
 			})
 		})
 	}
-	tt := ui.NewTester(render, 860, 760)
+	tt := newTestWindow(t, render, 860, 760)
 	for _, want := range []string{"该设置项由 ACP-backed 服务管理", "mothx/manage/futurePanel", "不会调用该服务"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("managed pane missing %q; texts = %q", want, tt.Texts())
@@ -284,7 +284,7 @@ func TestSettingsAppearancePageSelectsTheme(t *testing.T) {
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
 
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	for _, want := range []string{"主题", "跟随系统或固定深色/浅色", "跟随系统", "深色", "浅色"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("appearance page missing %q; texts = %q", want, tt.Texts())
@@ -313,7 +313,7 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	a.home.backgroundScope = "app"
 	a.home.backgroundOpacity = 1
 
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	before, ok := tt.Find("首页背景")
 	if !ok {
 		t.Fatalf("appearance page missing background card: %q", tt.Texts())
@@ -367,8 +367,7 @@ func TestAppearanceBackgroundOpacitySliderDragReachesEnd(t *testing.T) {
 	a.home.backgroundScope = "app"
 	a.home.backgroundOpacity = 0.2
 
-	tt := ui.NewTester(a.view, 1180, 760)
-	t.Cleanup(tt.Close)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	sliders := scrollToBackgroundSliders(t, tt)
 	opacity := sliders[0]
 	card, ok := tt.Find("首页背景")
@@ -500,8 +499,8 @@ func appearanceBackgroundPreview(t *testing.T, windowW float32, name string, w, 
 	a.home.backgroundScope = "home"
 	a.home.backgroundOpacity = 1
 
-	tt := ui.NewTester(a.view, windowW, 760)
-	t.Cleanup(tt.Close)
+	tt := newTestWindow(t, a.view, windowW, 760)
+	defer tt.Close()
 	if _, ok := tt.Find("首页背景"); !ok {
 		t.Fatalf("%s: appearance page missing background card: %q", name, tt.Texts())
 	}
@@ -543,7 +542,7 @@ func TestSettingsRuntimePageShowsLaunchTimeSelection(t *testing.T) {
 	a.settingsCategory = "system"
 	a.settingsTab = "runtime"
 
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	for _, want := range []string{"解析的运行时", "解析来源", "MOTHX_BIN", abs, "选择 mothx 二进制"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("runtime page missing %q; texts = %q", want, tt.Texts())
@@ -564,7 +563,7 @@ func TestSettingsAboutPageShowsVersionConnectionAndFeatureCount(t *testing.T) {
 	a.settingsCategory = "system"
 	a.settingsTab = "about"
 
-	tt := ui.NewTester(a.view, 860, 760)
+	tt := newTestWindow(t, a.view, 860, 760)
 	for _, want := range []string{a.version(), "已连接", "可用能力数"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("about page missing %q; texts = %q", want, tt.Texts())
@@ -586,7 +585,7 @@ func TestSettingsBackRestoresChatShellAndState(t *testing.T) {
 	a.messages = []*chatMessage{{ID: "m1", Kind: messageAssistant, Text: "会话内容仍然保留", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"m1": a.messages[0]}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("返回对话") {
 		t.Fatalf("settings page missing back control: %q", tt.Texts())
 	}
@@ -624,7 +623,7 @@ func TestSidebarNewChatLeavesSettingsPage(t *testing.T) {
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if err := tt.Click("新会话"); err != nil {
 		t.Fatalf("click sidebar new chat: %v", err)
 	}
@@ -657,7 +656,7 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	})
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"Appearance", "Theme", "System", "Dark", "Light", "Home Logo"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("english appearance missing %q: %q", want, tt.Texts())

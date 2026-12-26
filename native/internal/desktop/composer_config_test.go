@@ -1,15 +1,11 @@
 package desktop
 
-import (
-	"testing"
-
-	"github.com/egoist/mygo/ui"
-)
+import "testing"
 
 func TestEndlessButtonMatchesModeHeight(t *testing.T) {
 	app := testApp()
 	app.features = map[string]bool{"sessionEndless": true}
-	view := ui.NewTester(app.view, 1180, 760)
+	view := newTestWindow(t, app.view, 1180, 760)
 	mode, hasMode := view.AccessNamed(app.modeLabel())
 	endless, hasEndless := view.AccessNamed(T("开启主 Agent 无限轮数"))
 	if !hasMode || !hasEndless || mode.Bounds.H == 0 || mode.Bounds.H != endless.Bounds.H || mode.Bounds.Y != endless.Bounds.Y {
@@ -166,13 +162,14 @@ func TestChatExpertMenuLabelFollowsUILocale(t *testing.T) {
 			Value: "team-1", Name: "Team One", NameZh: "一号主角团", NameEn: "Team One",
 		}},
 	}}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("一号主角团") {
 		t.Fatalf("zh expert menu label missing: %q", tt.Texts())
 	}
 
 	SetLocale("en")
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	if !tt.HasText("Team One") {
 		t.Fatalf("en expert menu label missing: %q", tt.Texts())
 	}

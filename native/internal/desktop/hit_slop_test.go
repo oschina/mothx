@@ -37,7 +37,7 @@ func TestHitSlopThoughtToggleOutsideVisualBox(t *testing.T) {
 	for _, m := range a.messages {
 		a.messageIndex[m.ID] = m
 	}
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 
 	placeholder := T("描述你想要构建的内容，/ 调用指令，@ 文件或对话")
 	if err := tester.Focus(placeholder); err != nil {
@@ -71,7 +71,7 @@ func TestHitSlopThoughtToggleKeepsFocusWithSidebarSearch(t *testing.T) {
 		a.messageIndex[m.ID] = m
 	}
 
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	if err := tester.Click(T("搜索会话")); err != nil {
 		t.Fatalf("open sidebar search: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestHitSlopActivityToggleOutsideVisualBox(t *testing.T) {
 		label += " · " + meta
 	}
 
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	clickAboveVisualBox(t, tester, label)
 
 	if !a.activityExpanded(group.Key) {

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func memoryTestApp(t *testing.T, features map[string]bool) *nativeApp {
@@ -74,7 +72,7 @@ func TestMemoryViewDecodeAndByteBoundaryValidation(t *testing.T) {
 
 func TestMemoryPanelHeadlessRendersCardTextareaAndMetadata(t *testing.T) {
 	a := memoryTestApp(t, map[string]bool{"manageMemory": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{
 		"全局记忆", "/home/user/.mothx/memory.md", "记忆内容", "memory.md",
 		"大小：36 字节", "当前 36 字节", "上限 1 MB", "更新时间：", "保存记忆",

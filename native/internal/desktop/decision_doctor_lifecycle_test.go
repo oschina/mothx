@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/oschina/mothx/native/internal/feature/hosttest"
 )
 
@@ -233,20 +232,22 @@ func TestApprovalTakeoverButtonRequiresFeatureAndReviewing(t *testing.T) {
 	a.appendMessage(&chatMessage{ID: "decision:req-1", Kind: messageDecision, Decision: d})
 	a.setFeatures(map[string]bool{"approvalTakeover": true})
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, T("接管审批")) {
 		t.Fatalf("reviewing permission is missing the takeover button: %q", tt.Texts())
 	}
 
 	d.ReviewStatus = "manual"
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	if textPresent(tt, T("接管审批")) {
 		t.Fatalf("manual review still offers takeover: %q", tt.Texts())
 	}
 
 	d.ReviewStatus = "reviewing"
 	a.setFeatures(nil)
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	if textPresent(tt, T("接管审批")) {
 		t.Fatalf("takeover rendered without approvalTakeover: %q", tt.Texts())
 	}

@@ -34,7 +34,7 @@ func hoverTaskMonitorDigest(t *testing.T, tt *ui.Tester) {
 // unique label matches (the transcript would otherwise shadow them).
 func taskMonitorOnly(t *testing.T, a *nativeApp) *ui.Tester {
 	t.Helper()
-	return ui.NewTester(func() {
+	return newTestWindow(t, func() {
 		ui.Dynamic(func() {
 			kit.RepaintSignal().Get()
 			p := a.applyTheme()
@@ -174,6 +174,7 @@ func TestTaskMonitorSummaryTitleClampsAtTwoLines(t *testing.T) {
 		t.Fatalf("long title height = %.1f, want two clamped lines", r.H)
 	}
 
+	tt.Close()
 	a.currentTitle = "短标题"
 	tt = taskMonitorOnly(t, a)
 	r, ok = tt.Find("短标题")
@@ -207,7 +208,7 @@ func TestTaskMonitorDigestRailStaysClearOfDock(t *testing.T) {
 		return right, found
 	}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.Advance(time.Second)
 	repaintAll()
 	tt.Frame()
@@ -238,7 +239,7 @@ func TestTaskMonitorDigestRailStaysClearOfDock(t *testing.T) {
 func TestDigestPipHoverShowsQuestionPreview(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.messages = []*chatMessage{{ID: "question", Kind: messageUser, Text: "Preview this question", Done: true}}
-	tt := ui.NewTester(func() { a.digestFloatingPanel(a.applyTheme()) }, 1180, 760)
+	tt := newTestWindow(t, func() { a.digestFloatingPanel(a.applyTheme()) }, 1180, 760)
 	if err := tt.Hover("Preview this question"); err != nil {
 		t.Fatal(err)
 	}

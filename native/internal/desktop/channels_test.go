@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func channelsTestApp(t *testing.T, features map[string]bool) *nativeApp {
@@ -78,7 +76,7 @@ func TestChannelsViewDecodeIsSecretFree(t *testing.T) {
 	a.settingsCategory = "integrations"
 	a.settingsTab = "channels"
 	a.setFeatures(map[string]bool{"manageChannels": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, secret := range []string{"/secret/cred.json", "app-id-secret", "app-secret-secret"} {
 		for _, text := range tt.Texts() {
 			if strings.Contains(text, secret) {
@@ -192,7 +190,7 @@ func TestChannelsRequestBuilders(t *testing.T) {
 
 func TestChannelsPanelHeadlessRendersCardsAndConfiguredFlags(t *testing.T) {
 	a := channelsTestApp(t, map[string]bool{"manageChannels": true})
-	tt := ui.NewTester(a.view, 1180, 1000)
+	tt := newTestWindow(t, a.view, 1180, 1000)
 	for _, want := range []string{
 		"消息通道", "Channel 制品", "启用 Channel 制品发布", "保存制品设置",
 		"WeChat", "启用", "工作目录", "自动输入（autoTyping）",

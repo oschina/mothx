@@ -102,6 +102,19 @@ The same commands are available from the repository root as
 `make native-dev`, `make native-test`, `make native-vet`,
 `make native-build`, and `make native-dist*`.
 
+`make test` and `make test-race` run one package and one parallel test at a
+time. On Linux they require a systemd user manager and cgroup v2. The entire
+test command, including compilation and child processes, shares a 1.5 GiB
+memory limit, no swap, 80% of one CPU, 128 tasks and a 10-minute deadline.
+The launcher refuses to start Go if it cannot verify the resource limits
+or the host has less than 3 GiB available at launch.
+Direct `go test` bypasses this protection.
+
+In `internal/desktop`, create headless windows with `newTestWindow`. The
+helper registers `Close` on the owning test so old views stop following the
+shared repaint signal. Close a window before replacing it, and use a separate
+subtest for each page in a scan.
+
 ## What it talks to
 
 | ACP method | Use |

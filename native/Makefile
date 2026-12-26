@@ -53,11 +53,18 @@ build: runtime-helper-host
 	$(GO) build -trimpath -tags mygo_noinspector \
 		-ldflags "$(NATIVE_LDFLAGS)" -o $(BIN) .
 
+ifeq ($(shell uname -s 2>/dev/null),Linux)
+NATIVE_TEST_SCOPE := sh ./test-scope.sh
+endif
+
+test test-race: export GOMAXPROCS := 1
+test test-race: export GOMEMLIMIT ?= 640MiB
+
 test:
-	$(GO) test ./...
+	$(NATIVE_TEST_SCOPE) $(GO) test -p=1 -parallel=1 ./...
 
 test-race:
-	CGO_ENABLED=1 $(GO) test -race ./...
+	CGO_ENABLED=1 $(NATIVE_TEST_SCOPE) $(GO) test -race -p=1 -parallel=1 ./...
 
 vet:
 	$(GO) vet ./...

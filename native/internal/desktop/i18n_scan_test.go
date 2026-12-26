@@ -4,8 +4,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The English shell must not only translate the static navigation; every
@@ -25,6 +23,14 @@ func assertNoChineseUI(t *testing.T, scope string, texts []string) {
 	if len(leaked) > 0 {
 		t.Fatalf("%s leaked Chinese UI strings: %s", scope, strings.Join(leaked, " | "))
 	}
+}
+
+func assertEnglishView(test *testing.T, scope string, app *nativeApp) {
+	test.Helper()
+	test.Run(scope, func(child *testing.T) {
+		window := newTestWindow(child, app.view, 1180, 900)
+		assertNoChineseUI(child, scope, window.Texts())
+	})
 }
 
 func TestEnglishSettingsHaveNoUntranslatedChinese(t *testing.T) {
@@ -55,8 +61,7 @@ func TestEnglishSettingsHaveNoUntranslatedChinese(t *testing.T) {
 		for _, sec := range cat.Sections {
 			a.settingsTab = sec.ID
 			a.ensureSettingsTabVisible()
-			tt := ui.NewTester(a.view, 1180, 900)
-			assertNoChineseUI(t, "settings "+cat.ID+"/"+sec.ID, tt.Texts())
+			assertEnglishView(t, "settings "+cat.ID+"/"+sec.ID, a)
 		}
 	}
 }
@@ -90,8 +95,7 @@ func TestEnglishMainPagesHaveNoUntranslatedChinese(t *testing.T) {
 	}}
 	for _, page := range []string{"", "skills", "automation", "library"} {
 		a.page = page
-		tt := ui.NewTester(a.view, 1180, 900)
-		assertNoChineseUI(t, "page "+page, tt.Texts())
+		assertEnglishView(t, "page "+page, a)
 	}
 }
 
@@ -161,8 +165,7 @@ func TestEnglishSettingsErrorStatesHaveNoUntranslatedChinese(t *testing.T) {
 		for _, sec := range cat.Sections {
 			a.settingsTab = sec.ID
 			a.ensureSettingsTabVisible()
-			tt := ui.NewTester(a.view, 1180, 900)
-			assertNoChineseUI(t, "settings error "+cat.ID+"/"+sec.ID, tt.Texts())
+			assertEnglishView(t, "settings error "+cat.ID+"/"+sec.ID, a)
 		}
 	}
 }
@@ -176,8 +179,7 @@ func TestEnglishHistoryErrorAndDialogsHaveNoUntranslatedChinese(t *testing.T) {
 	a.historyPanel.Loaded = true
 	a.historyPanel.Err = "读取会话分页失败：boom"
 	a.historyPanel.Status = "加载更早消息失败：boom"
-	tt := ui.NewTester(a.view, 1180, 900)
-	assertNoChineseUI(t, "history error", tt.Texts())
+	assertEnglishView(t, "history error", a)
 
 	a.historyPanel.DialogOpen = true
 	a.historyPanel.DialogKind = historyDialogRename
@@ -185,13 +187,11 @@ func TestEnglishHistoryErrorAndDialogsHaveNoUntranslatedChinese(t *testing.T) {
 	a.historyPanel.DialogTitle = "Open Task"
 	a.historyPanel.DialogValue = "Open Task"
 	a.historyPanel.DialogErr = "重命名失败：boom"
-	tt = ui.NewTester(a.view, 1180, 900)
-	assertNoChineseUI(t, "history rename dialog error", tt.Texts())
+	assertEnglishView(t, "history rename dialog error", a)
 
 	a.historyPanel.ProjectDialogOpen = true
 	a.historyPanel.ProjectDialogKind = projectDialogCreate
 	a.historyPanel.ProjectDialogName = "Alpha"
 	a.historyPanel.ProjectDialogErr = "项目名称不能为空。"
-	tt = ui.NewTester(a.view, 1180, 900)
-	assertNoChineseUI(t, "history project dialog error", tt.Texts())
+	assertEnglishView(t, "history project dialog error", a)
 }

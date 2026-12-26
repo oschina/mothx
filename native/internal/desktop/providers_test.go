@@ -371,7 +371,7 @@ func TestProviderCapabilityFallback(t *testing.T) {
 		t.Fatalf("caps = %+v", caps)
 	}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"供应商目录", "deepseek", "测试连接"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("fallback panel missing %q: %q", want, tt.Texts())
@@ -386,7 +386,7 @@ func TestProviderCapabilityFallback(t *testing.T) {
 
 func TestProviderDefaultsRequireManageSettings(t *testing.T) {
 	a := providerTestApp(t, map[string]bool{"manageProviders": true, "manageSettings": true})
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"默认供应商与模型", "保存默认值", "设为默认"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("settings-backed fallback missing %q: %q", want, tt.Texts())
@@ -399,7 +399,7 @@ func TestProviderDefaultsRequireManageSettings(t *testing.T) {
 
 func TestProviderPanelHeadlessRendersCatalogEditorAndModels(t *testing.T) {
 	a := providerTestApp(t, fullProviderFeatures())
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	want := []string{
 		"默认供应商与模型", "默认供应商", "默认模型", "思考级别", "保存默认值",
 		"供应商目录", "新建供应商", "deepseek", "已配置", "保存供应商", "测试连接",
@@ -430,7 +430,7 @@ func TestProviderPanelHeadlessRendersCatalogEditorAndModels(t *testing.T) {
 
 func TestProviderDefaultSelectsFilterByTyping(t *testing.T) {
 	a := providerTestApp(t, fullProviderFeatures())
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 
 	// The label names the combobox, which sits just below it. A plain select
 	// has no text field, so typing could not change the value.
@@ -478,7 +478,7 @@ func TestProviderDeleteRequiresNativeConfirmationAndBlocksDefault(t *testing.T) 
 	if !a.providers.PendingDelete {
 		t.Fatal("non-default provider should open the confirmation dialog")
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, text := range []string{"重置或移除供应商配置？", "取消", "确认移除", "不会发送或显示任何 API 密钥"} {
 		if !textPresent(tt, text) {
 			t.Fatalf("delete dialog missing %q: %q", text, tt.Texts())
@@ -555,7 +555,7 @@ func TestProviderFallbackKeyDialogAndValidation(t *testing.T) {
 	a.providers.Loaded = true
 	a.providers.Loading = false
 
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "设置密钥") {
 		t.Fatalf("fallback set-key action missing: %q", tt.Texts())
 	}
@@ -565,7 +565,8 @@ func TestProviderFallbackKeyDialogAndValidation(t *testing.T) {
 	if !a.providers.FallbackKeyOpen || a.providers.FallbackKeyName != "deepseek" {
 		t.Fatalf("fallback key state = %+v", a.providers)
 	}
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"设置供应商密钥：deepseek", "密钥只写入服务端，不会回显。", "保存"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("fallback key dialog missing %q: %q", want, tt.Texts())

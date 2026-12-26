@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func envTestApp(t *testing.T) *nativeApp {
@@ -49,7 +47,7 @@ func TestEnvViewIsValueFree(t *testing.T) {
 
 	// Rendering the loaded panel must never contain a server-side value: the
 	// response carries none, and the draft stays empty.
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, text := range tt.Texts() {
 		if strings.Contains(text, "ZED_TOKEN_VALUE") || strings.Contains(text, "ALPHA_KEY_VALUE") {
 			t.Fatalf("env panel rendered a configured value: %q", text)

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func skillBoolPtr(value bool) *bool { return &value }
@@ -97,7 +95,7 @@ func TestSkillsListViewDecodeAndRequestCwd(t *testing.T) {
 
 func TestSkillsPanelHeadlessRendersListStatesAndActions(t *testing.T) {
 	a := skillsTestApp(t, map[string]bool{"manageSkills": true})
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{
 		"技能", "发现目录：/tmp/workspace", "deploy", "deploy the app · project",
 		"global-gen", "global generator · global", "已启用", "已停用",
@@ -233,7 +231,7 @@ func TestSkillsPageRendersSkillAndCommandCards(t *testing.T) {
 		{Name: "review", Description: "Review the change", Meta: map[string]json.RawMessage{"mothx.dev": json.RawMessage(`{"kind":"skill"}`)}},
 		{Name: "help", Description: "Show help"},
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"指令卡片", "review", "Review the change", "help", "Show help"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("skills page missing %q: %q", want, tt.Texts())

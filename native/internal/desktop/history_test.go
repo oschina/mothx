@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func historyTestApp(t *testing.T) *nativeApp {
@@ -191,7 +189,7 @@ func TestHistoryLocalUpdates(t *testing.T) {
 
 func TestHistoryViewRendersCompactSessionMenu(t *testing.T) {
 	a := historyTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"会话历史", "全部", "未归类", "MothX (1)", "Native", "新建项目", "重构解析器", "修复构建", "已完成", "会话操作"} {
 		if !textPresent(tt, want) {
@@ -232,7 +230,7 @@ func TestHistoryViewRendersCompactSessionMenu(t *testing.T) {
 func TestHistoryDeleteDialogRequiresConfirmation(t *testing.T) {
 	a := historyTestApp(t)
 	a.openHistoryDialog(historyDialogDelete, "s2")
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"删除会话？", "修复构建", "确认删除"} {
 		if !textPresent(tt, want) {
@@ -287,7 +285,7 @@ func TestHistoryProjectDialogStates(t *testing.T) {
 	if !a.historyPanel.ProjectDialogOpen || a.historyPanel.ProjectDialogName != "MothX" {
 		t.Fatalf("project rename dialog = %+v", a.historyPanel)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"重命名项目", "MothX"} {
 		if !textPresent(tt, want) {
@@ -300,7 +298,8 @@ func TestHistoryProjectDialogStates(t *testing.T) {
 	if a.historyPanel.ProjectDialogName != "Native" {
 		t.Fatalf("project delete dialog = %+v", a.historyPanel)
 	}
-	tt = ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 900)
 	if !textPresent(tt, "删除项目「Native」") {
 		t.Fatalf("project delete copy missing: %q", tt.Texts())
 	}
@@ -395,7 +394,7 @@ func TestHistoryRowShowsAnotherProcessExecution(t *testing.T) {
 	t.Cleanup(func() { SetLocale("zh") })
 	a := historyTestApp(t)
 	a.historyPanel.Sessions[1].Meta.Execution = &executionState{State: "external", Running: true, Busy: true}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "正在另一进程执行") {
 		t.Fatalf("history row missing cross-process status: %q", tt.Texts())

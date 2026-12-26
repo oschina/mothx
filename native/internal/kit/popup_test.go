@@ -24,6 +24,7 @@ func TestPopupSurfaceKeepsAnOpaqueTintTranslucent(t *testing.T) {
 	tt := ui.NewTester(func() {
 		material = PopupSurface(s.Hex("#202127"))
 	}, 320, 240)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	backdrop, ok := material.(Backdrop)
 	if !ok {
@@ -46,6 +47,7 @@ func TestDialogEscapeDismissesOwner(t *testing.T) {
 			panel.Style(s.Width(220), s.Height(120), s.Radius(12), s.Background(s.Hex("#202127")))
 		})
 	}, 640, 480)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Key(0, ui.KeyEscape)

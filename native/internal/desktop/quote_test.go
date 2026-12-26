@@ -30,7 +30,7 @@ func TestQuoteMarkdownMenuKeepsDefaultsAndQuotesSelection(t *testing.T) {
 	a := quoteTestApp("Some **bold** text.")
 	a.draft = "my draft"
 	a.attachments = []attachment{{Name: "notes.txt"}}
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	tester.SetClipboard("unchanged")
 
 	rect, ok := tester.Find("Some bold text.")
@@ -84,7 +84,7 @@ func TestQuoteMarkdownMenuDoesNotCrossSessions(t *testing.T) {
 
 	a := quoteTestApp("Quoted text.")
 	a.draft = "original"
-	tester := ui.NewTester(a.view, 1180, 760)
+	tester := newTestWindow(t, a.view, 1180, 760)
 	rect, ok := tester.Find("Quoted text.")
 	if !ok {
 		t.Fatalf("reply did not render: %q", tester.Texts())

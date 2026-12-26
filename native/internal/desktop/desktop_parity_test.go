@@ -222,7 +222,7 @@ func TestPlanPanelRendersRuntimeTitle(t *testing.T) {
 			"mothx.dev": json.RawMessage(`{"title":"Release plan","note":"test first"}`),
 		},
 	}})
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "Release plan") || !textPresent(tt, "test first") {
 		t.Fatalf("plan panel missing runtime title/note: %q", tt.Texts())
@@ -255,7 +255,7 @@ func TestCollapsedStreamingThoughtShowsLivePreview(t *testing.T) {
 	if m == nil || !m.Collapsed || m.Done {
 		t.Fatalf("streaming thought = %+v", m)
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "considering the latest edge case") {
 		t.Fatalf("collapsed live thought must preview its tail: %q", tt.Texts())
@@ -376,11 +376,12 @@ func TestAppBackgroundRendersHeadless(t *testing.T) {
 		a.home.backgroundScope = scope
 		a.home.backgroundOpacity = 0.4
 		a.home.backgroundBlur = 2
-		tt := ui.NewTester(a.view, 1180, 760)
+		tt := newTestWindow(t, a.view, 1180, 760)
 		tt.SetSystemMenus(true)
 		if !textPresent(tt, "MothX") {
 			t.Fatalf("scope %s broke the shell render: %q", scope, tt.Texts())
 		}
+		tt.Close()
 	}
 }
 
@@ -458,7 +459,7 @@ func TestSubagentSummaryButtonProjectsLiveCounts(t *testing.T) {
 	a.handleSessionEvent(subagentEvent("s1", "c1", "started"))
 	a.handleSessionEvent(subagentEvent("s1", "c2", "failed"))
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "Sub-agents 1/2 running") {
 		t.Fatalf("header summary missing live counts: %q", tt.Texts())
@@ -561,7 +562,7 @@ func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	a.currentSession = "s1"
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "background probe", Done: true}}
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	assertPixelNear(t, tt.Image(), 600, 300, backgroundWant, 8)
 	var label ui.Rect
@@ -583,7 +584,8 @@ func TestBackgroundLayersPaintUnderShell(t *testing.T) {
 	a.currentSession = ""
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	assertPixelNear(t, tt.Image(), 300, 150, backgroundWant, 8)
 	if !textPresent(tt, "MothX") {
 		t.Fatalf("home content missing over background: %q", tt.Texts())
@@ -610,7 +612,7 @@ func TestHomeBackgroundCoversComposer(t *testing.T) {
 		a.home.backgroundImage = white
 		a.home.backgroundScope = "home"
 		a.home.backgroundOpacity = 1
-		tt := ui.NewTester(a.view, 1180, 760)
+		tt := newTestWindow(t, a.view, 1180, 760)
 		tt.SetSystemMenus(true)
 		// The composer's bottom padding band proves the background reaches the
 		// window bottom instead of stopping above the input box.
@@ -626,6 +628,7 @@ func TestHomeBackgroundCoversComposer(t *testing.T) {
 			t.Fatalf("page %q send button missing: %q", page, tt.Texts())
 		}
 		assertPixelNear(t, tt.Image(), int(hint.X)+5, int(button.Bounds.Y+button.Bounds.H/2), composerWant, 8)
+		tt.Close()
 	}
 }
 
@@ -635,7 +638,7 @@ func TestWorkspacePickerProjectsRecentDirectories(t *testing.T) {
 	a.workspace = "/work/project"
 	a.draftCwd = "/work/project"
 	a.recentWorkspaces = []string{"/work/alpha", "/work/beta"}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	// The workspace basename also appears as plain text (header/home), so
 	// target the composer menu button by its accessible role.
@@ -666,7 +669,7 @@ func TestWorkspacePickerDisabledWhileCreatingSession(t *testing.T) {
 	a.workspace = "/work/project"
 	a.draftCwd = "/work/project"
 	a.recentWorkspaces = []string{"/work/alpha"}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	button, ok := tt.AccessByRole(ui.RoleMenuButton, "project")
 	if !ok {
@@ -737,7 +740,7 @@ func TestElicitationFormCardRendersFields(t *testing.T) {
 	d := buildElicitationDecision(json.RawMessage(`"req-form"`), p)
 	a.messages = []*chatMessage{{ID: "decision:req-form", Kind: messageDecision, Decision: &d}}
 	a.messageIndex = map[string]*chatMessage{"decision:req-form": a.messages[0]}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "Region") || !textPresent(tt, "Note") {
 		t.Fatalf("form fields missing: %q", tt.Texts())
@@ -887,7 +890,7 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 	a.workspace = "/work/home"
 	a.messages = []*chatMessage{{ID: "u1", Kind: messageUser, Text: "hello", Done: true}}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"首页", "技能", "会话历史", "自动化", "主角团", "资料库"} {
 		if !textPresent(tt, want) {
@@ -907,7 +910,8 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 			a.workspace, a.draftCwd, a.draftSource)
 	}
 
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	if err := tt.Click("主角团"); err != nil {
 		t.Fatalf("open experts: %v", err)
 	}
@@ -919,7 +923,7 @@ func TestSidebarHomeAndExpertsNavigationMatchDesktop(t *testing.T) {
 func TestSidebarExpertsEntryIsFeatureGated(t *testing.T) {
 	a := sidebarTestApp(t)
 	a.setFeatures(map[string]bool{"projects": true, "sessionMeta": true})
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if textPresent(tt, "主角团") {
 		t.Fatalf("experts nav must hide without manageExperts: %q", tt.Texts())
@@ -938,7 +942,7 @@ func TestStartupErrorMarkerProjectsMessageFixAndSettingsAction(t *testing.T) {
 	if a.conn != connFailed || a.connErr != "provider unusable" || a.connFix != "fix settings.json" {
 		t.Fatalf("failed connection = %v err=%q fix=%q", a.conn, a.connErr, a.connFix)
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"provider unusable", "修复：fix settings.json", "打开设置"} {
 		if !textPresent(tt, want) {
@@ -1040,7 +1044,7 @@ func TestConnectionErrorSkipsParsedStartupErrorDiagnostics(t *testing.T) {
 		"MOTHX_ACP_ERROR {\"code\":\"session_store_unavailable\",\"message\":\"ACP could not scan the session database\",\"fix\":\"Check session directory permissions and run mothx doctor\"}",
 		"warning: kept diagnostic",
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if textPresent(tt, "MOTHX_ACP_ERROR") {
 		t.Fatalf("connection error repeated the parsed startup error line: %q", tt.Texts())
@@ -1137,7 +1141,7 @@ func TestPlanProgressPanelTogglesFromHeader(t *testing.T) {
 	a.messageIndex = map[string]*chatMessage{"plan-1": plan}
 
 	// The panel starts closed and is opened from the header entry.
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "展开计划进度") {
 		t.Fatalf("closed plan must expose the header entry: %q", tt.Texts())
@@ -1151,7 +1155,8 @@ func TestPlanProgressPanelTogglesFromHeader(t *testing.T) {
 	if !a.planOpen {
 		t.Fatal("plan did not open from the header entry")
 	}
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "0/1 已完成") || !textPresent(tt, "step one") {
 		t.Fatalf("plan entry/count missing: %q", tt.Texts())
 	}
@@ -1164,7 +1169,8 @@ func TestPlanProgressPanelTogglesFromHeader(t *testing.T) {
 	if a.planOpen {
 		t.Fatal("plan stayed open after close")
 	}
-	tt = ui.NewTester(a.view, 1180, 760)
+	tt.Close()
+	tt = newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "展开计划进度") {
 		t.Fatalf("closed plan must expose the header entry: %q", tt.Texts())
 	}
@@ -1177,7 +1183,7 @@ func TestNewLivePlanStaysClosedUntilHeaderToggle(t *testing.T) {
 	if a.planOpen {
 		t.Fatal("a new plan must not open the floating panel on its own")
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "展开计划进度") {
 		t.Fatalf("a live plan must expose the header entry: %q", tt.Texts())
@@ -1279,7 +1285,7 @@ func TestHomeProjectsDesktopConnectionSlogan(t *testing.T) {
 	a.conn = connReady
 	a.runtimeVersion = "1.3.109"
 	a.page = "home"
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	if !textPresent(tt, "已连接 · mothx 1.3.109 · ACP v1") {
 		t.Fatalf("home connection slogan missing: %q", tt.Texts())
@@ -1300,7 +1306,7 @@ func TestPlanCardUsesDesktopDefaultTitleAndStepMarkers(t *testing.T) {
 	}}
 	a.messages = []*chatMessage{plan}
 	a.messageIndex = map[string]*chatMessage{"plan-1": plan}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	for _, want := range []string{"执行计划 · 3 步", "done step", "running step", "failed step"} {
 		if !textPresent(tt, want) {

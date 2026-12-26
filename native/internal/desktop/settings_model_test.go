@@ -3,8 +3,6 @@ package desktop
 import (
 	"encoding/json"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func fullApplicationSettingsView() *applicationSettingsView {
@@ -242,7 +240,7 @@ func TestWebSearchBackendSelectClickClearsEndpointAndToken(t *testing.T) {
 		p := a.applyTheme()
 		a.settingsBackendSelect(p)
 	}
-	tt := ui.NewTester(render, 860, 760)
+	tt := newTestWindow(t, render, 860, 760)
 	if a.settingsForm.WebSearchBackend != "deepseek" || a.settingsForm.WebSearchBaseURL != "https://api.deepseek.com" || a.settingsForm.WebSearchToken != "sk-old" {
 		t.Fatalf("render changed the draft: %#v", a.settingsForm)
 	}
@@ -565,7 +563,7 @@ func TestApplicationSettingsShowsAIReviewOutsideAgentMode(t *testing.T) {
 	view.Approval.AIAutoReview = &enabled
 	app.settingsView = view
 	app.settingsForm = applicationSettingsFormFromView(view)
-	tester := ui.NewTester(app.view, 1180, 760)
+	tester := newTestWindow(t, app.view, 1180, 760)
 	if !tester.HasText("Agent AI 自动审批") {
 		t.Fatalf("AI review switch missing outside Agent mode: %q", tester.Texts())
 	}

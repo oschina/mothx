@@ -60,8 +60,15 @@ make native-build   # stripped binary into native/build/
 
 The headless tester renders every settings page and main view offline; English
 scans fail on untranslated Chinese UI, and pixel probes pin the background
-image/veil/shell paint order. Run `go test -race ./...` inside `native/` when
-touching background-run routing or panel invalidation.
+image/veil/shell paint order. Use `make -C native test-race` when touching
+background-run routing or panel invalidation.
+
+Both Native test targets run serially. On Linux, they require a systemd user
+manager and cgroup v2. The compiler, tests and child processes share 1.5 GiB
+of memory, no swap, 80% of one CPU, 128 tasks and a 10-minute deadline. If
+the limits cannot be applied or verified, or less than 3 GiB is available
+at launch, the tests do not start. Direct `go test` bypasses these limits;
+`GOMEMLIMIT` alone is not a hard cap.
 
 ## Project Structure
 

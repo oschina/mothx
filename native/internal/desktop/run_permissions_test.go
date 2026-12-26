@@ -1,10 +1,6 @@
 package desktop
 
-import (
-	"testing"
-
-	"github.com/egoist/mygo/ui"
-)
+import "testing"
 
 func runPermissionsFixture(runID string) *runPermissions {
 	return &runPermissions{
@@ -166,7 +162,7 @@ func TestRunPermissionsTaskMonitorEnglishLabels(test *testing.T) {
 	app.mode = "agent"
 	app.runPermissions = runPermissionsFixture("run-1")
 
-	tester := ui.NewTester(func() {
+	tester := newTestWindow(test, func() {
 		themePalette := app.applyTheme()
 		app.taskMonitorView(themePalette)
 	}, float32(nativeTaskMonitorWidth), 760)
@@ -187,7 +183,7 @@ func TestRunPermissionsTaskMonitorProjectsRunModeAndNextMode(test *testing.T) {
 	app.mode = "agent"
 	app.runPermissions = runPermissionsFixture("run-1")
 
-	tester := ui.NewTester(func() {
+	tester := newTestWindow(test, func() {
 		themePalette := app.applyTheme()
 		app.taskMonitorView(themePalette)
 	}, float32(nativeTaskMonitorWidth), 760)
@@ -201,7 +197,8 @@ func TestRunPermissionsTaskMonitorProjectsRunModeAndNextMode(test *testing.T) {
 	}
 
 	app.setFeatures(map[string]bool{"subagentPanel": true, "manageSkills": true, "manageMcp": true})
-	tester = ui.NewTester(func() {
+	tester.Close()
+	tester = newTestWindow(test, func() {
 		themePalette := app.applyTheme()
 		app.taskMonitorView(themePalette)
 	}, float32(nativeTaskMonitorWidth), 760)

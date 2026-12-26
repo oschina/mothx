@@ -63,7 +63,7 @@ func TestChatInlineImageKeepsIntrinsicSize(t *testing.T) {
 	}}
 	a.messageIndex = map[string]*chatMessage{"u1": a.messages[0]}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	rect, ok := tt.Find("图片")
 	if !ok {
 		t.Fatalf("inline image was not projected: %q", tt.Texts())
@@ -89,7 +89,7 @@ func TestChatInlineImageFitsNarrowTranscript(t *testing.T) {
 
 	// 860 DIP leaves the transcript ~580 DIP; the plan panel floats above the
 	// rows and no longer narrows them, so the 600×200 image caps at the bubble.
-	tt := ui.NewTester(a.view, 860, 560)
+	tt := newTestWindow(t, a.view, 860, 560)
 	rect, ok := tt.Find("图片")
 	if !ok {
 		t.Fatalf("inline image was not projected: %q", tt.Texts())
@@ -114,7 +114,7 @@ func TestAssistantInlineImageRenders(t *testing.T) {
 	}}
 	a.messageIndex = map[string]*chatMessage{"a1": a.messages[0]}
 
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	rect, ok := tt.Find("图片")
 	if !ok {
 		t.Fatalf("assistant inline image was not rendered: %q", tt.Texts())
@@ -148,7 +148,7 @@ func TestArtifactPreviewImageFitsWindow(t *testing.T) {
 			a.previewMediaType = "image/png"
 			a.previewImage = reviewImage(t, tc.w, tc.h, color.RGBA{40, 120, 200, 255})
 
-			tt := ui.NewTester(a.view, float32(tc.windowW), float32(tc.windowH))
+			tt := newTestWindow(t, a.view, float32(tc.windowW), float32(tc.windowH))
 			rect, ok := tt.Find("图片")
 			if !ok {
 				t.Fatalf("artifact preview image was not rendered: %q", tt.Texts())

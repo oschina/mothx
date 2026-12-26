@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func taskMonitorTestApp(t *testing.T) *nativeApp {
@@ -56,7 +54,7 @@ func taskMonitorTestApp(t *testing.T) *nativeApp {
 
 func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 	a := taskMonitorTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{
 		"任务监控", "环境信息", "/work/alpha", "子智能体", "Explorer", "后台进程", "mvn test",
 		"技能与 MCP", "java-architect-standards", "deploy", "knowledge", "context", "已加载", "已启用", "已停用", "制品", "report.md",
@@ -73,7 +71,7 @@ func TestTaskMonitorRendersCanonicalSections(t *testing.T) {
 func TestTaskMonitorCatalogStaleSnapshotShowsLoading(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.taskMonitorCatalogs.SessionID = "s2"
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "正在读取…") {
 		t.Fatalf("stale snapshot did not render loading: %q", tt.Texts())
 	}
@@ -88,7 +86,7 @@ func TestTaskMonitorCatalogNotConnectedIsExplicit(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.taskMonitorCatalogs.SkillsErr = "尚未连接到 MothX ACP。"
 	a.taskMonitorCatalogs.GlobalMCPErr = "尚未连接到 MothX ACP。"
-	tt := ui.NewTester(func() {
+	tt := newTestWindow(t, func() {
 		p := a.applyTheme()
 		a.taskMonitorView(p)
 	}, 320, 760)
@@ -97,7 +95,8 @@ func TestTaskMonitorCatalogNotConnectedIsExplicit(t *testing.T) {
 	}
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt = ui.NewTester(func() {
+	tt.Close()
+	tt = newTestWindow(t, func() {
 		p := a.applyTheme()
 		a.taskMonitorView(p)
 	}, 320, 760)
@@ -121,7 +120,7 @@ func TestTaskMonitorProjectionsFilterCanonicalKinds(t *testing.T) {
 
 func TestTaskMonitorGitChangesSection(t *testing.T) {
 	a := taskMonitorTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"制品", "变更", "notes.md", "shell-generated.docx", "新增文件", "修改文件"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("outputs section missing %q: %q", want, tt.Texts())
@@ -137,7 +136,7 @@ func TestTaskMonitorGitChangesNonRepositoryState(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.taskMonitorCatalogs.Changes = nil
 	a.taskMonitorCatalogs.ChangesNotRepo = true
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "当前工作目录不是 Git 仓库") {
 		t.Fatalf("missing non-repository state: %q", tt.Texts())
 	}
@@ -157,7 +156,7 @@ func TestTaskMonitorSubagentRowFromCanonicalEvent(t *testing.T) {
 	if agents := a.taskMonitorSubagents(); len(agents) != 1 || agents[0].AgentID != "ag9" {
 		t.Fatalf("canonical subagent event did not reach the monitor roster: %+v", agents)
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "Reviewer · critic") {
 		t.Fatalf("monitor missing subagent row: %q", tt.Texts())
 	}
@@ -175,7 +174,7 @@ func TestTaskMonitorSubagentRowFromCanonicalEvent(t *testing.T) {
 // rests at zero.
 func TestTaskMonitorCloseSpringsTheDock(t *testing.T) {
 	a := taskMonitorTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.Advance(time.Second)
 	before, ok := tt.Find("环境信息")
 	if !ok {
@@ -214,7 +213,7 @@ func TestTaskMonitorCloseSpringsTheDock(t *testing.T) {
 func TestTaskMonitorToggleHidesDockAndPersists(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	a.prefsPath = filepath.Join(t.TempDir(), "native-preferences.json")
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "环境信息") {
 		t.Fatalf("dock sections missing while open: %q", tt.Texts())
 	}
@@ -257,7 +256,7 @@ func TestSettingsAppearanceLivePreviewRepaintsOnThemeChoice(t *testing.T) {
 	a.settingsOpen = true
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"实时预览", "随选择即时更新", "主题", "浅色"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("appearance bento missing %q: %q", want, tt.Texts())
@@ -284,7 +283,7 @@ func TestSettingsAppearanceEnglishHasNoChinese(t *testing.T) {
 	a.settingsTab = "appearance"
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func() {
+	tt := newTestWindow(t, func() {
 		p := a.applyTheme()
 		a.settingsPage(p)
 	}, 1180, 760)
@@ -295,7 +294,7 @@ func TestTaskMonitorEnglishHasNoChinese(t *testing.T) {
 	a := taskMonitorTestApp(t)
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func() {
+	tt := newTestWindow(t, func() {
 		p := a.applyTheme()
 		a.taskMonitorView(p)
 	}, 320, 760)
@@ -329,7 +328,7 @@ func TestTaskMonitorConversationDigestHoverCard(t *testing.T) {
 	if a.jumpToDigestTurn("missing") {
 		t.Fatal("unknown anchor must not jump")
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	if !textPresent(tt, "对话摘要") || !textPresent(tt, "悬停展开") {
 		t.Fatalf("digest card missing: %q", tt.Texts())
 	}
@@ -376,7 +375,7 @@ func TestSettingsStatsNewUIRendersKPIsShareRingAndBreakdown(t *testing.T) {
 		points = append(points, statsPointView{Date: fmt.Sprintf("12-0%d", i+1), Runs: runs, Tokens: int64(runs) * 24000})
 	}
 	a.stats.Points = points
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"Tokens 构成", "较前半段", "明细", "运行趋势", "统计窗口"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("stats new UI missing %q: %q", want, tt.Texts())

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestRepoExecutableCandidateAcceptsPlatformSuffix(t *testing.T) {
@@ -177,7 +176,7 @@ func TestRuntimePaneProjectsConnectionDoctorAndLogs(t *testing.T) {
 		},
 	}
 	a.runtime.DoctorStatus = "诊断完成"
-	tt := ui.NewTester(a.view, 1180, 1000)
+	tt := newTestWindow(t, a.view, 1180, 1000)
 	for _, want := range []string{"连接", "重启连接", "诊断", "运行诊断", "Provider · 正常", "configured", "Sandbox · 警告", "修复：install bwrap", "Runner service capabilities", "no service queries enabled", "ACP 日志", "warning: test stderr"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("runtime pane missing %q: %q", want, tt.Texts())

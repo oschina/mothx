@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Native desktop tests now close headless windows and release their repaint subscriptions between cases. The [Native test targets](development.md#native-desktop-checks) run serially and require verified cgroup limits on Linux.
 - `read` now supports `mediaMode: "timeline"` for authorized videos. It prioritizes visual changes within 250 ms of sound starts or stops, suggests listening intervals, and reuses scene and silence scans in the same Run. See [Match visual and sound changes](tools.md#match-visual-and-sound-changes).
 - `read` now supports `mediaMode: "silence"` on authorized recordings and video soundtracks. Scan up to five minutes, optionally isolating a channel, then use the text timeline to select clips for `mediaMode: "audio"`. This detects sound levels, not speech. See [Locate quiet and audible ranges](tools.md#locate-quiet-and-audible-ranges).
 - `read` now accepts `mediaMode: "scenes"` for authorized videos. Scan up to 120 seconds for visual changes, get up to 12 candidate timestamps as text, then inspect them with `mediaMode: "video"`. Default uniform sampling is unchanged. See [Inspect audio and video on demand](tools.md#inspect-audio-and-video-on-demand).

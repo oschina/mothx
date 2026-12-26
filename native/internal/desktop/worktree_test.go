@@ -4,8 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func worktreeStatusEvent(id, directory, status, errText string) worktreeStatusPayload {
@@ -424,7 +422,7 @@ func TestWorktreeDisplayHelpers(t *testing.T) {
 
 func TestWorktreeDialogRenders(t *testing.T) {
 	a := worktreeTestApp(t)
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"隔离工作树", "创建工作树", "feature-login", "就绪", "准备中", "外部", "重置", "移除", "打开会话"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("worktree dialog missing %q: %q", want, tt.Texts())
@@ -475,7 +473,7 @@ func TestWorktreeConfirmLifecycle(t *testing.T) {
 	if !a.worktree.ConfirmOpen || a.worktree.ConfirmKind != worktreeConfirmRemove {
 		t.Fatalf("remove confirm state = %+v", a.worktree)
 	}
-	tt := ui.NewTester(a.view, 1180, 900)
+	tt := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"移除工作树？", "确认移除", "feature-login", "整个目录", "未跟踪文件", "删除对应分支"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("remove dialog missing %q: %q", want, tt.Texts())
@@ -490,7 +488,8 @@ func TestWorktreeConfirmLifecycle(t *testing.T) {
 	if a.worktree.ConfirmKind != worktreeConfirmReset {
 		t.Fatalf("reset kind = %q", a.worktree.ConfirmKind)
 	}
-	resetTT := ui.NewTester(a.view, 1180, 900)
+	tt.Close()
+	resetTT := newTestWindow(t, a.view, 1180, 900)
 	for _, want := range []string{"重置工作树？", "未提交的改动", "未跟踪文件"} {
 		if !textPresent(resetTT, want) {
 			t.Fatalf("reset dialog missing %q: %q", want, resetTT.Texts())

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func expertTestList() *expertListView {
@@ -499,7 +497,7 @@ func TestExpertsOfflineAndReadonlyActions(t *testing.T) {
 
 func TestExpertsPanelHeadlessRendersScopesCatalogAndEditor(t *testing.T) {
 	a := expertsTestApp(t, fullExpertFeatures(), expertScopeGlobal)
-	tt := ui.NewTester(a.view, 1180, 980)
+	tt := newTestWindow(t, a.view, 1180, 980)
 	for _, want := range []string{
 		"主角团", "作用范围", "全局", "项目", "新建主角团", "团队目录",
 		"软件公司", "内置", "只读", "全局专家", "项目专家", "无效", "manifest name 不一致",
@@ -524,7 +522,8 @@ func TestExpertsPanelHeadlessRendersScopesCatalogAndEditor(t *testing.T) {
 
 	b := expertsTestApp(t, fullExpertFeatures(), expertScopeGlobal)
 	b.experts.Draft = expertDraftFromBundle(expertTestBundle())
-	tt = ui.NewTester(b.view, 1180, 980)
+	tt.Close()
+	tt = newTestWindow(t, b.view, 1180, 980)
 	for _, want := range []string{"global-expert", "保存团队", "删除", "lead", "reviewer", "Agent 源文件"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("loaded expert editor missing %q: %q", want, tt.Texts())
@@ -541,7 +540,7 @@ func TestExpertsPanelHeadlessLoadingErrorAndProjectScope(t *testing.T) {
 	a.settingsTab = "experts"
 	a.experts = newExpertsPanelState()
 	a.experts.Loading = true
-	tt := ui.NewTester(a.view, 1180, 980)
+	tt := newTestWindow(t, a.view, 1180, 980)
 	if !textPresent(tt, "正在读取团队目录…") {
 		t.Fatalf("experts loading state missing: %q", tt.Texts())
 	}
@@ -558,7 +557,8 @@ func TestExpertsPanelHeadlessLoadingErrorAndProjectScope(t *testing.T) {
 	}
 
 	b := expertsTestApp(t, fullExpertFeatures(), expertScopeProject)
-	tt = ui.NewTester(b.view, 1180, 980)
+	tt.Close()
+	tt = newTestWindow(t, b.view, 1180, 980)
 	for _, want := range []string{"项目工作目录：/work/project", "项目专家", "软件公司"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("project experts panel missing %q: %q", want, tt.Texts())
@@ -568,7 +568,7 @@ func TestExpertsPanelHeadlessLoadingErrorAndProjectScope(t *testing.T) {
 
 func TestExpertsNewUIOverviewAndScopeSwitch(t *testing.T) {
 	a := expertsTestApp(t, fullExpertFeatures(), expertScopeGlobal)
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	for _, want := range []string{"生效团队", "本范围团队", "内置只读", "可编辑团队", "团队目录", "软件公司"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("experts new UI missing %q: %q", want, tt.Texts())
@@ -594,7 +594,7 @@ func TestExpertsNewUIEnglishHasNoChinese(t *testing.T) {
 	}
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })
-	tt := ui.NewTester(func() {
+	tt := newTestWindow(t, func() {
 		p := a.applyTheme()
 		a.experts.View(a, p)
 	}, 1180, 900)

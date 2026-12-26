@@ -60,7 +60,7 @@ func TestAutoloadOlderTranscriptPaintsItsState(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		a.appendMessage(&chatMessage{ID: fmt.Sprintf("m%d", i), Kind: messageUser, Text: fmt.Sprintf("message %d", i), Done: true})
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	// Let the first frame lay the list out and settle any motion, so the
 	// measured frame is the only one that can start the request.
 	tt.Advance(time.Second)
@@ -92,7 +92,7 @@ func TestScrollingToTopRequestsOlderTranscript(t *testing.T) {
 			Done: true,
 		})
 	}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := newTestWindow(t, a.view, 1180, 760)
 	newest, ok := tt.Find("message 59")
 	if !ok {
 		t.Fatalf("newest message not rendered: %v", tt.Texts())
