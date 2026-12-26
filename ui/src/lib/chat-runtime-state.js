@@ -19,9 +19,16 @@ export function displayModeFromSnapshot(snapshot) {
 export function mediaPreview(attachment, inputs, limit) {
   const kind = attachment.mediaType?.split('/')[0]?.toLowerCase();
   if (!['audio', 'video'].includes(kind) || !attachment.dataUrl?.startsWith('data:')) return null;
-  if (limit > 0 && attachment.size > limit) return { kind, status: 'overLimit' };
   if (!Array.isArray(inputs)) return { kind, status: 'unknown' };
-  if (!inputs.some((input) => input.trim().toLowerCase() === kind)) return { kind, status: 'fileOnly' };
+  const supported = new Set(inputs.map((input) => input.trim().toLowerCase()));
+  if (!supported.has(kind)) {
+    if (kind === 'video') {
+      if (supported.has('image')) return { kind, status: supported.has('audio') ? 'framesAndAudio' : 'frames' };
+      if (supported.has('audio')) return { kind, status: 'soundtrack' };
+    }
+    return { kind, status: 'fileOnly' };
+  }
+  if (limit > 0 && attachment.size > limit) return { kind, status: 'overLimit' };
   return { kind, status: limit > 0 ? 'eligible' : 'unknown' };
 }
 

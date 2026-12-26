@@ -112,7 +112,7 @@ test('oversized encoded requests keep the draft and do not allocate a session', 
   assert.equal(state.pendingAttachments.length, 1);
 });
 
-test('preprocessing is submitted only when selected for attached media', async (t) => {
+test('media submissions leave input capabilities to the selected provider and model', async (t) => {
   const { controller, state } = makeController(t);
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
@@ -121,12 +121,18 @@ test('preprocessing is submitted only when selected for attached media', async (
     payloads.push(JSON.parse(options.body));
     return Response.json({ command: true, message: 'ok' });
   };
-  for (const enabled of [false, true]) {
-    state.preprocessMedia = enabled;
+  for (const model of ['vision', 'omni']) {
+    state.selectedModelID = model;
+    state.providerID = 'custom';
     state.pendingAttachments = [{ kind: 'file', filename: 'clip.mp4', mediaType: 'video/mp4', dataUrl: 'data:video/mp4;base64,AA==' }];
     await controller.sendPrompt();
   }
-  assert.deepEqual(payloads.map((payload) => payload.preprocessMedia), [undefined, true]);
+  assert.deepEqual(payloads.map((payload) => payload.model), ['vision', 'omni']);
+  for (const payload of payloads) {
+    assert.equal(payload.provider, 'custom');
+    assert.equal(payload.attachments[0].filename, 'clip.mp4');
+    assert.equal('preprocessMedia' in payload, false);
+  }
 });
 
 test('endless toggle refreshes runtime without submitting the draft or attachments', async (t) => {

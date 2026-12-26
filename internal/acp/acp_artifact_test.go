@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 const acpTestOnePixelPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl8P6sAAAAASUVORK5CYII="
@@ -434,6 +436,85 @@ func TestACPStdioProcessArtifactProjectionFetchAndLoadReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForACPProcess(t, cmd)
+}
+
+func TestACPStdioProcessMediaReadFollowsPrompt(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a local Linux sandbox")
+	}
+	configDir, workDir := t.TempDir(), t.TempDir()
+	if _, err := sandbox.NewManager(workDir).GetForLevel(sandbox.LevelStandard); err != nil {
+		t.Skip(err)
+	}
+	var calls atomic.Int32
+	providerServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload struct {
+			Messages json.RawMessage
+			Tools    []struct {
+				Function struct {
+					Name       string
+					Parameters json.RawMessage
+				}
+			}
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		var schema string
+		for _, tool := range payload.Tools {
+			if tool.Function.Name == "read" {
+				schema = string(tool.Function.Parameters)
+			}
+		}
+		call := calls.Add(1)
+		if schema == "" || strings.Contains(schema, `"mediaMode"`) != (call != 2) || strings.Contains(schema, `"silence"`) != (call != 2) || strings.Contains(schema, `"frames"`) {
+			t.Errorf("request %d: read options did not match this prompt and model", call)
+		}
+		if call == 1 {
+			messages := string(payload.Messages)
+			if strings.Count(messages, "not inlined; use read") != 2 || !strings.Contains(messages, "audio track only") || strings.Contains(messages, `"input_audio"`) || strings.Contains(messages, `"video_url"`) {
+				t.Error("expected on-demand audio and video soundtrack, not inline media")
+			}
+		}
+		acpSSEText(writer, "chatcmpl-media", "ok")
+	}))
+	defer providerServer.Close()
+	t.Setenv("MOTHX_DIR", configDir)
+	settings := config.DefaultSettings()
+	settings.DefaultProvider, settings.DefaultModel, settings.DefaultMode = "media-test", "listener", "agent"
+	settings.Sandbox.Enabled, settings.Sandbox.Level = true, "standard"
+	settings.SessionDir = filepath.Join(configDir, "sessions")
+	settings.Providers = map[string]*config.ProviderConfig{
+		"media-test": {
+			APIKey: "test-key", BaseURL: providerServer.URL + "/v1", API: "openai-chat",
+			Models: []config.ModelConfig{{ID: "listener", ContextWindow: 32768, MaxTokens: 1024, Input: []string{"text", "audio"}}},
+		},
+	}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	process := startACPPhase1Process(t, configDir)
+	defer process.closeAndWait(t)
+	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": 1}})
+	process.respond(t, 1)
+	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": map[string]any{"cwd": workDir}})
+	sessionID := acpNewSessionID(t, process.respond(t, 2))
+	send := func(id int, prompt []contentBlock) {
+		t.Helper()
+		process.send(t, map[string]any{"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": map[string]any{"sessionId": sessionID, "prompt": prompt}})
+		process.respond(t, float64(id))
+	}
+	media := []contentBlock{
+		{Type: "text", Text: "compare"},
+		{Type: "audio", MimeType: "audio/amr", Data: "IyFBTVIKAAE="},
+		{Type: "resource", MimeType: "video/mp4", Name: "clip.mp4", Data: "AAAAGGZ0eXBtcDQyAAAAAA=="},
+	}
+	send(3, media)
+	send(4, []contentBlock{{Type: "text", Text: "clip.mp4"}})
+	send(3, media)
+	if calls.Load() != 3 {
+		t.Fatalf("provider requests = %d, want three prompts", calls.Load())
+	}
 }
 
 func TestACPStdioProcessImagePromptReachesProviderAsImageContent(t *testing.T) {

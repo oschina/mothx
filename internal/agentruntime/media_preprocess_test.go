@@ -71,7 +71,7 @@ func TestMediaPreprocessProbe(t *testing.T) {
 	}
 }
 
-func TestMediaPreprocessOptInAndFallback(t *testing.T) {
+func TestMediaPreprocessModelCapabilitiesAndFallback(t *testing.T) {
 	root, workDir, mgr := inputTestSession(t)
 	inputs, err := NewInputMaterializer(root, workDir, DefaultInputPolicy())
 	if err != nil {
@@ -95,10 +95,11 @@ func TestMediaPreprocessOptInAndFallback(t *testing.T) {
 		}
 		return msg
 	}
-	if msg := build(); len(backend.commands) != 0 || msg.Contents[1].Audio.Format != "amr" {
-		t.Fatal("default delivery must not start preprocessing")
+	input = input.WithRunPolicy(&provider.Model{Input: []string{"text", "image"}}, nil)
+	if msg := build(); len(backend.commands) != 0 || len(msg.Contents) != 0 || !strings.Contains(msg.Content, "does not support audio") {
+		t.Fatal("audio must stay in the workspace when the selected model cannot listen")
 	}
-	input.PreprocessMedia = true
+	input = input.WithRunPolicy(rt.Model, nil)
 	msg := build()
 	if len(backend.commands) != 2 || len(msg.Contents) != 3 || !strings.Contains(msg.Content, "source duration: 600.50 seconds") || !strings.Contains(msg.Content, "first 61.00 seconds") {
 		t.Fatalf("unexpected delivery: %s", msg.Content)
@@ -131,6 +132,64 @@ func TestMediaPreprocessOptInAndFallback(t *testing.T) {
 	_, original, err := inputs.Read(t.Context(), sessionID, clip.ID)
 	if err != nil || !bytes.Equal(original, data) {
 		t.Fatalf("original media changed: %v", err)
+	}
+}
+
+func TestMediaDeliveryFollowsSelectedModel(t *testing.T) {
+	root, workDir, manager := inputTestSession(t)
+	inputs, err := NewInputMaterializer(root, workDir, DefaultInputPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &mediaTestBackend{}
+	backend.capabilities = sandbox.ExecutionCapabilities{Target: "local", Platform: "linux", StdinPipe: true}
+	sessionRuntime := &SessionRuntime{
+		ID: manager.GetHeader().ID, Manager: manager, Inputs: inputs, WorkDir: workDir, SandboxEnabled: true,
+		Registry: tools.NewRegistry(workDir, backend), Model: &provider.Model{Input: []string{"audio", "image", "video"}},
+	}
+	sessionRuntime.Registry.Register(tools.NewReadTool(sessionRuntime.Registry))
+	video := prepareTestMedia(t, inputs, sessionRuntime.ID, "run", "webui", AttachmentFile, "clip.mp4", "video/mp4", mp4Payload())
+	input := InputSubmission{Resources: []PreparedInput{video.Prepared()}}
+	visual := []string{"info", "video", "scenes"}
+	sound := []string{"info", "audio", "silence"}
+	joint := []string{"info", "video", "scenes", "audio", "silence", "timeline"}
+	for _, test := range []struct {
+		name, api, hint string
+		declared, modes []string
+		inline          bool
+	}{
+		{"text", "", "workspace file only", []string{"text"}, nil, false},
+		{"vision", "", "video frames only", []string{"text", " Image "}, visual, false},
+		{"audio", "", "audio track only", []string{"AUDIO"}, sound, false},
+		{"vision and audio", "", "mediaMode=audio for sound", []string{"image", "audio"}, joint, false},
+		{"native video only", "", "inline video", []string{"video"}, nil, true},
+		{"native video first", "google-gemini", "inline video", []string{"image", "audio", "video"}, joint, true},
+		{"protocol strips media", "anthropic-messages", "video frames only", []string{"image", "audio", "video"}, visual, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			model := &provider.Model{InputAPI: test.api, Input: provider.InputsForAPI(test.api, test.declared)}
+			snapshot, err := PolicyForSource(SourceWebUI, ModeAgent).BuildPolicySnapshot(PolicySnapshotOptions{
+				SessionMode: ModeAgent, WorkDir: workDir, Settings: config.DefaultSettings(), Registry: sessionRuntime.Registry,
+				Submission: &PolicySubmission{RunID: "run", Runtime: sessionRuntime, Input: input, Model: model},
+			})
+			if err != nil || !slices.Equal(snapshot.Tools.MediaModes, test.modes) {
+				t.Fatalf("modes = %v, want %v: %v", snapshot.Tools.MediaModes, test.modes, err)
+			}
+			message, err := sessionRuntime.BuildUserMessage(t.Context(), input.WithRunPolicy(model, &snapshot))
+			if err != nil || !strings.Contains(message.Content, test.hint) || !strings.Contains(message.Content, video.RelativePath) {
+				t.Fatalf("expected %q in manifest: %s (%v)", test.hint, message.Content, err)
+			}
+			if test.inline {
+				if len(message.Contents) != 2 || message.Contents[1].Video == nil || message.Contents[1].Video.Data != base64.StdEncoding.EncodeToString(mp4Payload()) {
+					t.Fatal("expected the original video without conversion")
+				}
+			} else if len(message.Contents) != 0 {
+				t.Fatal("unexpected inline media")
+			}
+		})
+	}
+	if len(backend.commands) != 0 {
+		t.Fatal("selecting model capabilities must not start decoding")
 	}
 }
 
@@ -299,7 +358,7 @@ func TestMediaPreprocessSandboxFFmpeg(t *testing.T) {
 	rt := &SessionRuntime{ID: manager.GetHeader().ID, Inputs: inputs, Manager: manager, Registry: tools.NewRegistry(workDir, backend), WorkDir: workDir, SandboxEnabled: true}
 	rt.Registry.Register(tools.NewReadTool(rt.Registry))
 	clip := prepareTestMedia(t, inputs, rt.ID, "media-run", "webui", AttachmentVideo, "clip.avi", "video/avi", video)
-	input := InputSubmission{PreprocessMedia: true, Resources: []PreparedInput{clip.Prepared()}}
+	input := InputSubmission{Resources: []PreparedInput{clip.Prepared()}}
 	snapshot, err := PolicyForSource(SourceWebUI, ModeAgent).BuildPolicySnapshot(PolicySnapshotOptions{
 		SessionMode: ModeAgent, WorkDir: workDir, Settings: config.DefaultSettings(), Registry: rt.Registry,
 		Submission: &PolicySubmission{RunID: "media-run", Runtime: rt, Input: input, Model: model},
@@ -428,6 +487,15 @@ func TestMediaPreprocessSandboxFFmpeg(t *testing.T) {
 			}
 		}
 	}
+	listener := snapshot.admission.newMediaReader(input, &provider.Model{Input: []string{"audio"}})
+	audioRead, _ := rt.Registry.WithMediaReader(listener).Get("read")
+	if _, err := audioRead.Execute(ctx, map[string]any{"path": clip.RelativePath, "mediaMode": "video", "start": 0.25, "end": 0.75}); err == nil {
+		t.Fatal("audio-only model requested frames")
+	}
+	track, err := audioRead.Execute(ctx, map[string]any{"path": clip.RelativePath, "start": 0.25, "end": 0.75})
+	if err != nil || len(track.Contents) != 2 || track.Contents[1].Audio == nil || track.Contents[1].Audio.Bytes != 44+pcmBytesPerSecond/2 {
+		t.Fatalf("audio-only range of a video should default to its soundtrack: %v", err)
+	}
 	projectPath := "project clip.avi"
 	if err := os.WriteFile(filepath.Join(workDir, projectPath), video, 0600); err != nil {
 		t.Fatal(err)
@@ -438,7 +506,7 @@ func TestMediaPreprocessSandboxFFmpeg(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workDir, "stereo.wav"), pcmWAV(stereo, 48000, 2), 0600); err != nil {
 		t.Fatal(err)
 	}
-	workspace := InputSubmission{WorkspaceMediaPaths: []string{projectPath, "stereo.wav"}, Resources: input.Resources}
+	workspace := InputSubmission{WorkspaceMediaPaths: []string{projectPath, "stereo.wav"}}
 	reader := snapshot.admission.newMediaReader(workspace, model)
 	if reader == nil {
 		t.Fatal("workspace reader unavailable")
@@ -654,12 +722,10 @@ func TestMediaToolsScopeAndValidation(t *testing.T) {
 	policy := admittedPolicy{runtime: rt, runID: "run", directory: workDir, backend: backend, registry: registry}
 	input := InputSubmission{Resources: []PreparedInput{clip.Prepared()}}
 	model := &provider.Model{Input: []string{"image", "audio"}}
-	if policy.newMediaReader(input, model) != nil {
-		t.Fatal("tools require opt-in")
-	}
-	input.PreprocessMedia = true
-	if available := policy.newMediaReader(input, &provider.Model{}); available == nil || !slices.Equal(available.Modes(), []string{"info"}) {
-		t.Fatal("text-only model received media readers")
+	for _, unsupported := range []*provider.Model{nil, {}, {Input: []string{"text", "image", "video"}}} {
+		if policy.newMediaReader(input, unsupported) != nil {
+			t.Fatal("model without audio input received an audio reader")
+		}
 	}
 	available := policy.newMediaReader(input, model)
 	if available == nil || !slices.Equal(available.Modes(), []string{"info", "audio", "silence"}) {
@@ -702,7 +768,6 @@ func TestMediaToolsScopeAndValidation(t *testing.T) {
 	if err != nil || len(restored.Resources) != 1 || restored.Resources[0] != clip.Prepared() {
 		t.Fatalf("retry did not recover canonical attachment: %v", err)
 	}
-	restored.PreprocessMedia = true
 	retry := policy.newMediaReader(restored, model)
 	if retry == nil {
 		t.Fatal("missing media reader for restored attachment")

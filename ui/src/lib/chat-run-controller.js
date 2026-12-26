@@ -239,7 +239,6 @@ export function createChatRunController(deps = {}) {
       tools: state.visibleSessionTools ? Object.keys(state.visibleSessionTools).filter((key) => state.visibleSessionTools[key]) : [],
       skills: state.activeSkills,
       attachments: outgoingAttachments.map(({ kind, filename, mediaType, dataUrl, size }) => ({ kind, filename, mediaType, dataUrl, size })),
-      preprocessMedia: state.preprocessMedia && outgoingAttachments.length ? true : undefined,
       transcript: true,
       workDir: String(state.workDir || '').trim() || undefined
     };

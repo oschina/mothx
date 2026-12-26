@@ -3486,11 +3486,34 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		respondPrompt(promptResult{StopReason: "cancelled"}, nil)
 	}
 	promptKey := mcp.RawIDKey(req.ID)
+	// ACP SDK request IDs restart at 0 for every connection (initialize,
+	// new_session, set_config_option, prompt), so a bare request ID would
+	// collide with runs persisted by earlier processes. Keep the request ID
+	// for readability but append a random suffix for durable uniqueness.
+	runID := "acp_" + promptKey + "_" + session.GenerateID()
+	inputEventID := runID
+	submissionKey := ""
+	if s.isV2() {
+		submissionKey = strings.TrimSpace(in.IdempotencyKey)
+		if len(submissionKey) > 255 {
+			respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "invalid idempotencyKey"})
+			return
+		}
+	}
+	submissionKeyHash := agentruntime.IdempotencyKeyFingerprint(submissionKey)
+	if submissionKeyHash != "" {
+		encoded, err := json.Marshal(in.Prompt)
+		if err != nil {
+			respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
+			return
+		}
+		inputEventID = fmt.Sprintf("acp:%s:%x", submissionKeyHash, sha256.Sum256(encoded))
+	}
 	// knowledgeBaseRefs is an additive ACP input capability.  Its contents are
 	// resolved by the shared Runtime, so an ACP client does not need to claim a
 	// particular UI surface (and a caller-controlled metadata value must not be
 	// treated as an authorization boundary).
-	promptText, promptIngresses, err := promptToIngresses(in.Prompt, workspaceCwd, workspaceAdditional, "acp:"+promptKey)
+	promptText, promptIngresses, err := promptToIngresses(in.Prompt, workspaceCwd, workspaceAdditional, inputEventID)
 	if err != nil {
 		respondPrompt(nil, acpFailureRPCError(err, nil, agentruntime.PhaseAdmission))
 		return
@@ -3545,11 +3568,6 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		extra := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(userText), systeminit.Command))
 		userText = systeminit.Prompt(effectiveMode == agentruntime.ModeAgent, extra)
 	}
-	// ACP SDK request IDs restart at 0 for every connection (initialize,
-	// new_session, set_config_option, prompt), so a bare request ID would
-	// collide with runs persisted by earlier processes. Keep the request ID
-	// for readability but append a random suffix for durable uniqueness.
-	runID := "acp_" + promptKey + "_" + session.GenerateID()
 	runtimeRelease, admissionErr := s.acquirePromptAdmission(admissionCtx, rt)
 	if admissionErr != nil {
 		// A cancelled request context is a client cancellation, not an admission
@@ -3603,12 +3621,18 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	if runSettings != nil {
 		runSettings.WebSearch.Enabled = config.BoolPtr(webSearchEnabled)
 	}
+	runInput, inputErr := rt.runtime.AcceptInput(admissionCtx, runID, userText, promptIngresses)
+	if inputErr != nil {
+		respondPrompt(nil, acpFailureRPCError(inputErr, nil, agentruntime.PhaseAdmission))
+		return
+	}
 	resolvedSnapshot, snapshotResolveErr := rt.runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
 		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: runSettings,
 		Registry:   rt.runtime.Registry,
-		Submission: &agentruntime.PolicySubmission{RunID: runID, Text: userText, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
+		Submission: &agentruntime.PolicySubmission{RunID: runID, Text: userText, Input: runInput, Model: sessionModel, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
 	})
 	if snapshotResolveErr != nil {
+		rt.runtime.DiscardInput(context.Background(), runInput)
 		respondPrompt(nil, acpFailureRPCError(snapshotResolveErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
@@ -3617,12 +3641,8 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	policySnapshotMap["capabilities"] = map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled}
 	policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 	if snapshotErr != nil {
+		rt.runtime.DiscardInput(context.Background(), runInput)
 		respondPrompt(nil, acpFailureRPCError(snapshotErr, nil, agentruntime.PhaseAdmission))
-		return
-	}
-	runInput, inputErr := rt.runtime.AcceptInput(context.Background(), runID, userText, promptIngresses)
-	if inputErr != nil {
-		respondPrompt(nil, acpFailureRPCError(inputErr, nil, agentruntime.PhaseAdmission))
 		return
 	}
 	if len(in.KnowledgeBaseRefs) > 0 {
@@ -3634,7 +3654,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		}
 		runInput = enrichedInput
 	}
-	promptMessage, messageErr := rt.runtime.BuildUserMessage(context.Background(), runInput)
+	promptMessage, messageErr := rt.runtime.BuildUserMessage(admissionCtx, runInput.WithRunPolicy(sessionModel, &resolvedSnapshot))
 	if messageErr != nil {
 		rt.runtime.DiscardInput(context.Background(), runInput)
 		respondPrompt(nil, acpFailureRPCError(messageErr, nil, agentruntime.PhaseAdmission))
@@ -3647,27 +3667,20 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		return
 	}
 	requestFingerprint := fmt.Sprintf("prompt:%x", sha256.Sum256(requestSnapshot))
-	submissionKeyHash := ""
-	if s.isV2() {
-		if key := strings.TrimSpace(in.IdempotencyKey); key != "" {
-			if len(key) > 255 {
-				respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "invalid idempotencyKey"})
-				return
+	if submissionKey != "" {
+		existing, idemErr := agentruntime.FindIdempotentRun(context.Background(), s.currentSettings().GetSessionDir(), rt.id, submissionKey, requestFingerprint, acpIdempotencyScope)
+		if idemErr != nil {
+			rt.runtime.DiscardInput(context.Background(), runInput)
+			if errors.Is(idemErr, agentruntime.ErrIdempotencyKeyConflict) {
+				respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "idempotencyKey was already used for a different prompt"})
+			} else {
+				respondPrompt(nil, acpFailureRPCError(idemErr, nil, agentruntime.PhaseAdmission))
 			}
-			existing, idemErr := agentruntime.FindIdempotentRun(context.Background(), s.currentSettings().GetSessionDir(), rt.id, key, requestFingerprint, acpIdempotencyScope)
-			if idemErr != nil {
-				if errors.Is(idemErr, agentruntime.ErrIdempotencyKeyConflict) {
-					respondPrompt(nil, &mcp.RPCError{Code: -32602, Message: "idempotencyKey was already used for a different prompt"})
-				} else {
-					respondPrompt(nil, acpFailureRPCError(idemErr, nil, agentruntime.PhaseAdmission))
-				}
-				return
-			}
-			if existing != nil {
-				respondPrompt(v2PromptAcceptedResult(session.RunUserEntryID(existing.ID)), nil)
-				return
-			}
-			submissionKeyHash = agentruntime.IdempotencyKeyFingerprint(key)
+			return
+		}
+		if existing != nil {
+			respondPrompt(v2PromptAcceptedResult(session.RunUserEntryID(existing.ID)), nil)
+			return
 		}
 	}
 	intent := agentruntime.ExecutionIntent{ID: "intent_" + session.GenerateID(), SessionID: rt.id, Source: runSource, Model: sessionModel.ID, Mode: effectiveMode, WorkDir: workDir, RequestFingerprint: requestFingerprint, Request: requestSnapshot, Policy: policySnapshot, CreatedAt: startedAt}

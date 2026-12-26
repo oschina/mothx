@@ -45,7 +45,11 @@ const server = createServer((req, res) => {
   if (url.pathname === '/v1/models') return json(res, 200, { data: [{ id: 'trajectory-model', owned_by: 'e2e' }] });
   if (url.pathname === '/api/models/catalog') return json(res, 200, {
     object: 'list', providers: ['e2e'], defaultProvider: 'e2e', defaultModel: 'trajectory-model',
-    data: [{ id: 'trajectory-model', name: 'Trajectory Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'audio'], mediaLimits: { perFile: 4, total: 4 } }],
+    data: [
+      { id: 'trajectory-model', name: 'Trajectory Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'audio'], mediaLimits: { perFile: 4, total: 4 } },
+      { id: 'vision', name: 'Vision Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'image'] },
+      { id: 'video', name: 'Video Model', object: 'model', owned_by: 'e2e', provider: 'e2e', input: ['text', 'video'], mediaLimits: { perFile: 4 } },
+    ],
   });
   if (url.pathname === '/api/session-tools/catalog') return json(res, 200, { tools: [] });
   if (url.pathname === '/api/sessions/session-e2e/messages') return json(res, 200, { messages: [{ id: 'user-1', seq: 1, role: 'user', content: 'Inspect repository' }], hasMore: false });
@@ -242,17 +246,26 @@ try {
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await waitFor(cdp, `document.querySelectorAll('.media-delivery').length === 4`);
-  assert.deepEqual(await evaluate(cdp, `Array.from(document.querySelectorAll('.media-delivery'), el => el.dataset.status)`), ['eligible', 'fileOnly', 'overLimit', 'overBudget']);
+  assert.deepEqual(await evaluate(cdp, `Array.from(document.querySelectorAll('.media-delivery'), el => el.dataset.status)`), ['eligible', 'soundtrack', 'soundtrack', 'overBudget']);
   assert.equal(await evaluate(cdp, `document.querySelector('audio[aria-label="clip.wav"]').controls`), true);
   assert.equal(await evaluate(cdp, `document.querySelector('video[aria-label="clip.mp4"]').controls`), true);
   await evaluate(cdp, `document.querySelector('.composer-attachment button[aria-label$="clip.wav"]').click()`);
   await waitFor(cdp, `document.querySelectorAll('.composer audio').length === 1 && document.querySelectorAll('.composer video').length === 2`);
   assert.equal(await evaluate(cdp, `document.querySelector('.composer-attachment:last-child .media-delivery').dataset.status`), 'eligible');
-  assert.equal(await evaluate(cdp, `document.querySelector('.composer-media-option input').checked`), false);
-  await evaluate(cdp, `document.querySelector('.composer-media-option input').focus()`);
-  await cdp.call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await waitFor(cdp, `document.querySelector('.composer-media-option input').checked && document.querySelector('.media-delivery').textContent.includes('关键帧')`);
+  assert.equal(await evaluate(cdp, `document.querySelector('.composer-media-option') === null`), true);
+  assert.equal(await evaluate(cdp, `document.querySelector('.media-delivery').textContent.includes('音轨')`), true);
+  await evaluate(cdp, `document.querySelector('.composer-config-toggle').click()`);
+  await waitFor(cdp, `document.querySelector('.composer-config-panel .model-search-select input') !== null`);
+  for (const [name, expected] of [
+    ['Vision Model', ['frames', 'frames', 'fileOnly']],
+    ['Video Model', ['eligible', 'overLimit', 'fileOnly']],
+  ]) {
+    await evaluate(cdp, `(() => { const input = document.querySelector('.model-search-select input'); input.focus(); input.click(); })()`);
+    await waitFor(cdp, `document.querySelectorAll('.model-search-select-menu [data-slot="combobox-item"]').length === 3`);
+    await evaluate(cdp, `[...document.querySelectorAll('.model-search-select-menu [data-slot="combobox-item"]')].find(item => item.textContent.includes('${name}')).click()`);
+    await waitFor(cdp, `document.querySelector('.composer-config-model').textContent === '${name}'`);
+    assert.deepEqual(await evaluate(cdp, `Array.from(document.querySelectorAll('.media-delivery'), el => el.dataset.status)`), expected);
+  }
 } finally {
   if (cdp) {
     cdp.socket.close();

@@ -84,6 +84,11 @@ func TestSubmitExternalResponsesBackgroundUsesDurableCoordinator(t *testing.T) {
 }
 
 func TestChatCompletionsXBackgroundUsesDurableCoordinator(t *testing.T) {
+	t.Run("text", func(t *testing.T) { testChatCompletionsXBackground(t, false) })
+	t.Run("audio", func(t *testing.T) { testChatCompletionsXBackground(t, true) })
+}
+
+func testChatCompletionsXBackground(t *testing.T, audio bool) {
 	requestSeen := make(chan map[string]any, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -106,7 +111,9 @@ func TestChatCompletionsXBackgroundUsesDurableCoordinator(t *testing.T) {
 	defer srv.pool.Stop()
 	model := srv.model
 	model.Compat = &provider.ModelCompat{DisableSamplingParams: config.BoolPtr(false)}
-	p := openaiprovider.NewProviderWithModels("test-key", upstream.URL+"/v1", []*provider.Model{model})
+	listener := *model
+	listener.ID, listener.Input = "listener", []string{"text", "audio"}
+	p := openaiprovider.NewProviderWithModels("test-key", upstream.URL+"/v1", []*provider.Model{model, &listener})
 	p.SetUseResponsesAPI(true)
 	if err := p.SetResponsesConfig(config.ResponsesConfig{Background: config.BoolPtr(true)}); err != nil {
 		t.Fatalf("set responses config: %v", err)
@@ -116,7 +123,12 @@ func TestChatCompletionsXBackgroundUsesDurableCoordinator(t *testing.T) {
 	srv.responsesRuns = p.NewResponsesRunManager(srv.settings.GetSessionDir())
 	srv.runManager = NewRunManager(srv.settings.GetSessionDir())
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m1","messages":[{"role":"system","content":"answer tersely"},{"role":"user","content":"hello"}],"temperature":0.2,"top_p":0.8,"max_tokens":123,"x_background":true}`))
+	modelID, content := "m1", `"hello"`
+	if audio {
+		modelID = listener.ID
+		content = `[{"type":"text","text":"hello"},{"type":"input_audio","input_audio":{"format":"wav","data":"UklGRiQAAABXQVZFZm10IA=="}}]`
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"`+modelID+`","messages":[{"role":"system","content":"answer tersely"},{"role":"user","content":`+content+`}],"temperature":0.2,"top_p":0.8,"max_tokens":123,"x_background":true}`))
 	req.Header.Set("Idempotency-Key", "chat-background-key")
 	w := httptest.NewRecorder()
 	srv.handleChatCompletions(w, req)
@@ -131,6 +143,10 @@ func TestChatCompletionsXBackgroundUsesDurableCoordinator(t *testing.T) {
 	}
 	select {
 	case body := <-requestSeen:
+		input, _ := json.Marshal(body["input"])
+		if body["model"] != modelID || strings.Contains(string(input), `"input_audio"`) != audio {
+			t.Fatal("background audio delivery did not follow the requested model")
+		}
 		if body["background"] != true || body["stream"] != false || body["max_output_tokens"] != float64(123) {
 			t.Fatalf("Responses request controls = %#v", body)
 		}
@@ -143,12 +159,23 @@ func TestChatCompletionsXBackgroundUsesDurableCoordinator(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("background Responses request was not submitted")
 	}
-	secondReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m1","messages":[{"role":"user","content":"hello"}],"x_background":true}`))
+	secondBody := `{"model":"` + modelID + `","messages":[{"role":"user","content":` + content + `}],"x_background":true}`
+	secondReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(secondBody))
 	secondReq.Header.Set("Idempotency-Key", "chat-background-key")
 	second := httptest.NewRecorder()
 	srv.handleChatCompletions(second, secondReq)
 	if second.Code != http.StatusAccepted || !strings.Contains(second.Body.String(), accepted.RunID) {
 		t.Fatalf("idempotent chat background response = %d %s", second.Code, second.Body.String())
+	}
+	if audio {
+		changed := strings.Replace(secondBody, "UklGRiQAAABXQVZFZm10IA==", "UklGRiQAAABXQVZFZm10IQ==", 1)
+		conflictReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(changed))
+		conflictReq.Header.Set("Idempotency-Key", "chat-background-key")
+		conflict := httptest.NewRecorder()
+		srv.handleChatCompletions(conflict, conflictReq)
+		if conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), "idempotency_conflict") {
+			t.Fatalf("changed recording reused submission: status=%d", conflict.Code)
+		}
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {

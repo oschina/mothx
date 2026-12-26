@@ -152,7 +152,7 @@ func (s *Server) SubmitExternalResponsesBackground(req serviceruntime.Background
 	if runID == "" {
 		runID = newRunID()
 	}
-	message, err := sess.Runtime.BuildUserMessage(req.Context, req.Input)
+	message, err := sess.Runtime.BuildUserMessage(req.Context, req.Input.WithRunPolicy(model, nil))
 	if err != nil {
 		sess.Unlock()
 		runtimeRelease()

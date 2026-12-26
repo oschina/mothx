@@ -6,8 +6,19 @@ test('only eligible media consume the shared budget, in attachment order', () =>
   const clip = { mediaType: 'audio/wav', dataUrl: 'data:audio/wav;base64,AA==', size: 6 };
   const attachments = [{ ...clip, mediaType: 'video/mp4' }, clip, clip, { ...clip, size: 4 }];
   const statuses = (total) => mediaPreviews(attachments, ['audio'], 10, total).map((item) => item.status);
-  assert.deepEqual(statuses(10), ['fileOnly', 'eligible', 'overBudget', 'eligible']);
-  assert.deepEqual(statuses(undefined), ['fileOnly', 'eligible', 'eligible', 'eligible']);
+  assert.deepEqual(statuses(10), ['soundtrack', 'eligible', 'overBudget', 'eligible']);
+  assert.deepEqual(statuses(undefined), ['soundtrack', 'eligible', 'eligible', 'eligible']);
+});
+
+test('video hints distinguish direct input, frames and audio without enabling unsupported inputs', () => {
+  const video = { mediaType: 'video/mp4', size: 4, dataUrl: 'data:video/mp4;base64,AA==' };
+  const status = (inputs) => mediaPreview(video, inputs, 10).status;
+  assert.equal(status(['text']), 'fileOnly');
+  assert.equal(status(['text', ' Image ']), 'frames');
+  assert.equal(status(['AUDIO']), 'soundtrack');
+  assert.equal(status(['image', 'audio']), 'framesAndAudio');
+  assert.equal(status(['image', 'audio', 'video']), 'eligible');
+  assert.equal(mediaPreview({ ...video, mediaType: 'audio/wav' }, ['image', 'video'], 2).status, 'fileOnly');
 });
 
 test('media hints follow model changes and the server inline limit', () => {

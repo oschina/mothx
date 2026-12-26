@@ -36,8 +36,19 @@ type mediaAccess struct {
 	decodesLeft      int
 }
 
+func canReadMedia(model *provider.Model, kind AttachmentKind) bool {
+	switch kind {
+	case AttachmentAudio:
+		return model.SupportsInput("audio")
+	case AttachmentVideo:
+		return model.SupportsInput("image") || model.SupportsInput("audio")
+	default:
+		return false
+	}
+}
+
 func (policy *admittedPolicy) newMediaReader(input InputSubmission, model *provider.Model) tools.MediaReader {
-	if (!input.PreprocessMedia && len(input.WorkspaceMediaPaths) == 0) || policy.failure != nil || policy.runID == "" || model == nil || policy.registry == nil {
+	if (len(input.Resources) == 0 && len(input.WorkspaceMediaPaths) == 0) || policy.failure != nil || policy.runID == "" || model == nil || policy.registry == nil {
 		return nil
 	}
 	read, _ := policy.registry.Get("read")
@@ -64,7 +75,7 @@ func (policy *admittedPolicy) newMediaReader(input InputSubmission, model *provi
 	}
 	video := false
 	for _, item := range input.Resources {
-		if input.PreprocessMedia && item.ResourceID != "" && (item.Kind == AttachmentAudio || item.Kind == AttachmentVideo) {
+		if item.ResourceID != "" && canReadMedia(model, item.Kind) {
 			path, err := policy.registry.ResolvePath(item.RelativePath)
 			if err != nil || item.RelativePath == "" {
 				return nil
@@ -232,6 +243,9 @@ func (access *mediaAccess) execute(ctx context.Context, item PreparedInput, para
 		request.Mode = "info"
 		if request.Start != nil || request.End != nil {
 			request.Mode = string(item.Kind)
+			if item.Kind == AttachmentVideo && !slices.Contains(access.modes, "video") && slices.Contains(access.modes, "audio") {
+				request.Mode = "audio"
+			}
 		}
 	}
 	needsVideo := request.Mode == "video" || request.Mode == "scenes" || request.Mode == "timeline"

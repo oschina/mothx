@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1124,7 +1123,6 @@ func (d *Dispatcher) awaitChannelAdmissionRuntime(ctx context.Context, runtime *
 func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMessage) (response messaging.MessageResponse, runErr error) {
 	log.Printf("[channels] HandleMessage: platform=%s userID=%s chatID=%s textLen=%d", msg.Platform, msg.UserID, msg.ChatID, len(msg.Text))
 
-	runtime := d.runtimeSnapshot()
 	// Feishu's open_id identifies the sender, while chat_id identifies the
 	// conversation used for session binding and outbound delivery. Messaging
 	// channels accept all users by default.
@@ -1187,6 +1185,7 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	// before accepting the next message for this session.
 	d.reconcileCompletedBackgroundRun(sess, msg.ProgressFunc)
 
+	runtime := d.runtimeSnapshot()
 	d.mu.RLock()
 	backgroundSubmitter := d.backgroundSubmitter
 	d.mu.RUnlock()
@@ -1272,29 +1271,33 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	if runtime.model != nil {
 		modelID = runtime.model.ID
 	}
-	toolNames := make([]string, 0)
-	if sess.Registry != nil {
-		for _, definition := range sess.Registry.Definitions() {
-			if definition.Name != "" {
-				toolNames = append(toolNames, definition.Name)
-			}
-		}
+	if runtime.settings == nil {
+		runtime.settings = config.DefaultSettings()
 	}
-	sort.Strings(toolNames)
-	policySnapshot, snapshotErr := json.Marshal(map[string]any{
-		"source": runSource, "mode": sess.Mode, "workDir": sess.WorkDir,
-		"tools": toolNames, "skills": []string{},
-		"capabilities":   map[string]any{"multiAgent": runtime.multiAgent, "browser": runtime.browser, "a2aMaster": runtime.a2aMaster},
-		"sandbox":        map[string]any{"enabled": d.sandbox},
-		"approvalPolicy": "runtime", "questionPolicy": "runtime",
+	resolved, snapshotErr := sess.Runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
+		SessionMode: sess.Mode, WorkDir: sess.WorkDir, Settings: runtime.settings, Registry: sess.Registry,
+		Submission: &agentruntime.PolicySubmission{
+			RunID: runID, Text: input.Text, Input: input, Model: runtime.model,
+			Runtime: sess.Runtime, Execution: sess.Execution, Allow: runtime.allow,
+			MultiAgent: sess.hasTool("subagent_spawn"), Workflows: sess.hasTool("workflow_run"),
+		},
 	})
 	if snapshotErr != nil {
+		sess.Runtime.DiscardInput(context.Background(), input)
 		return messaging.MessageResponse{}, snapshotErr
 	}
-	digest := sha256.Sum256(requestSnapshot)
-	intent := agentruntime.ExecutionIntent{ID: "intent_" + session.GenerateID(), SessionID: sessionID, Source: runSource, Model: modelID, Mode: sess.Mode, WorkDir: sess.WorkDir, RequestFingerprint: fmt.Sprintf("sha256:%x", digest[:]), Request: requestSnapshot, Policy: policySnapshot, CreatedAt: runStartedAt}
-	userMessage, err := sess.Runtime.BuildUserMessage(runBase, input)
+	fields := resolved.IntentFields()
+	fields["skills"] = []string{}
+	fields["capabilities"] = map[string]any{"multiAgent": runtime.multiAgent, "browser": runtime.browser, "a2aMaster": runtime.a2aMaster}
+	policySnapshot, snapshotErr := json.Marshal(fields)
+	if snapshotErr != nil {
+		sess.Runtime.DiscardInput(context.Background(), input)
+		return messaging.MessageResponse{}, snapshotErr
+	}
+	intent := agentruntime.ExecutionIntent{ID: "intent_" + session.GenerateID(), SessionID: sessionID, Source: runSource, Model: modelID, Mode: sess.Mode, WorkDir: sess.WorkDir, RequestFingerprint: requestFP, Request: requestSnapshot, Policy: policySnapshot, CreatedAt: runStartedAt}
+	userMessage, err := sess.Runtime.BuildUserMessage(runBase, input.WithRunPolicy(runtime.model, &resolved))
 	if err != nil {
+		sess.Runtime.DiscardInput(context.Background(), input)
 		return messaging.MessageResponse{}, err
 	}
 	startData, _ := json.Marshal(map[string]any{
@@ -1334,7 +1337,7 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 		sess.runStateMu.Unlock()
 		lease.release()
 	}()
-	result, err := d.runAgent(runCtx, sess, userMessage, msg.ProgressFunc)
+	result, err := d.runAgent(runCtx, sess, runtime, &resolved, userMessage, msg.ProgressFunc)
 	finish := func(runErr error, plan *agentruntime.DeliveryPlan) error {
 		if plan != nil {
 			if err := sess.Execution.SetDeliveryPlan(runID, *plan); err != nil {
@@ -2305,10 +2308,21 @@ func (d *Dispatcher) Close() {
 	}
 }
 
+func (sess *ChannelSession) hasTool(name string) bool {
+	if sess.Registry == nil {
+		return false
+	}
+	_, ok := sess.Registry.Get(name)
+	return ok
+}
+
 // buildAgent creates and configures an agent for a session.
 // Returns the agent and a cleanup function to call with the run error.
 func (d *Dispatcher) buildAgent(ctx context.Context, sess *ChannelSession, approvalHandler agentApprovalHandler) (*agent.Agent, func(error)) {
-	runtime := d.runtimeSnapshot()
+	return d.buildAgentWithPolicy(ctx, sess, d.runtimeSnapshot(), nil, approvalHandler)
+}
+
+func (d *Dispatcher) buildAgentWithPolicy(ctx context.Context, sess *ChannelSession, runtime dispatcherRuntimeSnapshot, policy *agentruntime.PolicySnapshot, approvalHandler agentApprovalHandler) (*agent.Agent, func(error)) {
 	cfg := runtime.cfg
 	settings := runtime.settings
 	if cfg == nil {
@@ -2340,14 +2354,7 @@ func (d *Dispatcher) buildAgent(ctx context.Context, sess *ChannelSession, appro
 	// sub-agent/workflow tools individually (and wechat/feishu
 	// sessions drop explicitly disabled tools), so derive the flags from the
 	// registry instead of the dispatcher-level multiAgent flag alone.
-	hasTool := func(name string) bool {
-		if sess.Registry == nil {
-			return false
-		}
-		_, ok := sess.Registry.Get(name)
-		return ok
-	}
-
+	multiAgent, workflows := sess.hasTool("subagent_spawn"), sess.hasTool("workflow_run")
 	sess.runStateMu.Lock()
 	activeRunID := sess.runID
 	sess.runStateMu.Unlock()
@@ -2359,10 +2366,10 @@ func (d *Dispatcher) buildAgent(ctx context.Context, sess *ChannelSession, appro
 	}
 	a, err := sess.Runtime.BuildAgent(agentruntime.AgentBuildOptions{
 		Provider: runtime.provider, ProviderName: runtime.providerName, Model: runtime.model,
-		Settings: settings, Allow: runtime.allow, Mode: sess.Mode,
+		Settings: settings, Allow: runtime.allow, Mode: sess.Mode, AdmittedPolicy: policy,
 		ThinkingLevel: provider.ThinkingLevel(settings.DefaultThinkingLevel),
-		MultiAgent:    hasTool("subagent_spawn"),
-		Workflows:     hasTool("workflow_run"), ApprovalHandler: approvalHandler,
+		MultiAgent:    multiAgent,
+		Workflows:     workflows, ApprovalHandler: approvalHandler,
 		GetSteeringMessages: d.esmSteeringMessages(sess),
 		ConversationTurnID:  "turn-" + intentID, IntentID: intentID, RunID: activeRunID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
@@ -2558,7 +2565,7 @@ type channelRunResult struct {
 }
 
 // runAgent executes the agent loop synchronously (for messaging platforms).
-func (d *Dispatcher) runAgent(ctx context.Context, sess *ChannelSession, userMessage provider.Message, progress func(string)) (channelRunResult, error) {
+func (d *Dispatcher) runAgent(ctx context.Context, sess *ChannelSession, runtime dispatcherRuntimeSnapshot, policy *agentruntime.PolicySnapshot, userMessage provider.Message, progress func(string)) (channelRunResult, error) {
 	if sess == nil || sess.Runtime == nil {
 		return channelRunResult{}, fmt.Errorf("channel session runtime is unavailable")
 	}
@@ -2578,7 +2585,7 @@ func (d *Dispatcher) runAgent(ctx context.Context, sess *ChannelSession, userMes
 		return channelRunResult{}, fmt.Errorf("begin Feishu attachment collection returned nil")
 	}
 	defer artifacts.Close()
-	a, cleanup := d.buildAgent(ctx, sess, d.messagingApprovalHandler(ctx, sess, progress))
+	a, cleanup := d.buildAgentWithPolicy(ctx, sess, runtime, policy, d.messagingApprovalHandler(ctx, sess, progress))
 	if a == nil {
 		return channelRunResult{}, fmt.Errorf("build channel agent failed")
 	}

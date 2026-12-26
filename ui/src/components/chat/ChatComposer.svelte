@@ -26,7 +26,6 @@
 
   export let prompt = '';
   export let pendingAttachments = [];
-  export let preprocessMedia = false;
   export let apiEnabled = true;
   export let busy = false;
   export let canStop = false;
@@ -207,22 +206,12 @@
                 <video controls muted playsinline preload="metadata" src={attachment.dataUrl} aria-label={filename}></video>
               {/if}
               <span class="media-delivery" aria-live="polite" data-status={media.status}>
-                {#if preprocessMedia}
-                  {$t('chat.media.tryPreprocess')}
-                {:else}
-                  {$t(`chat.media.${media.status}`, { limit: (media.status === 'overBudget' ? mediaLimits.total : inlineLimit) / 1048576 })}
-                {/if}
+                {$t(`chat.media.${media.status}`, { limit: (media.status === 'overBudget' ? mediaLimits.total : inlineLimit) / 1048576 })}
               </span>
             {/if}
           </div>
         {/each}
       </div>
-      {#if previews.some(Boolean)}
-        <label class="composer-media-option">
-          <input type="checkbox" bind:checked={preprocessMedia} disabled={busy} />
-          {$t('chat.media.preprocess')}
-        </label>
-      {/if}
     {/if}
     <TriggerMenu editor={commandEditor} triggers={commandTriggers}>
       <TriggerMenuInput>

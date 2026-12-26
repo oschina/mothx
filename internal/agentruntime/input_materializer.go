@@ -69,7 +69,6 @@ type PreparedInput struct {
 type InputSubmission struct {
 	runModel                *provider.Model
 	runPolicy               *PolicySnapshot
-	PreprocessMedia         bool
 	WorkspaceMediaPaths     []string
 	Text                    string
 	Resources               []PreparedInput
@@ -995,12 +994,12 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	var mediaBlocks []provider.ContentBlock
 	processor := mediaProcessor{workDir: inputs.workDir, remaining: 3}
 	onDemand := false
-	if input.PreprocessMedia && policy != nil && policy.admission != nil && policy.admission.runtime == r {
+	if policy != nil && policy.admission != nil && policy.admission.runtime == r {
 		onDemand = policy.admission.mediaReader != nil
 		if !onDemand && policy.admission.failure == nil {
 			processor.backend = mediaBackend(policy.admission.backend)
 		}
-	} else if input.PreprocessMedia && policy == nil && registry != nil {
+	} else if policy == nil && registry != nil {
 		processor.backend = mediaBackend(registry.GetSandbox())
 	}
 	mediaCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -1019,14 +1018,14 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 		supported := model.SupportsInput(kind)
 		format := audioWireFormat(record.MediaType)
 		convert := !supported || record.Bytes > limits.PerFile || (record.Kind == AttachmentAudio && format != "wav" && format != "mp3")
-		canConvert := model.SupportsInput("audio") || (record.Kind == AttachmentVideo && model.SupportsInput("image"))
+		canConvert := canReadMedia(model, record.Kind)
 		var data []byte
 		var err error
-		if onDemand && convert && canConvert {
-			delivery[record.ID] = "not inlined; use read with the listed path for metadata, then start/end in seconds for relevant ranges"
-			continue
-		}
-		if input.PreprocessMedia && convert && canConvert {
+		if convert && canConvert {
+			if onDemand {
+				delivery[record.ID] = mediaReadHint(record.Kind, policy.Tools.MediaModes)
+				continue
+			}
 			if processor.backend != nil && processor.remaining > 0 && mediaCtx.Err() == nil {
 				data, err = inputs.readVerifiedData(record)
 				if err != nil {
@@ -1053,9 +1052,10 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 			continue
 		}
 		if !limits.Reserve(record.Bytes) {
-			delivery[record.ID] += "workspace file only: not enough remaining inline media budget for this request"
-			if onDemand {
-				delivery[record.ID] += "; inspect with read using the listed path"
+			if onDemand && canConvert {
+				delivery[record.ID] = "not enough remaining inline media budget; " + mediaReadHint(record.Kind, policy.Tools.MediaModes)
+			} else {
+				delivery[record.ID] += "workspace file only: not enough remaining inline media budget for this request"
 			}
 			continue
 		}
@@ -1086,6 +1086,20 @@ func (r *SessionRuntime) BuildUserMessage(ctx context.Context, input InputSubmis
 	contents = append(contents, provider.ContentBlock{Type: "text", Text: text})
 	contents = append(contents, mediaBlocks...)
 	return provider.Message{Role: "user", Content: text, Contents: contents, Timestamp: time.Now()}, nil
+}
+
+func mediaReadHint(kind AttachmentKind, modes []string) string {
+	const hint = "not inlined; use read with the listed path for metadata, then start/end in seconds for relevant ranges"
+	switch {
+	case kind == AttachmentAudio:
+		return hint
+	case !slices.Contains(modes, "video"):
+		return hint + " (audio track only)"
+	case !slices.Contains(modes, "audio"):
+		return hint + " (video frames only)"
+	default:
+		return hint + " (video frames by default; mediaMode=audio for sound)"
+	}
 }
 
 // mediaContentBlock converts one Runtime-owned input resource into the

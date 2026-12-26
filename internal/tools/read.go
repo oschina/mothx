@@ -46,8 +46,11 @@ func (t *ReadTool) Name() string { return "read" }
 func (t *ReadTool) Description() string {
 	description := "Read text and images (jpg, png, gif, webp). Use offset/limit for large text files; output is truncated at 50KB. Use imageMode=detail for OCR, screenshots, diagrams or small text."
 	if t.media != nil {
-		description += " For authorized media files, use the listed path alone for metadata, or start/end in seconds for a time range."
+		description += " For authorized media files, use the listed path alone for metadata."
 		modes := t.media.Modes()
+		if len(modes) > 1 {
+			description += " Use start/end in seconds for a time range."
+		}
 		if slices.Contains(modes, "scenes") {
 			description += fmt.Sprintf(" Video samples can miss events. Use mediaMode=scenes with start/end (up to %ds) to locate abrupt visual changes without returning images, then mediaMode=video to inspect short intervals at those timestamps.", MaxSceneScanSeconds)
 		}
@@ -125,7 +128,12 @@ func (t *ReadTool) Parameters() json.RawMessage {
 	}
 	fields := schema.Properties
 	modes := t.media.Modes()
-	modeDescription := "Default info without a range; with a range use the file's native type."
+	modeDescription := "Default info without a range."
+	if slices.Contains(modes, "video") {
+		modeDescription += " A video range defaults to sampled frames."
+	} else if slices.Contains(modes, "audio") {
+		modeDescription += " A range defaults to audio, including for video files."
+	}
 	if slices.Contains(modes, "audio") {
 		modeDescription += fmt.Sprintf(" Select audio to listen to up to %ds of an audio track.", MaxAudioClipSeconds)
 	}
@@ -220,7 +228,7 @@ func (t *ReadTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 	header, _ := reader.Peek(512)
 	mime := http.DetectContentType(header)
 	if strings.HasPrefix(mime, "audio/") || strings.HasPrefix(mime, "video/") || MediaFileKind(path) != "" {
-		return ToolResult{}, fmt.Errorf("audio/video cannot be read as text; attach the file with media reading enabled for this message")
+		return ToolResult{}, fmt.Errorf("audio/video cannot be read as text; use a current attachment or an authorized workspace file with a compatible model and local sandbox")
 	}
 	if bytes.IndexByte(header, 0) >= 0 {
 		return ToolResult{}, fmt.Errorf("binary file cannot be read as text")

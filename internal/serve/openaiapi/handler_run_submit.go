@@ -41,7 +41,6 @@ type submitRunRequest struct {
 	Skills              []string                     `json:"skills"`
 	Images              []string                     `json:"images"` // legacy image-only WebUI payload
 	Attachments         []submitRunAttachmentRequest `json:"attachments"`
-	PreprocessMedia     bool                         `json:"preprocessMedia,omitempty"`
 	WorkspaceMediaPaths []string                     `json:"workspaceMediaPaths,omitempty"`
 	Transcript          bool                         `json:"transcript"`
 	WorkDir             string                       `json:"workDir"`
@@ -330,9 +329,8 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		Attachments         []submitRunAttachmentRequest `json:"attachments"`
 		Trace               bool                         `json:"transcript"`
 		WorkDir             string                       `json:"workDir"`
-		PreprocessMedia     bool                         `json:"preprocessMedia,omitempty"`
 		WorkspaceMediaPaths []string                     `json:"workspaceMediaPaths,omitempty"`
-	}{req.Endless, req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir, req.PreprocessMedia, req.WorkspaceMediaPaths})
+	}{req.Endless, req.Message, req.Provider, req.Model, req.Mode, req.ExpertID, req.Tools, req.Skills, req.Images, req.Attachments, req.Transcript, req.WorkDir, req.WorkspaceMediaPaths})
 
 	// Resolve workDir. Sessions created client-side (e.g. by the Web UI)
 	// are not persisted yet; fall back to the default workDir for those,
@@ -757,7 +755,7 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 			}
 		} else {
 			input = storedSubmitRunInput(req)
-			if req.PreprocessMedia && len(input.Resources) > 0 {
+			if len(input.Resources) > 0 {
 				input, err = sess.Runtime.AttachPreparedInput(r.Context(), input.Text, input.Resources)
 			}
 		}
@@ -770,7 +768,6 @@ func (s *Server) handleSubmitRun(w http.ResponseWriter, r *http.Request, reconci
 		setSubmitIngressEventID(ingresses, idempotencyKey)
 		input, err = sess.Runtime.AcceptInput(r.Context(), runID, req.Message, ingresses)
 	}
-	input.PreprocessMedia = req.PreprocessMedia
 	input.WorkspaceMediaPaths = req.WorkspaceMediaPaths
 	if err != nil {
 		failSubmit(http.StatusBadRequest, err, "invalid_message", "invalid_request_error", agentruntime.FailureValidation, agentruntime.PhaseAdmission, "run.error.invalidMessage", "The submitted message or attachment is invalid.", agentruntime.RetryNone, false)
@@ -1389,7 +1386,7 @@ func submitRunAttachmentIngresses(req submitRunRequest) ([]agentruntime.InputIng
 		}
 		attachmentData := append([]byte(nil), data...)
 		ingresses = append(ingresses, agentruntime.InputIngress{
-			Origin: "webui", ItemIndex: index, Reference: "webui-upload", Kind: kind,
+			Origin: "webui", ItemIndex: index, Kind: kind,
 			FilenameHint: filename, MediaTypeHint: mediaType, SizeHint: int64(len(attachmentData)),
 			Open: func(context.Context) (agentruntime.InputStream, error) {
 				return agentruntime.InputStream{

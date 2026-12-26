@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -570,6 +571,55 @@ func TestHandleDeliveryMaterializesChannelImageThroughRuntime(t *testing.T) {
 	}
 }
 
+func TestHandleDeliveryUsesChannelModelForAudio(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a local Linux sandbox")
+	}
+	settings := config.DefaultSettings()
+	settings.SessionDir = t.TempDir()
+	settings.Sandbox.Enabled, settings.Sandbox.Level = true, "standard"
+	cfg := DefaultConfig()
+	cfg.WorkDir = t.TempDir()
+	if _, err := sandbox.NewManager(cfg.WorkDir).GetForLevel(sandbox.LevelStandard); err != nil {
+		t.Skip(err)
+	}
+	recorder := newRecordingChannelProvider()
+	recorder.models[0].Input = []string{"text", "audio"}
+	recorder.models[0].ContextWindow = 32768
+	dispatcher := &Dispatcher{
+		cfg: cfg, settings: settings, allow: &config.AllowConfig{}, sessionDir: settings.SessionDir, sandbox: true,
+		security: NewSecurity(cfg), hooksMgr: hooks.NewManager("", ""), provider: recorder, model: recorder.models[0],
+		sessions: make(map[string]*ChannelSession), identityLocks: session.NewIdentityLocks(),
+	}
+	defer dispatcher.Close()
+	attachment := func(filename, data string) messaging.PlatformAttachment {
+		return messaging.PlatformAttachment{
+			Reference: "wechat:" + filename, Filename: filename, Kind: messaging.AttachmentAudio,
+			Open: func(context.Context) (messaging.AttachmentStream, error) {
+				return messaging.AttachmentStream{Reader: io.NopCloser(strings.NewReader(data))}, nil
+			},
+		}
+	}
+	_, err := dispatcher.HandleDelivery(t.Context(), messaging.InboundMessage{
+		Platform: "wechat", UserID: "sender", ChatID: "conversation", MessageID: "message-audio", Text: "compare recordings",
+		Attachments: []messaging.PlatformAttachment{attachment("voice.amr", "#!AMR\n\x00\x01"), attachment("clip.wav", "RIFF\x24\x00\x00\x00WAVEfmt ")},
+	})
+	if err != nil || len(recorder.calls) != 1 {
+		t.Fatalf("channel audio delivery: calls=%d error=%v", len(recorder.calls), err)
+	}
+	call := recorder.calls[0]
+	last := call.Messages[len(call.Messages)-1]
+	if !strings.Contains(last.Content, "not inlined; use read") || len(last.Contents) != 2 || last.Contents[1].Audio == nil || last.Contents[1].Audio.Format != "wav" {
+		t.Fatal("expected a native WAV and on-demand AMR for the selected channel model")
+	}
+	for _, tool := range call.Tools {
+		if tool.Name == "read" && strings.Contains(string(tool.Parameters), `"silence"`) && !strings.Contains(string(tool.Parameters), `"frames"`) {
+			return
+		}
+	}
+	t.Fatal("channel read tool did not expose the audio modes")
+}
+
 func TestHandleDeliveryMaterializesToolImagesOnlyForFeishu(t *testing.T) {
 	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl8P6sAAAAASUVORK5CYII=")
 	if err != nil {
@@ -701,6 +751,7 @@ func (p *recordingChannelProvider) Chat(ctx context.Context, params provider.Cha
 	p.calls = append(p.calls, provider.ChatParams{
 		Messages:     append([]provider.Message(nil), params.Messages...),
 		SystemPrompt: params.SystemPrompt,
+		Tools:        append([]provider.ToolDefinition(nil), params.Tools...),
 	})
 	ch := make(chan provider.StreamEvent, 3)
 	go func() {

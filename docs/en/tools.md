@@ -103,7 +103,16 @@ If the file path ends with a supported image extension (`.png`, `.jpg`, `.jpeg`,
 
 #### Inspect audio and video on demand
 
-In Agent or Yolo mode, the lead agent can inspect media authorized for this Run. Enable `preprocessMedia` for submitted attachments or list project files in `workspaceMediaPaths`. This requires a local Linux sandbox with stdin support and FFmpeg and FFprobe with the `cache` protocol. Pass just `path` to check duration, dimensions and audio tracks. For clips, `start` and `end` are seconds on the original playback timeline, start inclusive and end exclusive.
+There is no client switch for audio or video attachments. MothX uses the input types supported by the provider, model and API protocol selected for this Run. It sends compatible `audio` or `video` originals directly when they fit the size limits. When direct input is unavailable:
+
+- `image` lets the model inspect video frames and use `scenes` to locate visual changes.
+- `audio` lets it listen to recordings or video soundtracks and use `silence` to locate quiet and audible ranges.
+- Both `image` and `audio` also enable `timeline` to match visual and sound changes.
+- With no compatible input type, the model receives only a workspace file reference, not the media content.
+
+In Agent or Yolo mode, the lead agent can use `read` to decode attachments submitted for this Run. For existing project files, explicitly list them in `workspaceMediaPaths` when submitting the Run. Mentioning a path in a message does not authorize decoding. On-demand reads require a local Linux sandbox with stdin support and FFmpeg and FFprobe with the `cache` protocol.
+
+Pass just `path` to check duration, dimensions and audio tracks. `start` and `end` are seconds on the original playback timeline, start inclusive and end exclusive. A video range defaults to frames, or to the soundtrack if only audio reads are supported. When both are available, use `mediaMode: "audio"` for the soundtrack.
 
 For example, to find a dialog that flashed briefly in a screen recording, an image-capable model can first scan for visual changes with `read`:
 

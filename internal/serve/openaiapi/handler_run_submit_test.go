@@ -1374,18 +1374,22 @@ func TestSubmitRunArtifactToolDisabledByDefault(t *testing.T) {
 	}
 }
 
-func TestSubmitRunMediaPreprocessSnapshot(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		req := submitRunRequest{PreprocessMedia: enabled, Attachments: []submitRunAttachmentRequest{{DataURL: "data:audio/wav;base64,AA=="}}}
+func TestSubmitRunMediaIgnoresLegacySwitch(t *testing.T) {
+	var previous string
+	for _, legacy := range []string{"", `"preprocessMedia":false,`, `"preprocessMedia":true,`} {
+		var req submitRunRequest
+		if err := json.Unmarshal([]byte(`{`+legacy+`"attachments":[{"dataUrl":"data:audio/wav;base64,AA=="}]}`), &req); err != nil {
+			t.Fatal(err)
+		}
 		input := agentruntime.RunInput{Resources: []agentruntime.PreparedInput{{ResourceID: "clip", Kind: agentruntime.AttachmentAudio}}}
 		data, err := marshalNormalizedSubmitRunRequest(req, input)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var stored submitRunRequest
-		if err := json.Unmarshal(data, &stored); err != nil || stored.PreprocessMedia != enabled || strings.Contains(string(data), "base64") {
-			t.Fatalf("unexpected preprocessing snapshot, enabled=%v, err=%v", enabled, err)
+		if strings.Contains(string(data), "preprocessMedia") || strings.Contains(string(data), "base64") || previous != "" && previous != string(data) {
+			t.Fatal("the obsolete switch or inline data affected the stored request")
 		}
+		previous = string(data)
 	}
 }
 
@@ -1480,7 +1484,7 @@ func TestSubmitRunMediaTools(t *testing.T) {
 		t.Skip(err)
 	}
 	server.model.Input = []string{"text", "audio", "image"}
-	response := submitRun(t, server, "media-tool-session", `{"message":"inspect audio","mode":"agent","preprocessMedia":true,"attachments":[{"kind":"audio","filename":"clip.amr","mediaType":"audio/amr","dataUrl":"data:audio/amr;base64,IyFBTVIKAAE=","size":8}]}`)
+	response := submitRun(t, server, "media-tool-session", `{"message":"inspect audio","mode":"agent","attachments":[{"kind":"audio","filename":"clip.amr","mediaType":"audio/amr","dataUrl":"data:audio/amr;base64,IyFBTVIKAAE=","size":8}]}`)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("submit status %d: %s", response.Code, response.Body.String())
 	}
@@ -1503,6 +1507,112 @@ func TestSubmitRunMediaTools(t *testing.T) {
 	for _, block := range last.Contents {
 		if block.Audio != nil {
 			t.Fatal("unexpected eager audio")
+		}
+	}
+}
+
+func TestSubmitRunMediaIdentityIsPerSubmission(t *testing.T) {
+	server, _ := newHistoryRecordingServer(t)
+	sess, err := server.getOrCreateSession("media-identity", server.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := func(key string) string {
+		t.Helper()
+		ingresses, err := submitRunAttachmentIngresses(submitRunRequest{Attachments: []submitRunAttachmentRequest{{
+			Kind: "audio", Filename: "clip.wav", DataURL: "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IA==",
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		setSubmitIngressEventID(ingresses, key)
+		input, err := sess.Runtime.AcceptInput(t.Context(), newRunID(), "inspect", ingresses)
+		if err != nil || len(input.Resources) != 1 {
+			t.Fatalf("accept audio: %v", err)
+		}
+		return input.Resources[0].ResourceID
+	}
+	if accept("") == accept("") {
+		t.Fatal("independent submissions shared an attachment")
+	}
+	if accept("retry-key") != accept("retry-key") {
+		t.Fatal("retry did not reuse the original attachment")
+	}
+}
+
+func TestSubmitRunMediaCannotOverrideModel(t *testing.T) {
+	server, recorder := newHistoryRecordingServer(t)
+	server.model.Input = []string{"text", "image"}
+	response := submitRun(t, server, "media-text-only", `{"message":"inspect","mode":"agent","preprocessMedia":true,"attachments":[{"kind":"audio","filename":"clip.wav","dataUrl":"data:audio/wav;base64,UklGRiQAAABXQVZFZm10IA=="}]}`)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("submit status %d: %s", response.Code, response.Body.String())
+	}
+	call := waitForProviderCall(t, recorder)
+	last := call.Messages[len(call.Messages)-1]
+	if !strings.Contains(messageText(last), "does not support audio") || strings.Contains(messageText(last), "use read") {
+		t.Fatal("legacy switch changed audio delivery for an incompatible model")
+	}
+	for _, block := range last.Contents {
+		if block.Audio != nil {
+			t.Fatal("unsupported audio reached the provider")
+		}
+	}
+	for _, tool := range call.Tools {
+		if tool.Name == "read" && strings.Contains(string(tool.Parameters), `"mediaMode"`) {
+			t.Fatal("legacy switch enabled media reads for an incompatible model")
+		}
+	}
+}
+
+func TestChatCompletionsMediaUsesRequestedModel(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires a local Linux sandbox")
+	}
+	server, recorder := newHistoryRecordingServer(t)
+	if _, err := sandbox.NewManager(server.cfg.GetWorkDir()).GetForLevel(sandbox.LevelStandard); err != nil {
+		t.Skip(err)
+	}
+	server.cfg.DefaultMode = "agent"
+	server.model.Input = []string{"text"}
+	recorder.models = append(recorder.models, &provider.Model{ID: "listener", Input: []string{"text", "audio"}, ContextWindow: 32768, MaxTokens: 2048})
+	for _, model := range []string{"listener", "m1"} {
+		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":[{"type":"text","text":"inspect"},{"type":"input_audio","input_audio":{"format":"wav","data":"UklGRiQAAABXQVZFZm10IA=="}},{"type":"video_url","video_url":{"url":"data:video/mp4;base64,AAAAGGZ0eXBtcDQyAAAAAA=="}}]}]}`, model)
+		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		response := httptest.NewRecorder()
+		before := len(recorder.recordedCalls())
+		server.handleChatCompletions(response, request)
+		calls := recorder.recordedCalls()
+		if response.Code != http.StatusOK || len(calls) <= before {
+			var failure ErrorResponse
+			_ = json.Unmarshal(response.Body.Bytes(), &failure)
+			t.Fatalf("%s: status=%d, provider calls=%d, error=%s", model, response.Code, len(calls)-before, failure.Error.Message)
+		}
+		call := calls[before]
+		last := call.Messages[len(call.Messages)-1]
+		listener := model == "listener"
+		if strings.Contains(messageText(last), "audio track only") != listener || strings.Contains(messageText(last), "does not support audio") == listener {
+			t.Fatalf("%s: attachment manifest used a different model", model)
+		}
+		var audioBlocks int
+		for _, block := range last.Contents {
+			if block.Audio != nil {
+				audioBlocks++
+			}
+			if block.Video != nil {
+				t.Fatal("unexpected native video")
+			}
+		}
+		if listener && audioBlocks != 1 || !listener && audioBlocks != 0 {
+			t.Fatalf("%s: got %d inline audio blocks", model, audioBlocks)
+		}
+		var schema string
+		for _, tool := range call.Tools {
+			if tool.Name == "read" {
+				schema = string(tool.Parameters)
+			}
+		}
+		if schema == "" || strings.Contains(schema, `"silence"`) != listener || strings.Contains(schema, `"frames"`) {
+			t.Fatalf("%s: read options did not follow the requested model", model)
 		}
 	}
 }

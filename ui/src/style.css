@@ -4843,14 +4843,6 @@ button.stop-btn:disabled {
   box-shadow: var(--shadow-sm);
   transition: border-color var(--moth-motion-fast) ease, box-shadow var(--moth-motion-fast) ease;
 }
-.composer-media-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 8px;
-  font-size: 12px;
-  color: var(--text);
-}
 .composer-attachment.media {
   grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;

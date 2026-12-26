@@ -168,7 +168,7 @@ func TestMediaSilenceSandbox(t *testing.T) {
 	rt := &SessionRuntime{ID: manager.GetHeader().ID, Inputs: inputs}
 	policy := admittedPolicy{runtime: rt, runID: "silence", directory: workDir, backend: backend, registry: registry}
 	clip := prepareTestMedia(t, inputs, rt.ID, policy.runID, "webui", AttachmentAudio, "stereo.wav", "audio/wav", wav)
-	input := InputSubmission{PreprocessMedia: true, Resources: []PreparedInput{clip.Prepared()}, WorkspaceMediaPaths: []string{"tracks.mp4"}}
+	input := InputSubmission{Resources: []PreparedInput{clip.Prepared()}, WorkspaceMediaPaths: []string{"tracks.mp4"}}
 	reader := policy.newMediaReader(input, &provider.Model{Input: []string{"audio"}})
 	if reader == nil {
 		t.Fatal("audio reader unavailable")

@@ -151,7 +151,6 @@
     const saved = composerKey ? readComposerDraft(composerKey) : { text: '', attachments: [], missingAttachments: [] };
     prompt = saved.text;
     pendingAttachments = saved.attachments;
-    preprocessMedia = false;
     composerDirty = false;
     composerHydrated = true;
     if (saved.missingAttachments.length > 0) {
@@ -204,8 +203,6 @@
   let dirBrowserOpen = false;
   let sessionCreated = false;
   let pendingAttachments = [];
-  let preprocessMedia = false;
-  $: if (!pendingAttachments.some((item) => /^(audio|video)\//i.test(item.mediaType))) preprocessMedia = false;
   let chatScroll;
   let retrySubmitting = false;
   let sessionToolKey = '__new__';
@@ -356,7 +353,6 @@
       optimisticRunEventID,
       prompt,
       pendingAttachments,
-      preprocessMedia,
       maxRunRequestBytes: $capabilities?.maxRunRequestBytes,
       apiEnabled,
       selectedModelSupportsImages,
@@ -1007,7 +1003,6 @@
   <ChatComposer
     bind:prompt
     bind:pendingAttachments
-    bind:preprocessMedia
     {apiEnabled}
     {busy}
     {canStop}

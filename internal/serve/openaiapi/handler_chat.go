@@ -110,7 +110,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotImplemented, "x_background requires an available Responses background runtime", "capability_error")
 			return
 		}
-		s.submitChatCompletionBackground(w, r, req, workDir, currentModel, lastUserInput, lastUserIngresses, systemMsgs, historyMsgs)
+		s.submitChatCompletionBackground(w, r, req, workDir, lastUserMsg.ContentParts, lastUserInput, lastUserIngresses, systemMsgs, historyMsgs)
 		return
 	}
 	// Get or create the server-owned default session.
@@ -185,11 +185,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer artifacts.Close()
-	lastUserMessage, err := sess.Runtime.BuildUserMessage(r.Context(), runInput)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
-		return
-	}
 	runStartedAt := time.Now()
 	terminalStatus := "failed"
 	terminalErrMsg := ""
@@ -223,9 +218,14 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeSubmitError(w, http.StatusInternalServerError, snapshotErr, "run_request_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.requestSnapshotFailed", "The run request could not be prepared.", agentruntime.RetryReconcile, true)
 		return
 	}
-	chatPolicySnapshot, admittedPolicy, snapshotErr := marshalRunPolicySnapshot(s, sess, submitRunRequest{Message: lastUserMsg.Content, Model: req.Model, Transcript: req.Stream, WorkDir: workDir}, runSource, mode, runID)
+	chatPolicySnapshot, admittedPolicy, snapshotErr := marshalRunInputPolicySnapshot(s, sess, submitRunRequest{Message: runInput.Text, Model: req.Model, Transcript: req.Stream, WorkDir: workDir}, runSource, mode, runID, runInput, currentModel)
 	if snapshotErr != nil {
 		writeSubmitError(w, http.StatusInternalServerError, snapshotErr, "run_policy_snapshot_failed", "server_error", agentruntime.FailurePersistence, agentruntime.PhaseAdmission, "run.error.policySnapshotFailed", "The run policy could not be prepared.", agentruntime.RetryReconcile, true)
+		return
+	}
+	lastUserMessage, err := sess.Runtime.BuildUserMessage(r.Context(), runInput.WithRunPolicy(currentModel, admittedPolicy))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 		return
 	}
 	chatIntent := agentruntime.ExecutionIntent{
@@ -2005,7 +2005,7 @@ func requestMediaIngress(index int, kind agentruntime.AttachmentKind, mediaType 
 		filename += "." + suffix
 	}
 	return agentruntime.InputIngress{
-		Origin: "api:chat-completions", ItemIndex: index, Reference: "inline-" + string(kind), Kind: kind,
+		Origin: "api:chat-completions", ItemIndex: index, Kind: kind,
 		FilenameHint: filename, MediaTypeHint: mediaType, SizeHint: int64(len(data)),
 		Open: func(context.Context) (agentruntime.InputStream, error) {
 			return agentruntime.InputStream{Reader: io.NopCloser(bytes.NewReader(data)), Filename: filename, MediaType: mediaType, ContentSize: int64(len(data))}, nil

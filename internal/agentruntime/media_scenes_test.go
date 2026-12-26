@@ -78,7 +78,7 @@ func TestMediaScenesSandboxFlash(t *testing.T) {
 	rt := &SessionRuntime{ID: manager.GetHeader().ID, Inputs: inputs}
 	policy := admittedPolicy{runtime: rt, runID: "flash", directory: workDir, backend: backend, registry: registry}
 	clip := prepareTestMedia(t, inputs, rt.ID, policy.runID, "webui", AttachmentVideo, "flash.avi", "video/avi", video)
-	input := InputSubmission{PreprocessMedia: true, Resources: []PreparedInput{clip.Prepared()}}
+	input := InputSubmission{Resources: []PreparedInput{clip.Prepared()}}
 	reader := policy.newMediaReader(input, &provider.Model{Input: []string{"image", "audio"}})
 	if reader == nil {
 		t.Fatal("video reader unavailable")
