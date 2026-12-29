@@ -230,9 +230,7 @@ func TestMemberMailboxNonWakingItemDoesNotSignal(t *testing.T) {
 	if mailbox.HasWakingPending() {
 		t.Fatal("non-waking item reported a waking pending state")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if timedOut, err := mailbox.WaitForActivity(ctx, 20*time.Millisecond); err != nil || !timedOut {
+	if timedOut, err := mailbox.WaitForActivity(t.Context(), 20*time.Millisecond); err != nil || !timedOut {
 		t.Fatalf("non-waking item signaled activity: timedOut=%v err=%v", timedOut, err)
 	}
 	if drained := mailbox.DrainSteering(); len(drained) != 1 {

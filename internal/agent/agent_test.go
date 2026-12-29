@@ -2913,13 +2913,17 @@ func TestCompactClearsKeptMessageUsage(t *testing.T) {
 		provider.NewUserMessage("recent user context"),
 		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recent assistant context"}}),
 	}
-	history[3].Usage = &provider.Usage{Input: 1000, Output: 50, TotalTokens: 1050}
+	history[3].Usage = &provider.Usage{Input: 2500, CacheRead: 400, CacheWrite: 100, Output: 50, TotalTokens: 3050}
 	for _, msg := range history {
 		if _, err := sess.AppendMessage(msg); err != nil {
 			t.Fatalf("AppendMessage() error = %v", err)
 		}
 	}
-	a.LoadHistoryState(sess.GetReplayState().Messages, sess.GetReplayState().EntryIDs)
+	replay := sess.GetReplayState()
+	a.LoadHistoryState(replay.Messages, replay.EntryIDs)
+	if before := a.GetContextUsage(); before == nil || before.CacheRead != 400 || before.CacheWrite != 100 {
+		t.Fatalf("expected provider cache usage before compaction, got %+v", before)
+	}
 
 	eventCh := make(chan Event, 32)
 	go func() {
@@ -2928,7 +2932,11 @@ func TestCompactClearsKeptMessageUsage(t *testing.T) {
 			t.Errorf("Compact() error = %v", err)
 		}
 	}()
-	for range eventCh {
+	var reported *ctxpkg.ContextUsage
+	for event := range eventCh {
+		if event.Type == EventCompactionEnd {
+			reported = event.ContextUsage
+		}
 	}
 
 	messages := a.GetMessages()
@@ -2938,12 +2946,21 @@ func TestCompactClearsKeptMessageUsage(t *testing.T) {
 	if messages[2].Usage != nil {
 		t.Fatalf("kept assistant usage = %#v, want nil stale usage", messages[2].Usage)
 	}
-	usage := a.GetContextUsage()
-	if usage == nil {
-		t.Fatal("expected context usage")
+	replayed := sess.GetReplayState().Messages
+	if len(replayed) != len(messages) || replayed[2].Usage != nil {
+		t.Fatal("replayed checkpoint should retain the assistant message with cleared usage")
 	}
-	if usage.Tokens >= 1050 {
-		t.Fatalf("context usage tokens = %d, still using stale assistant usage", usage.Tokens)
+	// The next request includes the frozen prompt and tools, session context,
+	// checkpoint summary and kept messages. Their size varies with the workspace.
+	estimator := ctxpkg.ResolveTokenEstimator(a.config.CompactionSettings, a.config.Model)
+	sessionTokens := estimator.EstimateTokens(a.buildSessionContextMessage())
+	historyTokens := estimator.EstimateMessagesTokens(messages)
+	want := a.frozenTokens + sessionTokens + historyTokens
+	t.Logf("compacted input: frozen=%d session=%d history=%d total=%d", a.frozenTokens, sessionTokens, historyTokens, want)
+	for source, usage := range map[string]*ctxpkg.ContextUsage{"agent": a.GetContextUsage(), "event": reported} {
+		if usage == nil || usage.TotalTokens != want || usage.Tokens != want || usage.Input != want || usage.CacheRead != 0 || usage.CacheWrite != 0 {
+			t.Errorf("%s usage = %+v, want %d local input tokens with cleared cache counts", source, usage, want)
+		}
 	}
 }
 
