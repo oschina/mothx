@@ -76,10 +76,15 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 	}
 	var segments []shellSegment
 	var piped = make(map[*ast.Command]bool)
-	posix := tree.Shell != ast.Fish && tree.Shell != ast.PowerShell
+	restricted := tree.Shell == ast.Fish || tree.Shell == ast.PowerShell || tree.Shell == ast.Ksh
+	unresolved := false
 	// Walk every potential operation even after the review display reaches its limit.
 	tree.WalkScoped(func(node ast.Node, scope []string) error {
 		switch n := node.(type) {
+		case *ast.Control:
+			if restricted {
+				unresolved = true
+			}
 		case *ast.Pipeline:
 			for i := 1; i < len(n.Commands); i++ {
 				piped[&n.Commands[i]] = true
@@ -89,7 +94,7 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 				return nil
 			}
 			seg := shellSegment{id: commandID(n, ids), raw: source[n.Offset:n.End], piped: piped[n], background: slices.Contains(scope, "background"), assigned: len(n.Assignments) > 0}
-			seg.review = !posix || n.Arithmetic != nil || n.Control != nil || n.Subshell != nil
+			seg.review = n.Invocation != "" || n.Arithmetic != nil || n.Control != nil || n.Subshell != nil
 			for _, label := range scope {
 				if label != "&&" && label != "||" {
 					seg.scoped = true
@@ -118,7 +123,22 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 				}
 				seg.redirects = append(seg.redirects, shellRedirect{word: target, output: op != "<" && op != "<&"})
 			}
-			seg.normalized, seg.known = normalizeShellCommand(seg.words)
+			policyWords := seg.words
+			if tree.Shell == ast.PowerShell && len(seg.words) > 0 {
+				// PowerShell resolves command names case-insensitively. Preserve argument case.
+				seg.normalized = slices.Clone(seg.words)
+				seg.normalized[0].text = strings.ToLower(seg.words[0].text)
+				seg.known = !seg.words[0].dynamic
+				policyWords = seg.normalized
+			} else {
+				seg.normalized, seg.known = normalizeShellCommand(seg.words)
+			}
+			if restricted {
+				if seg.review || seg.scoped || seg.assigned || seg.background || seg.piped || len(seg.redirects) > 0 || !routineDialectCommand(tree.Shell, policyWords) {
+					seg.review = true
+					unresolved = true
+				}
+			}
 			seg.effect = commandEffect(seg.normalized)
 			impact := commandImpact(seg)
 			if impact != "" {
@@ -130,17 +150,54 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 	})
 	if len(segments) == 1 {
 		seg := segments[0]
-		evidence.literalOperands = posix && !seg.scoped && !seg.assigned && !seg.review && !hasDynamicWord(seg.words) && len(seg.redirects) == 0
+		evidence.literalOperands = !restricted && !seg.scoped && !seg.assigned && !seg.review && !hasDynamicWord(seg.words) && len(seg.redirects) == 0
 	}
 	result.segments = segments
-	if !posix {
-		return result
-	}
+
 	result.risk = CommandRiskMedium
 	if len(segments) > 0 {
 		result.risk, result.riskID = shellRisk(segments)
 	}
+	if unresolved && result.risk != CommandRiskHigh {
+		result.risk = CommandRiskUnknown
+	}
 	return result
+}
+
+// Only simple, known commands have equivalent policy across these dialects.
+// Keep paths, aliases with different effects, and interpreter syntax in review.
+func routineDialectCommand(dialect ast.Shell, words []shellWord) bool {
+	if len(words) == 0 || hasDynamicWord(words) {
+		return false
+	}
+	name := words[0].text
+
+	switch name {
+	case "git", "go", "cargo", "npm", "pnpm", "yarn", "make", "rg":
+		required, known := commandApproval(words)
+		return known && !required
+	case "pwd", "ls", "echo", "cat":
+		return dialect != ast.PowerShell || simplePowerShellRead(words[1:])
+	case "get-location", "get-childitem", "get-content", "get-item", "test-path", "write-output":
+		return dialect == ast.PowerShell && simplePowerShellRead(words[1:])
+	}
+	return false
+}
+
+func simplePowerShellRead(args []shellWord) bool {
+	for _, arg := range args {
+		if strings.ContainsAny(arg.text, ":*?[]") || strings.HasPrefix(arg.text, `\`) || strings.HasPrefix(arg.text, "//") {
+			return false
+		}
+		if strings.HasPrefix(arg.text, "-") {
+			switch strings.ToLower(arg.text) {
+			case "-path", "-literalpath", "-force", "-name", "-file", "-directory", "-raw", "-totalcount", "-recurse", "-hidden", "-tail":
+			default:
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func commandID(cmd *ast.Command, ids map[ast.Node]string) string {
@@ -223,11 +280,11 @@ func commandImpact(seg shellSegment) string {
 		return "unresolved"
 	}
 	switch commandBase(seg.normalized[0].text) {
-	case "cat", "ls", "stat", "head", "tail", "rg", "grep":
+	case "get-childitem", "get-content", "get-item", "test-path", "cat", "ls", "stat", "head", "tail", "rg", "grep":
 		return "filesystem.read"
-	case "mkdir", "touch", "cp", "mv", "tee":
+	case "set-content", "add-content", "out-file", "mkdir", "touch", "cp", "mv", "tee":
 		return "filesystem.write"
-	case "rm", "rmdir", "unlink", "shred":
+	case "remove-item", "rm", "rmdir", "unlink", "shred":
 		return "filesystem.delete"
 	case "ssh":
 		return "remote.execute"

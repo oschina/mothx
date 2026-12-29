@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed repeated approval requests for routine queries and tests in PowerShell, Fish and Ksh. PowerShell analysis recognizes common read-only cmdlets, invocation operators and dynamic arguments.
+
 - Shell calls recheck the interpreter, working directory, arguments and authorization scope before launch. Review matches commits, pushes and publishes by operation ID. The TUI marks the blocking operation and explains why the entire call was skipped. Approved commands run in a single native shell, preserving conditionals, pipelines and directory changes.
 
 - The TUI displays compound Bash commands as a tree in execution history and approvals, preserving operators, quotes and pipelines. Parallel calls each have their own branch with commands nested beneath it.

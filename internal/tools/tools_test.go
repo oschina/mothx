@@ -1905,3 +1905,11 @@ func TestQuestionTool_ExecuteMissingAsker(t *testing.T) {
 		t.Fatal("expected error for missing asker in context")
 	}
 }
+
+func TestShellDialectMapping(t *testing.T) {
+	for path, want := range map[string]string{"pwsh.exe": "powershell", "PowerShell.exe": "powershell", "/bin/ksh": "ksh", "/bin/fish": "fish", "/bin/dash": "sh", "busybox.exe": "ash"} {
+		if got := shellDialect(path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+}

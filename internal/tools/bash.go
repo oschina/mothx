@@ -872,7 +872,7 @@ func ShellDialect(backend sandbox.Sandbox) string {
 func shellDialect(path string) string {
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(path)), ".exe")
 	switch name {
-	case "bash", "zsh", "sh", "ash", "fish", "powershell":
+	case "bash", "zsh", "sh", "ash", "fish", "powershell", "ksh":
 		return name
 	case "dash":
 		return "sh"

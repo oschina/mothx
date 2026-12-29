@@ -169,11 +169,34 @@ func TestShellASTFailureAndScope(t *testing.T) {
 			t.Fatal(sourceType, decision)
 		}
 	}
-	for _, dialect := range []string{"fish", "powershell", "unsupported"} {
-		a := analyzeShell("echo ok", dialect)
+	for _, dialect := range []string{"fish", "powershell", "ksh", "unsupported"} {
+		a := analyzeShell("echo $value", dialect)
 		if a.risk != CommandRiskUnknown || !shellGuard(a).Block || !a.Approval(nil, nil).Required {
 			t.Fatal(dialect)
 		}
+	}
+}
+
+func TestShellDialectRoutineApproval(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, dialect := range []string{"bash", "sh", "ash", "zsh", "fish", "powershell", "ksh"} {
+		for _, src := range []string{"echo ok", "pwd", "ls", "git status", "go test ./..."} {
+			a := analyzeShell(src, dialect)
+			if d := a.Approval(backend, nil); d.Required || !d.Decided || shellGuard(a).Block {
+				t.Errorf("%s %q: risk=%s decision=%+v", dialect, src, a.risk, d)
+			}
+		}
+		for _, src := range []string{"git push", "npm publish", "go test -exec wrapper ./...", "echo ok > $OUT"} {
+			if d := analyzeShell(src, dialect).Approval(backend, nil); !d.Required {
+				t.Errorf("%s %q skipped review", dialect, src)
+			}
+		}
+		if !analyzeShell("go test ./...", dialect).Approval(backend, []string{"go "}).Required {
+			t.Errorf("%s ignored blacklist", dialect)
+		}
+	}
+	if !analyzeShell("echo ok", "unsupported").Approval(backend, nil).Required {
+		t.Fatal("unknown interpreter skipped review")
 	}
 }
 
@@ -209,5 +232,27 @@ func TestShellASTRejectsMismatchedIDs(t *testing.T) {
 		if err == nil || tool.result.Verdict != "" {
 			t.Fatal(id, tool.result)
 		}
+	}
+}
+
+func TestPowerShellApproval(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, src := range []string{"Get-Location", "Get-ChildItem -Force", "GIT status", `Get-Content -LiteralPath '.\read me.txt'`, "TEST-PATH README.md", "Write-Output 'hello'"} {
+		a := analyzeShell(src, "powershell")
+		if a.Approval(backend, nil).Required || shellGuard(a).Block {
+			t.Errorf("routine command reviewed: %q", src)
+		}
+	}
+	for _, src := range []string{"& $cmd @args", ". ./setup.ps1", "& 'git' push", "Get-Content $path", "Get-Content Env:PATH", "Get-ChildItem | Remove-Item", "Invoke-Expression 'echo ok'", "go --% test", "Set-Content file x", "Remove-Item file"} {
+		a := analyzeShell(src, "powershell")
+		if !a.Approval(backend, nil).Required || !shellGuard(a).Block {
+			t.Errorf("expected review: %q", src)
+		}
+	}
+	if !analyzeShell("GET-CHILDITEM -Force", "powershell").Approval(backend, []string{"Get-ChildItem "}).Required {
+		t.Error("case-insensitive blacklist")
+	}
+	if a := analyzeShell("& 'git' push", "powershell"); len(a.segments) != 1 || a.segments[0].effect != "git push" {
+		t.Fatal(a)
 	}
 }

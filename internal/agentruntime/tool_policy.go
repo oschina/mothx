@@ -306,12 +306,19 @@ func normalizeShellCommand(words []shellWord) ([]shellWord, bool) {
 	return words, true
 }
 
-func blacklistedSegment(raw string, fields, blacklist []string) bool {
+func blacklistedSegment(raw string, fields, blacklist []string, foldCase bool) bool {
 	if len(blacklist) == 0 {
 		return false
 	}
 	normalized := strings.Join(fields, " ")
+	if foldCase {
+		raw = strings.ToLower(raw)
+		normalized = strings.ToLower(normalized)
+	}
 	for _, prefix := range blacklist {
+		if foldCase {
+			prefix = strings.ToLower(prefix)
+		}
 		if strings.HasPrefix(raw, prefix) || strings.HasPrefix(normalized, prefix) {
 			return true
 		}
@@ -400,7 +407,8 @@ func (a *shellAnalysis) Approval(backend sandbox.Sandbox, blacklist []string) ag
 		if len(segment.words) == 0 || segment.words[0].dynamic {
 			gitOnly = false
 		}
-		if segment.effect != "" || segment.review || segment.background || blacklistedSegment(segment.raw, fields, blacklist) {
+		blockedByRule := blacklistedSegment(segment.raw, fields, blacklist, a.view.Dialect == "powershell")
+		if segment.effect != "" || segment.review || segment.background || blockedByRule {
 			required = true
 			hardRisk = true
 		}
