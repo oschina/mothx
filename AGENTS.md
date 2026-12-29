@@ -164,6 +164,8 @@ Extend the existing Runtime abstraction once and migrate all affected adapters. 
 
 ## 5. Working conventions
 
+- **Portability:** Test supported and unsupported capabilities without weakening safety. Cross-compilation is not runtime verification.
+- **CI:** Prefer focused local checks and reuse existing release runners and artifacts. Avoid redundant builds and triggers.
 - Match local patterns. Pass `context.Context` through execution paths, return errors for normal failures and keep tools stateless where practical. Managers/registries own shared state. Use `gofmt`/`goimports` on changed Go files. Do not introduce license headers where none are used.
 - Built-in skills live in `internal/skills/builtin/`. Respect user-owned overrides. Project discovery order: `.mothx/skills`, `.skills`, `.agents/skills`, `skills`.
 - Preserve meaningful trailing spaces in approval prefixes (e.g. `go `). Never normalize them as comma-separated values.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added [local compatibility checks](development.md#native-desktop-checks) and a clean-profile ACP smoke test for host-compatible bundled runtimes in existing Native release jobs.
+- Fixed Native ACP initialization on systems where stdin pipes do not support write deadlines. First-time users can connect and open settings without configuring an API key beforehand.
 - Native desktop tests now close headless windows and release their repaint subscriptions between cases. The [Native test targets](development.md#native-desktop-checks) run serially and require verified cgroup limits on Linux.
 - `read` now supports `mediaMode: "timeline"` for authorized videos. It prioritizes visual changes within 250 ms of sound starts or stops, suggests listening intervals, and reuses scene and silence scans in the same Run. See [Match visual and sound changes](tools.md#match-visual-and-sound-changes).
 - `read` now supports `mediaMode: "silence"` on authorized recordings and video soundtracks. Scan up to five minutes, optionally isolating a channel, then use the text timeline to select clips for `mediaMode: "audio"`. This detects sound levels, not speech. See [Locate quiet and audible ranges](tools.md#locate-quiet-and-audible-ranges).

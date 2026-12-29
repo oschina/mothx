@@ -6,9 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,26 +27,73 @@ func TestRequestTimeoutPolicy(t *testing.T) {
 	}
 }
 
-// TestCallContextReturnsOnDeadline covers the handshake-style timeout: a child
-// that never answers must fail through the caller's context instead of
-// blocking a worker forever. The prompt path keeps the unbounded Call.
+type deadlineErrorPipe struct {
+	io.WriteCloser
+	err error
+}
+
+func (pipe deadlineErrorPipe) SetWriteDeadline(time.Time) error { return pipe.err }
+
+func TestStdinDeadlineFailureDoesNotWrite(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	client := NewClient(nil, nil, nil)
+	client.stdin = deadlineErrorPipe{writer, os.ErrClosed}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := client.CallContext(ctx, "initialize", nil)
+	if !errors.Is(err, os.ErrClosed) || !client.Closed() {
+		t.Fatalf("unexpected deadline error: err=%v closed=%v", err, client.Closed())
+	}
+}
+
+func TestInitializeWithoutPipeDeadline(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	client := NewClient(nil, nil, nil)
+	client.stdin = deadlineErrorPipe{writer, os.ErrNoDeadline}
+	defer client.Close()
+	go func() {
+		var request Incoming
+		if json.NewDecoder(reader).Decode(&request) == nil && request.Method == "initialize" {
+			client.readLoop(io.NopCloser(strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}`, request.ID))))
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result, err := client.CallContext(ctx, "initialize", map[string]any{"protocolVersion": 1})
+	if err != nil || client.Closed() || len(result) == 0 {
+		t.Fatalf("initialize: result=%s err=%v", result, err)
+	}
+}
+
+func TestBlockedStdinWithoutPipeDeadline(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	client := NewClient(nil, nil, nil)
+	client.stdin = deadlineErrorPipe{writer, os.ErrNoDeadline}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := client.CallContext(ctx, "initialize", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || !client.Closed() {
+		t.Fatalf("blocked initialize: err=%v closed=%v", err, client.Closed())
+	}
+}
+
 func TestCallContextDeadlineInterruptsBlockedStdin(t *testing.T) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	defer writer.Close()
 	exited := make(chan error, 1)
 	client := NewClient(nil, nil, func(err error) { exited <- err })
 	client.stdin = writer
 	defer client.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	// Fill the pipe without a reader so Write cannot complete.
-	if _, err := writer.Write(make([]byte, 8*1024)); err != nil {
-		t.Fatal(err)
-	}
 	started := time.Now()
 	_, err = client.CallContext(ctx, "session/prompt", map[string]any{"prompt": strings.Repeat("x", 1<<20)})
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -70,20 +116,8 @@ func TestCallContextDeadlineInterruptsBlockedStdin(t *testing.T) {
 }
 
 func TestCallContextReturnsOnDeadline(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a POSIX shell helper")
-	}
-	dir := t.TempDir()
-	script := filepath.Join(dir, "fake-acp.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
 	client := NewClient(nil, nil, nil)
-	if err := client.Start(script, dir, os.Environ()); err != nil {
-		t.Fatalf("start fake ACP child: %v", err)
-	}
-	defer client.Close()
+	startACPChild(t, client, "silent")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
@@ -92,20 +126,16 @@ func TestCallContextReturnsOnDeadline(t *testing.T) {
 	}
 }
 
-// TestACPStdioChild is the child side of the stdio lifecycle tests. The parent
-// re-executes the test binary through a shell shim because Client.Start always
-// launches "<binary> acp"; MOTHX_NATIVE_ACP_TEST_CHILD selects the scenario:
-//
-//   - "final": answer one request with a large line and exit immediately;
-//   - "huge": answer every request with a line larger than the reader accepts.
-//
-// It writes nothing except protocol lines and exits inside the test, so the
-// shim must run it directly rather than through go test.
-func TestACPStdioChild(t *testing.T) {
+func TestMain(suite *testing.M) {
 	scenario := os.Getenv("MOTHX_NATIVE_ACP_TEST_CHILD")
-	if scenario == "" {
+	if len(os.Args) == 2 && os.Args[1] == "acp" && scenario != "" {
+		runACPChild(scenario)
 		return
 	}
+	os.Exit(suite.Run())
+}
+
+func runACPChild(scenario string) {
 	out := bufio.NewWriter(os.Stdout)
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 64*1024), 1<<20)
@@ -115,6 +145,9 @@ func TestACPStdioChild(t *testing.T) {
 			Method string `json:"method"`
 		}
 		if json.Unmarshal(in.Bytes(), &req) != nil {
+			continue
+		}
+		if scenario == "silent" {
 			continue
 		}
 		if scenario == "eof" {
@@ -130,26 +163,20 @@ func TestACPStdioChild(t *testing.T) {
 		// which cmd.Wait used to close the pipe before the line was drained.
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"ok":true,"pad":"%s"}}`+"\n", req.ID, strings.Repeat("a", 1<<20))
 		out.Flush()
-		os.Exit(0)
+		return
 	}
-	os.Exit(0)
 }
 
-func acpChildShim(t *testing.T, scenario string) (shim, scenarioEnv string) {
+func startACPChild(t *testing.T, client *Client, scenario string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a POSIX shell helper")
-	}
-	binary, err := filepath.Abs(os.Args[0])
+	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	shim = filepath.Join(t.TempDir(), "fake-acp.sh")
-	script := "#!/bin/sh\nexec \"" + binary + "\" -test.run='^TestACPStdioChild$' \"$@\"\n"
-	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil {
+	if err := client.Start(binary, t.TempDir(), append(os.Environ(), "MOTHX_NATIVE_ACP_TEST_CHILD="+scenario)); err != nil {
 		t.Fatal(err)
 	}
-	return shim, "MOTHX_NATIVE_ACP_TEST_CHILD=" + scenario
+	t.Cleanup(func() { client.Shutdown(3 * time.Second) })
 }
 
 func waitClientClosed(t *testing.T, client *Client, what string) {
@@ -170,18 +197,16 @@ func waitClientClosed(t *testing.T, client *Client, what string) {
 // multi-core machine; the loss is scheduling dependent, so this is a guard
 // rather than a deterministic reproduction.
 func TestOwnedPipesDeliverTheFinalMessageBeforeExit(t *testing.T) {
-	shim, scenarioEnv := acpChildShim(t, "final")
-	env := append(os.Environ(), scenarioEnv)
 	iterations := 30
-	if raceDetector {
+	if testing.Short() {
+		iterations = 1
+	} else if raceDetector {
 		// The race-instrumented child takes about a second to start.
 		iterations = 6
 	}
 	for iteration := 0; iteration < iterations; iteration++ {
 		client := NewClient(nil, nil, nil)
-		if err := client.Start(shim, t.TempDir(), env); err != nil {
-			t.Fatalf("iteration %d: start child: %v", iteration, err)
-		}
+		startACPChild(t, client, "final")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		raw, err := client.CallContext(ctx, "initialize", map[string]any{})
 		cancel()
@@ -202,12 +227,8 @@ func TestOwnedPipesDeliverTheFinalMessageBeforeExit(t *testing.T) {
 }
 
 func TestLiveChildClosingStdoutFailsPrompt(t *testing.T) {
-	shim, scenarioEnv := acpChildShim(t, "eof")
 	client := NewClient(nil, nil, nil)
-	if err := client.Start(shim, t.TempDir(), append(os.Environ(), scenarioEnv)); err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
+	startACPChild(t, client, "eof")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := client.CallContext(ctx, "session/prompt", nil); !errors.Is(err, ErrStreamFailed) {
@@ -220,14 +241,10 @@ func TestLiveChildClosingStdoutFailsPrompt(t *testing.T) {
 // stayed alive, onExit never fired, and every later call waited for its
 // deadline.
 func TestOversizedLineFailsTheConnectionInsteadOfStalling(t *testing.T) {
-	shim, scenarioEnv := acpChildShim(t, "huge")
 	exited := make(chan error, 1)
 	client := NewClient(nil, nil, func(err error) { exited <- err })
 	client.maxLineBytes = 64 * 1024
-	if err := client.Start(shim, t.TempDir(), append(os.Environ(), scenarioEnv)); err != nil {
-		t.Fatalf("start child: %v", err)
-	}
-	defer client.Close()
+	startACPChild(t, client, "huge")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

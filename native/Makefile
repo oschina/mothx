@@ -57,8 +57,12 @@ ifeq ($(shell uname -s 2>/dev/null),Linux)
 NATIVE_TEST_SCOPE := sh ./test-scope.sh
 endif
 
-test test-race: export GOMAXPROCS := 1
-test test-race: export GOMEMLIMIT ?= 640MiB
+.PHONY: test-compat
+test test-race test-compat: export GOMAXPROCS := 1
+test test-race test-compat: export GOMEMLIMIT ?= 640MiB
+
+test-compat:
+	$(NATIVE_TEST_SCOPE) $(GO) test -short -count=1 -p=1 -parallel=1 -timeout=60s ./internal/acp
 
 test:
 	$(NATIVE_TEST_SCOPE) $(GO) test -p=1 -parallel=1 ./...

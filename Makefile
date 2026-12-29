@@ -1,6 +1,6 @@
 .PHONY: help build build-all install test test-all test-ui test-npm test-pypi fuzz lint fmt clean run serve docs-llms docs-models
 .PHONY: ui-install ui-build ui-dev ui-preview
-.PHONY: native-build native-dev native-test native-vet native-fmt native-dist native-dist-linux native-dist-linux-arm64 native-dist-darwin native-dist-windows native-dist-windows-arm64 native-clean
+.PHONY: native-build native-dev native-test test-compat native-vet native-fmt native-dist native-dist-linux native-dist-linux-arm64 native-dist-darwin native-dist-windows native-dist-windows-arm64 native-clean
 .PHONY: build-linux build-linux-loong64 build-linux-musl build-darwin build-windows
 .PHONY: build-freebsd build-openbsd build-netbsd
 .PHONY: dist dist-linux dist-darwin dist-windows
@@ -115,6 +115,7 @@ help:
 	@echo "  native-build       Build the native UI app for the current platform"
 	@echo "  native-dev         Run the native UI app"
 	@echo "  native-test        Run native UI tests"
+	@echo "  test-compat        Check paths, sparse settings and Native ACP transport"
 	@echo "  native-vet         Run Go vet and MyGo lifetime checks"
 	@echo "  native-dist        Package the native app for the current platform"
 	@echo "  native-dist-linux  Package the native app for Linux amd64"
@@ -312,6 +313,10 @@ native-dev:
 
 native-test:
 	$(MAKE) -C native test
+
+test-compat:
+	go test -short -p=1 -parallel=1 -timeout=60s -run '^Test(PathSeparator|JoinPath|NormalizePath|SaveGlobalSettingsPatchPreservesSparseFile)$$' ./internal/platform ./internal/config
+	$(MAKE) -C native test-compat
 
 native-vet:
 	$(MAKE) -C native vet

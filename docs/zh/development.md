@@ -52,6 +52,7 @@ go test -run TestReadTool ./internal/tools/
 MothX Native（主力桌面客户端）是嵌套 Go module，用无头 UI 覆盖代替浏览器驱动：
 
 ```bash
+make test-compat    # 路径、配置和 Native ACP 的轻量兼容性检查
 make native-test    # 转录 reducer + 无头页面/i18n/像素测试
 make native-vet     # go vet + MyGo 生命周期/goroutine 检查
 make native-build   # native/build/ 下的 stripped 二进制
@@ -61,7 +62,12 @@ make native-build   # native/build/ 下的 stripped 二进制
 像素探针固定背景图/veil/外壳的绘制顺序。改动后台运行路由或面板失效逻辑时，
 使用 `make -C native test-race`。
 
-两个 Native 测试目标均串行运行。Linux 上需要 systemd 用户管理器和 cgroup v2。
+将 `MOTHX_TEST_ACP_BINARY` 设为本机已有 `mothx` 的绝对路径，即可在 `make test-compat`
+中验证真实冷启动；未设置时只跳过真实运行时检查。测试使用带空格的中文临时路径，
+不传入模型密钥，从空配置启动，重启后验证设置。Native 发布任务复用与宿主匹配的内置
+运行时，不验证 GUI 安装包。详见[兼容性方案](../proposal/cross-platform-compatibility.md)。
+
+Native 测试目标均串行运行。Linux 上需要 systemd 用户管理器和 cgroup v2。
 编译器、测试及其子进程共用 1.5 GiB 内存、单核 80% CPU、128 个任务和 10 分钟时限，
 禁用该组的交换空间。无法施加或核实限额，或启动时系统可用内存不足 3 GiB，
 均不启动测试。直接运行 `go test` 会绕过这些限制；`GOMEMLIMIT` 本身不是内存硬上限。

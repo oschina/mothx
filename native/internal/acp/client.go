@@ -449,14 +449,7 @@ func (c *Client) writeJSONContext(ctx context.Context, v any) error {
 		c.fail(fmt.Errorf("ACP stdin write: %w", writeErr))
 		return writeErr
 	}
-	if pipe, ok := stdin.(interface{ SetWriteDeadline(time.Time) error }); ok {
-		if err := pipe.SetWriteDeadline(deadline); err != nil {
-			return fail(err)
-		}
-		defer func() { _ = pipe.SetWriteDeadline(time.Time{}) }()
-	}
-	data = append(data, '\n')
-	if _, err := stdin.Write(data); err != nil {
+	if err := writeFrame(ctx, stdin, append(data, '\n'), deadline); err != nil {
 		if ctx.Err() != nil {
 			return fail(ctx.Err())
 		}
@@ -468,6 +461,36 @@ func (c *Client) writeJSONContext(ctx context.Context, v any) error {
 		return fail(err)
 	}
 	return nil
+}
+
+func writeFrame(ctx context.Context, stdin io.Writer, data []byte, deadline time.Time) error {
+	if pipe, ok := stdin.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		err := pipe.SetWriteDeadline(deadline)
+		if err == nil {
+			defer func() { _ = pipe.SetWriteDeadline(time.Time{}) }()
+			_, err = stdin.Write(data)
+			return err
+		}
+		if !errors.Is(err, os.ErrNoDeadline) {
+			return err
+		}
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := stdin.Write(data)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Closed reports whether the connection has been closed or has failed.
@@ -559,9 +582,6 @@ func (c *Client) fail(cause error) {
 // stopChild closes the child's stdin so it can flush sessions and exit, and
 // kills it after a grace period so a wedged process cannot outlive the app.
 func (c *Client) stopChild() {
-	if c.stdin != nil {
-		_ = c.stdin.Close()
-	}
 	cmd := c.cmd
 	if cmd != nil && cmd.Process != nil {
 		// Kill through the same *os.Process that cmd.Wait owns. A delayed
@@ -572,6 +592,9 @@ func (c *Client) stopChild() {
 			time.Sleep(2 * time.Second)
 			_ = process.Kill()
 		}(cmd.Process)
+	}
+	if c.stdin != nil {
+		go func(stdin io.WriteCloser) { _ = stdin.Close() }(c.stdin)
 	}
 }
 

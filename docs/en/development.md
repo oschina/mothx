@@ -53,6 +53,7 @@ MothX Native (the primary desktop client) is a nested Go module with headless
 UI coverage instead of a browser driver:
 
 ```bash
+make test-compat    # focused path, settings and Native ACP checks
 make native-test    # transcript reducer + headless page/i18n/pixel tests
 make native-vet     # go vet + MyGo lifetime/goroutine checks
 make native-build   # stripped binary into native/build/
@@ -63,7 +64,14 @@ scans fail on untranslated Chinese UI, and pixel probes pin the background
 image/veil/shell paint order. Use `make -C native test-race` when touching
 background-run routing or panel invalidation.
 
-Both Native test targets run serially. On Linux, they require a systemd user
+Set `MOTHX_TEST_ACP_BINARY` to the absolute path of an existing host `mothx`
+to include a real cold start in `make test-compat`. Without it, only the real
+runtime check is skipped. The test uses a temporary Unicode path with spaces,
+no provider keys and an empty configuration, then checks settings across a
+restart. Native release jobs reuse the matching bundled runtime, not a GUI
+installation. See the [compatibility plan](../proposal/cross-platform-compatibility.md).
+
+Native test targets run serially. On Linux, they require a systemd user
 manager and cgroup v2. The compiler, tests and child processes share 1.5 GiB
 of memory, no swap, 80% of one CPU, 128 tasks and a 10-minute deadline. If
 the limits cannot be applied or verified, or less than 3 GiB is available

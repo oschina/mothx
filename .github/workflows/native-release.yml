@@ -172,6 +172,30 @@ jobs:
         working-directory: native
         run: go mod download
 
+      - name: Check bundled ACP on the runner architecture
+        working-directory: native
+        shell: bash
+        timeout-minutes: 2
+        env:
+          TARGET: ${{ matrix.target }}
+          CGO_ENABLED: "0"
+          GOMAXPROCS: "2"
+          GOMEMLIMIT: 512MiB
+        run: |
+          set -euo pipefail
+          host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
+          if [[ "$TARGET" != "$host" && "$TARGET" != "${host%/*}/universal" ]]; then
+            echo "Cross-built $TARGET on $host; no native execution."
+            exit 0
+          fi
+          export MOTHX_TEST_ACP_BINARY="$GITHUB_WORKSPACE/native/resources/${host/\//-}/bin/mothx$(go env GOEXE)"
+          test -f "$MOTHX_TEST_ACP_BINARY"
+          pattern='.'
+          if [[ "$host" == linux/* ]]; then
+            pattern='^TestBundledACPColdStart$'
+          fi
+          go test -short -count=1 -p=1 -parallel=1 -timeout=60s -run "$pattern" ./internal/acp
+
       - name: Build native package
         working-directory: native
         shell: bash
