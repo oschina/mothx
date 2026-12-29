@@ -140,7 +140,11 @@ func matchesSandboxSettings(manager *sandbox.Manager, directory string, settings
 }
 
 func (runtime *SessionRuntime) resolveRunSandbox(mode, directory string, settings *config.Settings, manager *sandbox.Manager, current sandbox.Sandbox, enabled bool) (sandbox.Sandbox, error) {
-	backend, err := runtime.resolveSandboxWithHosting(mode, directory, settings, manager, current, enabled, configuredHosting())
+	hosting := configuredHosting()
+	backend, err := runtime.resolveSandboxWithHosting(mode, directory, settings, manager, current, enabled, hosting)
+	if err == nil && mode == ModeAgent && hosting == (hostingConfig{}) && backend != nil && backend.Level() == sandbox.LevelStandard {
+		backend = runtime.containerClientBackend(backend)
+	}
 	if err == nil && mode == ModeAgent && sandbox.Hosted(backend) {
 		runtime.mu.RLock()
 		policy := runtime.readiness

@@ -50,7 +50,7 @@ func (tool *reviewInspectionTool) Execute(ctx context.Context, params map[string
 		facts["target"] = tool.metadata(ctx, request.Operation, false)
 	case "bash", "git_access":
 		facts["workDir"] = tool.metadata(ctx, request.WorkDir, true)
-		segments, parsed := parseShellSegments(request.Operation)
+		segments, parsed := shellSegmentsFor(request.Operation, request.ShellDialect)
 		if parsed {
 			facts["shellSegments"] = fmt.Sprint(len(segments))
 		} else {

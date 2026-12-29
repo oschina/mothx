@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -25,17 +24,17 @@ type jobGap struct {
 }
 
 type jobOutput struct {
-	mu            sync.Mutex
-	data          []jobByte
-	limit         int64
-	written       int64
-	skipped       int64
-	gaps          []jobGap
-	stderrStart   int64
-	pendingStdout []byte
-	pendingStderr []byte
-	done          bool
-	wake          chan struct{}
+	mu             sync.Mutex
+	data           []jobByte
+	limit          int64
+	written        int64
+	skipped        int64
+	gaps           []jobGap
+	diagnosticTail stderrTailBuffer
+	pendingStdout  []byte
+	pendingStderr  []byte
+	done           bool
+	wake           chan struct{}
 }
 
 type jobPage struct {
@@ -75,7 +74,7 @@ func (writer jobWriter) DropBytes(count int64) {
 	output.skipped += count + int64(len(*writer.pending))
 	*writer.pending = nil
 	if writer.stderr {
-		output.stderrStart = output.written
+		output.diagnosticTail.reset()
 	}
 	output.notifyLocked()
 }
@@ -109,6 +108,9 @@ func (writer jobWriter) Write(chunk []byte) (int, error) {
 }
 
 func (output *jobOutput) appendLocked(chunk []byte, stderr bool) {
+	if stderr {
+		output.diagnosticTail.append(chunk)
+	}
 	total := len(chunk)
 	if int64(total) > output.limit {
 		output.written += int64(total) - output.limit
@@ -137,16 +139,7 @@ func (output *jobOutput) notifyLocked() {
 func (output *jobOutput) stderrTail() []byte {
 	output.mu.Lock()
 	defer output.mu.Unlock()
-	start := max(output.stderrStart, output.written-output.limit)
-	var stderr []byte
-	for offset := output.written - 1; offset >= start && len(stderr) < jobPageSize; offset-- {
-		item := output.data[offset%output.limit]
-		if item.stderr {
-			stderr = append(stderr, item.value)
-		}
-	}
-	slices.Reverse(stderr)
-	return stderr
+	return output.diagnosticTail.bytes()
 }
 
 func (output *jobOutput) finish() {

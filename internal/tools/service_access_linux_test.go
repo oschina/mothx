@@ -77,4 +77,14 @@ func TestServiceSignalBash(test *testing.T) {
 	if err != nil || result.Diagnostic == nil || result.Diagnostic.Service != "" || strings.Contains(result.Text, "[service_hint]") {
 		test.Fatalf("stdout treated as service failure: %s %v", result.Text, err)
 	}
+	const command = "printf 'database graph driver overlay does not match our graph driver vfs' >&2; exit 1"
+	for _, params := range []map[string]any{
+		{"command": command},
+		{"command": command, "yieldTimeMs": 5000},
+	} {
+		result, err := bash.Execute(ctx, params)
+		if err != nil || result.Diagnostic == nil || result.Diagnostic.ContainerSignal != "driver-mismatch" || !strings.Contains(result.Text, "[container_hint]") {
+			test.Fatalf("missing container diagnostic: %s %v", result.Text, err)
+		}
+	}
 }

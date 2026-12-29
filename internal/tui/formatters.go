@@ -84,20 +84,23 @@ func formatToolExecutionStartWithTranslator(tr i18n.Translator, result toolResul
 }
 
 func formatBashCommandLine(tr i18n.Translator, result toolResult, compact bool) string {
-	command := bashCommand(result)
+	return formatCommandLine(tr, "bash", bashCommand(result), agent.BashDescription(result.toolArgs), bashCommandStatus(tr, result), compact)
+}
+
+func formatCommandLine(tr i18n.Translator, name, command, description, status string, compact bool) string {
 	if command == "" {
 		command = tr.Text(i18n.MsgToolCommandUnavailable)
 	}
 	command = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(command), "\r\n", "; "), "\n", "; ")
 	command = truncate(command, 160)
-	if description := agent.BashDescription(result.toolArgs); description != "" {
+	if description != "" {
 		if compact {
 			command = truncate(description, 80) + " → " + command
 		} else {
 			command = description + "\n  " + command
 		}
 	}
-	return fmt.Sprintf("🔧 [bash] %s (%s)", command, bashCommandStatus(tr, result))
+	return fmt.Sprintf("🔧 [%s] %s (%s)", name, command, status)
 }
 
 func bashCommandStatus(tr i18n.Translator, result toolResult) string {
@@ -115,6 +118,9 @@ func bashCommandStatus(tr i18n.Translator, result toolResult) string {
 			return tr.Text(i18n.MsgToolCommandSucceeded)
 		}
 		return tr.Text(i18n.MsgToolCommandFailedExit, exitCode)
+	}
+	if id := bashJobID(result.fullContent); id != "" {
+		return fmt.Sprintf("%s #%s", tr.Text(i18n.MsgToolCommandStarted), id)
 	}
 	if strings.Contains(result.fullContent, "Use 'jobs' tool to check status") {
 		return tr.Text(i18n.MsgToolCommandStarted)

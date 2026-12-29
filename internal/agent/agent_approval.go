@@ -28,6 +28,7 @@ var (
 // contents, full conversation history, or raw tool arguments beyond the operation
 // needed to judge scope.
 type ApprovalReviewRequest struct {
+	ShellDialect  string                                   `json:"-"`
 	Tool          string                                   `json:"tool"`
 	PathAction    string                                   `json:"pathAction,omitempty"`
 	GitMetadata   bool                                     `json:"gitMetadata,omitempty"`
@@ -79,6 +80,17 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		tool, _ = args["operation"].(string)
 	}
 	switch tool {
+	case tools.ContainerTestName:
+		argv, _ := args["argv"].(string)
+		inputs, _ := args["inputs"].(string)
+		if argv == "" || inputs == "" || sensitiveReviewText.MatchString(argv) || sensitiveReviewText.MatchString(inputs) {
+			return ""
+		}
+		data, err := json.Marshal(args)
+		if err != nil {
+			return ""
+		}
+		return sanitizeReviewOperation(string(data), 8192)
 	case tools.ReadinessToolName:
 		service, _ := args["service"].(string)
 		target, _ := args["target"].(string)
@@ -210,6 +222,9 @@ func (a *Agent) toolPolicy(toolName string) (string, *tools.HostedCommandEnv) {
 	}
 	var environment *tools.HostedCommandEnv
 	values := []any{a.config.Mode, a.config.Allow.Snapshot()}
+	if a.config.Container != nil {
+		values = append(values, a.config.Container)
+	}
 	if a.config.Readiness != nil {
 		values = append(values, a.config.Readiness)
 	}
@@ -395,6 +410,21 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PriorTask: priorTask, PolicyDigest: a.ApprovalPolicyDigest()}
+	if tool == tools.ContainerTestName {
+		callID, _ := args["toolCallId"].(string)
+		a.mu.RLock()
+		expected := a.serviceCalls[callID]
+		a.mu.RUnlock()
+		if a.config.Container == nil || expected == "" || tools.ExternalArgsHash(args) != expected || args["policyDigest"] != request.PolicyDigest || args["agentId"] != string(a.ID()) || args["runId"] != a.config.RunID {
+			return nil, nil, nil, ApprovalReviewRequest{}, false
+		}
+		request.Grant = "One test in a local container, host network, temporary copy of listed inputs. Assess the actual command, image and data transfer."
+		if args["operation"] == "image inspect" {
+			request.Grant = "Resolve one local image reference to its immutable ID on the bound engine."
+		} else if args["operation"] != nil {
+			request.Grant = "One native client query in a private directory. Compose receives only the reviewed file over stdin."
+		}
+	}
 	if tool == tools.ReadinessToolName {
 		if a.config.Readiness == nil || args["target"] != a.config.Readiness.Target || args["policyDigest"] != request.PolicyDigest || args["agentId"] != string(a.ID()) || args["runId"] != a.config.RunID {
 			return nil, nil, nil, ApprovalReviewRequest{}, false
@@ -405,6 +435,7 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	if tool == "bash" || tool == "git_access" || (tool == "path_access" && args["operation"] == "bash") {
+		request.ShellDialect = tools.ShellDialect(a.approvalSandbox())
 		request.Description = BashDescription(args)
 		_, request.Async = tools.BashInvocation(args)
 		if seconds, ok := args["timeout"].(float64); ok {
@@ -782,50 +813,120 @@ func (a *Agent) NeedsApproval(toolName string, args map[string]any) bool {
 	return a.needsApproval(toolName, args, a.bashDecision(toolName, args))
 }
 
-type readinessApproval struct {
+type serviceApproval struct {
+	engineDenied                                    bool
+	frozen                                          sandbox.ContainerBackend
+	argsHash                                        string
+	container                                       sandbox.ContainerPlan
 	runID, agentID, callID, policy, target, service string
 }
 
-func (approval *readinessApproval) request() map[string]any {
+func (approval *serviceApproval) request() map[string]any {
+	if plan := approval.container; plan.Digest != "" {
+		request := map[string]any{
+			"target": plan.Target, "engine": plan.Engine, "inputs": plan.InputSummary, "plan": plan.Digest,
+			"agentId": approval.agentID, "runId": approval.runID, "toolCallId": approval.callID, "policyDigest": approval.policy,
+		}
+		if plan.ClientOperation != "" {
+			request["operation"], request["argv"] = plan.ClientOperation, plan.ClientOperation
+			if plan.ClientOperation == "image inspect" {
+				request["image"], request["writes"] = plan.ImageRef, "none"
+			} else {
+				request["workDir"], request["writes"] = "/work", "private scratch"
+			}
+		} else {
+			request["imageId"], request["argv"] = plan.ImageID, plan.ArgvJSON
+			if plan.ImageRef != "" {
+				request["image"] = plan.ImageRef
+			}
+			request["workDir"], request["writes"], request["network"] = "/workspace", "temporary copy", "host"
+		}
+		return request
+	}
 	return map[string]any{
 		"service": approval.service, "target": approval.target, "operation": sandbox.ReadinessQuery, "result": "status",
 		"agentId": approval.agentID, "runId": approval.runID, "toolCallId": approval.callID, "policyDigest": approval.policy,
 	}
 }
 
-func (approval *readinessApproval) valid(ctx context.Context, owner *Agent, params map[string]any) bool {
-	return ctx.Err() == nil && owner.config.RunID == approval.runID && string(owner.ID()) == approval.agentID && owner.readinessAllowed(params) &&
+func (approval *serviceApproval) valid(ctx context.Context, owner *Agent, params map[string]any) bool {
+	if ctx.Err() != nil || owner.config.RunID != approval.runID || string(owner.ID()) != approval.agentID || owner.ApprovalPolicyDigest() != approval.policy {
+		return false
+	}
+	if approval.container.Digest != "" {
+		return owner.containerAllowed(ctx, params) && approval.frozen.ContainerPlan() == approval.container && tools.ExternalArgsHash(params) == approval.argsHash
+	}
+	return owner.readinessAllowed(params) &&
 		(!sandbox.Hosted(owner.config.RunSandbox) || sandbox.RunScopeFromContext(ctx).Matches(approval.runID)) &&
-		params["service"] == approval.service && owner.ApprovalPolicyDigest() == approval.policy
+		params["service"] == approval.service
 }
 
-func readinessExecutionKey(sessionID, runID, callID string) string {
-	binding, _ := json.Marshal([]string{sessionID, runID, callID, tools.ReadinessToolName})
+func serviceExecutionKey(sessionID, runID, callID, name string) string {
+	binding, _ := json.Marshal([]string{sessionID, runID, callID, name})
 	return fmt.Sprintf("tool:%x", sha256.Sum256(binding))
 }
 
-func (a *Agent) prepareReadiness(ctx context.Context, callID, turnID string, params map[string]any, digest string, recovering bool) *readinessApproval {
-	if ctx.Err() != nil || recovering || callID == "" || turnID == "" || digest == "" || a.config.Session == nil || !a.readinessAllowed(params) {
+func (a *Agent) prepareService(ctx context.Context, name, callID, turnID string, params map[string]any, digest string, recovering bool) *serviceApproval {
+	if ctx.Err() != nil || recovering || callID == "" || turnID == "" || digest == "" || a.config.Session == nil {
+		return nil
+	}
+	if name == tools.ContainerTestName {
+		if !a.containerAllowed(ctx, params) {
+			return nil
+		}
+	} else if !a.readinessAllowed(params) {
 		return nil
 	}
 	header := a.config.Session.GetHeader()
 	if header == nil || header.ID == "" || a.config.RunID == "" || sandbox.Hosted(a.config.RunSandbox) && !sandbox.RunScopeFromContext(ctx).Matches(a.config.RunID) {
 		return nil
 	}
-	key := readinessExecutionKey(header.ID, a.config.RunID, callID)
+	key := serviceExecutionKey(header.ID, a.config.RunID, callID, name)
 	if exists, err := session.ToolExecutionExists(ctx, a.config.Session.GetSessionDir(), key); err != nil || exists {
 		return nil
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if _, seen := a.readinessCalls[callID]; seen {
+	if _, seen := a.serviceCalls[callID]; seen {
+		a.mu.Unlock()
 		return nil
 	}
-	if a.readinessCalls == nil {
-		a.readinessCalls = make(map[string]struct{})
+	if a.serviceCalls == nil {
+		a.serviceCalls = make(map[string]string)
 	}
-	a.readinessCalls[callID] = struct{}{}
-	return &readinessApproval{runID: a.config.RunID, agentID: string(a.id), callID: callID, policy: digest, target: a.config.Readiness.Target, service: params["service"].(string)}
+	a.serviceCalls[callID] = ""
+	approval := &serviceApproval{runID: a.config.RunID, agentID: string(a.id), callID: callID, policy: digest}
+	a.mu.Unlock()
+	if name == tools.ContainerTestName {
+		approval.argsHash = tools.ExternalArgsHash(params)
+		frozen, err := a.config.Container.Prepare(ctx, a.config.RunSandbox, params)
+		if err != nil {
+			approval.engineDenied = errors.Is(err, sandbox.ErrContainerDenied)
+			return approval
+		}
+		approval.frozen = frozen
+		approval.container = frozen.ContainerPlan()
+		requestHash := tools.ExternalArgsHash(approval.request())
+		a.mu.Lock()
+		if a.config.RunID != approval.runID || a.serviceCalls == nil || ctx.Err() != nil {
+			a.mu.Unlock()
+			return nil
+		}
+		a.serviceCalls[callID] = requestHash
+		a.mu.Unlock()
+	} else {
+		approval.target = a.config.Readiness.Target
+		approval.service = params["service"].(string)
+	}
+	return approval
+}
+
+func (a *Agent) containerAllowed(ctx context.Context, params map[string]any) bool {
+	scope := a.config.Container
+	if a.config.Mode != "agent" || a.config.SandboxError != nil || !scope.Allows(params) || !sandbox.RunScopeFromContext(ctx).Matches(a.config.RunID) {
+		return false
+	}
+	current := a.registry.ResolveContainer(a.config.RunSandbox, sandbox.Capabilities(a.config.RunSandbox))
+	return current != nil && *current == *scope
 }
 
 func (a *Agent) readinessAllowed(params map[string]any) bool {
@@ -838,7 +939,7 @@ func (a *Agent) readinessAllowed(params map[string]any) bool {
 }
 
 func (a *Agent) needsApproval(toolName string, args map[string]any, approval BashDecision) bool {
-	if toolName == tools.ReadinessToolName {
+	if tools.IsBoundService(toolName) {
 		return true
 	}
 	if toolName == "bash" && sandbox.RemoteTarget(a.config.RunSandbox) != nil {

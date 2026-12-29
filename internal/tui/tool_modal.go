@@ -429,6 +429,9 @@ func (a *App) renderExpandedToolResult(result toolResult) string {
 		content = a.formatExpandedEditHeader(result)
 	}
 	details := a.formatToolModalContent(result)
+	if result.toolName == "jobs" {
+		return toolStyle.Render(a.formatJobsLine(result, false)) + "\n" + details
+	}
 	if result.toolName == "bash" {
 		return toolStyle.Render(formatBashCommandLine(a.translator, result, false)) + "\n" + details
 	}

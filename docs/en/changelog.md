@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- TUI job checks now show the Bash description, a single-line command, job ID, status and elapsed time.
+
+- Linux integration builds resolve image references through Docker or Podman and show the immutable image ID for review. CLI and TUI can validate a single Compose file, list services and query client versions through the native tools.
+- Bash now identifies container runtime directory, ID mapping and storage errors, retains diagnostic stderr after long output, and skips unrelated directory permission prompts.
+
 - Fixed Native approval cards keeping stale controls after a manual answer, takeover, cancellation, or AI verdict, and kept expanded activity groups mounted while assistant replies stream.
 
 - Added [local compatibility checks](development.md#native-desktop-checks) and a clean-profile ACP smoke test for host-compatible bundled runtimes in existing Native release jobs.

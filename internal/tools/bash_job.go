@@ -133,6 +133,9 @@ func withDiagnostic(result ToolResult, err error, diagnostic *sandbox.ExecutionD
 	result.PermissionDenied = diagnostic.PermissionSignal
 	if diagnostic.Reason != "exited" || diagnostic.ReleaseUnconfirmed || err != nil {
 		encoded, _ := json.Marshal(diagnostic)
+		if hint := containerHint(diagnostic.ContainerSignal); hint != "" {
+			encoded = append(encoded, "\n[container_hint]\n"+hint+" Continue independent checks. Do not request directory access or replay the command based on this hint."...)
+		}
 		if err != nil {
 			err = fmt.Errorf("%w\n[execution_diagnostic]\n%s", err, encoded)
 		} else {

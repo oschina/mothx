@@ -326,20 +326,11 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		}
 	}
 
-	// Get platform-specific shell
-	shell := platform.DefaultShell()
-	if !platform.IsWindows() {
-		if s := os.Getenv("SHELL"); s != "" {
-			if isValidShell(s) {
-				shell = s
-			}
-		}
-	}
-
 	sb, ok := ctx.Value(runSandboxKey{}).(sandbox.Sandbox)
 	if !ok {
 		sb = t.registry.GetSandbox()
 	}
+	shell := executionShell(sb)
 	var envVars map[string]string
 	if sandbox.Hosted(sb) {
 		environment, _ := ctx.Value(hostedCommandEnvKey{}).(*HostedCommandEnv)
@@ -410,7 +401,6 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		return commandStartError(fmt.Errorf("%w: required sandbox %s is unavailable", sandbox.ErrBackendUnavailable, sb.Level()))
 	}
 	if platform.IsWindows() {
-		shell = sandbox.CommandShell(sb)
 		if !usesRunner {
 			envVars = platform.WindowsCommandEnv(envVars)
 		}
@@ -613,14 +603,15 @@ func (t *BashTool) runSandboxCommand(ctx context.Context, starter sandbox.Comman
 		return launch.result(t.jobManager, job, runtimeLabel, opts.WorkDir)
 	}
 	stdout, stderr := newLimitedBuffer(1<<20), newLimitedBuffer(1<<20)
-	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, stderr)
+	captured := &diagnosticStderr{limitedBuffer: stderr}
+	process, err := starter.StartCommand(ctx, shell, command, opts, stdout, captured)
 	if err != nil {
 		cancel()
 		return commandStartError(err)
 	}
 	code, err := process.Wait()
 	diagnostic := processDiagnostic(process)
-	addServiceSignal(diagnostic, stderr.buf.Bytes())
+	classifyExecutionStderr(diagnostic, captured.tail.bytes())
 	result, err := formatCommandResult(command, opts.WorkDir, runtimeLabel, stdout, stderr, code, err)
 	if err == nil && diagnostic != nil && diagnostic.Reason == "nonzero-exit" && (sandbox.GitAccessFromContext(ctx) || opts.ExternalGitScope != "") {
 		if hint := gitSSHFailureHint(stderr.buf.Bytes()); hint != "" {
@@ -846,4 +837,32 @@ func isValidShell(path string) bool {
 	}
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// executionShell selects the interpreter for both review and launch.
+func executionShell(backend sandbox.Sandbox) string {
+	if sandbox.Hosted(backend) || platform.IsWindows() {
+		return sandbox.CommandShell(backend)
+	}
+	if shell := os.Getenv("SHELL"); shell != "" && isValidShell(shell) {
+		return shell
+	}
+	return platform.DefaultShell()
+}
+
+// ShellDialect only exposes a known parser name, never a host path.
+func ShellDialect(backend sandbox.Sandbox) string {
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(executionShell(backend))), ".exe")
+	switch name {
+	case "bash", "zsh", "sh", "ash", "fish", "powershell":
+		return name
+	case "dash":
+		return "sh"
+	case "pwsh":
+		return "powershell"
+	case "busybox":
+		return "ash"
+	default:
+		return "unknown"
+	}
 }

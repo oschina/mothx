@@ -130,6 +130,13 @@ const (
 	MsgToolExecutionRunning               MessageID = "tool.execution.running"
 	MsgToolGroupRunning                   MessageID = "tool.group.running"
 	MsgToolGroupDone                      MessageID = "tool.group.done"
+	MsgToolJobsList                       MessageID = "tool.jobs.list"
+	MsgToolJobsCleanup                    MessageID = "tool.jobs.cleanup"
+	MsgToolJobsQueryFailed                MessageID = "tool.jobs.queryfailed"
+	MsgToolJobsQueryCanceled              MessageID = "tool.jobs.querycanceled"
+	MsgToolJobsChecking                   MessageID = "tool.jobs.checking"
+	MsgToolJobsExit                       MessageID = "tool.jobs.exit"
+	MsgToolJobsUnconfirmed                MessageID = "tool.jobs.unconfirmed"
 	MsgToolCommandRunning                 MessageID = "tool.command.running"
 	MsgToolCommandUnavailable             MessageID = "tool.command.unavailable"
 	MsgToolCommandStarted                 MessageID = "tool.command.started"
@@ -832,6 +839,13 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalStateDone:                 "done",
 		MsgToolModalStateError:                "error",
 		MsgToolModalStateCanceled:             "canceled",
+		MsgToolJobsList:                       "List background jobs",
+		MsgToolJobsCleanup:                    "Clean up finished jobs",
+		MsgToolJobsQueryFailed:                "query failed",
+		MsgToolJobsQueryCanceled:              "query canceled",
+		MsgToolJobsChecking:                   "checking",
+		MsgToolJobsExit:                       "exit %d",
+		MsgToolJobsUnconfirmed:                "exit unconfirmed",
 		MsgToolModalStateUnknown:              "unknown",
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "Main",
@@ -1424,6 +1438,13 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalStateDone:                 "完成",
 		MsgToolModalStateError:                "错误",
 		MsgToolModalStateCanceled:             "已取消",
+		MsgToolJobsList:                       "列出后台任务",
+		MsgToolJobsCleanup:                    "清理已结束的后台任务",
+		MsgToolJobsQueryFailed:                "查询失败",
+		MsgToolJobsQueryCanceled:              "查询已取消",
+		MsgToolJobsChecking:                   "查询中",
+		MsgToolJobsExit:                       "退出码 %d",
+		MsgToolJobsUnconfirmed:                "退出状态未确认",
 		MsgToolModalStateUnknown:              "未知",
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "主界面",

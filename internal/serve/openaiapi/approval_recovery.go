@@ -17,7 +17,7 @@ func (s *Server) recoverBackgroundApproval(ctx context.Context, sess *APISession
 		respond(false)
 		return
 	}
-	if event.ApprovalTool == tools.ReadinessToolName || event.ApprovalTool == "write_stdin" || event.ApprovalTool == "bash" && agent.BashApprovalOnce(event.ApprovalArgs) {
+	if tools.IsBoundService(event.ApprovalTool) || event.ApprovalTool == "write_stdin" || event.ApprovalTool == "bash" && agent.BashApprovalOnce(event.ApprovalArgs) {
 		respond(false)
 		return
 	}

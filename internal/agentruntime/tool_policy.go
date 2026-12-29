@@ -8,6 +8,7 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 // CommandRisk is the unattended-execution risk assigned to a bash command.
@@ -51,11 +52,11 @@ func isShellNameChar(c byte) bool {
 	return isShellNameStart(c) || c >= '0' && c <= '9'
 }
 
-// parseShellSegments splits a command into simple commands without executing
+// legacyShellSegments splits a command into simple commands without executing
 // or expanding it. It only accepts constructs whose command positions can be
 // determined statically; subshells, command substitution, backticks, heredocs
 // and malformed quoting return ok=false and keep the approval request.
-func parseShellSegments(command string) ([]shellSegment, bool) {
+func legacyShellSegments(command string) ([]shellSegment, bool) {
 	var segments []shellSegment
 	var current shellSegment
 	pendingPiped := false
@@ -687,7 +688,7 @@ func commandHighRisk(words []shellWord) bool {
 
 func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
 	ask := agent.BashDecision{Required: true, Decided: true, HardRisk: true}
-	segments, ok := parseShellSegments(command)
+	segments, ok := shellSegmentsFor(command, tools.ShellDialect(backend))
 	if !ok || len(segments) == 0 {
 		return ask
 	}

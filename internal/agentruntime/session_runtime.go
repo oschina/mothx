@@ -1434,6 +1434,7 @@ func (b Builder) Build(ctx context.Context, opts BuildOptions) (*SessionRuntime,
 	if err := runtime.ApplyRegistryHooks(opts.RegistryHooks); err != nil {
 		return nil, err
 	}
+	registerContainerClient(runtime)
 	if opts.MCP.Deferred {
 		// The entry point owns connecting configured servers later through
 		// ConnectDeferredMCP, so a slow server cannot block first paint.

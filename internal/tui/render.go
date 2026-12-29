@@ -46,6 +46,9 @@ func (a *App) isToolMessageIndex(idx int) bool {
 }
 
 func (a *App) renderToolResult(result toolResult) string {
+	if result.toolName == "jobs" {
+		return toolStyle.Render(a.formatJobsLine(result, a.compactMode))
+	}
 	if result.toolName == "bash" {
 		header := toolStyle.Render(formatBashCommandLine(a.translator, result, a.compactMode))
 		if a.compactMode || result.status == toolResultStatusRunning {

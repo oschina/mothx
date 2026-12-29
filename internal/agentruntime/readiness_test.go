@@ -95,9 +95,14 @@ func readinessRun(test *testing.T, endpoint *memoryReadiness, options AgentBuild
 
 func beginReadinessRun(test *testing.T, current *SessionRuntime, endpoint sandbox.ReadinessBackend, options AgentBuildOptions) (*agent.Agent, context.Context) {
 	test.Helper()
+	current.Registry.Register(&tools.ReadinessTool{Target: "builder", HostIdentity: sandbox.Capabilities(endpoint).HostIdentity, Docker: true, Podman: true})
+	return beginServiceRun(test, current, endpoint, options, tools.ReadinessToolName, "Is Docker ready on builder?")
+}
+
+func beginServiceRun(test *testing.T, current *SessionRuntime, endpoint sandbox.Sandbox, options AgentBuildOptions, name, intent string) (*agent.Agent, context.Context) {
+	test.Helper()
 	manager := current.Manager
 	current.Registry.SetSandbox(endpoint)
-	current.Registry.Register(&tools.ReadinessTool{Target: "builder", HostIdentity: sandbox.Capabilities(endpoint).HostIdentity, Docker: true, Podman: true})
 	current.SetDecisions(&DecisionService{})
 	guard, err := session.AcquireExecutionAdmission(manager.GetSessionDir(), current.ID)
 	if err != nil {
@@ -130,8 +135,8 @@ func beginReadinessRun(test *testing.T, current *SessionRuntime, endpoint sandbo
 	if err != nil {
 		test.Fatal(err)
 	}
-	chat, err := lead.BuildBackgroundChatParams("turn", provider.NewUserMessage("Is Docker ready on builder?"))
-	if err != nil || !slices.ContainsFunc(chat.Tools, func(def provider.ToolDefinition) bool { return def.Name == tools.ReadinessToolName }) {
+	chat, err := lead.BuildBackgroundChatParams("turn", provider.NewUserMessage(intent))
+	if err != nil || !slices.ContainsFunc(chat.Tools, func(def provider.ToolDefinition) bool { return def.Name == name }) {
 		test.Fatalf("tools=%v err=%v", chat.Tools, err)
 	}
 	return lead, runCtx

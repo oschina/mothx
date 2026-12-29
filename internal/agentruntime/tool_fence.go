@@ -24,8 +24,8 @@ func beforeToolExecuteForRuntime(runtime *SessionRuntime) func(agent.BeforeToolE
 		runtimeID := runtime.ID
 		runtime.mu.RUnlock()
 		if execution == nil || manager == nil || strings.TrimSpace(toolCtx.RunID) == "" {
-			if toolCtx.ToolCall.Name == tools.ReadinessToolName {
-				return blockToolExecutionFence("service readiness requires an active run")
+			if tools.IsBoundService(toolCtx.ToolCall.Name) {
+				return blockToolExecutionFence("bound service requires an active run")
 			}
 			return nil
 		}

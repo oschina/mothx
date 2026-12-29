@@ -906,6 +906,10 @@ func (r *Registry) RunTools(mode string, backend sandbox.Sandbox) []provider.Too
 }
 
 func (r *Registry) RunToolsWithReadiness(mode string, backend sandbox.Sandbox, readiness *ReadinessTool) []provider.ToolDefinition {
+	return r.RunToolsWithServices(mode, backend, readiness, nil)
+}
+
+func (r *Registry) RunToolsWithServices(mode string, backend sandbox.Sandbox, readiness *ReadinessTool, container *ContainerTool) []provider.ToolDefinition {
 	_, hasJobs := r.Get("jobs")
 	_, hasBash := r.Get("bash")
 	_, hasInput := r.Get("write_stdin")
@@ -941,6 +945,12 @@ func (r *Registry) RunToolsWithReadiness(mode string, backend sandbox.Sandbox, r
 		// Agent mode: all tools, including the interactive question tool.
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
+			if t.Name() == ContainerTestName {
+				if container != nil {
+					defs = append(defs, ToolDefinition(container))
+				}
+				continue
+			}
 			if t.Name() == ReadinessToolName {
 				if readiness != nil {
 					defs = append(defs, ToolDefinition(readiness))
@@ -965,7 +975,7 @@ func (r *Registry) RunToolsWithReadiness(mode string, backend sandbox.Sandbox, r
 		// YOLO (and unattended modes): all tools except question (interactive only)
 		var defs []provider.ToolDefinition
 		for _, t := range r.All() {
-			if t.Name() == "question" || t.Name() == "write_stdin" || t.Name() == ReadinessToolName {
+			if t.Name() == "question" || t.Name() == "write_stdin" || IsBoundService(t.Name()) {
 				continue
 			}
 			defs = append(defs, definition(t))

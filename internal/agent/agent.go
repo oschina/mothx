@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"log"
 	"maps"
@@ -228,6 +229,7 @@ type AgentLoopConfig struct {
 	PlanningRequest      PlanningResolver
 	BashApproval         BashApprovalPolicy
 	ValidateExternalPath func(string) error
+	Container            *tools.ContainerTool
 	Readiness            *tools.ReadinessTool
 	isolated             *isolatedTurnPolicy
 	RunSandbox           sandbox.Sandbox
@@ -528,7 +530,7 @@ type Agent struct {
 
 	// Approval mechanism for agent mode
 	pendingApprovals map[string]pendingApproval
-	readinessCalls   map[string]struct{}
+	serviceCalls     map[string]string
 	approvalMu       sync.Mutex
 	approvalCounter  int64
 
@@ -563,7 +565,7 @@ func (a *Agent) SetConversationTurn(turnID, intentID, runID string) {
 	a.config.ConversationTurnID = turnID
 	a.config.IntentID = intentID
 	if a.config.RunID != runID {
-		a.readinessCalls = nil
+		a.serviceCalls = nil
 	}
 	a.config.RunID = runID
 	a.config.RuntimeOwnsTurnEnd = true
@@ -658,7 +660,7 @@ func (a *Agent) buildFrozenPrompt() {
 		a.toolAliases = nil
 		return
 	}
-	toolDefs := a.registry.RunToolsWithReadiness(a.config.Mode, a.config.RunSandbox, a.config.Readiness)
+	toolDefs := a.registry.RunToolsWithServices(a.config.Mode, a.config.RunSandbox, a.config.Readiness, a.config.Container)
 	hostedTools, hasHostedTools := nativeWebToolDefinitions(a.config.Settings, a.config.Provider)
 	aliasToCanonical := make(map[string]string)
 	canonicalToAlias := make(map[string]string)
@@ -2987,6 +2989,11 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		argsRaw = json.RawMessage(tc.InvalidArguments)
 	}
 	if len(argsRaw) > 0 {
+		if tc.Name == tools.ContainerTestName && !jsontext.Value(argsRaw).IsValid() {
+			err := fmt.Errorf("container test requires valid JSON with unique keys")
+			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
+			return toolResult(err.Error(), nil, true)
+		}
 		if err := json.Unmarshal(argsRaw, &params); err != nil {
 			errMsg := fmt.Sprintf("parse tool arguments: %v", err)
 			a.sendEvent(ch, Event{
@@ -3141,19 +3148,31 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		inputHash = tools.ExternalArgsHash(params)
 	}
 	executionCtx := ctx
-	var readiness *readinessApproval
+	var serviceApprovalPlan *serviceApproval
 	if external == nil && !gitAccessApproved && a.needsApproval(tc.Name, params, approval) {
 		policyDigest := a.ApprovalPolicyDigest()
 		request := params
-		if tc.Name == tools.ReadinessToolName {
-			readiness = a.prepareReadiness(ctx, tc.ID, localTurnID, params, policyDigest, allowReadOnlyRecovery)
-			if readiness == nil {
-				reason := "service readiness unavailable for this request"
+		if tools.IsBoundService(tc.Name) {
+			serviceApprovalPlan = a.prepareService(ctx, tc.Name, tc.ID, localTurnID, params, policyDigest, allowReadOnlyRecovery)
+			if serviceApprovalPlan == nil {
+				reason := "bound service unavailable for this request"
 				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
 			}
-			tool = a.config.Readiness
-			request = readiness.request()
+			if tc.Name == tools.ContainerTestName {
+				tool = a.config.Container
+				if serviceApprovalPlan.frozen == nil {
+					err := fmt.Errorf("container test not started: check the selected image and list only accessible project files, without links or private files")
+					if serviceApprovalPlan.engineDenied {
+						err = fmt.Errorf("container test not started: %w during image lookup. Stop this operation and continue independent work.", sandbox.ErrContainerDenied)
+					}
+					a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
+					return toolResult(err.Error(), nil, true)
+				}
+			} else {
+				tool = a.config.Readiness
+			}
+			request = serviceApprovalPlan.request()
 		}
 		if isJobInputCall(tc.Name, params) {
 			inputDigest, inputHash = policyDigest, tools.ExternalArgsHash(params)
@@ -3173,12 +3192,12 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			request["approvalOnce"] = true
 		}
 		approved, feedback := a.requestApproval(ctx, ch, tc.ID, tc.Name, request)
-		if approved && readiness != nil && (!maps.Equal(request, readiness.request()) || !readiness.valid(ctx, a, params)) {
-			reason := "service readiness request changed or cancelled"
+		if approved && serviceApprovalPlan != nil && (!maps.Equal(request, serviceApprovalPlan.request()) || !serviceApprovalPlan.valid(ctx, a, params)) {
+			reason := "bound service request changed or cancelled"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 			return toolResult(reason, nil, true)
 		}
-		if approved && readiness == nil && a.ApprovalPolicyDigest() != policyDigest {
+		if approved && serviceApprovalPlan == nil && a.ApprovalPolicyDigest() != policyDigest {
 			reason := "Approval policy changed while waiting for confirmation; retry the operation"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 			return toolResult(reason, nil, true)
@@ -3299,20 +3318,25 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		err = fmt.Errorf("external operation changed after approval")
 	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
 		err = fmt.Errorf("exec-server requires a bound operation")
-	} else if readiness != nil && (claimed == nil || !readiness.valid(toolCtx, a, params)) {
-		err = fmt.Errorf("service readiness authorization is no longer valid")
+	} else if serviceApprovalPlan != nil && (claimed == nil || !serviceApprovalPlan.valid(toolCtx, a, params)) {
+		err = fmt.Errorf("bound service authorization is no longer valid")
 	} else if inputDigest != "" && (inputDigest != currentDigest || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
 		err = fmt.Errorf("job authorization is no longer valid")
 	} else {
-		if readiness != nil {
-			if sandbox.Hosted(a.config.RunSandbox) {
-				toolCtx = sandbox.ContextWithHostedAction(toolCtx, readiness.agentID, readiness.policy, readiness.callID)
+		if serviceApprovalPlan != nil {
+			if sandbox.Hosted(a.config.RunSandbox) || tc.Name == tools.ContainerTestName {
+				toolCtx = sandbox.ContextWithHostedAction(toolCtx, serviceApprovalPlan.agentID, serviceApprovalPlan.policy, serviceApprovalPlan.callID)
 			}
-			toolCtx = a.config.Readiness.ApprovedContext(toolCtx, readiness.service)
+			if tc.Name == tools.ContainerTestName {
+				toolCtx = a.config.Container.ApprovedContext(toolCtx, serviceApprovalPlan.frozen, serviceApprovalPlan.argsHash)
+			} else {
+				toolCtx = a.config.Readiness.ApprovedContext(toolCtx, serviceApprovalPlan.service)
+			}
 		}
 		result, err = tool.Execute(toolCtx, params)
 	}
-	if result.PermissionDenied && (result.Diagnostic == nil || result.Diagnostic.ServiceSignal == "") && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
+	nonPathFailure := result.Diagnostic != nil && (result.Diagnostic.ServiceSignal != "" || result.Diagnostic.ContainerSignal != "")
+	if result.PermissionDenied && !nonPathFailure && tc.Name == "bash" && !hosted && a.config.ValidateExternalPath != nil && external == nil && !gitAccessApproved && ctx.Value(planningContextKey{}) != true {
 		result.Text += "\n[permission_hint]\nA permission signal alone does not prove a sandbox denial. Check partial effects and the cause first. For necessary external work use the exact workDir; for extra writes declare only the smallest existing directories in additionalWritablePaths for one-time review. Do not replay completed steps or bypass denied paths."
 	}
 	isError := err != nil
@@ -3398,7 +3422,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 // forever inside an approval prompt that can no longer be answered.
 func (a *Agent) resolveToolApproval(ctx context.Context, ch chan<- Event, toolCallID, toolName string, args map[string]any) bool {
 	freshCommand := toolName == "bash" && (sandbox.Hosted(a.config.RunSandbox) || BashApprovalOnce(args))
-	if !freshCommand && toolName != "path_access" && toolName != "git_access" && toolName != tools.ReadinessToolName && toolName != "write_stdin" && a.config.ApprovalDecisionLookup != nil {
+	if !freshCommand && toolName != "path_access" && toolName != "git_access" && !tools.IsBoundService(toolName) && toolName != "write_stdin" && a.config.ApprovalDecisionLookup != nil {
 		if approved, found := a.config.ApprovalDecisionLookup(toolCallID, toolName, args); found {
 			return approved
 		}
@@ -3454,8 +3478,8 @@ func (a *Agent) claimToolExecutionWithRecovery(localTurnID string, tc provider.T
 	argsHash := fmt.Sprintf("%x", argsHashBytes[:])
 	keyInput := header.ID + "\x00" + localTurnID + "\x00" + tc.ID + "\x00" + tc.Name + "\x00" + argsHash
 	executionKey := fmt.Sprintf("tool:%x", sha256.Sum256([]byte(keyInput)))
-	if tc.Name == tools.ReadinessToolName {
-		executionKey = readinessExecutionKey(header.ID, a.config.RunID, tc.ID)
+	if tools.IsBoundService(tc.Name) {
+		executionKey = serviceExecutionKey(header.ID, a.config.RunID, tc.ID, tc.Name)
 	}
 	record := session.ToolExecutionRecord{
 		SessionID:      header.ID,
@@ -3477,8 +3501,8 @@ func (a *Agent) claimToolExecutionWithRecovery(localTurnID string, tc provider.T
 	if created {
 		return stored, nil, nil
 	}
-	if tc.Name == tools.ReadinessToolName {
-		return nil, nil, fmt.Errorf("service readiness call already claimed; not repeated")
+	if tools.IsBoundService(tc.Name) {
+		return nil, nil, fmt.Errorf("service call already claimed; not repeated")
 	}
 	if stored.ExecutionState == "completed" {
 		content, isError := parseToolExecutionResultSummary(stored.ResultSummary)

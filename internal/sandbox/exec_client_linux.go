@@ -19,6 +19,7 @@ var errExecUnknown = fmt.Errorf("exec-server disconnected or sent an invalid rep
 var errBoundHandshake = fmt.Errorf("%w: exec-server requires a compatible bound handshake", ErrBackendUnavailable)
 
 type execMessage struct {
+	PlanDigest   string `json:"planDigest,omitempty"`
 	Version      int    `json:"version"`
 	ID           string `json:"id"`
 	Op           string `json:"op"`
@@ -49,6 +50,7 @@ type execClient struct {
 	stop                    func() error
 	remote                  *sshSession
 	channel                 string
+	containerOnly           bool
 }
 
 func (host *execHost) startServer(runID string, requests, replies *os.File, managedReadiness bool) (*execService, error) {
@@ -218,7 +220,7 @@ func (client *execClient) call(ctx context.Context, message execMessage, result 
 		Error   string         `json:"error"`
 		Result  jsontext.Value `json:"result"`
 	}
-	strict := json.RejectUnknownMembers(message.Op == ReadinessQuery)
+	strict := json.RejectUnknownMembers(message.Op == ReadinessQuery || client.containerOnly && message.Op != "hello")
 	if json.Unmarshal(frame, &response, strict) != nil || response.Version != 1 || response.ID != message.ID {
 		return client.fail()
 	}

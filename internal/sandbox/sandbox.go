@@ -111,6 +111,7 @@ const (
 )
 
 type ServiceCapabilities struct {
+	Operations  []string `json:"operations,omitempty"`
 	Diagnostics []string `json:"diagnostics"`
 	Queries     []string `json:"queries"`
 }
@@ -148,6 +149,7 @@ func Capabilities(backend Sandbox) *ExecutionCapabilities {
 		}
 		if reported.Services != nil {
 			caps.Services = &ServiceCapabilities{
+				Operations:  cloneStrings(reported.Services.Operations),
 				Diagnostics: cloneStrings(reported.Services.Diagnostics),
 				Queries:     cloneStrings(reported.Services.Queries),
 			}
@@ -169,6 +171,7 @@ type ExecutionDiagnostic struct {
 	PermissionSignal   bool     `json:"permissionSignal,omitempty"`
 	Service            string   `json:"service,omitempty"`
 	ServiceSignal      string   `json:"serviceSignal,omitempty"`
+	ContainerSignal    string   `json:"containerSignal,omitempty"`
 	RetrySafe          bool     `json:"retrySafe"`
 	ExitUnconfirmed    bool     `json:"exitUnconfirmed,omitempty"`
 	ReleaseUnconfirmed bool     `json:"releaseUnconfirmed,omitempty"`
