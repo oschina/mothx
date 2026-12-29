@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fish and Ksh now recognize quoted literal arguments, reducing approval prompts for filenames with spaces or Chinese characters and for Go test name filters.
+
 - Fixed repeated approval requests for routine queries and tests in PowerShell, Fish and Ksh. PowerShell analysis recognizes common read-only cmdlets, invocation operators and dynamic arguments.
 
 - Shell calls recheck the interpreter, working directory, arguments and authorization scope before launch. Review matches commits, pushes and publishes by operation ID. The TUI marks the blocking operation and explains why the entire call was skipped. Approved commands run in a single native shell, preserving conditionals, pipelines and directory changes.

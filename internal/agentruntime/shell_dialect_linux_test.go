@@ -38,6 +38,9 @@ func TestInstalledShellDialects(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(current.WorkDir, "fixture.txt"), []byte("fixture-value\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.WriteFile(filepath.Join(current.WorkDir, "项目 说明.txt"), []byte("quoted-path\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
 			lead, err := current.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
 			if err != nil {
@@ -48,6 +51,7 @@ func TestInstalledShellDialects(t *testing.T) {
 			}
 			for _, sample := range []struct{ id, command, output, code string }{
 				{"read", tc.read, "fixture-value", "0"},
+				{"quoted", "cat '项目 说明.txt'", "quoted-path", "0"},
 				{"chain", "echo first && echo second", "first\nsecond", "0"},
 				{"short", "cat missing-file && echo skipped", "(no output)", "1"},
 			} {

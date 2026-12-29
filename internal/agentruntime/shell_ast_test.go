@@ -3,10 +3,12 @@ package agentruntime
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/provider"
 )
 
 func TestShellASTProjection(t *testing.T) {
@@ -197,6 +199,58 @@ func TestShellDialectRoutineApproval(t *testing.T) {
 	}
 	if !analyzeShell("echo ok", "unsupported").Approval(backend, nil).Required {
 		t.Fatal("unknown interpreter skipped review")
+	}
+}
+
+// Track routine calls that still need review separately from deliberately
+// protected actions. Remove a dialect from a row as its support improves.
+func TestShellDialectWorkflowMatrix(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	workflows := []struct {
+		command, powerShell, pending string
+	}{
+		{"cat README.md", "Get-Content README.md", ""},
+		{"git status && git diff", "", ""},
+		{"go build ./...", "", ""},
+		{"go test ./... -run 'TestExample'", "", ""},
+		{"cat 'project notes.txt'", "Get-Content -LiteralPath 'project notes.txt'", ""},
+		{"cat '中文文档.md'", "Get-Content '中文文档.md'", ""},
+		{"cat README.md | grep install", "Get-Content README.md | Select-String install", "fish ksh powershell"},
+		{"go test ./... > test.log", "", "fish ksh powershell"},
+		{"cd src && ls", "Set-Location src && Get-ChildItem", "fish ksh powershell"},
+	}
+	for _, dialect := range []string{"bash", "sh", "ash", "zsh", "fish", "ksh", "powershell"} {
+		t.Run(dialect, func(t *testing.T) {
+			var reviews, blocks int
+			for _, row := range workflows {
+				command := row.command
+				if dialect == "powershell" && row.powerShell != "" {
+					command = row.powerShell
+				}
+				analysis := analyzeShell(command, dialect)
+				decision := analysis.Approval(backend, nil)
+				pending := slices.Contains(strings.Fields(row.pending), dialect)
+				if !decision.Decided || decision.BlockReason != "" || decision.GitAccess || decision.Required != pending {
+					t.Errorf("%q: unexpected approval %+v, want review=%t", command, decision, pending)
+				}
+				if decision.Required {
+					reviews++
+				}
+				call := agent.BeforeToolCallContext{Shell: analysis, ToolCall: provider.ToolCallBlock{Name: "bash"}, Args: map[string]any{"command": command}}
+				for _, source := range []RuntimeSource{SourceCLI, SourceCron, SourceWeChat, SourceFeishu, SourceUnknown} {
+					guard := beforeToolCallForPolicy(ExecutionPolicy{Source: source}, nil)
+					result := guard(call)
+					blocked := result != nil && result.Block
+					if source == SourceCLI && blocked {
+						blocks++
+					}
+					if blocked != pending || blocked && (result.ExecutionBlock == nil || result.ExecutionBlock.Executed || result.ExecutionBlock.Reason != "unsupported_syntax") {
+						t.Errorf("%s %q: guard=%+v, want unsupported syntax=%t", source, command, result, pending)
+					}
+				}
+			}
+			t.Logf("routine=%d review=%d CLI blocked=%d", len(workflows), reviews, blocks)
+		})
 	}
 }
 
