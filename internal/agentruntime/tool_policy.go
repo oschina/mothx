@@ -30,18 +30,9 @@ type shellSegment struct {
 	redirects  []shellRedirect
 	piped      bool
 	background bool
-}
-
-func isAllDigits(text string) bool {
-	if text == "" {
-		return false
-	}
-	for i := 0; i < len(text); i++ {
-		if text[i] < '0' || text[i] > '9' {
-			return false
-		}
-	}
-	return true
+	scoped     bool
+	review     bool
+	assigned   bool
 }
 
 func isShellNameStart(c byte) bool {
@@ -50,294 +41,6 @@ func isShellNameStart(c byte) bool {
 
 func isShellNameChar(c byte) bool {
 	return isShellNameStart(c) || c >= '0' && c <= '9'
-}
-
-// legacyShellSegments splits a command into simple commands without executing
-// or expanding it. It only accepts constructs whose command positions can be
-// determined statically; subshells, command substitution, backticks, heredocs
-// and malformed quoting return ok=false and keep the approval request.
-func legacyShellSegments(command string) ([]shellSegment, bool) {
-	var segments []shellSegment
-	var current shellSegment
-	pendingPiped := false
-	segmentStart := 0
-	lastWordEnd := -1
-	appendWord := func(word shellWord) {
-		if len(current.words) == 0 && len(current.redirects) == 0 {
-			current.piped = pendingPiped
-			pendingPiped = false
-		}
-		current.words = append(current.words, word)
-	}
-	flush := func(end int) {
-		if len(current.words) > 0 || len(current.redirects) > 0 {
-			current.raw = strings.TrimSpace(command[segmentStart:end])
-			segments = append(segments, current)
-		}
-		current = shellSegment{}
-	}
-	i := 0
-	for i < len(command) {
-		c := command[i]
-		switch {
-		case c == ' ' || c == '\t' || c == '\r':
-			i++
-			continue
-		case c == '\\' && i+1 < len(command) && command[i+1] == '\n':
-			i += 2
-			continue
-		case c == '\n' || c == ';' || c == '&' || c == '|':
-			opLen := 1
-			if (c == '&' || c == '|') && i+1 < len(command) && command[i+1] == c {
-				opLen = 2
-			}
-			current.background = c == '&' && opLen == 1
-			flush(i)
-			pendingPiped = c == '|' && opLen == 1
-			i += opLen
-			segmentStart = i
-			lastWordEnd = -1
-			continue
-		case c == '#':
-			if i == segmentStart || i > 0 && (command[i-1] == ' ' || command[i-1] == '\t' || strings.ContainsRune("&;|\n(", rune(command[i-1]))) {
-				for i < len(command) && command[i] != '\n' {
-					i++
-				}
-				continue
-			}
-		case c == '(' || c == ')' || c == '`':
-			return nil, false
-		case c == '<' || c == '>':
-			if len(current.words) > 0 && lastWordEnd == i {
-				last := current.words[len(current.words)-1]
-				if !last.dynamic && isAllDigits(last.text) {
-					current.words = current.words[:len(current.words)-1]
-				}
-			}
-			opLen := 1
-			if i+1 < len(command) {
-				next := command[i+1]
-				if c == '>' && (next == '>' || next == '|' || next == '&') || c == '<' && (next == '<' || next == '&') {
-					opLen = 2
-				}
-			}
-			op := command[i : i+opLen]
-			if op == "<<" {
-				return nil, false
-			}
-			i += opLen
-			if op == ">&" || op == "<&" {
-				if i < len(command) && (command[i] >= '0' && command[i] <= '9' || command[i] == '-') {
-					for i < len(command) && (command[i] >= '0' && command[i] <= '9' || command[i] == '-') {
-						i++
-					}
-					continue
-				}
-				if op == "<&" {
-					words, next, ok := parseShellWord(command, i)
-					if !ok {
-						return nil, false
-					}
-					if len(current.words) == 0 && len(current.redirects) == 0 {
-						current.piped = pendingPiped
-						pendingPiped = false
-					}
-					current.redirects = append(current.redirects, shellRedirect{word: words, output: false})
-					i = next
-					continue
-				}
-			}
-			for i < len(command) && (command[i] == ' ' || command[i] == '\t') {
-				i++
-			}
-			if i >= len(command) || strings.ContainsRune(";&|<>()\n", rune(command[i])) {
-				return nil, false
-			}
-			target, next, ok := parseShellWord(command, i)
-			if !ok {
-				return nil, false
-			}
-			if len(current.words) == 0 && len(current.redirects) == 0 {
-				current.piped = pendingPiped
-				pendingPiped = false
-			}
-			current.redirects = append(current.redirects, shellRedirect{word: target, output: c == '>'})
-			i = next
-			lastWordEnd = -1
-			continue
-		}
-		word, next, ok := parseShellWord(command, i)
-		if !ok {
-			return nil, false
-		}
-		appendWord(word)
-		lastWordEnd = next
-		i = next
-	}
-	flush(len(command))
-	return segments, true
-}
-
-func parseShellWord(command string, i int) (shellWord, int, bool) {
-	var b strings.Builder
-	dynamic := false
-	started := false
-	for i < len(command) {
-		c := command[i]
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || strings.ContainsRune(";|&<>()\x60", rune(c)) {
-			break
-		}
-		switch c {
-		case '\'':
-			end := strings.IndexByte(command[i+1:], '\'')
-			if end < 0 {
-				return shellWord{}, i, false
-			}
-			b.WriteString(command[i+1 : i+1+end])
-			i += end + 2
-			started = true
-		case '"':
-			i++
-			closed := false
-			for i < len(command) {
-				if command[i] == '"' {
-					i++
-					closed = true
-					break
-				}
-				if command[i] == '\\' && i+1 < len(command) {
-					next := command[i+1]
-					switch next {
-					case '$', '`', '"', '\\', '\n':
-						if next != '\n' {
-							b.WriteByte(next)
-						}
-						dynamic = true
-						i += 2
-						continue
-					default:
-						b.WriteByte('\\')
-						i++
-						continue
-					}
-				}
-				if command[i] == '$' {
-					if i+1 < len(command) && command[i+1] == '(' {
-						return shellWord{}, i, false
-					}
-					dynamic = true
-					i++
-					if i < len(command) && command[i] == '{' {
-						depth := 1
-						i++
-						for i < len(command) && depth > 0 {
-							if command[i] == '{' {
-								depth++
-							} else if command[i] == '}' {
-								depth--
-							}
-							i++
-						}
-						if depth != 0 {
-							return shellWord{}, i, false
-						}
-						b.WriteString("${")
-						continue
-					}
-					if i < len(command) && isShellNameStart(command[i]) {
-						for i < len(command) && isShellNameChar(command[i]) {
-							i++
-						}
-					} else if i < len(command) && strings.ContainsRune("?$#@!*-0123456789", rune(command[i])) {
-						i++
-					}
-					b.WriteByte('$')
-					continue
-				}
-				if command[i] == '`' {
-					return shellWord{}, i, false
-				}
-				b.WriteByte(command[i])
-				i++
-			}
-			if !closed {
-				return shellWord{}, i, false
-			}
-			started = true
-		case '\\':
-			if i+1 >= len(command) {
-				return shellWord{}, i, false
-			}
-			if command[i+1] == '\n' {
-				i += 2
-				continue
-			}
-			b.WriteByte(command[i+1])
-			i += 2
-			started = true
-		case '`':
-			return shellWord{}, i, false
-		case '$':
-			if i+1 < len(command) && command[i+1] == '(' {
-				return shellWord{}, i, false
-			}
-			dynamic = true
-			i++
-			if i < len(command) && command[i] == '{' {
-				depth := 1
-				i++
-				for i < len(command) && depth > 0 {
-					if command[i] == '{' {
-						depth++
-					} else if command[i] == '}' {
-						depth--
-					}
-					i++
-				}
-				if depth != 0 {
-					return shellWord{}, i, false
-				}
-				b.WriteString("${")
-				started = true
-				continue
-			}
-			if i < len(command) {
-				if isShellNameStart(command[i]) {
-					for i < len(command) && isShellNameChar(command[i]) {
-						i++
-					}
-				} else if strings.ContainsRune("?$#@!*-0123456789", rune(command[i])) {
-					i++
-				}
-			}
-			b.WriteByte('$')
-			started = true
-		case '*', '?', '[', '{', '}':
-			dynamic = true
-			b.WriteByte(c)
-			i++
-			started = true
-		case '~':
-			if !started {
-				dynamic = true
-			}
-			b.WriteByte(c)
-			i++
-			started = true
-		default:
-			b.WriteByte(c)
-			i++
-			started = true
-		}
-	}
-	if !started {
-		return shellWord{}, i, false
-	}
-	text := b.String()
-	if text == "{" || text == "}" || text == "[" || text == "[[" || text == "]]" {
-		dynamic = false
-	}
-	return shellWord{text: text, dynamic: dynamic}, i, true
 }
 
 func wordTexts(words []shellWord) []string {
@@ -377,16 +80,6 @@ func isShellAssignment(text string) bool {
 	return true
 }
 
-func isShellKeyword(text string) bool {
-	switch text {
-	case "if", "then", "else", "elif", "fi", "for", "select", "while", "until", "do", "done",
-		"case", "esac", "function", "in", "!", "{", "}":
-		return true
-	default:
-		return false
-	}
-}
-
 func commandBase(token string) string {
 	base := path.Base(strings.TrimSpace(token))
 	if strings.HasSuffix(strings.ToLower(base), ".exe") {
@@ -402,27 +95,9 @@ func skipWrapperValue(words []shellWord, count int) []shellWord {
 	return words[count:]
 }
 
-// normalizeShellCommand strips shell keywords and leading environment
-// assignments and unwraps transparent command wrappers so the actual executed
-// command is classified. ok=false means the wrapper form cannot be analyzed
-// safely and keeps the approval request.
+// The AST already separates assignments and control syntax from executable words.
+// Unwrap transparent command wrappers, retaining review for ambiguous forms.
 func normalizeShellCommand(words []shellWord) ([]shellWord, bool) {
-	for len(words) > 0 {
-		if !words[0].dynamic && isShellKeyword(words[0].text) {
-			switch words[0].text {
-			case "fi", "done", "esac", "}", "]]", "for", "select", "case", "function", "in":
-				return nil, true
-			default:
-				words = words[1:]
-				continue
-			}
-		}
-		if !words[0].dynamic && isShellAssignment(words[0].text) {
-			words = words[1:]
-			continue
-		}
-		break
-	}
 	for len(words) > 0 && !words[0].dynamic {
 		switch commandBase(words[0].text) {
 		case "env":
@@ -703,11 +378,14 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 	hardRisk := false
 	for _, segment := range segments {
 		fields := wordTexts(segment.words)
-		if len(fields) < 2 || fields[0] != "git" || (fields[1] != "add" && fields[1] != "commit") ||
+		if segment.scoped || segment.assigned || segment.review || len(fields) < 2 || fields[0] != "git" || (fields[1] != "add" && fields[1] != "commit") ||
 			segment.piped || segment.background || len(segment.redirects) != 0 || hasDynamicWord(segment.words) {
 			localGit = false
 		}
-		if blacklistedSegment(segment.raw, fields, blacklist) {
+		if len(segment.words) == 0 || segment.words[0].dynamic {
+			gitOnly = false
+		}
+		if segment.review || segment.background || blacklistedSegment(segment.raw, fields, blacklist) {
 			required = true
 			hardRisk = true
 		}
@@ -737,6 +415,9 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 			hardRisk = true
 		}
 		if base == "git" {
+			if segment.scoped || segment.assigned || segment.background || segment.review {
+				gitOnly = false
+			}
 			gitFields := wordTexts(words)
 			if gitInspection(gitFields) {
 				if isolated && !reportsGitProtection {
@@ -762,7 +443,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		}
 	}
 	if !isolated {
-		if required || containsHighRiskBash(command) {
+		if required || shellRisk(segments) == CommandRiskHigh {
 			return ask
 		}
 		return agent.BashDecision{}
@@ -1382,162 +1063,65 @@ func (p ExecutionPolicy) EvaluateToolCall(toolName string, args map[string]any) 
 	}
 }
 
-// ClassifyBashCommand classifies command risk for unattended execution. High
-// risk detection tokenizes shell control operators and executable paths so
-// quoting, compound commands, and common flag variants cannot bypass it.
+// ClassifyBashCommand returns the highest risk across all possible commands.
 func ClassifyBashCommand(command string) CommandRisk {
-	command = strings.TrimSpace(command)
-	if containsHighRiskBash(command) {
+	segments, ok := parseShellSegments(command)
+	if !ok {
 		return CommandRiskHigh
 	}
-
-	mediumRiskPrefixes := []string{
-		"mv ", "cp -r",
-		"git push", "git reset --hard", "git clean",
-		"npm publish", "go install",
-		"apt ", "yum ", "brew ", "pip install",
-		"docker ", "kubectl ",
-		"curl ", "wget ",
-		"ssh ", "scp ",
+	if len(segments) == 0 {
+		return CommandRiskMedium
 	}
-	for _, prefix := range mediumRiskPrefixes {
-		if strings.HasPrefix(command, prefix) {
-			return CommandRiskMedium
-		}
-	}
-
-	lowRiskPrefixes := []string{
-		"go ", "make ", "npm ", "yarn ", "node ",
-		"python ", "pip ",
-		"git status", "git log", "git diff", "git branch",
-		"ls", "cat ", "head ", "tail ", "wc ",
-		"echo ", "printf ",
-		"grep ", "find ", "which ", "type ",
-		"cd ", "pwd", "env", "printenv",
-	}
-	for _, prefix := range lowRiskPrefixes {
-		if strings.HasPrefix(command, prefix) {
-			return CommandRiskLow
-		}
-	}
-
-	return CommandRiskMedium
+	return shellRisk(segments)
 }
 
 func containsHighRiskBash(command string) bool {
-	if risk, ok := parsedShellHighRisk(command); ok {
-		return risk
-	}
-	return containsHighRiskBashTokens(command)
+	return ClassifyBashCommand(command) == CommandRiskHigh
 }
 
-// parsedShellHighRisk applies the same shell semantics used by Agent-mode
-// command approval to the unattended hard guard. Quoted data, comments and
-// redirects are interpreted before looking for a risky executable so harmless
-// text such as `echo "rm -rf /"` no longer triggers a hard block.
-func parsedShellHighRisk(command string) (bool, bool) {
-	segments, ok := parseShellSegments(command)
-	if !ok {
-		return false, false
-	}
+func shellRisk(segments []shellSegment) CommandRisk {
+	risk := CommandRiskLow
 	for _, segment := range segments {
 		for _, redirect := range segment.redirects {
 			if dangerousDevRedirect(redirect.word.text) {
-				return true, true
+				return CommandRiskHigh
 			}
 		}
-		words, normalized := normalizeShellCommand(segment.words)
-		if !normalized {
-			return false, false
+		words, known := normalizeShellCommand(segment.words)
+		if !known || len(words) > 0 && words[0].dynamic {
+			return CommandRiskHigh
 		}
-		if len(words) == 0 || words[0].dynamic {
+		if len(words) == 0 {
+			risk = CommandRiskMedium
 			continue
 		}
 		base := commandBase(words[0].text)
 		if commandHighRisk(words) || segment.piped && isShellExecutable(base) {
-			return true, true
+			return CommandRiskHigh
+		}
+		if segment.background || segment.review || !lowRiskCommand(base, words) {
+			risk = CommandRiskMedium
 		}
 	}
-	return false, true
+	return risk
 }
 
-func containsHighRiskBashTokens(command string) bool {
-	tokens := bashRiskTokens(command)
-	for i, token := range tokens {
-		base := executableBase(token)
-		switch {
-		case base == "rm":
-			if segmentHasFlag(tokens, i+1, 'r', "--recursive") || segmentHasFlag(tokens, i+1, 'R', "--recursive") {
-				return true
-			}
-		case base == "dd", base == "shred", strings.HasPrefix(base, "mkfs"):
-			return true
-		case base == "chmod":
-			if segmentContains(tokens, i+1, "777") || segmentHasFlag(tokens, i+1, 'R', "--recursive") {
-				return true
-			}
-		case base == "chown":
-			if segmentHasFlag(tokens, i+1, 'R', "--recursive") {
-				return true
-			}
-		case base == "sudo", base == "su", base == "shutdown", base == "reboot", base == "halt":
-			return true
-		case base == "killall":
-			return true
-		case base == "kill":
-			if segmentContains(tokens, i+1, "-9", "--signal=KILL", "--signal=9") {
-				return true
-			}
-		case base == "eval", base == "exec":
-			return true
-		case isShellExecutable(base):
-			if segmentHasFlag(tokens, i+1, 'c', "--command") {
-				return true
-			}
-		case isInlineInterpreter(base):
-			if segmentHasFlag(tokens, i+1, 'c', "--command") || segmentHasFlag(tokens, i+1, 'e', "--eval") {
-				return true
-			}
-		case base == "git":
-			if segmentContainsSequence(tokens, i+1, "reset", "--hard") || segmentContainsForcedGitClean(tokens, i+1) {
-				return true
-			}
-		case base == "find":
-			if segmentContains(tokens, i+1, "-delete") {
-				return true
-			}
+func lowRiskCommand(base string, words []shellWord) bool {
+	switch base {
+	case "git":
+		if len(words) < 2 || words[1].dynamic {
+			return false
 		}
-
-		if (token == ">" || token == ">>" || token == "<") && i+1 < len(tokens) && dangerousDevRedirect(tokens[i+1]) {
-			return true
+		switch words[1].text {
+		case "status", "diff", "log", "branch":
+			return gitInspection(wordTexts(words))
 		}
-		if token == "|" && i+1 < len(tokens) && isShellExecutable(executableBase(tokens[i+1])) {
-			return true
-		}
+	case "go", "npm", "pip", "yarn":
+		return len(words) > 1 && !words[1].dynamic && words[1].text != "install" && words[1].text != "publish"
+	case "make", "node", "python", "ls", "cat", "head", "tail", "wc", "echo", "printf", "grep", "find", "which", "type", "cd", "pwd", "env", "printenv":
+		return true
 	}
 	return false
-}
-
-func bashRiskTokens(command string) []string {
-	command = strings.NewReplacer(
-		"&&", " && ", "||", " || ", ">>", " >> ", "<<", " << ",
-		";", " ; ", "|", " | ", "&", " & ", ">", " > ", "<", " < ",
-		"(", " ( ", ")", " ) ", "{", " { ", "}", " } ", "`", " ` ",
-		"\n", " ; ", "\r", " ; ",
-	).Replace(command)
-	command = strings.Map(func(char rune) rune {
-		switch char {
-		case '\'', '"', '\\':
-			return -1
-		default:
-			return char
-		}
-	}, command)
-	return strings.Fields(command)
-}
-
-func executableBase(token string) string {
-	return path.Base(strings.TrimSpace(token))
 }
 
 func isShellExecutable(base string) bool {

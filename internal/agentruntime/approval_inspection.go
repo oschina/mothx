@@ -16,8 +16,9 @@ import (
 const reviewInspectionName = "inspect_approval_target"
 
 type reviewInspectionTool struct {
-	owner   *agent.Agent
-	request agent.ApprovalReviewRequest
+	owner    *agent.Agent
+	request  agent.ApprovalReviewRequest
+	segments []shellSegment
 }
 
 func (*reviewInspectionTool) Name() string { return reviewInspectionName }
@@ -50,13 +51,13 @@ func (tool *reviewInspectionTool) Execute(ctx context.Context, params map[string
 		facts["target"] = tool.metadata(ctx, request.Operation, false)
 	case "bash", "git_access":
 		facts["workDir"] = tool.metadata(ctx, request.WorkDir, true)
-		segments, parsed := shellSegmentsFor(request.Operation, request.ShellDialect)
-		if parsed {
+		segments := tool.segments
+		if segments != nil {
 			facts["shellSegments"] = fmt.Sprint(len(segments))
 		} else {
 			facts["shellSegments"] = "unknown"
 		}
-		if parsed && len(segments) == 1 {
+		if len(segments) == 1 {
 			tool.inspectOperands(ctx, segments[0], facts)
 		}
 	default:

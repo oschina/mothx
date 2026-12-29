@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The TUI displays compound Bash commands as a tree in execution history and approvals, preserving operators, quotes and pipelines.
+- Shell review checks background lists, branches and nested substitutions. It verifies each commit, push and publish in a compound command and stops the entire command before execution if any effect is denied.
 - TUI job checks now show the Bash description, a single-line command, job ID, status and elapsed time.
 
 - Linux integration builds resolve image references through Docker or Podman and show the immutable image ID for review. CLI and TUI can validate a single Compose file, list services and query client versions through the native tools.

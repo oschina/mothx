@@ -2,148 +2,159 @@ package agentruntime
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	ast "github.com/startvibecoding/mothx-ast"
 )
 
 // parseShellSegments is shared by the command guard, approval and inspection.
-// The legacy projection remains for syntax outside the flat command subset.
 func parseShellSegments(source string) ([]shellSegment, bool) {
 	return shellSegmentsFor(source, "bash")
 }
 
 func shellSegmentsFor(source, dialect string) ([]shellSegment, bool) {
-	switch ast.Shell(dialect) {
-	case ast.Bash, ast.Sh, ast.Ash, ast.Zsh:
-		tree, err := ast.Parse(ast.Shell(dialect), source)
-		if err == nil {
-			if segments, ok := flatShellSegments(source, tree); ok {
-				return segments, true
-			}
-		} else {
-			var diagnostic *ast.ParseError
-			if errors.As(err, &diagnostic) {
-				switch diagnostic.Code {
-				case ast.ErrLimit, ast.ErrDepth, ast.ErrNUL, ast.ErrEncoding:
-					return nil, false
-				}
-			}
-		}
-	}
-	return legacyShellSegments(source)
+	return analyzeShell(source, dialect, nil)
 }
 
-// Only project commands whose raw ranges and argument boundaries are exact.
-// Preserve the original source for prefix matching and numbered review segments.
-func flatShellSegments(source string, tree *ast.Script) ([]shellSegment, bool) {
-	if strings.ContainsAny(source, "#\\\r") {
+// Review navigation, inspection targets and evidence share one parse.
+func analyzeShell(source, dialect string, evidence *shellEvidence) ([]shellSegment, bool) {
+	tree, err := ast.Parse(ast.Shell(dialect), source)
+	if evidence != nil {
+		evidence.Dialect = dialect
+	}
+	if err != nil {
+		var diagnostic *ast.ParseError
+		code := ast.ErrorCode("unknown")
+		if errors.As(err, &diagnostic) {
+			code = diagnostic.Code
+		}
+		if evidence != nil {
+			evidence.Diagnostic = string(code)
+		}
 		return nil, false
 	}
 	var segments []shellSegment
-	for _, pipeline := range tree.Pipelines {
-		for index, cmd := range pipeline.Commands {
-			if len(cmd.Words) == 0 || len(cmd.Assignments) > 0 || len(cmd.Redirects) > 0 || cmd.Control != nil || cmd.Subshell != nil || cmd.Arithmetic != nil {
-				return nil, false
-			}
-			segment := shellSegment{raw: source[cmd.Offset:cmd.End], piped: index > 0}
-			for _, word := range cmd.Words {
-				if word.Dynamic {
-					return nil, false
-				}
-				value, ok := staticShellWord(tree.Shell, word)
-				if !ok {
-					return nil, false
-				}
-				segment.words = append(segment.words, shellWord{text: value})
-			}
-			segments = append(segments, segment)
+	var piped = make(map[*ast.Command]bool)
+	posix := tree.Shell != ast.Fish && tree.Shell != ast.PowerShell
+	// Walk every potential operation even after the review display reaches its limit.
+	err = tree.WalkScoped(func(node ast.Node, scope []string) error {
+		if evidence != nil {
+			evidence.collect(node, scope)
 		}
+		switch n := node.(type) {
+		case *ast.Pipeline:
+			for i := 1; i < len(n.Commands); i++ {
+				piped[&n.Commands[i]] = true
+			}
+		case *ast.Command:
+			if len(n.Words) == 0 && len(n.Assignments) == 0 && len(n.Redirects) == 0 && n.Arithmetic == nil {
+				return nil
+			}
+			seg := shellSegment{raw: source[n.Offset:n.End], piped: piped[n], background: slices.Contains(scope, "background"), assigned: len(n.Assignments) > 0}
+			seg.review = !posix || n.Arithmetic != nil || n.Control != nil || n.Subshell != nil
+			for _, label := range scope {
+				if label != "&&" && label != "||" {
+					seg.scoped = true
+				}
+				switch label {
+				case "substitution", "subshell", "arithmetic", "function.body":
+					seg.review = true
+				}
+			}
+			for _, w := range n.Words {
+				seg.words = append(seg.words, projectWord(tree.Shell, w))
+			}
+			for _, redirect := range n.Redirects {
+				op := strings.TrimLeft(redirect.Operator, "0123456789")
+				switch op {
+				case ">", ">>", ">|", "<", "&>", "&>>", ">&", "<&":
+				default:
+					seg.review = true
+				}
+				target := projectWord(tree.Shell, redirect.Target)
+				seg.redirects = append(seg.redirects, shellRedirect{word: target, output: op != "<" && op != "<&"})
+			}
+			segments = append(segments, seg)
+		}
+		return nil
+	})
+	if evidence != nil && len(segments) == 1 {
+		seg := segments[0]
+		evidence.literalOperands = posix && !seg.scoped && !seg.assigned && !seg.review && !hasDynamicWord(seg.words) && len(seg.redirects) == 0
 	}
-	return segments, true
+	return segments, err == nil
 }
 
-// v0.0.1 exposes raw words. Use the library's quote removal when available
-// and keep the existing decoder for quoted words until the module upgrade.
-func staticShellWord(shell ast.Shell, word ast.Word) (string, bool) {
-	if literal, ok := any(word).(interface {
-		StaticValue(ast.Shell) (string, bool)
-	}); ok {
-		return literal.StaticValue(shell)
+func projectWord(dialect ast.Shell, word ast.Word) shellWord {
+	if value, ok := word.StaticValue(dialect); ok {
+		return shellWord{text: value}
 	}
-	if !strings.ContainsAny(word.Raw, "'\"") {
-		return word.Raw, true
-	}
-	parsed, end, ok := parseShellWord(word.Raw, 0)
-	return parsed.text, ok && end == len(word.Raw) && !parsed.dynamic
+	return shellWord{text: word.Raw, dynamic: true}
 }
 
 type shellEvidence struct {
-	Dialect    string        `json:"dialect"`
-	Actions    []shellAction `json:"actions,omitempty"`
-	Diagnostic string        `json:"diagnostic,omitempty"`
-	Truncated  bool          `json:"truncated,omitempty"`
+	literalOperands bool
+	Dialect         string        `json:"dialect"`
+	Actions         []shellAction `json:"actions,omitempty"`
+	Diagnostic      string        `json:"diagnostic,omitempty"`
+	Truncated       bool          `json:"truncated,omitempty"`
 }
 
 type shellAction struct {
-	Kind    string `json:"kind"`
-	Start   int    `json:"start"`
-	End     int    `json:"end"`
-	Dynamic bool   `json:"dynamic,omitempty"`
+	Scope   []string `json:"scope,omitempty"`
+	Kind    string   `json:"kind"`
+	Start   int      `json:"start"`
+	End     int      `json:"end"`
+	Dynamic bool     `json:"dynamic,omitempty"`
 }
 
 // Keep user-controlled word values and parser error context out of metadata.
-func reviewShellEvidence(source, dialect string) *shellEvidence {
-	evidence := &shellEvidence{Dialect: dialect}
-	tree, err := ast.Parse(ast.Shell(dialect), source)
-	if err != nil {
-		var diagnostic *ast.ParseError
-		evidence.Diagnostic = "unknown"
-		if errors.As(err, &diagnostic) {
-			evidence.Diagnostic = string(diagnostic.Code)
-		}
-		return evidence
+func (evidence *shellEvidence) collect(node ast.Node, scope []string) {
+	if evidence.Truncated {
+		return
 	}
-	stop := errors.New("review action limit")
-	_ = ast.Walk(tree, func(node ast.Node) error {
-		span := node.Range()
-		action := shellAction{Start: span.Offset, End: span.End}
-		switch n := node.(type) {
-		case *ast.Command:
-			if len(n.Words) == 0 {
-				return nil
-			}
-			action.Kind = "command"
-			for _, word := range n.Words {
-				action.Dynamic = action.Dynamic || word.Dynamic
-			}
-		case *ast.Control:
-			action.Kind = n.Kind
-		case *ast.Nested:
-			action.Kind = "nested"
-		case *ast.Assignment:
-			action.Kind = "assignment"
-			action.Dynamic = n.Value.Dynamic
-		case *ast.Redirect:
-			action.Kind = "redirect"
-			action.Dynamic = n.Target.Dynamic || n.HereDoc != nil && n.HereDoc.Dynamic
-		case *ast.Arithmetic:
-			action.Kind = "arithmetic"
-			action.Dynamic = true
-		case *ast.Pipeline:
-			if len(n.Commands) < 2 {
-				return nil
-			}
-			action.Kind = "pipeline"
-		default:
-			return nil
+	span := node.Range()
+	action := shellAction{Scope: scope, Start: span.Offset, End: span.End}
+	switch n := node.(type) {
+	case *ast.Command:
+		if len(n.Words) == 0 {
+			return
 		}
-		if len(evidence.Actions) == 16 {
-			evidence.Truncated = true
-			return stop
+		action.Kind = "command"
+		for _, word := range n.Words {
+			action.Dynamic = action.Dynamic || word.Dynamic
 		}
-		evidence.Actions = append(evidence.Actions, action)
-		return nil
-	})
-	return evidence
+	case *ast.Parameter:
+		action.Kind = "parameter"
+		action.Dynamic = true
+	case *ast.Control:
+		action.Kind = n.Kind
+	case *ast.Nested:
+		action.Kind = "nested"
+	case *ast.Assignment:
+		action.Kind = "assignment"
+		action.Dynamic = n.Value.Dynamic
+	case *ast.Redirect:
+		action.Kind = "redirect"
+		action.Dynamic = n.Target.Dynamic || n.HereDoc != nil && n.HereDoc.Dynamic
+	case *ast.Arithmetic:
+		action.Kind = "arithmetic"
+		action.Dynamic = true
+	case *ast.Pipeline:
+		if len(n.Commands) < 2 && !n.Background {
+			return
+		}
+		action.Kind = "pipeline"
+		if n.Background {
+			action.Kind = "background"
+		}
+	default:
+		return
+	}
+	if len(evidence.Actions) == 16 {
+		evidence.Truncated = true
+		return
+	}
+	evidence.Actions = append(evidence.Actions, action)
 }
