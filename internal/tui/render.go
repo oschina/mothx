@@ -116,7 +116,7 @@ func renderBashToolResult(header string, result toolResult) string {
 	if summary == "" {
 		summary = "..."
 	}
-	if strings.Contains(summary, "\n") {
+	if strings.Contains(header, "\n") || strings.Contains(summary, "\n") {
 		return header + "\n" + summary
 	}
 	return header + " " + summary

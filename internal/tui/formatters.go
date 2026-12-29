@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	ast "github.com/startvibecoding/mothx-ast"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tools"
@@ -87,7 +88,56 @@ func formatBashCommandLine(tr i18n.Translator, result toolResult, compact bool) 
 	return formatCommandLine(tr, "bash", bashCommand(result), agent.BashDescription(result.toolArgs), bashCommandStatus(tr, result), compact)
 }
 
+// Keep pipelines intact and preserve the original spelling of each operand.
+// Only split at top-level list boundaries verified against the source text.
+func bashCommandTree(command string) string {
+	if len(command) > 4096 || !strings.ContainsAny(command, "&;|") {
+		return ""
+	}
+	tree, err := ast.Parse(ast.Bash, command)
+	if err != nil || len(tree.Pipelines) < 2 || len(tree.Pipelines) > 16 {
+		return ""
+	}
+	if strings.TrimSpace(command[:tree.Pipelines[0].Offset]) != "" {
+		return ""
+	}
+	rows := make([]string, 0, len(tree.Pipelines))
+	for i, pipeline := range tree.Pipelines {
+		branch := "└─ "
+		end := len(command)
+		if i+1 < len(tree.Pipelines) {
+			next := tree.Pipelines[i+1]
+			if next.Connector == "\n" {
+				return ""
+			}
+			end = next.Offset
+			branch = "├─ "
+		}
+		if pipeline.End > end || strings.Contains(command[pipeline.End:end], "#") {
+			return ""
+		}
+		text := strings.TrimRight(command[pipeline.Offset:end], " \t\r\n")
+		if strings.ContainsAny(text, "\r\n") {
+			return ""
+		}
+		rows = append(rows, branch+text)
+	}
+	return strings.Join(rows, "\n")
+}
+
 func formatCommandLine(tr i18n.Translator, name, command, description, status string, compact bool) string {
+	if name == "bash" {
+		if tree := bashCommandTree(command); tree != "" {
+			header := "🔧 [bash]"
+			if description != "" {
+				if compact {
+					description = truncate(description, 80)
+				}
+				header += " " + description
+			}
+			return header + " (" + status + ")\n" + indentLines(tree, "  ")
+		}
+	}
 	if command == "" {
 		command = tr.Text(i18n.MsgToolCommandUnavailable)
 	}

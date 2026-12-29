@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -494,6 +495,14 @@ func (a *App) currentApprovalCommand() string {
 	return agent.RememberableBashCommand(a.currentApproval.toolName, a.currentApproval.args)
 }
 
+func approvalDisplayCommand(args map[string]any) string {
+	command := approvalCommand(args)
+	if tree := bashCommandTree(command); tree != "" {
+		return tree
+	}
+	return command
+}
+
 func approvalCommand(args map[string]any) string {
 	for _, key := range []string{"command", "cmd"} {
 		if command, ok := args[key].(string); ok {
@@ -590,7 +599,7 @@ func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) st
 	if args["pty"] == true {
 		lines = append(lines, "PTY: merged output, possible echo")
 	}
-	if command := approvalCommand(args); command != "" {
+	if command := approvalDisplayCommand(args); command != "" {
 		lines = append(lines, statusStyle.Render(a.translator.Text(i18n.MsgCommandLabel)))
 		lines = append(lines, indentLines(renderutil.WrapPlainText(command, width-2), "  "))
 	}
@@ -681,6 +690,14 @@ func formatApprovalArgsWithTranslator(tr i18n.Translator, toolName string, args 
 		return tr.Text(i18n.MsgApprovalReadiness, args["target"], args["service"])
 	case "bash":
 		return formatBashApprovalArgsWithTranslator(tr, args)
+	case "git_access", "path_access":
+		if toolName == "git_access" || args["operation"] == "bash" {
+			command, _ := args["command"].(string)
+			if tree := bashCommandTree(command); tree != "" {
+				args = maps.Clone(args)
+				args["command"] = tree
+			}
+		}
 	case "edit":
 		return formatEditApprovalArgsWithTranslator(tr, args)
 	case "write":
@@ -710,7 +727,7 @@ func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]an
 	if directory, ok := args["workDir"].(string); ok && directory != "" {
 		lines = append(lines, tr.Text(i18n.MsgApprovalPathLabel, directory))
 	}
-	if command := approvalCommand(args); command != "" {
+	if command := approvalDisplayCommand(args); command != "" {
 		lines = append(lines, statusStyle.Render(tr.Text(i18n.MsgApprovalCommandLabel)))
 		lines = append(lines, indentLines(command, "  "))
 	}

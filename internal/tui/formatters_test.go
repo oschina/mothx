@@ -79,3 +79,39 @@ func TestToolModalDividerMatchesDisplayWidth(t *testing.T) {
 		t.Fatalf("expected title byte length %d > display width %d for CJK input", len(title), lipgloss.Width(title))
 	}
 }
+
+func TestBashCommandTree(t *testing.T) {
+	const command = `go test ./... && git commit -m "fix" && git push`
+	const want = "├─ go test ./... &&\n├─ git commit -m \"fix\" &&\n└─ git push"
+	if got := bashCommandTree(command); got != want {
+		t.Fatalf("tree = %q", got)
+	}
+	if got := bashCommandTree(`echo 'a && b' | cat || echo "$(a && b)"`); got != "├─ echo 'a && b' | cat ||\n└─ echo \"$(a && b)\"" {
+		t.Fatalf("nested = %q", got)
+	}
+	for _, src := range []string{"echo 'a && b'", "cat a | sort", "git diff\nmake test", "a &&", "a && echo 'x\ny'", "a; # note\nb", "cat <<EOF | sort\nhello\nEOF\nnext"} {
+		if got := bashCommandTree(src); got != "" {
+			t.Errorf("unexpected tree for %q: %q", src, got)
+		}
+	}
+	app := newInterruptTestApp(t)
+	args := map[string]any{"command": command, "description": "Verify", "operation": "bash"}
+	for _, view := range []string{app.renderBashApprovalDialogDetails(args, 80), formatApprovalArgs("bash", args), formatApprovalArgs("git_access", args), formatApprovalArgs("path_access", args)} {
+		if !strings.Contains(stripANSI(view), indentLines(want, "  ")) {
+			t.Fatalf("approval = %q", view)
+		}
+	}
+	for _, compact := range []bool{true, false} {
+		app.compactMode = compact
+		for _, state := range []toolResultStatus{toolResultStatusRunning, toolResultStatusCompleted} {
+			result := toolResult{toolName: "bash", toolArgs: args, status: state, summary: "output"}
+			got := stripANSI(app.renderToolResult(result))
+			if !strings.Contains(got, "[bash] Verify (") || !strings.Contains(got, "├─ go test ./... &&") || !strings.Contains(got, "└─ git push") || strings.Contains(got, "git push output") {
+				t.Fatalf("result = %q", got)
+			}
+		}
+	}
+	if args["command"] != command {
+		t.Fatal("changed approval payload")
+	}
+}
