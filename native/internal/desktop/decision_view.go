@@ -88,7 +88,12 @@ func (a *nativeApp) decisionCard(p palette, message *chatMessage) {
 				ui.Text(input).Style(s.Font("monospace"), s.FontSize(10), s.Padding(7, 9), s.Radius(7), s.Background(p.T.Background), s.BorderWidth(1), s.BorderColor(p.T.Border), s.MaxLines(12)).Selectable()
 			}
 		}
-		if d.sending {
+		if d.sending || d.takingOver {
+			label := T("提交中…")
+			if d.takingOver {
+				label = T("接管中…")
+			}
+			ui.Text(label).Style(s.FontSize(11), s.TextColor(p.T.TextMuted))
 			return
 		}
 		if d.Resolved {

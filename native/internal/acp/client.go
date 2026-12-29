@@ -582,7 +582,10 @@ func (c *Client) fail(cause error) {
 // stopChild closes the child's stdin so it can flush sessions and exit, and
 // kills it after a grace period so a wedged process cannot outlive the app.
 func (c *Client) stopChild() {
+	c.mu.Lock()
 	cmd := c.cmd
+	stdin := c.stdin
+	c.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
 		// Kill through the same *os.Process that cmd.Wait owns. A delayed
 		// os.FindProcess(pid).Kill() could target an unrelated process if the
@@ -593,8 +596,11 @@ func (c *Client) stopChild() {
 			_ = process.Kill()
 		}(cmd.Process)
 	}
-	if c.stdin != nil {
-		go func(stdin io.WriteCloser) { _ = stdin.Close() }(c.stdin)
+	if stdin != nil {
+		// Close stdin off the caller's thread: on handles that do not support
+		// write deadlines Close can itself block behind an in-flight write,
+		// and closing the handle is what releases that blocked writer.
+		go func(stdin io.WriteCloser) { _ = stdin.Close() }(stdin)
 	}
 }
 

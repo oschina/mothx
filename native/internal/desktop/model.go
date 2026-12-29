@@ -164,7 +164,7 @@ func embeddedAttachmentBytes(attachments []attachment) int64 {
 }
 
 type decision struct {
-	reviewChanged   *ui.Signal[string]
+	viewVersion     *ui.Signal[int]
 	deadlineChanged *ui.Signal[time.Time]
 	client          *acpClient
 	sending         bool
@@ -194,6 +194,23 @@ type decision struct {
 	Fields []decisionField
 }
 
+// touchView wakes a mounted decision card after its local state changed.
+// Every mutation that runs outside the card's own buttons must call it so
+// resolved, review, sending and error labels never leave stale controls up.
+func (d *decision) touchView() {
+	if d == nil || d.viewVersion == nil {
+		return
+	}
+	d.viewVersion.Set(d.viewVersion.Peek() + 1)
+}
+
+func (d *decision) viewKey() int {
+	if d == nil || d.viewVersion == nil {
+		return 0
+	}
+	return d.viewVersion.Get()
+}
+
 type decisionField struct {
 	Name        string
 	Title       string
@@ -212,6 +229,7 @@ func (a *nativeApp) resetTranscript() {
 	a.messages = nil
 	a.messageIndex = make(map[string]*chatMessage)
 	a.activityOpen = nil
+	a.activityGroups = nil
 	a.planMessageID = ""
 	a.planOpen = false
 	a.awaitingUserEcho = false
@@ -718,6 +736,7 @@ func (a *nativeApp) closePendingDecisions() {
 		}
 		m.Decision.Resolved = true
 		m.Decision.ResolvedValue = T("已取消")
+		m.Decision.touchView()
 	}
 }
 
@@ -837,9 +856,7 @@ func (a *nativeApp) applyApprovalReview(ev sessionEvent) {
 				card.ReviewStatus = status
 			}
 		}
-		if card.reviewChanged != nil {
-			card.reviewChanged.Set(card.ReviewStatus)
-		}
+		card.touchView()
 		return
 	}
 }
@@ -872,6 +889,7 @@ func (a *nativeApp) applyDecisionDeadline(ev sessionEvent) {
 		if d := message.Decision; d.deadlineChanged != nil {
 			d.deadlineChanged.Set(d.Deadline)
 		}
+		message.Decision.touchView()
 		return
 	}
 }

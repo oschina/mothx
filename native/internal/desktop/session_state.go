@@ -157,6 +157,7 @@ func (a *nativeApp) restoreSession(s sessionSnapshot) {
 	a.commands = s.Commands
 	a.list = s.List
 	a.activityOpen = cloneActivityOpen(s.ActivityOpen)
+	a.activityGroups = nil
 }
 
 func (a *nativeApp) clearSessionState(id string) {
@@ -194,6 +195,7 @@ func (a *nativeApp) clearSessionState(id string) {
 	a.commands = nil
 	a.list = nil
 	a.activityOpen = nil
+	a.activityGroups = nil
 }
 
 // saveActiveSession stores the visible task before switching away. A draft

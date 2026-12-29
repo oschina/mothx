@@ -80,6 +80,24 @@ func TestBlockedStdinWithoutPipeDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || !client.Closed() {
 		t.Fatalf("blocked initialize: err=%v closed=%v", err, client.Closed())
 	}
+	// Closing stdin after the deadline must release the goroutine still
+	// blocked inside Write, and later sends must fail before touching it.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, readErr := reader.Read(make([]byte, 1))
+		if readErr != nil {
+			if !errors.Is(readErr, io.ErrClosedPipe) && !errors.Is(readErr, io.EOF) {
+				t.Fatalf("unexpected reader error after stdin close: %v", readErr)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stdin was not closed after blocked write timeout")
+		}
+	}
+	if err := client.Notify("session/cancel", map[string]any{"sessionId": "s1"}); !errors.Is(err, errNotConnected) {
+		t.Fatalf("write after failed pipe = %v, want errNotConnected", err)
+	}
 }
 
 func TestCallContextDeadlineInterruptsBlockedStdin(t *testing.T) {

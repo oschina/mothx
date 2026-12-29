@@ -31,8 +31,6 @@ func (a *nativeApp) transcriptRow(p palette, row transcriptRow) {
 // line; a still-running thought previews its bounded tail under the header.
 func (a *nativeApp) activityRow(p palette, group *chatActivity) {
 	expanded := a.activityExpanded(group.Key)
-	// One pass supplies the label, preview, counts, and tool names. The
-	// collapsed row must not re-count the same members for each part it draws.
 	summary := summarizeActivity(group)
 	meta := activitySummaryMeta(summary)
 	label := activitySummaryLabel(summary)

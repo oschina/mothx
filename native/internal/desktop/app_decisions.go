@@ -161,10 +161,12 @@ func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
 		return
 	}
 	d.sending = true
+	d.touchView()
 	go func() {
 		err := client.Respond(d.ID, response)
 		a.dispatch(func() {
 			d.sending = false
+			d.touchView()
 			if client != a.client() {
 				return
 			}
@@ -179,6 +181,7 @@ func (a *nativeApp) sendDecision(d *decision, response any, resolved string) {
 			d.Error = ""
 			d.Resolved = true
 			d.ResolvedValue = resolved
+			d.touchView()
 			if message := a.decisionMessage(d); message != nil {
 				message.Done = true
 			}
@@ -204,10 +207,12 @@ func (a *nativeApp) takeoverApproval(d *decision) {
 		sessionID = a.currentSession
 	}
 	d.takingOver = true
+	d.touchView()
 	go func() {
 		_, err := client.Call("mothx/approval/takeover", approvalTakeoverRequest(sessionID, decisionIDString(d.ID)))
 		a.dispatch(func() {
 			d.takingOver = false
+			d.touchView()
 			if client != a.client() || client.Closed() {
 				return
 			}
@@ -217,6 +222,7 @@ func (a *nativeApp) takeoverApproval(d *decision) {
 			}
 			if !d.Resolved {
 				d.ReviewStatus = "manual"
+				d.touchView()
 			}
 		})
 	}()
@@ -224,6 +230,7 @@ func (a *nativeApp) takeoverApproval(d *decision) {
 
 func (a *nativeApp) failDecisionResponse(d *decision, detail string) {
 	d.Error = T("确认回复失败：") + detail
+	d.touchView()
 	a.showErrorToast(d.Error)
 }
 
@@ -249,6 +256,7 @@ func (a *nativeApp) cancelDecisionCardByRequestID(requestID string) {
 			message.Decision.Deadline = time.Time{}
 			message.Decision.Error = ""
 			message.Done = true
+			message.Decision.touchView()
 		}
 	}
 	mark(a.messages)

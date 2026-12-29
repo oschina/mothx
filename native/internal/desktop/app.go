@@ -149,6 +149,7 @@ type nativeApp struct {
 	// canonical block, carried with each session snapshot so switching tasks
 	// never shares another session's expansion, and never persisted.
 	activityOpen   map[string]bool
+	activityGroups map[string]*chatActivity
 	settingsScroll *ui.ScrollState
 	tmDigestHover  bool
 	md             markdown.Options

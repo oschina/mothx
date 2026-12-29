@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed Native approval cards keeping stale controls after a manual answer, takeover, cancellation, or AI verdict, and kept expanded activity groups mounted while assistant replies stream.
+
 - Added [local compatibility checks](development.md#native-desktop-checks) and a clean-profile ACP smoke test for host-compatible bundled runtimes in existing Native release jobs.
 - Fixed Native ACP initialization on systems where stdin pipes do not support write deadlines. First-time users can connect and open settings without configuring an API key beforehand.
 - Native desktop tests now close headless windows and release their repaint subscriptions between cases. The [Native test targets](development.md#native-desktop-checks) run serially and require verified cgroup limits on Linux.

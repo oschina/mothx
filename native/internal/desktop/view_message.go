@@ -172,8 +172,10 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 		})
 	case messageDecision:
 		if d := m.Decision; d != nil {
-			d.reviewChanged = ui.NewSignal(d.ReviewStatus)
-			ui.DynamicOn(d.reviewChanged.Get, func(string) { a.decisionCard(p, m) })
+			if d.viewVersion == nil {
+				d.viewVersion = ui.NewSignal(0)
+			}
+			ui.DynamicOn(d.viewKey, func(int) { a.decisionCard(p, m) })
 		}
 	case messageSubagent:
 		a.subagentCard(p, m)

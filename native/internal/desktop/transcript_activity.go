@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,10 +22,60 @@ type transcriptRow struct {
 	hasText  bool
 	images   int
 	decision *decision
+	// signature captures non-text structural changes a row renders outside
+	// the reactive streamText signals (e.g. tool status/title, thought duration).
+	signature string
 }
 
 func messageTranscriptRow(m *chatMessage) transcriptRow {
-	return transcriptRow{Key: m.ID, Message: m, done: m.Done, hasText: m.Text != "", images: len(m.Images), decision: m.Decision}
+	return transcriptRow{
+		Key: m.ID, Message: m, done: m.Done, hasText: m.Text != "",
+		images: len(m.Images), decision: m.Decision, signature: memberSignature(m),
+	}
+}
+
+// memberSignature captures the non-streaming fields a row's chrome depends on.
+// Streaming thought text itself is delivered through streamText signals.
+func memberSignature(m *chatMessage) string {
+	if m == nil {
+		return ""
+	}
+	switch m.Kind {
+	case messageThought:
+		return fmt.Sprintf("t:%t:%t:%d", m.Done, m.Collapsed, m.ThoughtDuration)
+	case messageTool:
+		return fmt.Sprintf("tool:%s:%s:%s:%t:%t:%d:%d:%d:%d",
+			m.ToolStatus, m.ToolTitle, m.ToolKind, m.Done, m.ToolExpanded,
+			len(m.ToolText), len(m.ToolDiffs), len(m.ToolLocations), len(m.ToolImages))
+	}
+	return ""
+}
+
+// groupRow projects one activity group into comparable rows. Equal rows keep
+// their mounted DOM/List children so streaming text deltas do not remount
+// expanded thoughts or tool cards.
+func (a *nativeApp) groupRows(group *chatActivity, expanded bool) []transcriptRow {
+	summary := summarizeActivity(group)
+	signature := strings.Join([]string{
+		activitySummaryLabel(summary), activitySummaryMeta(summary),
+		boundedActivityNames(summary.toolNames, 96), fmt.Sprint(summary.runningThought != nil),
+	}, "\x00")
+	out := []transcriptRow{{
+		Key: group.Key, Group: group, Header: true, signature: signature,
+	}}
+	if expanded {
+		for _, member := range group.Members {
+			if member.Kind == messageThought && member.Text == "" {
+				continue
+			}
+			out = append(out, transcriptRow{
+				Key: member.ID, Message: member, Group: group,
+				done: member.Done, hasText: member.Text != "", images: len(member.Images),
+				decision: member.Decision, signature: memberSignature(member),
+			})
+		}
+	}
+	return out
 }
 
 // chatActivity groups consecutive messageThought/messageTool blocks. It is
@@ -61,21 +113,23 @@ func (a *nativeApp) transcriptRows() []transcriptRow {
 			i = last
 			continue
 		}
-		group := &chatActivity{Key: "activity:" + first.ID, Members: a.messages[i:last]}
-		rows = append(rows, transcriptRow{Key: group.Key, Group: group, Header: true})
-		if a.activityExpanded(group.Key) {
-			for _, member := range group.Members {
-				// An empty thought has no body; keeping it out of the expanded
-				// rows avoids a blank card while leaving the summary intact.
-				if member.Kind == messageThought && member.Text == "" {
-					continue
-				}
-				rows = append(rows, transcriptRow{Key: member.ID, Message: member, Group: group})
-			}
-		}
+		group := a.cachedActivityGroup(first.ID, a.messages[i:last])
+		rows = append(rows, a.groupRows(group, a.activityExpanded(group.Key))...)
 		i = last
 	}
 	return rows
+}
+
+func (a *nativeApp) cachedActivityGroup(key string, members []*chatMessage) *chatActivity {
+	if a.activityGroups == nil {
+		a.activityGroups = make(map[string]*chatActivity)
+	}
+	if group, ok := a.activityGroups[key]; ok && slices.Equal(group.Members, members) {
+		return group
+	}
+	group := &chatActivity{Key: "activity:" + key, Members: slices.Clone(members)}
+	a.activityGroups[key] = group
+	return group
 }
 
 // activityExpanded reports whether the person opened this activity. A new

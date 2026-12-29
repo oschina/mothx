@@ -13,6 +13,10 @@ import (
 // deltas. Only a new block or a change of content kind needs new rows.
 func (a *nativeApp) applyStreamUpdate(n sessionUpdateNotification) {
 	count := len(a.messages)
+	prevImages := -1
+	if m := a.messageByID(streamMessageID(n.Update)); m != nil {
+		prevImages = len(m.Images)
+	}
 	sample := a.genSpeedAt
 	m := a.applyUpdate(n)
 	if m == nil {
@@ -37,9 +41,19 @@ func (a *nativeApp) applyStreamUpdate(n sessionUpdateNotification) {
 	if firstText && m.Kind == messageAssistant && m.Text != "" && a.taskMonitor {
 		a.digestReply.Set(m)
 	}
-	if len(a.messages) != count || firstText || len(m.Images) > 0 {
+	if len(a.messages) != count || firstText || len(m.Images) != prevImages {
 		a.visibleRows.Set(a.transcriptRows())
 	}
+}
+
+func streamMessageID(u sessionUpdate) string {
+	switch u.SessionUpdate {
+	case "agent_message_chunk":
+		return "agent:" + u.MessageID
+	case "agent_thought_chunk":
+		return "thought:" + u.MessageID
+	}
+	return ""
 }
 
 func (a *nativeApp) handleIncoming(client *acpClient, msg incoming) {
