@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The TUI shows the session name and project directory in the terminal title. A spinner marks active work, and a blinking indicator signals a pending approval or question.
+
 - Fish and Ksh now recognize quoted literal arguments, reducing approval prompts for filenames with spaces or Chinese characters and for Go test name filters.
 
 - Fixed repeated approval requests for routine queries and tests in PowerShell, Fish and Ksh. PowerShell analysis recognizes common read-only cmdlets, invocation operators and dynamic arguments.

@@ -919,8 +919,10 @@ func runInteractive(cfg runInteractiveConfig) error {
 		app.ShowNotice(databaseIntegrityNotice(finding))
 	})
 	defer stopIntegrityWatch()
-	if _, err := p2.Run(); err != nil {
-		return fmt.Errorf("run TUI: %w", err)
+	_, runErr := p2.Run()
+	app.ClearTerminalTitle()
+	if runErr != nil {
+		return fmt.Errorf("run TUI: %w", runErr)
 	}
 	if app.ReloadRequested() {
 		if app.ShutdownTimedOut() {

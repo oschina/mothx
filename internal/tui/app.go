@@ -455,6 +455,7 @@ type App struct {
 
 	// Spinner state
 	spinnerIndex int
+	title        terminalTitle
 	requestStart time.Time
 	lastDuration time.Duration
 	// Live output throughput projected in the status bar while a run streams.
@@ -854,6 +855,7 @@ func (a *App) computeContextUsage() *ctxpkg.ContextUsage {
 
 // Init implements tea.Model.
 func (a *App) Init() tea.Cmd {
+	a.title = newTerminalTitle()
 	var cmds []tea.Cmd
 
 	// Render header as first message (use width 80 as default before WindowSizeMsg)
@@ -980,6 +982,7 @@ func (a *App) tickSpinner() tea.Cmd {
 
 // Update implements tea.Model.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer a.refreshTerminalTitle()
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
@@ -1041,7 +1044,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinnerTickMsg:
 		// Update timed UI affordances while the agent is active or user input is pending.
 		a.spinnerLoopActive = false
-		if a.isAgentActive() {
+		if a.isAgentActive() || a.waitingForQuestion {
 			a.spinnerIndex = (a.spinnerIndex + 1) % len(spinnerChars)
 			cmds = append(cmds, a.tickSpinner())
 		}
