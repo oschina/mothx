@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The TUI displays compound Bash commands as a tree in execution history and approvals, preserving operators, quotes and pipelines.
+- The TUI displays compound Bash commands as a tree in execution history and approvals, preserving operators, quotes and pipelines. Parallel calls each have their own branch with commands nested beneath it.
 - Shell review checks background lists, branches and nested substitutions. It verifies each commit, push and publish in a compound command and stops the entire command before execution if any effect is denied.
 - TUI job checks now show the Bash description, a single-line command, job ID, status and elapsed time.
 

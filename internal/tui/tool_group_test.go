@@ -136,3 +136,29 @@ func TestInterruptedGroupCommitsAsTreeBlock(t *testing.T) {
 		t.Fatalf("interrupted group lingered in the live viewport: %q", live)
 	}
 }
+
+func TestParallelBashCommandTrees(t *testing.T) {
+	app := newInterruptTestApp(t)
+	app.compactMode = true
+	startRunningTool(app, "first", "bash", map[string]any{"command": `go test ./... && git commit -m "fix" && git push`})
+	startRunningTool(app, "second", "bash", map[string]any{"command": "go vet ./..."})
+	startRunningTool(app, "last", "bash", map[string]any{"command": "git status && git diff"})
+	check := func(view string) {
+		t.Helper()
+		view = stripANSI(view)
+		for _, row := range []string{"├─ 🔧 [bash] (", "│    ├─ go test ./... &&", `│    ├─ git commit -m "fix" &&`, "│    └─ git push", "├─ 🔧 [bash] go vet ./...", "└─ 🔧 [bash] (", "     ├─ git status &&", "     └─ git diff"} {
+			if strings.Count(view, row) != 1 {
+				t.Fatalf("missing or repeated %q in %q", row, view)
+			}
+		}
+		if strings.Contains(view, "│    └─ git diff") {
+			t.Fatalf("rail after last call: %q", view)
+		}
+	}
+	check(app.renderLiveTranscriptContent())
+	finishTool(app, "first", "bash", "done")
+	check(app.renderLiveTranscriptContent())
+	finishTool(app, "second", "bash", "done")
+	finishTool(app, "last", "bash", "done")
+	check(queuedPrints(app))
+}

@@ -123,34 +123,22 @@ func (a *App) renderToolGroupBlock(groupID int) string {
 	lines := make([]string, 0, len(members)+1)
 	lines = append(lines, toolStyle.Render(a.translator.Text(title, len(members))))
 	for i, member := range members {
-		branch := "├─ "
-		if i == len(members)-1 {
-			branch = "└─ "
-		}
 		body := strings.TrimRight(a.renderToolResult(*member), "\n")
 		if strings.TrimSpace(body) == "" {
 			continue
 		}
-		lines = append(lines, treeIndentBlock(toolStyle.Render(branch), body))
+		lines = append(lines, treeIndentBlock(body, i == len(members)-1))
 	}
 	return strings.Join(lines, "\n")
 }
 
-// treeIndentBlock prefixes the first line of body with the (styled) tree branch
-// and aligns every continuation line under it.
-func treeIndentBlock(branch, body string) string {
-	lines := strings.Split(body, "\n")
-	if len(lines) == 1 {
-		return branch + lines[0]
+// Keep the parent rail visible through nested commands until the last tool.
+func treeIndentBlock(body string, last bool) string {
+	branch, continuation := "├─ ", "│  "
+	if last {
+		branch, continuation = "└─ ", "   "
 	}
-	var b strings.Builder
-	b.WriteString(branch)
-	b.WriteString(lines[0])
-	for _, line := range lines[1:] {
-		b.WriteString("\n   ")
-		b.WriteString(line)
-	}
-	return b.String()
+	return toolStyle.Render(branch) + strings.ReplaceAll(body, "\n", "\n"+toolStyle.Render(continuation))
 }
 
 // toolGroupIDAt reports the parallel-group id of the tool row at a message
