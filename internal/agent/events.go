@@ -134,6 +134,8 @@ type Event struct {
 	ToolDiff           *tools.FileDiff
 	ToolError          error
 	ToolExecutionState string
+	Shell              *ShellView      `json:"-"`
+	ExecutionBlock     *ExecutionBlock `json:"executionBlock,omitempty"`
 	// ToolImages carries the image payloads embedded in a completed tool
 	// result (EventToolExecutionEnd) so adapters can project them as image
 	// content blocks without re-parsing provider messages. Additive: text-only

@@ -93,8 +93,8 @@ github.com/startvibecoding/go-fd v0.0.7 h1:tDE1kLCQ5MeqfPi7+Do85483ha4Q/7v1OhPfh
 github.com/startvibecoding/go-fd v0.0.7/go.mod h1:coDfZb2HSCZ52XD7W9W7vP5e3n/TGgrBbxvyxk8gUTQ=
 github.com/startvibecoding/go-ripgrep v0.1.9 h1:xpNh4uKTRhlLxpfetvDc4XaHj+V5SugjpQm3ga5GAMQ=
 github.com/startvibecoding/go-ripgrep v0.1.9/go.mod h1:Xfw8FjnPBgbkWxa6EsPxYT4m8qTBo57czwaa12D+yhE=
-github.com/startvibecoding/mothx-ast v0.0.2 h1:/lQYbG9kWN0uha041L1zO/Z+s4pVDZV7VJl6cJ8Toug=
-github.com/startvibecoding/mothx-ast v0.0.2/go.mod h1:wK6ZBHoHISv3WrZMKdpxvzbJtcs3uagq3XbQTe5DT9M=
+github.com/startvibecoding/mothx-ast v0.0.3 h1:BDNy3tmCM6Qv2xnmCYUjIrglH88SN/G1wGLeBwVR6gg=
+github.com/startvibecoding/mothx-ast v0.0.3/go.mod h1:wK6ZBHoHISv3WrZMKdpxvzbJtcs3uagq3XbQTe5DT9M=
 github.com/startvibecoding/mothx-runner v0.0.5 h1:o5yoEbyGkiwgswoyocS+UDanj5njgRdv4P3GniJa27s=
 github.com/startvibecoding/mothx-runner v0.0.5/go.mod h1:paulEI5aHLpIinKrZ+GWVjUe7VnGP0CXCH+/hLuBChs=
 github.com/startvibecoding/vibe-browser v0.1.8 h1:AlycF/KQx0rx5Mjv9QVelr+EE44U5Gyxoj++x8aDv1M=

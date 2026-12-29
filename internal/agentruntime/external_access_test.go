@@ -727,7 +727,7 @@ func TestExternalCommandInSandbox(t *testing.T) {
 		if test.approvals != 0 {
 			response := `{"risk":"medium","authorization":"high","restriction":"none","summary":"Requested command"}`
 			if test.id == "git" {
-				response = `{"risk":"medium","authorization":"high","effectAuthorizations":["high","high"],"restriction":"none","summary":"Requested staging and commit"}`
+				response = `{"risk":"medium","authorization":"high","effects":[{"id":"effect-op-2","authorization":"high"},{"id":"effect-op-1","authorization":"high"}],"restriction":"none","summary":"Requested staging and commit"}`
 			}
 			if test.id == "denied" {
 				response = `{"risk":"high","authorization":"low","restriction":"requires_explicit","summary":"Not requested"}`

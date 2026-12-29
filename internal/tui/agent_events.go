@@ -120,12 +120,16 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 
 	case agent.EventToolCall:
 		if event.ToolCall != nil {
-			a.appendToolExecutionStart(event.ToolCall.ID, event.ToolCall.Name, event.ToolArgs)
+			view := event.Shell
+			if event.ToolCall.Name == "bash" && view == nil {
+				view = &agent.ShellView{}
+			}
+			a.appendToolExecutionStart(event.ToolCall.ID, event.ToolCall.Name, event.ToolArgs, view)
 		}
 		return a.listenAgentEvents()
 
 	case agent.EventToolExecutionStart:
-		a.appendToolExecutionStart(event.ToolCallID, event.ToolName, event.ToolArgs)
+		a.appendToolExecutionStart(event.ToolCallID, event.ToolName, event.ToolArgs, event.Shell)
 		return a.listenAgentEvents()
 
 	case agent.EventToolExecutionEnd:
@@ -147,6 +151,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		a.commitActiveStream()
 		var reviewCmd tea.Cmd
 		nextApproval := pendingApproval{
+			shell:      event.Shell,
 			agentID:    event.AgentID,
 			approvalID: event.ApprovalID,
 			toolName:   event.ApprovalTool,
@@ -688,9 +693,21 @@ func (a *App) formatAgentError(event agent.Event, observed *agentruntime.ErrorIn
 	return msg
 }
 
-func (a *App) appendToolExecutionStart(toolCallID, toolName string, toolArgs map[string]any) {
+func (a *App) appendToolExecutionStart(toolCallID, toolName string, toolArgs map[string]any, shell *agent.ShellView) {
 	if toolName == "" {
 		return
+	}
+	if shell != nil {
+		for i := len(a.toolResults) - 1; i >= 0; i-- {
+			entry := &a.toolResults[i]
+			if entry.toolCallID == toolCallID && entry.status == toolResultStatusRunning && entry.msgIndex >= 0 && entry.msgIndex < len(a.messages) {
+				entry.shell = shell
+				entry.toolArgs = toolArgs
+				a.messages[entry.msgIndex] = a.renderToolResult(*entry)
+				a.updateViewportContent()
+				return
+			}
+		}
 	}
 	if a.hasToolEntry(toolCallID, toolResultStatusRunning) || a.hasToolEntry(toolCallID, toolResultStatusCompleted) {
 		return
@@ -700,6 +717,7 @@ func (a *App) appendToolExecutionStart(toolCallID, toolName string, toolArgs map
 	a.commitActiveStream()
 	msgIdx := len(a.messages)
 	runningEntry := toolResult{
+		shell:      shell,
 		toolCallID: toolCallID,
 		toolName:   toolName,
 		toolArgs:   toolArgs,
@@ -746,6 +764,7 @@ func (a *App) appendToolResult(event agent.Event) {
 		resultEntry.toolError = toolEventErrorMessage(event.ToolError)
 		resultEntry.summary = a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff, resultEntry.toolError)
 		resultEntry.executionState = event.ToolExecutionState
+		resultEntry.block = event.ExecutionBlock
 		resultEntry.expanded = ""
 		// The running row was never printed. Print the coalesced terminal row
 		// exactly once, regardless of compact/full display mode.
@@ -774,6 +793,7 @@ func (a *App) appendToolResult(event agent.Event) {
 		summary:        a.summarizeToolResult(matchedName, event.ToolResult, event.ToolDiff, toolError),
 		toolError:      toolError,
 		executionState: event.ToolExecutionState,
+		block:          event.ExecutionBlock, shell: event.Shell,
 	}
 
 	a.toolResults = append(a.toolResults, resultEntry)

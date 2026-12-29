@@ -443,3 +443,23 @@ func TestNeedsApproval_BlacklistOverridesWhitelist(t *testing.T) {
 		t.Fatal("blacklist should override whitelist")
 	}
 }
+
+func TestShellApprovalBinding(t *testing.T) {
+	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
+	args := map[string]any{"command": "echo ok"}
+	call := shellCall{interpreter: tools.ResolveShell(a.approvalSandbox()), policy: a.ApprovalPolicyDigest(), argsHash: tools.ExternalArgsHash(args)}
+	if !call.valid(a, args) {
+		t.Fatal("original target rejected")
+	}
+	if call.valid(a, map[string]any{"command": "echo changed"}) {
+		t.Fatal("changed arguments accepted")
+	}
+	call.interpreter.Path += "-changed"
+	if call.valid(a, args) {
+		t.Fatal("changed interpreter accepted")
+	}
+	d := a.shellDecision("bash", map[string]any{"pty": true}, nil)
+	if d.ExecutionBlock == nil || d.ExecutionBlock.Feature != "pty" || d.ExecutionBlock.Executed {
+		t.Fatal(d)
+	}
+}

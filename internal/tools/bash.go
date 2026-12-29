@@ -331,6 +331,10 @@ func (t *BashTool) Execute(ctx context.Context, params map[string]any) (ToolResu
 		sb = t.registry.GetSandbox()
 	}
 	shell := executionShell(sb)
+	if expected, ok := ctx.Value(interpreterKey{}).(ShellInterpreter); ok && expected.Path != shell {
+		cancel()
+		return commandStartError(sandbox.ErrPolicyRejected)
+	}
 	var envVars map[string]string
 	if sandbox.Hosted(sb) {
 		environment, _ := ctx.Value(hostedCommandEnvKey{}).(*HostedCommandEnv)
@@ -850,9 +854,23 @@ func executionShell(backend sandbox.Sandbox) string {
 	return platform.DefaultShell()
 }
 
+type ShellInterpreter struct{ Path, Dialect string }
+type interpreterKey struct{}
+
+func (s ShellInterpreter) Bind(ctx context.Context) context.Context {
+	return context.WithValue(ctx, interpreterKey{}, s)
+}
+func ResolveShell(backend sandbox.Sandbox) ShellInterpreter {
+	path := executionShell(backend)
+	return ShellInterpreter{Path: path, Dialect: shellDialect(path)}
+}
+
 // ShellDialect only exposes a known parser name, never a host path.
 func ShellDialect(backend sandbox.Sandbox) string {
-	name := strings.TrimSuffix(strings.ToLower(filepath.Base(executionShell(backend))), ".exe")
+	return ResolveShell(backend).Dialect
+}
+func shellDialect(path string) string {
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(path)), ".exe")
 	switch name {
 	case "bash", "zsh", "sh", "ash", "fish", "powershell":
 		return name

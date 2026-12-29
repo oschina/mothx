@@ -56,6 +56,7 @@ func TestCommandRiskLevel(t *testing.T) {
 		command string
 		want    string
 	}{
+		{"echo ok &&", "unassessed"},
 		{"ls -la", "low"},
 		{"go test ./...", "low"},
 		{"make build", "low"},
@@ -128,6 +129,9 @@ func TestShouldAutoApprove(t *testing.T) {
 	}
 
 	// Bash: high risk in yolo — blocked
+	if sec.ShouldAutoApprove("bash", map[string]any{"command": "echo ok &&"}, "yolo") {
+		t.Error("unassessed command automatically approved")
+	}
 	if sec.ShouldAutoApprove("bash", map[string]any{"command": "rm -rf /"}, "yolo") {
 		t.Error("high-risk bash should NOT be auto-approved even in yolo")
 	}

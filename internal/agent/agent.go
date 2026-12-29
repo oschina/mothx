@@ -228,6 +228,7 @@ type AgentLoopConfig struct {
 	ApprovalForAgent     func(context.Context, *Agent, string, string, map[string]any) bool
 	PlanningRequest      PlanningResolver
 	BashApproval         BashApprovalPolicy
+	AnalyzeShell         ShellAnalyzer
 	ValidateExternalPath func(string) error
 	Container            *tools.ContainerTool
 	Readiness            *tools.ReadinessTool
@@ -357,6 +358,7 @@ type TurnUpdate struct {
 
 // BeforeToolCallContext is passed to BeforeToolCall.
 type BeforeToolCallContext struct {
+	Shell            ShellAnalysis
 	AssistantMessage provider.Message
 	ToolCall         provider.ToolCallBlock
 	Args             any
@@ -377,8 +379,9 @@ type BeforeToolExecuteContext struct {
 
 // ToolCallBlockResult is returned from BeforeToolCall.
 type ToolCallBlockResult struct {
-	Block  bool
-	Reason string
+	ExecutionBlock *ExecutionBlock
+	Block          bool
+	Reason         string
 }
 
 // AfterToolCallContext is passed to AfterToolCall.
@@ -3025,6 +3028,12 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		return toolResult(errMsg, nil, true)
 	}
 
+	var shell *shellCall
+	var analysis ShellAnalysis
+	if tc.Name == "bash" && a.config.AnalyzeShell != nil {
+		ctx, shell = a.prepareShell(ctx, params)
+		analysis = shell.analysis
+	}
 	// A parallel batch starts in the declared provider order: a later call may
 	// not report its start before every earlier call of the same batch did. The
 	// handoff happens here, before any approval or durable claim, so ordering
@@ -3032,6 +3041,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	launch.waitStart()
 	a.sendEvent(ch, Event{
 		Type:       EventToolExecutionStart,
+		Shell:      shell.display(),
 		ToolCallID: tc.ID,
 		ToolName:   tc.Name,
 		ToolArgs:   params,
@@ -3067,9 +3077,17 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		return toolResult(errMsg, nil, true)
 	}
 
+	stopBeforeExecution := func(block *ExecutionBlock, message string) provider.Message {
+		reason := block.feedback(message)
+		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name,
+			ExecutionBlock: block, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+		return toolResult(reason, nil, true)
+	}
+
 	// Check if tool call should be blocked
 	if a.config.BeforeToolCall != nil {
 		blockResult := a.config.BeforeToolCall(BeforeToolCallContext{
+			Shell:    analysis,
 			ToolCall: tc,
 			Args:     params,
 			Context:  a.context,
@@ -3079,14 +3097,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			if reason == "" {
 				reason = "Tool execution was blocked"
 			}
-			a.sendEvent(ch, Event{
-				Type:       EventToolExecutionEnd,
-				ToolCallID: tc.ID,
-				ToolName:   tc.Name,
-				ToolResult: reason,
-				ToolError:  fmt.Errorf("%s", reason),
-			})
-			return toolResult(reason, nil, true)
+			return stopBeforeExecution(blockResult.ExecutionBlock, reason)
 		}
 	}
 
@@ -3095,19 +3106,29 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	gitAccessApproved := false
 	var gitScope string
 	if tc.Name == "bash" && a.config.SandboxError != nil {
-		reason := a.config.SandboxError.Error()
-		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: a.config.SandboxError})
-		return toolResult(reason, nil, true)
+		return stopBeforeExecution(shell.blocked("sandbox_capability_missing", "check_capabilities"), a.config.SandboxError.Error())
 	}
-	approval := a.bashDecision(tc.Name, params)
+	if shell != nil && (shell.argsHash == "" || shell.argsHash != tools.ExternalArgsHash(params)) {
+		return stopBeforeExecution(shell.blocked("target_changed", "revalidate_target"), "shell arguments changed before review")
+	}
+	approval := a.shellDecision(tc.Name, params, analysis)
 	if approval.BlockReason != "" {
-		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: approval.BlockReason, ToolError: fmt.Errorf("%s", approval.BlockReason)})
-		return toolResult(approval.BlockReason, nil, true)
+		if approval.ExecutionBlock == nil {
+			approval.ExecutionBlock = shell.blocked("sandbox_capability_missing", "check_capabilities")
+		}
+		return stopBeforeExecution(approval.ExecutionBlock, approval.BlockReason)
 	}
 	params, external, pathErr := a.prepareToolPath(ctx, ch, tc, params, approval)
 	if pathErr != nil {
-		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
+		block := shell.blocked("path_scope_unavailable", "check_target")
+		if block != nil {
+			pathErr = fmt.Errorf("%s", block.feedback(pathErr.Error()))
+		}
+		a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
 		return toolResult(pathErr.Error(), nil, true)
+	}
+	if shell != nil {
+		shell.argsHash = tools.ExternalArgsHash(params)
 	}
 	if external == nil && approval.GitAccess {
 		if command, ok := bashCommandArg(params); ok {
@@ -3116,8 +3137,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}); ok {
 				scope, err := backend.GitWriteScope(ctx)
 				if err != nil {
-					a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: err.Error(), ToolError: err})
-					return toolResult(err.Error(), nil, true)
+					return stopBeforeExecution(blockedShellCapability("git_access", err.Error()).ExecutionBlock, err.Error())
 				}
 				gitScope = scope
 			}
@@ -3130,13 +3150,15 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			var feedback string
 			gitAccessApproved, feedback = a.requestApproval(ctx, ch, tc.ID, "git_access", request)
 			if gitAccessApproved && a.ApprovalPolicyDigest() != policyDigest {
-				reason := "Approval policy changed while waiting for confirmation; retry the operation"
-				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+				block := shell.blocked("target_changed", "revalidate_target")
+				reason := block.feedback("Approval policy changed while waiting for confirmation; retry the operation")
+				a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
 			}
 			if !gitAccessApproved {
-				reason := "Git metadata access denied; .git is protected by the sandbox" + feedback
-				a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+				block := shell.blocked("authorization_missing", "omit_unauthorized_effect")
+				reason := block.feedback("Git metadata access denied; .git is protected by the sandbox" + feedback)
+				a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 				return toolResult(reason, nil, true)
 			}
 		}
@@ -3198,20 +3220,18 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			return toolResult(reason, nil, true)
 		}
 		if approved && serviceApprovalPlan == nil && a.ApprovalPolicyDigest() != policyDigest {
-			reason := "Approval policy changed while waiting for confirmation; retry the operation"
-			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+			block := shell.blocked("target_changed", "revalidate_target")
+			reason := block.feedback("Approval policy changed while waiting for confirmation; retry the operation")
+			a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 			return toolResult(reason, nil, true)
 		}
 		if !approved {
-			reason := "Tool execution denied by reviewer" + feedback
-			a.sendEvent(ch, Event{
-				Type:       EventToolExecutionEnd,
-				ToolCallID: tc.ID,
-				ToolName:   tc.Name,
-				ToolResult: reason,
-				ToolError:  fmt.Errorf("%s", reason),
-			})
-			return toolResult(reason, nil, true)
+			block := shell.blocked("authorization_missing", "omit_unauthorized_effect")
+			message := "Tool execution denied by reviewer"
+			if block != nil && (block.Reason == "review_invalid" || block.Reason == "review_timeout") {
+				message = "Approval review did not complete"
+			}
+			return stopBeforeExecution(block, message+feedback)
 		}
 	}
 
@@ -3224,6 +3244,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	// Inject agent ID, event channel, and mode into context for sub-agent tools
+	if shell != nil {
+		toolCtx = shell.interpreter.Bind(toolCtx)
+	}
 	toolCtx = ContextWithAgentID(toolCtx, a.id)
 	toolCtx = ContextWithEventChan(toolCtx, ch)
 	toolCtx = ContextWithParentRunContext(toolCtx, ctx)
@@ -3284,7 +3307,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			SideEffecting:    sideEffecting,
 		})
 		if blockResult != nil && blockResult.Block {
-			reason := blockResult.Reason
+			reason := blockResult.ExecutionBlock.feedback(blockResult.Reason)
 			if reason == "" {
 				reason = "Tool execution was blocked before the side effect fence"
 			}
@@ -3314,14 +3337,21 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 		}
 	}
+	var executionBlock *ExecutionBlock
 	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
 		err = fmt.Errorf("external operation changed after approval")
+		executionBlock = shell.blocked("target_changed", "revalidate_target")
+	} else if shell != nil && !shell.valid(a, params) {
+		err = fmt.Errorf("shell target or policy changed before execution")
+		executionBlock = shell.blocked("target_changed", "revalidate_target")
 	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
 		err = fmt.Errorf("exec-server requires a bound operation")
+		executionBlock = shell.blocked("target_changed", "revalidate_target")
 	} else if serviceApprovalPlan != nil && (claimed == nil || !serviceApprovalPlan.valid(toolCtx, a, params)) {
 		err = fmt.Errorf("bound service authorization is no longer valid")
 	} else if inputDigest != "" && (inputDigest != currentDigest || inputHash != tools.ExternalArgsHash(params) || toolCtx.Err() != nil) {
 		err = fmt.Errorf("job authorization is no longer valid")
+		executionBlock = shell.blocked("target_changed", "revalidate_target")
 	} else {
 		if serviceApprovalPlan != nil {
 			if sandbox.Hosted(a.config.RunSandbox) || tc.Name == tools.ContainerTestName {
@@ -3345,7 +3375,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	resultDiff := result.Diff
 	resultPlan := result.Plan
 	if err != nil {
-		resultContent = err.Error()
+		resultContent = executionBlock.feedback(err.Error())
 		resultContents = nil
 		resultDiff = nil
 		resultPlan = nil
@@ -3396,21 +3426,23 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	a.sendEvent(ch, Event{
-		Type:       EventToolExecutionEnd,
-		ToolCallID: tc.ID,
-		ToolName:   tc.Name,
-		ToolResult: resultContent,
-		ToolDiff:   resultDiff,
-		ToolError:  err,
-		ToolImages: toolResultImages(resultContents),
+		Type:           EventToolExecutionEnd,
+		ToolCallID:     tc.ID,
+		ToolName:       tc.Name,
+		ToolResult:     resultContent,
+		ExecutionBlock: executionBlock,
+		ToolDiff:       resultDiff,
+		ToolError:      err,
+		ToolImages:     toolResultImages(resultContents),
 	})
 	a.sendEvent(ch, Event{
-		Type:       EventToolResult,
-		ToolCallID: tc.ID,
-		ToolName:   tc.Name,
-		ToolResult: resultContent,
-		ToolDiff:   resultDiff,
-		ToolError:  err,
+		Type:           EventToolResult,
+		ToolCallID:     tc.ID,
+		ToolName:       tc.Name,
+		ToolResult:     resultContent,
+		ExecutionBlock: executionBlock,
+		ToolDiff:       resultDiff,
+		ToolError:      err,
 	})
 
 	return toolResult(resultContent, resultContents, isError)

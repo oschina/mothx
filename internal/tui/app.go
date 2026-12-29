@@ -147,6 +147,8 @@ const (
 
 // toolResult stores tool result information
 type toolResult struct {
+	shell          *agent.ShellView
+	block          *agent.ExecutionBlock
 	toolCallID     string // Unique tool call ID for precise matching
 	toolName       string
 	toolArgs       map[string]any // Tool call arguments
@@ -572,6 +574,7 @@ func (a *App) SetBrowserEnabled(enabled bool, skillInBase bool) {
 
 // pendingApproval holds a queued approval request.
 type pendingApproval struct {
+	shell      *agent.ShellView
 	reviewing  bool
 	agentID    agentpkg.AgentID
 	approvalID string

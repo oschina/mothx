@@ -102,7 +102,7 @@ func (s *Security) ShouldAutoApprove(toolName string, args map[string]any, mode 
 		risk := CommandRiskLevel(command)
 		switch mode {
 		case "yolo", "os":
-			return risk != "high" // yolo/os still block high-risk
+			return risk == "low" || risk == "medium"
 		case "agent":
 			return risk == "low" // agent only auto-approves low-risk
 		default:

@@ -495,9 +495,9 @@ func (a *App) currentApprovalCommand() string {
 	return agent.RememberableBashCommand(a.currentApproval.toolName, a.currentApproval.args)
 }
 
-func approvalDisplayCommand(args map[string]any) string {
+func approvalDisplayCommand(args map[string]any, view *agent.ShellView) string {
 	command := approvalCommand(args)
-	if tree := bashCommandTree(command); tree != "" {
+	if tree, _ := commandTree(command, view, "", ""); tree != "" {
 		return tree
 	}
 	return command
@@ -581,7 +581,7 @@ func (a *App) renderApprovalDialogDetails(width int) string {
 	case "bash":
 		return a.renderBashApprovalDialogDetails(a.currentApproval.args, width)
 	default:
-		return renderWrappedApprovalDetail(formatApprovalArgsWithTranslator(a.translator, a.currentApproval.toolName, a.currentApproval.args), width)
+		return renderWrappedApprovalDetail(formatApprovalView(a.translator, a.currentApproval.toolName, a.currentApproval.args, a.currentApproval.shell), width)
 	}
 }
 
@@ -599,7 +599,7 @@ func (a *App) renderBashApprovalDialogDetails(args map[string]any, width int) st
 	if args["pty"] == true {
 		lines = append(lines, "PTY: merged output, possible echo")
 	}
-	if command := approvalDisplayCommand(args); command != "" {
+	if command := approvalDisplayCommand(args, a.currentApproval.shell); command != "" {
 		lines = append(lines, statusStyle.Render(a.translator.Text(i18n.MsgCommandLabel)))
 		lines = append(lines, indentLines(renderutil.WrapPlainText(command, width-2), "  "))
 	}
@@ -671,7 +671,7 @@ func (a *App) renderApprovalRequest(next pendingApproval, remaining int) string 
 	sb.WriteString(warningStyle.Render(title))
 	sb.WriteByte('\n')
 
-	if detail := formatApprovalArgsWithTranslator(a.translator, next.toolName, next.args); strings.TrimSpace(detail) != "" {
+	if detail := formatApprovalView(a.translator, next.toolName, next.args, next.shell); strings.TrimSpace(detail) != "" {
 		sb.WriteString(detail)
 		sb.WriteByte('\n')
 	}
@@ -685,15 +685,18 @@ func formatApprovalArgs(toolName string, args map[string]any) string {
 }
 
 func formatApprovalArgsWithTranslator(tr i18n.Translator, toolName string, args map[string]any) string {
+	return formatApprovalView(tr, toolName, args, nil)
+}
+func formatApprovalView(tr i18n.Translator, toolName string, args map[string]any, view *agent.ShellView) string {
 	switch toolName {
 	case tools.ReadinessToolName:
 		return tr.Text(i18n.MsgApprovalReadiness, args["target"], args["service"])
 	case "bash":
-		return formatBashApprovalArgsWithTranslator(tr, args)
+		return formatBashApprovalArgsWithTranslator(tr, args, view)
 	case "git_access", "path_access":
 		if toolName == "git_access" || args["operation"] == "bash" {
 			command, _ := args["command"].(string)
-			if tree := bashCommandTree(command); tree != "" {
+			if tree, _ := commandTree(command, view, "", ""); tree != "" {
 				args = maps.Clone(args)
 				args["command"] = tree
 			}
@@ -707,10 +710,10 @@ func formatApprovalArgsWithTranslator(tr i18n.Translator, toolName string, args 
 }
 
 func formatBashApprovalArgs(args map[string]any) string {
-	return formatBashApprovalArgsWithTranslator(i18n.New(i18n.LanguageEN), args)
+	return formatBashApprovalArgsWithTranslator(i18n.New(i18n.LanguageEN), args, nil)
 }
 
-func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any) string {
+func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]any, view *agent.ShellView) string {
 	var lines []string
 	if description := agent.BashDescription(args); description != "" {
 		lines = append(lines, description)
@@ -727,7 +730,7 @@ func formatBashApprovalArgsWithTranslator(tr i18n.Translator, args map[string]an
 	if directory, ok := args["workDir"].(string); ok && directory != "" {
 		lines = append(lines, tr.Text(i18n.MsgApprovalPathLabel, directory))
 	}
-	if command := approvalDisplayCommand(args); command != "" {
+	if command := approvalDisplayCommand(args, view); command != "" {
 		lines = append(lines, statusStyle.Render(tr.Text(i18n.MsgApprovalCommandLabel)))
 		lines = append(lines, indentLines(command, "  "))
 	}

@@ -128,6 +128,16 @@ const (
 	MsgToolArgsEdit                       MessageID = "tool.args.edit"
 	MsgToolArgsCommand                    MessageID = "tool.args.command"
 	MsgToolExecutionRunning               MessageID = "tool.execution.running"
+	MsgShellNotExecuted                   MessageID = "shell.NotExecuted"
+	MsgShellMixed                         MessageID = "shell.Mixed"
+	MsgShellAuth                          MessageID = "shell.Auth"
+	MsgShellTimeout                       MessageID = "shell.Timeout"
+	MsgShellInvalid                       MessageID = "shell.Invalid"
+	MsgShellPolicy                        MessageID = "shell.Policy"
+	MsgShellCapability                    MessageID = "shell.Capability"
+	MsgShellTarget                        MessageID = "shell.Target"
+	MsgShellParse                         MessageID = "shell.Parse"
+	MsgShellScope                         MessageID = "shell.Scope"
 	MsgToolGroupRunning                   MessageID = "tool.group.running"
 	MsgToolGroupDone                      MessageID = "tool.group.done"
 	MsgToolJobsList                       MessageID = "tool.jobs.list"
@@ -849,6 +859,16 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalStateUnknown:              "unknown",
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "Main",
+		MsgShellNotExecuted:                   "not executed",
+		MsgShellMixed:                         "Git metadata writes need a separate permission scope",
+		MsgShellAuth:                          "Missing authorization for this operation",
+		MsgShellTimeout:                       "Review timed out",
+		MsgShellInvalid:                       "Review did not return a valid decision",
+		MsgShellPolicy:                        "Blocked by execution policy",
+		MsgShellCapability:                    "Execution environment lacks a required capability",
+		MsgShellTarget:                        "Execution target changed",
+		MsgShellParse:                         "Shell analysis stopped at bytes %d–%d",
+		MsgShellScope:                         "Check the target and permission scope",
 		MsgToolArgsPath:                       "path: %v", MsgToolArgsContent: "content:\n%s", MsgToolArgsEdit: "edit[%d]:\n  old: %s\n  new: %s", MsgToolArgsCommand: "command: %v", MsgToolExecutionRunning: "%s running: %v", MsgToolGroupRunning: "🔧 Running: %d tools", MsgToolGroupDone: "✅ Done: %d tools", MsgToolCommandRunning: "running", MsgToolCommandUnavailable: "command unavailable", MsgToolCommandStarted: "started", MsgToolCommandSucceeded: "succeeded", MsgToolCommandFailed: "failed", MsgToolCommandFailedExit: "failed (exit code %d)", MsgToolSummaryEmpty: "...", MsgToolResultWritten: "Written", MsgPlanUpdated: "Plan updated.", MsgPlanTitle: "Plan", MsgPlanNote: "note: %s", MsgToolEdited: "• Edited %s",
 
 		MsgApprovalCommandLabel:             "command:",
@@ -1448,6 +1468,16 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalStateUnknown:              "未知",
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "主界面",
+		MsgShellNotExecuted:                   "未执行",
+		MsgShellMixed:                         "Git 写权限需要独立的授权范围",
+		MsgShellAuth:                          "该操作缺少授权",
+		MsgShellTimeout:                       "审核超时",
+		MsgShellInvalid:                       "审核未返回有效结论",
+		MsgShellPolicy:                        "执行策略禁止该操作",
+		MsgShellCapability:                    "执行环境缺少所需能力",
+		MsgShellTarget:                        "执行目标已变化",
+		MsgShellParse:                         "Shell 分析在字节位置 %d–%d 停止",
+		MsgShellScope:                         "请核对目标和权限范围",
 		MsgToolArgsPath:                       "路径：%v", MsgToolArgsContent: "内容：\n%s", MsgToolArgsEdit: "编辑[%d]：\n  旧：%s\n  新：%s", MsgToolArgsCommand: "命令：%v", MsgToolExecutionRunning: "%s 执行中：%v", MsgToolGroupRunning: "🔧 执行中：%d 个工具", MsgToolGroupDone: "✅ 完成：%d 个工具", MsgToolCommandRunning: "执行中", MsgToolCommandUnavailable: "命令不可用", MsgToolCommandStarted: "已启动", MsgToolCommandSucceeded: "执行成功", MsgToolCommandFailed: "执行失败", MsgToolCommandFailedExit: "执行失败（退出码 %d）", MsgToolSummaryEmpty: "...", MsgToolResultWritten: "已写入", MsgPlanUpdated: "计划已更新。", MsgPlanTitle: "计划", MsgPlanNote: "备注：%s", MsgToolEdited: "• 已编辑 %s",
 
 		MsgApprovalCommandLabel:         "命令：",

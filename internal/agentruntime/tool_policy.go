@@ -25,6 +25,10 @@ type shellRedirect struct {
 }
 
 type shellSegment struct {
+	normalized []shellWord
+	known      bool
+	id         string
+	effect     string
 	raw        string
 	words      []shellWord
 	redirects  []shellRedirect
@@ -362,9 +366,19 @@ func commandHighRisk(words []shellWord) bool {
 }
 
 func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
+	return analyzeShell(command, tools.ShellDialect(backend)).Approval(backend, blacklist)
+}
+func (a *shellAnalysis) Approval(backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
 	ask := agent.BashDecision{Required: true, Decided: true, HardRisk: true}
-	segments, ok := shellSegmentsFor(command, tools.ShellDialect(backend))
-	if !ok || len(segments) == 0 {
+	segments := a.segments
+	if block := a.parseBlock(); block != nil {
+		if block.Reason != "unsupported_syntax" && block.Reason != "unknown_dialect" {
+			ask.BlockReason = a.diagnosticMessage()
+			ask.ExecutionBlock = block
+		}
+		return ask
+	}
+	if len(segments) == 0 {
 		return ask
 	}
 	isolated := backend != nil && backend.Level() != sandbox.LevelNone
@@ -372,6 +386,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 	protection, reportsGitProtection := backend.(interface{ GitWriteProtected() bool })
 	gitProtected := !reportsGitProtection || protection.GitWriteProtected()
 	gitAccess := false
+	gitID := ""
 	gitOnly := true
 	localGit := true
 	required := false
@@ -385,7 +400,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		if len(segment.words) == 0 || segment.words[0].dynamic {
 			gitOnly = false
 		}
-		if segment.review || segment.background || blacklistedSegment(segment.raw, fields, blacklist) {
+		if segment.effect != "" || segment.review || segment.background || blacklistedSegment(segment.raw, fields, blacklist) {
 			required = true
 			hardRisk = true
 		}
@@ -395,8 +410,9 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 				hardRisk = true
 			}
 		}
-		words, normalized := normalizeShellCommand(segment.words)
+		words, normalized := segment.normalized, segment.known
 		if !normalized {
+			gitOnly = false
 			required = true
 			hardRisk = true
 			continue
@@ -405,6 +421,7 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 			continue
 		}
 		if words[0].dynamic {
+			gitOnly = false
 			required = true
 			hardRisk = true
 			continue
@@ -426,6 +443,9 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 				continue
 			}
 			required = true
+			if gitID == "" {
+				gitID = segment.id
+			}
 			if isolated && (gitProtected && reportsGitProtection || !reportsGitProtection) {
 				gitAccess = true
 			}
@@ -443,14 +463,14 @@ func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []st
 		}
 	}
 	if !isolated {
-		if required || shellRisk(segments) == CommandRiskHigh {
+		if required || a.risk == CommandRiskHigh {
 			return ask
 		}
 		return agent.BashDecision{}
 	}
 	if gitAccess {
 		if !gitOnly {
-			return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: true, BlockReason: "Run Git metadata changes separately from other commands"}
+			return agent.BashDecision{Required: true, Decided: true, Compound: compound, HardRisk: true, BlockReason: "Run Git metadata changes separately from other commands", ExecutionBlock: &agent.ExecutionBlock{Reason: "mixed_permission_scope", OperationID: gitID, Recovery: "replan_with_separate_grants"}}
 		}
 		return agent.BashDecision{Required: required, Decided: true, GitAccess: true, LocalGit: localGit, Compound: compound, HardRisk: hardRisk}
 	}
@@ -1023,15 +1043,17 @@ func gitInspection(fields []string) bool {
 }
 
 const (
-	CommandRiskLow    CommandRisk = "low"
-	CommandRiskMedium CommandRisk = "medium"
-	CommandRiskHigh   CommandRisk = "high"
+	CommandRiskUnknown CommandRisk = "unassessed"
+	CommandRiskLow     CommandRisk = "low"
+	CommandRiskMedium  CommandRisk = "medium"
+	CommandRiskHigh    CommandRisk = "high"
 )
 
 // ToolCallPolicyDecision is the source policy result for one tool call.
 type ToolCallPolicyDecision struct {
-	Block  bool
-	Reason string
+	ExecutionBlock *agent.ExecutionBlock
+	Block          bool
+	Reason         string
 }
 
 // RequiresHardCommandGuard reports whether high-risk bash commands must be
@@ -1054,42 +1076,44 @@ func (p ExecutionPolicy) EvaluateToolCall(toolName string, args map[string]any) 
 		return ToolCallPolicyDecision{}
 	}
 	command, _ := args["command"].(string)
-	if ClassifyBashCommand(command) != CommandRiskHigh {
+	return shellGuard(analyzeShell(command, "bash"))
+}
+func shellGuard(analysis *shellAnalysis) ToolCallPolicyDecision {
+	if block := analysis.parseBlock(); block != nil {
+		return ToolCallPolicyDecision{Block: true, Reason: analysis.diagnosticMessage(), ExecutionBlock: block}
+	}
+	if analysis.risk == CommandRiskUnknown {
+		return ToolCallPolicyDecision{Block: true, Reason: "Cannot assess this interpreter in unattended execution", ExecutionBlock: &agent.ExecutionBlock{Reason: "unsupported_syntax", Feature: analysis.view.Dialect, Recovery: "check_interpreter"}}
+	}
+	if analysis.risk != CommandRiskHigh {
 		return ToolCallPolicyDecision{}
 	}
 	return ToolCallPolicyDecision{
 		Block:  true,
-		Reason: "execution policy blocked high risk bash command",
+		Reason: "execution policy blocked high risk bash command", ExecutionBlock: &agent.ExecutionBlock{Reason: "policy_prohibited", OperationID: analysis.riskID, Recovery: "omit_blocked_effect"},
 	}
 }
 
 // ClassifyBashCommand returns the highest risk across all possible commands.
 func ClassifyBashCommand(command string) CommandRisk {
-	segments, ok := parseShellSegments(command)
-	if !ok {
-		return CommandRiskHigh
-	}
-	if len(segments) == 0 {
-		return CommandRiskMedium
-	}
-	return shellRisk(segments)
+	return analyzeShell(command, "bash").risk
 }
 
 func containsHighRiskBash(command string) bool {
 	return ClassifyBashCommand(command) == CommandRiskHigh
 }
 
-func shellRisk(segments []shellSegment) CommandRisk {
+func shellRisk(segments []shellSegment) (CommandRisk, string) {
 	risk := CommandRiskLow
 	for _, segment := range segments {
 		for _, redirect := range segment.redirects {
 			if dangerousDevRedirect(redirect.word.text) {
-				return CommandRiskHigh
+				return CommandRiskHigh, segment.id
 			}
 		}
-		words, known := normalizeShellCommand(segment.words)
+		words, known := segment.normalized, segment.known
 		if !known || len(words) > 0 && words[0].dynamic {
-			return CommandRiskHigh
+			return CommandRiskHigh, segment.id
 		}
 		if len(words) == 0 {
 			risk = CommandRiskMedium
@@ -1097,13 +1121,13 @@ func shellRisk(segments []shellSegment) CommandRisk {
 		}
 		base := commandBase(words[0].text)
 		if commandHighRisk(words) || segment.piped && isShellExecutable(base) {
-			return CommandRiskHigh
+			return CommandRiskHigh, segment.id
 		}
 		if segment.background || segment.review || !lowRiskCommand(base, words) {
 			risk = CommandRiskMedium
 		}
 	}
-	return risk
+	return risk, ""
 }
 
 func lowRiskCommand(base string, words []shellWord) bool {
@@ -1220,9 +1244,14 @@ func beforeToolCallForPolicy(policy ExecutionPolicy, adapterHook func(agent.Befo
 	}
 	return func(ctx agent.BeforeToolCallContext) *agent.ToolCallBlockResult {
 		args, _ := ctx.Args.(map[string]any)
-		decision := policy.EvaluateToolCall(ctx.ToolCall.Name, args)
+		var decision ToolCallPolicyDecision
+		if analysis, ok := ctx.Shell.(*shellAnalysis); ok && policy.RequiresHardCommandGuard() && ctx.ToolCall.Name == "bash" {
+			decision = shellGuard(analysis)
+		} else {
+			decision = policy.EvaluateToolCall(ctx.ToolCall.Name, args)
+		}
 		if decision.Block {
-			return &agent.ToolCallBlockResult{Block: true, Reason: decision.Reason}
+			return &agent.ToolCallBlockResult{Block: true, Reason: decision.Reason, ExecutionBlock: decision.ExecutionBlock}
 		}
 		if adapterHook != nil {
 			return adapterHook(ctx)

@@ -345,7 +345,7 @@ func (r *SessionRuntime) buildAgent(registry *tools.Registry, manager *session.M
 	}
 	loop := agent.AgentLoopConfig{
 		ApprovalForAgent: opts.ApprovalForAgent,
-		BashApproval:     sandboxBashApproval,
+		AnalyzeShell:     analyzeInvocation,
 		RunSandbox:       backend, SandboxError: sandboxErr,
 		Config: agent.Config{
 			ID: opts.ID, ParentID: opts.ParentID, Provider: opts.Provider, Vendor: opts.ProviderName, Model: opts.Model, Mode: mode,

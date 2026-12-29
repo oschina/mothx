@@ -51,7 +51,7 @@ func (a *App) renderToolResult(result toolResult) string {
 	}
 	if result.toolName == "bash" {
 		header := toolStyle.Render(formatBashCommandLine(a.translator, result, a.compactMode))
-		if a.compactMode || result.status == toolResultStatusRunning {
+		if a.compactMode || result.status == toolResultStatusRunning || result.block != nil {
 			return header
 		}
 		return renderBashToolResult(header, result)

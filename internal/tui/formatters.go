@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	ast "github.com/startvibecoding/mothx-ast"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/tools"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -85,59 +85,117 @@ func formatToolExecutionStartWithTranslator(tr i18n.Translator, result toolResul
 }
 
 func formatBashCommandLine(tr i18n.Translator, result toolResult, compact bool) string {
-	return formatCommandLine(tr, "bash", bashCommand(result), agent.BashDescription(result.toolArgs), bashCommandStatus(tr, result), compact)
+	command := strings.TrimSpace(bashCommand(result))
+	description := agent.BashDescription(result.toolArgs)
+	status := bashCommandStatus(tr, result)
+	reason, id := "", ""
+	if block := result.block; block != nil {
+		status = tr.Text(i18n.MsgShellNotExecuted)
+		reason = blockLabel(tr, block)
+		id = block.OperationID
+	}
+	tree, marked := commandTree(command, result.shell, id, reason)
+	var text string
+	if tree != "" {
+		header := "🔧 [bash]"
+		if description != "" {
+			if compact {
+				description = truncate(description, 80)
+			}
+			header += " " + description
+		}
+		text = header + " (" + status + ")\n" + indentLines(tree, "  ")
+	} else {
+		text = formatCommandLine(tr, "bash", command, description, status, compact)
+	}
+	if reason != "" && !marked {
+		if id != "" {
+			reason = id + " · " + reason
+		}
+		text += "\n  └─ " + reason
+	}
+	return text
 }
 
-// Keep pipelines intact and preserve the original spelling of each operand.
-// Only split at top-level list boundaries verified against the source text.
+func blockLabel(tr i18n.Translator, block *agent.ExecutionBlock) string {
+	switch block.Reason {
+	case "mixed_permission_scope":
+		return tr.Text(i18n.MsgShellMixed)
+	case "authorization_missing":
+		return tr.Text(i18n.MsgShellAuth)
+	case "review_timeout":
+		return tr.Text(i18n.MsgShellTimeout)
+	case "review_invalid":
+		return tr.Text(i18n.MsgShellInvalid)
+	case "policy_prohibited":
+		return tr.Text(i18n.MsgShellPolicy)
+	case "sandbox_capability_missing":
+		label := tr.Text(i18n.MsgShellCapability)
+		if block.Feature != "" {
+			label += " (" + block.Feature + ")"
+		}
+		return label
+	case "target_changed":
+		return tr.Text(i18n.MsgShellTarget)
+	case "syntax_error", "invalid_input", "analysis_limit", "unsupported_syntax", "unknown_dialect":
+		return tr.Text(i18n.MsgShellParse, block.Start, block.End)
+	default:
+		return tr.Text(i18n.MsgShellScope)
+	}
+}
+
 func bashCommandTree(command string) string {
+	tree, _ := commandTree(command, nil, "", "")
+	return tree
+}
+
+// Preserve the original pipeline and connector text. Nested operation IDs
+// identify the enclosing row even when individual pipeline stages are hidden.
+func commandTree(command string, view *agent.ShellView, blockedID, reason string) (string, bool) {
 	if len(command) > 4096 || !strings.ContainsAny(command, "&;|") {
-		return ""
+		return "", false
 	}
-	tree, err := ast.Parse(ast.Bash, command)
-	if err != nil || len(tree.Pipelines) < 2 || len(tree.Pipelines) > 16 {
-		return ""
+	if view == nil {
+		fallback := agentruntime.ShellDisplay(command, "bash")
+		view = &fallback
 	}
-	if strings.TrimSpace(command[:tree.Pipelines[0].Offset]) != "" {
-		return ""
+	if len(view.Rows) < 2 || len(view.Rows) > 16 {
+		return "", false
 	}
-	rows := make([]string, 0, len(tree.Pipelines))
-	for i, pipeline := range tree.Pipelines {
+	var lines []string
+	marked := false
+	for i, row := range view.Rows {
 		branch := "└─ "
 		end := len(command)
-		if i+1 < len(tree.Pipelines) {
-			next := tree.Pipelines[i+1]
-			if next.Connector == "\n" {
-				return ""
-			}
-			end = next.Offset
+		if i+1 < len(view.Rows) {
 			branch = "├─ "
+			end = view.Rows[i+1].Start
 		}
-		if pipeline.End > end || strings.Contains(command[pipeline.End:end], "#") {
-			return ""
+		if row.Start < 0 || row.Start > row.End || row.End > end || end > len(command) || i == 0 && strings.TrimSpace(command[:row.Start]) != "" {
+			return "", false
 		}
-		text := strings.TrimRight(command[pipeline.Offset:end], " \t\r\n")
+		separator := strings.TrimSpace(command[row.End:end])
+		if strings.Contains(separator, "#") || i+1 < len(view.Rows) && separator == "" {
+			return "", false
+		}
+		text := strings.TrimRight(command[row.Start:end], " \t\r\n")
 		if strings.ContainsAny(text, "\r\n") {
-			return ""
+			return "", false
 		}
-		rows = append(rows, branch+text)
+		lines = append(lines, branch+text)
+		if row.ID != "" && (blockedID == row.ID || strings.HasPrefix(blockedID, row.ID+".")) {
+			prefix := "   "
+			if i+1 < len(view.Rows) {
+				prefix = "│  "
+			}
+			lines = append(lines, prefix+"└─ "+reason)
+			marked = true
+		}
 	}
-	return strings.Join(rows, "\n")
+	return strings.Join(lines, "\n"), marked
 }
 
 func formatCommandLine(tr i18n.Translator, name, command, description, status string, compact bool) string {
-	if name == "bash" {
-		if tree := bashCommandTree(command); tree != "" {
-			header := "🔧 [bash]"
-			if description != "" {
-				if compact {
-					description = truncate(description, 80)
-				}
-				header += " " + description
-			}
-			return header + " (" + status + ")\n" + indentLines(tree, "  ")
-		}
-	}
 	if command == "" {
 		command = tr.Text(i18n.MsgToolCommandUnavailable)
 	}

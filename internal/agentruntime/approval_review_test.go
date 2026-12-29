@@ -126,16 +126,30 @@ func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
 				}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 				{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "done"}, {Type: provider.StreamDone, StopReason: "stop"}},
 			}}
-			lead, err := runtime.BuildAgent(AgentBuildOptions{ID: "lead", Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
+			var analysis agent.ShellAnalysis
+			lead, err := runtime.BuildAgent(AgentBuildOptions{BeforeToolCall: func(ctx agent.BeforeToolCallContext) *agent.ToolCallBlockResult {
+				analysis = ctx.Shell
+				return nil
+			}, ID: "lead", Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: settings})
 			if err != nil {
 				t.Fatal(err)
 			}
 			var reviewed bool
+			var block *agent.ExecutionBlock
 			for event := range lead.Run(t.Context(), "Update the application") {
+				if event.Type == agent.EventToolExecutionEnd {
+					block = event.ExecutionBlock
+				}
 				if event.Type != agent.EventToolApprovalRequest {
 					continue
 				}
 				id := event.ApprovalID
+				if test.tool == "bash" {
+					_, _, _, input, ok := lead.ApprovalReviewInput(id, event.ApprovalTool, event.ApprovalArgs)
+					if !ok || analysis == nil || input.Shell != analysis {
+						t.Fatal("review lost original shell analysis")
+					}
+				}
 				if err := service.Register(DecisionRequest{ID: id, Kind: DecisionApproval, RunID: "run"}.WithApprovalTarget(event.ToolCallID, event.ApprovalTool, event.ApprovalArgs, time.Time{})); err != nil {
 					t.Fatal(err)
 				}
@@ -157,6 +171,9 @@ func TestApprovalReviewCoversGeneralApprovals(t *testing.T) {
 				t.Fatalf("%s approval not surfaced", test.tool)
 			}
 			if test.tool == "bash" {
+				if block == nil || block.Executed || block.OperationID != "op-2" || block.EffectID != "effect-op-2" || block.Reason != "authorization_missing" {
+					t.Fatal(block)
+				}
 				messages, _ := json.Marshal(mock.request(2).Messages)
 				if !strings.Contains(string(messages), "shell segment 2 (npm publish)") || !strings.Contains(string(messages), "Separate safe build/test steps") || strings.Contains(string(messages), "Not requested") {
 					t.Fatalf("missing or unsafe Bash guidance: %s", messages)
@@ -902,7 +919,7 @@ func TestApprovalReviewFeedbackAfterCommitOnly(test *testing.T) {
 				test.Fatal(err)
 			}
 			var feedback string
-			active := service.reserveReview(request.ID, request.target, func() {}, func(message string) { feedback = message })
+			active := service.reserveReview(request.ID, request.target, func() {}, func(audit ApprovalReviewAudit) { feedback = audit.denialFeedback() })
 			audit := &ApprovalReviewAudit{Verdict: "deny", ReasonCode: "review_timeout", Scope: "bash_once"}
 			if active == nil || !active(true, nil) || !active(false, audit) {
 				test.Fatal("cannot issue review")
@@ -1094,5 +1111,40 @@ func TestRunSandboxModeDefaults(t *testing.T) {
 		if err == nil && backend.Level() != sandbox.LevelStrict {
 			t.Fatalf("%s lost strict sandbox", mode)
 		}
+	}
+}
+
+func TestSandboxMixedShellBlockedBeforeLaunch(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	backend := inspectionSandbox{protected: true, started: make(chan bool, 2)}
+	runtime.Registry.SetSandbox(backend)
+	runtime.Registry.RegisterDefaults()
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test"}}}
+	lead, err := runtime.BuildAgent(AgentBuildOptions{Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := provider.ToolCallBlock{ID: "mixed", Name: "bash", Arguments: json.RawMessage(`{"command":"go test ./... && git commit -m fix && git push"}`)}
+	var starts, ends int
+	for event := range lead.ExecuteBackgroundToolCall(t.Context(), call, "run") {
+		switch event.Type {
+		case agent.EventToolApprovalRequest:
+			lead.HandleApprovalResponse(event.ApprovalID, false)
+			t.Error("mixed scope prompted for approval")
+		case agent.EventToolExecutionStart:
+			starts++
+			if event.Shell == nil || len(event.Shell.Rows) != 3 {
+				t.Fatal(event.Shell)
+			}
+		case agent.EventToolExecutionEnd:
+			ends++
+			b := event.ExecutionBlock
+			if b == nil || b.Executed || b.Reason != "mixed_permission_scope" || b.OperationID != "op-2" || !strings.Contains(event.ToolResult, `"executed":false`) {
+				t.Fatal(b, event.ToolResult)
+			}
+		}
+	}
+	if starts != 1 || ends != 1 || len(backend.started) != 0 {
+		t.Fatal(starts, ends, len(backend.started))
 	}
 }

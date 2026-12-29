@@ -28,6 +28,7 @@ var (
 // contents, full conversation history, or raw tool arguments beyond the operation
 // needed to judge scope.
 type ApprovalReviewRequest struct {
+	Shell         ShellAnalysis                            `json:"-"`
 	ShellDialect  string                                   `json:"-"`
 	Tool          string                                   `json:"tool"`
 	PathAction    string                                   `json:"pathAction,omitempty"`
@@ -383,9 +384,16 @@ func (a *Agent) ApprovalOwner(manager *AgentManager, event Event) *Agent {
 }
 
 func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
+	return a.ApprovalReviewInputContext(nil, id, tool, args)
+}
+
+func (a *Agent) ApprovalReviewInputContext(callCtx context.Context, id, tool string, args map[string]any) (context.Context, provider.Provider, *provider.Model, ApprovalReviewRequest, bool) {
 	a.approvalMu.Lock()
 	ctx := a.pendingApprovals[id].ctx
 	a.approvalMu.Unlock()
+	if ctx == nil && shellFromContext(callCtx) != nil {
+		ctx = callCtx
+	}
 	if active := a.runCtx.Load(); ctx == nil && active != nil {
 		ctx = *active
 	}
@@ -436,6 +444,9 @@ func (a *Agent) ApprovalReviewInput(id, tool string, args map[string]any) (conte
 	}
 	if tool == "bash" || tool == "git_access" || (tool == "path_access" && args["operation"] == "bash") {
 		request.ShellDialect = tools.ShellDialect(a.approvalSandbox())
+		if call := shellFromContext(ctx); call != nil && call.source == operation && call.interpreter.Dialect == request.ShellDialect {
+			request.Shell = call.analysis
+		}
 		request.Description = BashDescription(args)
 		_, request.Async = tools.BashInvocation(args)
 		if seconds, ok := args["timeout"].(float64); ok {
@@ -529,11 +540,12 @@ func (owner *Agent) CheckReviewPath(ctx context.Context, request ApprovalReviewR
 }
 
 type BashDecision struct {
-	BlockReason string
-	Required    bool
-	Decided     bool
-	GitAccess   bool
-	LocalGit    bool
+	ExecutionBlock *ExecutionBlock
+	BlockReason    string
+	Required       bool
+	Decided        bool
+	GitAccess      bool
+	LocalGit       bool
 	// Compound marks a command with more than one shell segment. Prefix-based
 	// allow rules must not cover a multi-command line.
 	Compound bool
@@ -757,6 +769,21 @@ func (a *Agent) prepareJobInput(ctx context.Context, name string, params map[str
 }
 
 func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision {
+	var analysis ShellAnalysis
+	if toolName == "bash" && a.config.AnalyzeShell != nil {
+		command, _ := bashCommandArg(args)
+		analysis = a.config.AnalyzeShell(command, tools.ShellDialect(a.approvalSandbox()))
+	}
+	return a.shellDecision(toolName, args, analysis)
+}
+
+func blockedShellCapability(feature, reason string) BashDecision {
+	return BashDecision{BlockReason: reason, ExecutionBlock: &ExecutionBlock{
+		Reason: "sandbox_capability_missing", Feature: feature, Recovery: "check_capabilities",
+	}}
+}
+
+func (a *Agent) shellDecision(toolName string, args map[string]any, analysis ShellAnalysis) BashDecision {
 	if toolName != "bash" {
 		return BashDecision{}
 	}
@@ -764,31 +791,31 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 	if raw, present := args["pty"]; present {
 		requested, valid := raw.(bool)
 		if !valid || requested && (args["stdin"] != true || !yield || !tools.JobPTYAvailable(a.config.RunSandbox)) {
-			return BashDecision{BlockReason: "PTY requires local hosted PTY support, stdin=true and yieldTimeMs"}
+			return blockedShellCapability("pty", "PTY requires local hosted PTY support, stdin=true and yieldTimeMs")
 		}
 	}
 	if sandbox.Hosted(a.config.RunSandbox) {
 		if !a.config.RunSandbox.IsAvailable() {
-			return BashDecision{BlockReason: "exec-server unavailable; check previous effects and do not retry"}
+			return blockedShellCapability("exec-server", "exec-server unavailable; check previous effects and do not retry")
 		}
 		_, async := tools.BashInvocation(args)
 		if async || args["additionalWritablePaths"] != nil || len(a.registry.GetAdditionalDirectories()) != 0 {
-			return BashDecision{BlockReason: "exec-server requires a single workspace and run-bound commands"}
+			return blockedShellCapability("workspace", "exec-server requires a single workspace and run-bound commands")
 		}
 		if sandbox.RemoteTarget(a.config.RunSandbox) != nil {
 			for key := range args {
 				switch key {
 				case "command", "description", "timeout", "yieldTimeMs":
 				default:
-					return BashDecision{BlockReason: "SSH uses a fixed target and workspace; only command, description, timeout and yieldTimeMs are supported"}
+					return blockedShellCapability("ssh", "SSH uses a fixed target and workspace; only command, description, timeout and yieldTimeMs are supported")
 				}
 			}
 		}
 	}
 	if yield && !a.isToolRegisteredForRun("jobs") {
-		return BashDecision{BlockReason: "yieldTimeMs requires the jobs tool in this run"}
+		return blockedShellCapability("jobs", "yieldTimeMs requires the jobs tool in this run")
 	}
-	if a.config.Mode != "agent" || a.config.BashApproval == nil {
+	if a.config.Mode != "agent" || (a.config.BashApproval == nil && analysis == nil) {
 		return BashDecision{}
 	}
 	command, _ := bashCommandArg(args)
@@ -796,13 +823,18 @@ func (a *Agent) bashDecision(toolName string, args map[string]any) BashDecision 
 	if a.config.Settings != nil {
 		blacklist = a.config.Settings.Approval.BashBlacklist
 	}
-	decision := a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+	var decision BashDecision
+	if analysis != nil {
+		decision = analysis.Approval(a.approvalSandbox(), blacklist)
+	} else {
+		decision = a.config.BashApproval(command, a.approvalSandbox(), blacklist)
+	}
 	if decision.GitAccess && sandbox.Hosted(a.config.RunSandbox) {
-		decision.BlockReason = "exec-server does not support temporary Git access"
+		return blockedShellCapability("git_access", "exec-server does not support temporary Git access")
 	}
 	if decision.GitAccess && decision.BlockReason == "" {
 		if _, async := tools.BashInvocation(args); async || yield {
-			decision.BlockReason = "one-time Git metadata access requires a synchronous command without yieldTimeMs"
+			return blockedShellCapability("git_access", "one-time Git metadata access requires a synchronous command without yieldTimeMs")
 		}
 	}
 	return decision
@@ -1097,6 +1129,7 @@ func (a *Agent) RequestToolApproval(ctx context.Context, ch chan<- Event, toolCa
 		ToolCallID:   toolCallID,
 		ApprovalID:   approvalID,
 		ApprovalTool: toolName,
+		Shell:        shellFromContext(ctx).display(),
 		ApprovalArgs: args,
 	})
 

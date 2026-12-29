@@ -340,11 +340,11 @@ func (s *DecisionService) resolveWith(resolution DecisionResolution, commit func
 		s.resolving = make(map[string]*DecisionResolution)
 	}
 	s.resolving[resolution.ID] = nil
-	var report func(string)
-	var feedback string
+	var report func(ApprovalReviewAudit)
+	var feedback ApprovalReviewAudit
 	if resolution.Review != nil && request.review.issued.Verdict == "deny" {
 		report = request.review.report
-		feedback = request.review.issued.denialFeedback()
+		feedback = request.review.issued
 	}
 	request.review.stop()
 	s.mu.Unlock()

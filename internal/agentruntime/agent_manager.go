@@ -102,7 +102,7 @@ func NewAgentManager(opts AgentManagerOptions) (*agent.AgentManager, error) {
 		nil,
 		agent.AgentFactoryOptions{
 			PlanningRequest:   planningRequest,
-			BashApproval:      sandboxBashApproval,
+			AnalyzeShell:      analyzeInvocation,
 			MultiAgentEnabled: multiAgentEnabled,
 			WorkflowsEnabled:  opts.WorkflowsEnabled,
 			ExpertIdentity:    expertIdentity,

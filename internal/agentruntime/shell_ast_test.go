@@ -10,8 +10,8 @@ import (
 )
 
 func TestShellASTProjection(t *testing.T) {
-	segments, ok := parseShellSegments("F=1 cat 'a b' <input 2>> 'error file' | grep 中文 && echo $HOME & wait")
-	if !ok || len(segments) != 4 || !segments[0].assigned || !reflect.DeepEqual(wordTexts(segments[0].words), []string{"cat", "a b"}) || len(segments[0].redirects) != 2 || segments[0].redirects[0].output || segments[0].redirects[1].word.text != "error file" || !segments[1].piped || !segments[2].words[1].dynamic {
+	segments := analyzeShell("F=1 cat 'a b' <input 2>> 'error file' | grep 中文 && echo $HOME & wait", "bash").segments
+	if len(segments) != 4 || !segments[0].assigned || !reflect.DeepEqual(wordTexts(segments[0].words), []string{"cat", "a b"}) || len(segments[0].redirects) != 2 || segments[0].redirects[0].output || segments[0].redirects[1].word.text != "error file" || !segments[1].piped || !segments[2].words[1].dynamic {
 		t.Fatalf("%+v", segments)
 	}
 	for i, seg := range segments {
@@ -20,13 +20,13 @@ func TestShellASTProjection(t *testing.T) {
 		}
 	}
 	for _, src := range []string{"echo '$(date)'", "echo 'rm -rf /'", "echo a\\ b # note"} {
-		segments, ok := parseShellSegments(src)
-		if !ok || len(segments) != 1 || hasDynamicWord(segments[0].words) {
+		segments := analyzeShell(src, "bash").segments
+		if len(segments) != 1 || hasDynamicWord(segments[0].words) {
 			t.Fatal(src)
 		}
 	}
 	for _, src := range []string{"go test &&", "echo \x00", "echo \xff", strings.Repeat("x", 1<<20+1)} {
-		if _, ok := shellSegmentsFor(src, "bash"); ok {
+		if analyzeShell(src, "bash").parseBlock() == nil {
 			t.Fatal("invalid or oversized source accepted")
 		}
 	}
@@ -129,12 +129,16 @@ func TestShellASTEffectAuthorizations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "go test ./... && git commit -m ok && git push"}
 			tool := newReviewTool(request)
-			if !reflect.DeepEqual(tool.protected, []protectedEffect{{2, "git commit"}, {3, "git push"}}) {
+			if !reflect.DeepEqual(tool.protected, []protectedEffect{{"effect-op-2", "op-2", 2, "git commit"}, {"effect-op-3", "op-3", 3, "git push"}}) {
 				t.Fatal(tool.protected)
 			}
 			params := map[string]any{"risk": "medium", "authorization": "high", "restriction": "none", "summary": "assessed"}
 			if tc.scores != nil {
-				params["effectAuthorizations"] = tc.scores
+				values := []any{}
+				for i := len(tc.scores) - 1; i >= 0; i-- {
+					values = append(values, map[string]any{"id": tool.protected[i].ID, "authorization": tc.scores[i]})
+				}
+				params["effects"] = values
 			}
 			_, err := tool.Execute(t.Context(), params)
 			if (err != nil) != (tc.verdict == "") || tool.result.Verdict != tc.verdict || tc.blocker > 0 && tool.result.Audit.Segment != tc.blocker {
@@ -147,6 +151,63 @@ func TestShellASTEffectAuthorizations(t *testing.T) {
 		_, err := tool.Execute(t.Context(), map[string]any{"risk": "low", "authorization": "high", "restriction": "none", "summary": "assessed"})
 		if err != nil || tool.result.Verdict != "deny" || !tool.syntax.Truncated {
 			t.Fatal(tool.result, err)
+		}
+	}
+}
+
+func TestShellASTFailureAndScope(t *testing.T) {
+	const source = "go test &&"
+	a := analyzeShell(source, "bash")
+	d := a.Approval(inspectionSandbox{protected: true}, nil)
+	if a.risk != CommandRiskUnknown || d.ExecutionBlock == nil || d.ExecutionBlock.Reason != "syntax_error" || d.ExecutionBlock.Executed || d.BlockReason == "" {
+		t.Fatal(d)
+	}
+	for _, sourceType := range []RuntimeSource{SourceCLI, SourceCron, SourceWeChat, SourceFeishu, SourceUnknown} {
+		p := ExecutionPolicy{Source: sourceType}
+		decision := p.EvaluateToolCall("bash", map[string]any{"command": source})
+		if !decision.Block || decision.ExecutionBlock == nil || *decision.ExecutionBlock != *d.ExecutionBlock {
+			t.Fatal(sourceType, decision)
+		}
+	}
+	for _, dialect := range []string{"fish", "powershell", "unsupported"} {
+		a := analyzeShell("echo ok", dialect)
+		if a.risk != CommandRiskUnknown || !shellGuard(a).Block || !a.Approval(nil, nil).Required {
+			t.Fatal(dialect)
+		}
+	}
+}
+
+func TestShellASTReviewCoordinates(t *testing.T) {
+	const source = "cat file | sort > report && npm publish"
+	a := analyzeShell(source, "bash")
+	view := a.Display()
+	if len(view.Rows) != 2 || view.Rows[1].ID != "op-2" {
+		t.Fatal(view)
+	}
+	var write bool
+	for _, impact := range a.evidence.Impacts {
+		if impact.Kind == "filesystem.write" {
+			write = source[impact.Start:impact.End] == "report" && strings.HasPrefix(impact.OperationID, "op-1.")
+		}
+	}
+	if !write {
+		t.Fatal(a.evidence.Impacts)
+	}
+	tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: source, Shell: a})
+	_, err := tool.Execute(t.Context(), map[string]any{"risk": "medium", "authorization": "low", "restriction": "none", "summary": "unrequested"})
+	if err != nil || tool.result.Verdict != "deny" || tool.result.Audit.OperationID != view.Rows[1].ID || tool.result.Audit.EffectID != "effect-op-2" {
+		t.Fatal(tool.result, err)
+	}
+}
+
+func TestShellASTRejectsMismatchedIDs(t *testing.T) {
+	for _, id := range []string{"effect-op-1", "effect-op-3", ""} {
+		tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: "git commit -m fix && git push"})
+		_, err := tool.Execute(t.Context(), map[string]any{"risk": "medium", "authorization": "high", "restriction": "none", "summary": "assessed", "effects": []any{
+			map[string]any{"id": "effect-op-1", "authorization": "high"}, map[string]any{"id": id, "authorization": "high"},
+		}})
+		if err == nil || tool.result.Verdict != "" {
+			t.Fatal(id, tool.result)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
 func startRunningTool(a *App, id, name string, args map[string]any) {
@@ -161,4 +162,19 @@ func TestParallelBashCommandTrees(t *testing.T) {
 	finishTool(app, "second", "bash", "done")
 	finishTool(app, "last", "bash", "done")
 	check(queuedPrints(app))
+}
+
+func TestParallelShellDenialStaysOnItsOwnBranch(t *testing.T) {
+	app := newInterruptTestApp(t)
+	args := map[string]any{"command": "npm test && npm publish"}
+	startRunningTool(app, "first", "bash", args)
+	startRunningTool(app, "second", "bash", args)
+	app.handleAgentEvent(agent.Event{Type: agent.EventToolExecutionEnd, ToolCallID: "second", ToolName: "bash",
+		ExecutionBlock: &agent.ExecutionBlock{Reason: "authorization_missing", OperationID: "op-2"}, ToolResult: "[execution_block]"})
+	finishTool(app, "first", "bash", "done")
+	text := stripANSI(queuedPrints(app))
+	reason := app.translator.Text(i18n.MsgShellAuth)
+	if strings.Count(text, reason) != 1 || strings.Count(text, app.translator.Text(i18n.MsgShellNotExecuted)) != 1 || strings.LastIndex(text, "npm publish") > strings.Index(text, reason) || strings.Contains(text, "[execution_block]") {
+		t.Fatal(text)
+	}
 }

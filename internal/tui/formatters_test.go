@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/oschina/mothx/internal/agent"
+	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
 func TestTruncateDisplayWidth(t *testing.T) {
@@ -113,5 +115,24 @@ func TestBashCommandTree(t *testing.T) {
 	}
 	if args["command"] != command {
 		t.Fatal("changed approval payload")
+	}
+}
+
+func TestShellTreeBlockLocation(t *testing.T) {
+	const source = "cat x | sort && echo ok"
+	tree, marked := commandTree(source, nil, "op-1.2", "blocked")
+	if !marked || tree != "├─ cat x | sort &&\n│  └─ blocked\n└─ echo ok" {
+		t.Fatal(tree)
+	}
+	if _, marked := commandTree(source, nil, "op-10", "blocked"); marked {
+		t.Fatal("matched unrelated operation")
+	}
+	result := toolResult{toolName: "bash", toolArgs: map[string]any{"command": source}, block: &agent.ExecutionBlock{OperationID: "op-2", Reason: "authorization_missing"}}
+	for _, lang := range []i18n.Language{i18n.LanguageEN, i18n.LanguageZH} {
+		tr := i18n.New(lang)
+		text := formatBashCommandLine(tr, result, false)
+		if !strings.Contains(text, tr.Text(i18n.MsgShellNotExecuted)) || !strings.HasSuffix(text, tr.Text(i18n.MsgShellAuth)) {
+			t.Fatal(text)
+		}
 	}
 }

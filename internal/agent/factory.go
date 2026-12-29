@@ -42,6 +42,7 @@ type AgentFactory struct {
 	parentSandboxError       error
 	planningRequest          PlanningResolver
 	bashApproval             BashApprovalPolicy
+	analyzeShell             ShellAnalyzer
 	resolveMode              func(manager *session.Manager, requestedMode string) (string, error)
 	beforeToolCallForSession func(manager *session.Manager) func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	expertIdentity           string
@@ -89,6 +90,7 @@ type AgentFactoryOptions struct {
 	ResolveSandbox           func(string, string, *config.Settings, sandbox.Level) (sandbox.Sandbox, error)
 	PlanningRequest          PlanningResolver
 	BashApproval             BashApprovalPolicy
+	AnalyzeShell             ShellAnalyzer
 	ResolveMode              func(manager *session.Manager, requestedMode string) (string, error)
 	BeforeToolCallForSession func(manager *session.Manager) func(ctx BeforeToolCallContext) *ToolCallBlockResult
 	// ExpertIdentity/ExpertRoster are injected into main agents only
@@ -141,6 +143,7 @@ func NewAgentFactoryWithOptions(
 		resolveSandbox:           opts.ResolveSandbox,
 		planningRequest:          opts.PlanningRequest,
 		bashApproval:             opts.BashApproval,
+		analyzeShell:             opts.AnalyzeShell,
 		resolveMode:              opts.ResolveMode,
 		beforeToolCallForSession: opts.BeforeToolCallForSession,
 		expertIdentity:           opts.ExpertIdentity,
@@ -416,6 +419,7 @@ func (f *AgentFactory) Create(opts AgentOptions) agentpkg.Agent {
 	loopCfg := AgentLoopConfig{
 		PlanningRequest: f.planningRequest,
 		BashApproval:    f.bashApproval,
+		AnalyzeShell:    f.analyzeShell,
 		RunSandbox:      sb, SandboxError: sandboxErr,
 		Config:             cfg,
 		ForcedMode:         f.forcedMode,
