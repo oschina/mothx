@@ -2,7 +2,6 @@ package tui
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -319,31 +318,25 @@ func TestMothxUIEOFDrainsTranscriptAndCancelsRun(t *testing.T) {
 func TestIMEFrameCursor(t *testing.T) {
 	a := newInterruptTestApp(t)
 	a.SetWindowSize(60, 16)
-	var out bytes.Buffer
-	w := a.CursorOutput(&out)
 	a.input = a.input.SetValue("中文a")
 	frame := a.View()
-	below := strings.Count(frame[strings.Index(frame, "中文a"):], "\n")
-	end := "\x1b[0m\x1b[?7h"
-	up := fmt.Sprintf("\x1b[%dA", below)
-	down := fmt.Sprintf("\x1b[%dB", below)
-	io.WriteString(w, end)
-	if got := out.String(); got != end+up+"\x1b[7G" {
-		t.Fatalf("first frame %q", got)
+	_, tail, found := strings.Cut(frame, "中文a")
+	if !found {
+		t.Fatal("composer missing from frame")
 	}
-	out.Reset()
+	below := strings.Count(tail, "\n")
+	if rows, col, ok := a.CursorSource(); !ok || rows != below || col != 6 {
+		t.Fatalf("first cursor = (%d, %d, %t), want (%d, 6, true)", rows, col, ok, below)
+	}
 	a.Update(specialKeyMsgForTest(mothxui.KeyLeft))
 	a.flushInputQueue()
 	a.View()
-	io.WriteString(w, end)
-	if got := out.String(); got != down+end+up+"\x1b[6G" {
-		t.Fatalf("moved cursor %q", got)
+	if rows, col, ok := a.CursorSource(); !ok || rows != below || col != 5 {
+		t.Fatalf("moved cursor = (%d, %d, %t), want (%d, 5, true)", rows, col, ok, below)
 	}
-	out.Reset()
 	a.SetWindowSize(60, 1)
 	a.View()
-	io.WriteString(w, end)
-	if got := out.String(); got != down+end {
-		t.Fatalf("clipped composer %q", got)
+	if _, _, ok := a.CursorSource(); ok {
+		t.Fatal("clipped composer retained an IME cursor")
 	}
 }

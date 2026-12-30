@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 修复 TUI 输入框中输入法候选窗偏离光标的问题，支持自动折行和中文宽字符。终端依赖已切换到 `github.com/startvibecoding/mothx-tui` v0.0.5。
+- 修复 TUI 输入框中输入法候选窗偏离光标的问题，支持自动折行和中文宽字符。终端依赖已切换到 `github.com/startvibecoding/mothx-tui` v0.0.6。
 
 - 修复了 TUI 中 Bash 命令树的长节点折行时，短节点之间出现多余空行的问题。
 

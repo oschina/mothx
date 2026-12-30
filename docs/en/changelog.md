@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.5.
+- Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.6.
 
 - Fixed extra blank lines between short branches in TUI Bash command trees when a long command wraps.
 

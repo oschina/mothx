@@ -212,7 +212,7 @@ type App struct {
 	// UI Components
 	// The composer navigates wrapped rows before falling back to history.
 	input      composer.Model
-	terminal   *cursorOutput
+	imeCursor  cursorTarget
 	authInput  editor.Model
 	envInput   editor.Model
 	modelInput editor.Model
@@ -1953,11 +1953,19 @@ func (a *App) scheduleRender() {
 	a.updateViewportContent()
 }
 
+type cursorTarget struct {
+	below, col int
+	active     bool
+}
+
+// CursorSource reports the IME position for the frame just rendered by View.
+func (a *App) CursorSource() (below, col int, active bool) {
+	return a.imeCursor.below, a.imeCursor.col, a.imeCursor.active
+}
+
 // View implements mothxui.Model.
 func (a *App) View() string {
-	if a.terminal != nil {
-		a.terminal.target.Store(nil)
-	}
+	a.imeCursor = cursorTarget{}
 	if !a.ready {
 		return "\n  " + a.translator.Text(i18n.MsgLoading) + "\n"
 	}
@@ -2065,7 +2073,7 @@ func (a *App) View() string {
 	if a.width > 0 {
 		lines := strings.Split(frame, "\n")
 		cursorLine := -1
-		if a.terminal != nil && cursorRow >= 0 {
+		if cursorRow >= 0 {
 			cursorLine = cursorRow
 			for _, part := range parts[:inputPart] {
 				cursorLine += strings.Count(part, "\n") + 1
@@ -2087,7 +2095,7 @@ func (a *App) View() string {
 				below += strings.Count(line, "\n")
 			}
 			if below < a.height {
-				a.terminal.target.Store(&cursorTarget{below, cursorCol})
+				a.imeCursor = cursorTarget{below: below, col: cursorCol, active: true}
 			}
 		}
 	}

@@ -885,44 +885,12 @@ func newTUIProgram(app *tui.App, input, output *os.File) *mothxui.Program {
 		// coalesces split multi-line pastes on these terminals.
 		opts = append(opts, mothxui.WithoutBracketedPaste())
 	}
-	// Remove the wrapped-output fallback once the pinned release provides
-	// SetCursorSource. Native rendering keeps the terminal file available for
-	// SIGWINCH on Unix and console mode setup on Windows.
-	type cursorProgram interface {
-		SetCursorSource(func() (int, int, bool))
-	}
-	_, nativeCursor := any((*mothxui.Program)(nil)).(cursorProgram)
-	if err == nil && !nativeCursor {
-		opts = append(opts, mothxui.WithOutput(app.CursorOutput(output)))
-	}
 	program := mothxui.NewProgram(app, opts...)
 	app.SetProgram(program)
-	if err == nil && nativeCursor {
-		any(program).(cursorProgram).SetCursorSource(app.CursorSource())
-	} else if err == nil {
-		// The library only detects resizes for an unwrapped *os.File.
-		initial := mothxui.WindowSizeMsg{Width: width, Height: height}
-		program.Send(initial)
-		go watchTUISize(program, output, initial)
+	if err == nil {
+		program.SetCursorSource(app.CursorSource)
 	}
 	return program
-}
-
-func watchTUISize(program *mothxui.Program, output *os.File, last mothxui.WindowSizeMsg) {
-	ticker := time.NewTicker(150 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-program.Context().Done():
-			return
-		case <-ticker.C:
-			w, h, err := term.GetSize(int(output.Fd()))
-			if err == nil && w > 0 && h > 0 && (w != last.Width || h != last.Height) {
-				last = mothxui.WindowSizeMsg{Width: w, Height: h}
-				program.Send(last)
-			}
-		}
-	}
 }
 
 func finishTUIProgram(app *tui.App, output *os.File) {
