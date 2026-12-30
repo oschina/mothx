@@ -151,7 +151,7 @@ mothx/
 │   ├── sandbox/           # bwrap sandbox implementation
 │   ├── session/           # SQLite session storage
 │   ├── skills/            # Skills system
-│   ├── tui/               # Terminal UI (BubbleTea + Lipgloss)
+│   ├── tui/               # Terminal UI (MothX UI)
 │   ├── serve/             # Unified OpenAI API, Web UI, and messaging channels
 │   ├── a2a/               # A2A protocol server & master mode
 │   ├── acp/               # ACP / MCP integration

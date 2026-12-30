@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -150,7 +150,7 @@ func TestInputUpOnWrappedLineMovesVisualLinesBeforeHistory(t *testing.T) {
 	a.input = a.input.SetValue(original)
 
 	for i := 0; i < 2; i++ {
-		a.Update(tea.KeyMsg{Type: tea.KeyUp})
+		a.Update(mothxui.KeyMsg{Type: mothxui.KeyUp})
 		if a.inputHistoryBrowsing {
 			t.Fatalf("up %d entered history while visual lines remain", i+1)
 		}
@@ -158,7 +158,7 @@ func TestInputUpOnWrappedLineMovesVisualLinesBeforeHistory(t *testing.T) {
 			t.Fatalf("up %d replaced the draft: %q", i+1, got)
 		}
 	}
-	a.Update(tea.KeyMsg{Type: tea.KeyUp})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyUp})
 	if !a.inputHistoryBrowsing || a.input.Value() != "previous" {
 		t.Fatalf("first visual line up did not enter history: browsing=%v value=%q", a.inputHistoryBrowsing, a.input.Value())
 	}

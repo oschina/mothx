@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	internalagent "github.com/oschina/mothx/internal/agent"
@@ -117,7 +117,7 @@ func (a *App) setESMFooter(obj *esm.Objective) {
 	a.esmFooter = strings.Join(parts, " ")
 }
 
-func (a *App) handleESMCommand(cmd string) tea.Cmd {
+func (a *App) handleESMCommand(cmd string) mothxui.Cmd {
 	if err := a.ensureSession(); err != nil {
 		a.addCommandError(sessionCreationError(a.translator, err, a.getSessionDir()))
 		return nil
@@ -362,7 +362,7 @@ func (a *App) recordESMUsage(usage *provider.Usage) {
 	a.setESMFooter(obj)
 }
 
-func (a *App) finishESMRun(err error) tea.Cmd {
+func (a *App) finishESMRun(err error) mothxui.Cmd {
 	a.esmMu.Lock()
 	tracked := a.esmRunTracked
 	sessionID := a.esmRunSessionID
@@ -408,7 +408,7 @@ func (a *App) finishESMRun(err error) tea.Cmd {
 	return a.startESMContinuationIfIdle()
 }
 
-func (a *App) startESMContinuationIfIdle() tea.Cmd {
+func (a *App) startESMContinuationIfIdle() mothxui.Cmd {
 	if a.isThinking || a.manualCompactionActive || a.waitingForApproval || a.waitingForQuestion || a.hasQueuedInput() {
 		return nil
 	}
@@ -454,7 +454,7 @@ func (a *App) startESMContinuationIfIdle() tea.Cmd {
 	return nil
 }
 
-func (a *App) startESMSubAgentContinuation(obj *esm.Objective) tea.Cmd {
+func (a *App) startESMSubAgentContinuation(obj *esm.Objective) mothxui.Cmd {
 	if obj == nil || a.agentMgr == nil || a.provider == nil || a.model == nil {
 		return nil
 	}
@@ -488,7 +488,7 @@ func (a *App) startESMSubAgentContinuation(obj *esm.Objective) tea.Cmd {
 	}
 	// A non-nil no-op command marks the continuation as admitted so the caller
 	// does not also start the main-run fallback.
-	return func() tea.Msg { return nil }
+	return func() mothxui.Msg { return nil }
 }
 
 func (a *App) esmRoleMode() string {

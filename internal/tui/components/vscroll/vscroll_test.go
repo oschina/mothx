@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 )
 
 func TestNewModel(t *testing.T) {
@@ -268,31 +268,31 @@ func TestPageScroll(t *testing.T) {
 	m = m.GotoTop()
 
 	// PageDown should scroll by height (5 lines).
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m2, _ := m.Update(mothxui.KeyMsg{Type: mothxui.KeyPgDown})
 	if m2.offset != 5 {
 		t.Errorf("after PgDown: offset = %d, want 5", m2.offset)
 	}
 
 	// Another PageDown.
-	m3, _ := m2.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m3, _ := m2.Update(mothxui.KeyMsg{Type: mothxui.KeyPgDown})
 	if m3.offset != 10 {
 		t.Errorf("after 2nd PgDown: offset = %d, want 10", m3.offset)
 	}
 
 	// PageUp.
-	m4, _ := m3.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m4, _ := m3.Update(mothxui.KeyMsg{Type: mothxui.KeyPgUp})
 	if m4.offset != 5 {
 		t.Errorf("after PgUp: offset = %d, want 5", m4.offset)
 	}
 
 	// PageUp again to top.
-	m5, _ := m4.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m5, _ := m4.Update(mothxui.KeyMsg{Type: mothxui.KeyPgUp})
 	if m5.offset != 0 {
 		t.Errorf("after 2nd PgUp: offset = %d, want 0", m5.offset)
 	}
 
 	// PageUp at top stays at 0.
-	m6, _ := m5.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m6, _ := m5.Update(mothxui.KeyMsg{Type: mothxui.KeyPgUp})
 	if m6.offset != 0 {
 		t.Errorf("PgUp at top: offset = %d, want 0", m6.offset)
 	}
@@ -308,13 +308,13 @@ func TestLineScroll(t *testing.T) {
 	m = m.GotoTop()
 
 	// Down arrow scrolls by mouseWheelScrollLines (3).
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m2, _ := m.Update(mothxui.KeyMsg{Type: mothxui.KeyDown})
 	if m2.offset != 3 {
 		t.Errorf("after Down: offset = %d, want 3", m2.offset)
 	}
 
 	// Up arrow scrolls back.
-	m3, _ := m2.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m3, _ := m2.Update(mothxui.KeyMsg{Type: mothxui.KeyUp})
 	if m3.offset != 0 {
 		t.Errorf("after Up: offset = %d, want 0", m3.offset)
 	}
@@ -327,7 +327,7 @@ func TestHomeEndKeys(t *testing.T) {
 	}
 
 	// Home key.
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m2, _ := m.Update(mothxui.KeyMsg{Type: mothxui.KeyHome})
 	if m2.offset != 0 {
 		t.Errorf("after Home: offset = %d, want 0", m2.offset)
 	}
@@ -336,7 +336,7 @@ func TestHomeEndKeys(t *testing.T) {
 	}
 
 	// End key.
-	m3, _ := m2.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	m3, _ := m2.Update(mothxui.KeyMsg{Type: mothxui.KeyEnd})
 	if !m3.AtBottom() {
 		t.Error("should be at bottom after End")
 	}
@@ -355,18 +355,18 @@ func TestMouseWheelScroll(t *testing.T) {
 	m = m.GotoTop()
 
 	// Wheel down.
-	m2, _ := m.Update(tea.MouseMsg{
-		Action: tea.MouseActionPress,
-		Button: tea.MouseButtonWheelDown,
+	m2, _ := m.Update(mothxui.MouseMsg{
+		Action: mothxui.MouseActionPress,
+		Button: mothxui.MouseButtonWheelDown,
 	})
 	if m2.offset != 3 {
 		t.Errorf("after wheel down: offset = %d, want 3", m2.offset)
 	}
 
 	// Wheel up.
-	m3, _ := m2.Update(tea.MouseMsg{
-		Action: tea.MouseActionPress,
-		Button: tea.MouseButtonWheelUp,
+	m3, _ := m2.Update(mothxui.MouseMsg{
+		Action: mothxui.MouseActionPress,
+		Button: mothxui.MouseButtonWheelUp,
 	})
 	if m3.offset != 0 {
 		t.Errorf("after wheel up: offset = %d, want 0", m3.offset)

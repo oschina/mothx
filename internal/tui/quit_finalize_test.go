@@ -3,11 +3,12 @@ package tui
 import (
 	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -77,7 +78,7 @@ func TestAbortResumesQueuedPrompts(t *testing.T) {
 		t.Fatalf("queued prompts = %d, want the prompt to stay queued until it starts", len(app.queuedPrompts))
 	}
 
-	queue := []tea.Cmd{cmd}
+	queue := []mothxui.Cmd{cmd}
 	seen := false
 	for ticks := 0; len(queue) > 0 && ticks < 50; ticks++ {
 		next := queue[0]
@@ -86,7 +87,7 @@ func TestAbortResumesQueuedPrompts(t *testing.T) {
 			continue
 		}
 		switch msg := next().(type) {
-		case tea.BatchMsg:
+		case mothxui.BatchMsg:
 			queue = append(queue, msg...)
 		case queuedPromptStartMsg:
 			seen = true
@@ -159,22 +160,25 @@ func TestFinalizeForQuitAbortsActiveCompaction(t *testing.T) {
 	}
 }
 
-// TestCtrlCQuitStopsPrintLoop guards the main Ctrl+C quit path: every quit path
-// must stop the deferred print pump, otherwise the goroutine outlives teardown
-// and can print into a terminal Bubble Tea has already exited.
-func TestCtrlCQuitStopsPrintLoop(t *testing.T) {
+func TestCtrlCQuitPreservesFinalScrollbackOnce(t *testing.T) {
 	app, _, _, _ := newAbortTestApp(t)
+	app.SetProgram(mothxui.NewProgram(app, mothxui.WithInput(nil), mothxui.WithOutput(io.Discard)))
+	defer app.Shutdown()
+	app.addMessage("last message")
 
-	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	_, cmd := app.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlC})
 	if cmd == nil {
 		t.Fatal("Ctrl+C returned no quit command")
 	}
 
-	app.printMu.Lock()
-	stopped := app.printStop
-	app.printMu.Unlock()
-	if !stopped {
-		t.Fatal("Ctrl+C quit path did not stop the print loop")
+	if _, ok := cmd().(mothxui.QuitMsg); !ok || !app.shuttingDown {
+		t.Fatal("Ctrl+C did not request shutdown")
+	}
+	if got := app.DrainScrollback(); got != "last message" {
+		t.Fatalf("final scrollback = %q", got)
+	}
+	if got := app.DrainScrollback(); got != "" {
+		t.Fatalf("duplicate scrollback = %q", got)
 	}
 }
 

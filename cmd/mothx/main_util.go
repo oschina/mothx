@@ -27,25 +27,6 @@ import (
 
 var debugEnabled bool
 
-// clearStdin reads and discards any pending input from stdin.
-// This is needed because some terminals send color query sequences on startup.
-func clearStdin() {
-	// Set a short read deadline so pending reads time out cleanly.
-	// Some stdin types (pipes, certain PTYs) don't support deadlines;
-	// if SetReadDeadline fails we skip clearing to avoid blocking forever.
-	if err := os.Stdin.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
-		return
-	}
-	defer os.Stdin.SetReadDeadline(time.Time{}) // Clear deadline
-	buf := make([]byte, 128)
-	for {
-		n, err := os.Stdin.Read(buf)
-		if n == 0 || err != nil {
-			return
-		}
-	}
-}
-
 // debugLog prints debug messages to stderr if debug mode is enabled.
 func debugLog(format string, args ...interface{}) {
 	if debugEnabled && os.Getenv(provider.DebugLogOnlyEnv) == "" {

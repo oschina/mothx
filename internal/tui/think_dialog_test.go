@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -27,7 +27,7 @@ func TestThinkCommandOpensDialogAndAppliesSelection(t *testing.T) {
 		t.Fatalf("dialog cursor = %d, want medium index", a.thinkDialog.Cursor)
 	}
 
-	if handled, _ := a.handleThinkKey(tea.KeyMsg{Type: tea.KeyUp}); !handled {
+	if handled, _ := a.handleThinkKey(mothxui.KeyMsg{Type: mothxui.KeyUp}); !handled {
 		t.Fatal("up key was not handled by the thinking-level dialog")
 	}
 	if a.thinkDialog.Cursor != 2 {
@@ -35,7 +35,7 @@ func TestThinkCommandOpensDialogAndAppliesSelection(t *testing.T) {
 	}
 
 	a.thinkDialog.Cursor = 5 // xhigh
-	if handled, _ := a.handleThinkKey(tea.KeyMsg{Type: tea.KeyEnter}); !handled {
+	if handled, _ := a.handleThinkKey(mothxui.KeyMsg{Type: mothxui.KeyEnter}); !handled {
 		t.Fatal("enter key was not handled by the thinking-level dialog")
 	}
 	if got := a.effectiveThinkingLevel(); got != provider.ThinkingXHigh {

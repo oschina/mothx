@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/startvibecoding/mothx-ui/renderutil"
+
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 func newToolModalCacheApp() *App {

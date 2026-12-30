@@ -8,7 +8,7 @@ import (
 )
 
 // esmRuntimeAdapter is the TUI host adapter for the ESM core. It owns only
-// AgentManager execution and Bubble Tea event projection; ESM policy lives in
+// AgentManager execution and MothX UI event projection; ESM policy lives in
 // internal/esm.
 type esmRuntimeAdapter struct {
 	app     *App

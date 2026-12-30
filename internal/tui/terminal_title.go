@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 )
 
@@ -110,7 +109,7 @@ func (t *terminalTitle) write(title string) {
 	if title == t.last {
 		return
 	}
-	if _, err := io.WriteString(t.out, ansi.SetWindowTitle(title)); err == nil {
+	if _, err := io.WriteString(t.out, "\x1b]2;"+title+"\x07"); err == nil {
 		t.last = title
 	}
 }

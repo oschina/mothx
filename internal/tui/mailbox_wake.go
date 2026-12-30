@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -68,7 +68,7 @@ func (a *App) enableMailboxWake() {
 	}
 }
 
-func (a *App) sendMailboxWake(msg tea.Msg) {
+func (a *App) sendMailboxWake(msg mothxui.Msg) {
 	if a == nil || a.program == nil {
 		return
 	}
@@ -98,7 +98,7 @@ func (a *App) mailboxWakeSessionMatches(sessionID string) bool {
 	return current == sessionID
 }
 
-func (a *App) startMailboxWakeRun(msg mailboxWakeStartedMsg) (tea.Model, tea.Cmd) {
+func (a *App) startMailboxWakeRun(msg mailboxWakeStartedMsg) (mothxui.Model, mothxui.Cmd) {
 	if a == nil || a.runtime == nil || a.runtime.Execution == nil {
 		return a, nil
 	}
@@ -141,10 +141,10 @@ func (a *App) startMailboxWakeRun(msg mailboxWakeStartedMsg) (tea.Model, tea.Cmd
 	}
 	a.lastDuration = 0
 	a.streamRate.reset(a.requestStart)
-	return a, tea.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
+	return a, mothxui.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
 }
 
-func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (tea.Model, tea.Cmd) {
+func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (mothxui.Model, mothxui.Cmd) {
 	if a == nil || a.run == nil || a.run.id != msg.run.RunID {
 		return a, nil
 	}
@@ -161,10 +161,10 @@ func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (tea.Model, tea.C
 		a.addMessage(warningStyle.Render(a.translator.Text(i18n.MsgSessionEndedPrefix)) + string(msg.state))
 	}
 	a.updateViewportContent()
-	return a, tea.Batch(a.timer.Stop(), a.scheduleNextQueuedPrompt())
+	return a, mothxui.Batch(a.timer.Stop(), a.scheduleNextQueuedPrompt())
 }
 
-func (a *App) attachMailboxWakeAgent(msg mailboxWakeAgentMsg) (tea.Model, tea.Cmd) {
+func (a *App) attachMailboxWakeAgent(msg mailboxWakeAgentMsg) (mothxui.Model, mothxui.Cmd) {
 	if a == nil || a.run == nil || a.run.id != msg.run.RunID {
 		return a, nil
 	}

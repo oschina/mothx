@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 )
@@ -30,7 +30,7 @@ func TestEnvDialogCorruptFileDisablesSave(t *testing.T) {
 
 	// Done must be disabled while the load failed.
 	a.envDialog.Cursor = len(a.envKeys()) + 1
-	a.handleEnvKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleEnvKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != string(original) {
 		t.Fatalf("corrupt env.json was overwritten: %v", err)
@@ -40,7 +40,7 @@ func TestEnvDialogCorruptFileDisablesSave(t *testing.T) {
 	}
 
 	// The explicit recovery path backs the file aside and re-enables saving.
-	a.handleEnvKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	a.handleEnvKey(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'r'}})
 	if a.envDialog.LoadFailed {
 		t.Fatal("rebuild did not clear the failed state")
 	}

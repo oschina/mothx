@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/startvibecoding/mothx-ui"
+	"golang.org/x/term"
 
 	"github.com/oschina/mothx/internal/a2a"
 	"github.com/oschina/mothx/internal/acp"
@@ -480,7 +484,7 @@ func initRunEnvironment(opts runOptions) {
 			_ = os.Setenv(provider.DebugLogOnlyEnv, "1")
 		}
 		// Runs before the TUI starts, so the one-time pprof address line
-		// stays in terminal scrollback without disturbing the Bubble Tea view.
+		// stays in terminal scrollback without disturbing the live view.
 		debugpprof.StartForDebug(os.Stderr)
 	}
 }
@@ -869,10 +873,44 @@ type runInteractiveConfig struct {
 	runtime          runtimeSetup
 }
 
-func runInteractive(cfg runInteractiveConfig) error {
-	// Clear any pending stdin input (e.g., terminal color queries).
-	clearStdin()
+func newTUIProgram(app *tui.App, input, output *os.File) *mothxui.Program {
+	opts := []mothxui.ProgramOption{
+		mothxui.WithInput(input), mothxui.WithOutput(output),
+		mothxui.WithReportFocus(), mothxui.WithFrameInterval(8 * time.Millisecond),
+	}
+	if runtime.GOOS == "darwin" {
+		// Some macOS PTYs drop the closing paste marker. The input queue
+		// coalesces split multi-line pastes on these terminals.
+		opts = append(opts, mothxui.WithoutBracketedPaste())
+	}
+	width, height, _ := term.GetSize(int(output.Fd()))
+	app.SetWindowSize(width, height)
+	program := mothxui.NewProgram(app, opts...)
+	app.SetProgram(program)
+	return program
+}
 
+func finishTUIProgram(app *tui.App, output *os.File) {
+	app.Shutdown()
+	app.ClearTerminalTitle()
+	if term.IsTerminal(int(output.Fd())) {
+		// The final scrollback drain can repaint the footer after Run has
+		// restored the terminal. Leave a visible cursor on a fresh line.
+		fmt.Fprintln(output, "\x1b[?25h")
+	}
+}
+
+func runInteractive(cfg runInteractiveConfig) error {
+	// Redirected stdin must never supply interactive commands or approval keys.
+	input := os.Stdin
+	if !term.IsTerminal(int(input.Fd())) {
+		tty, err := os.OpenFile(terminalInputDevice, os.O_RDWR, 0)
+		if err != nil {
+			return fmt.Errorf("open interactive terminal: %w", err)
+		}
+		defer tty.Close()
+		input = tty
+	}
 	app := tui.NewAppWithWorkflowsAndAllow(
 		cfg.provider,
 		cfg.model,
@@ -905,8 +943,7 @@ func runInteractive(cfg runInteractiveConfig) error {
 		app.SetAutoOpenAuthDialog(true)
 	}
 	app.SetBrowserEnabled(cfg.opts.browser, cfg.opts.browser)
-	p2 := tea.NewProgram(app, teaProgramOptions()...)
-	app.SetProgram(p2)
+	program := newTUIProgram(app, input, os.Stdout)
 	startUpdateCheck(cfg.settings, app.ShowUpdateNotice)
 	// Another mothx process may rebuild a database whose schema it cannot migrate
 	// (see internal/db). That replaces the file this process may still hold open,
@@ -919,8 +956,14 @@ func runInteractive(cfg runInteractiveConfig) error {
 		app.ShowNotice(databaseIntegrityNotice(finding))
 	})
 	defer stopIntegrityWatch()
-	_, runErr := p2.Run()
-	app.ClearTerminalTitle()
+	// External interrupts must leave raw mode through the program's normal
+	// exit path, including while a modal owns keyboard input.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stopQuit := context.AfterFunc(ctx, func() { program.Send(mothxui.QuitMsg{}) })
+	_, runErr := program.Run()
+	stopQuit()
+	finishTUIProgram(app, os.Stdout)
+	stop()
 	if runErr != nil {
 		return fmt.Errorf("run TUI: %w", runErr)
 	}

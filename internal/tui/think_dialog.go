@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
@@ -181,25 +181,25 @@ func (a *App) restartForThinkingLevelChange() {
 	a.resetAgent(fmt.Errorf("thinking level changed"))
 }
 
-func (a *App) handleThinkKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleThinkKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.thinkDialog.Open {
 		return false, nil
 	}
 
 	switch msg.Type {
-	case tea.KeyCtrlC:
+	case mothxui.KeyCtrlC:
 		a.closeThinkDialog()
 		return true, nil
-	case tea.KeyEsc:
+	case mothxui.KeyEsc:
 		a.closeThinkDialog()
 		return true, nil
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.moveThinkCursor(-1)
 		return true, nil
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.moveThinkCursor(1)
 		return true, nil
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		a.confirmThinkDialog()
 		return true, nil
 	default:
@@ -228,16 +228,16 @@ func (a *App) renderThinkDialog() string {
 	for i, level := range thinkLevels {
 		value := string(level)
 		cursor := "  "
-		style := lipgloss.NewStyle()
+		rowStyle := style.NewStyle()
 		if i == a.thinkDialog.Cursor {
 			cursor = "› "
-			style = style.Foreground(lipgloss.Color("86")).Bold(true)
+			rowStyle = rowStyle.Foreground(style.Color("86")).Bold(true)
 		}
 		marker := "  "
 		if value == a.thinkDialog.Current {
 			marker = "* "
 		}
-		lines = append(lines, style.Render(cursor+marker+value))
+		lines = append(lines, rowStyle.Render(cursor+marker+value))
 	}
 
 	lines = append(lines, "")

@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/esm"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 func (a *App) openESMPanel() {
@@ -126,8 +126,8 @@ func (a *App) renderESMPanel() string {
 	if innerWidth < len(suffix) {
 		suffix = ""
 	}
-	title := statusStyle.Render(xansi.Truncate(titleText, innerWidth, suffix))
-	divider := strings.Repeat("-", minInt(innerWidth, lipgloss.Width(title)))
+	title := statusStyle.Render(ansi.Truncate(titleText, innerWidth, suffix))
+	divider := strings.Repeat("-", minInt(innerWidth, style.Width(title)))
 	content := title + "\n" + divider + "\n" + visible
 	return toolModalStyle.Width(width).Height(height + 3).Render(content)
 }
@@ -136,7 +136,7 @@ func (a *App) esmPanelFooterHeight() int {
 	if a.height > 0 && a.height < 8 {
 		return 0
 	}
-	return lipgloss.Height(a.renderFooter())
+	return style.Height(a.renderFooter())
 }
 
 func esmPanelWidth(terminalWidth int) int {

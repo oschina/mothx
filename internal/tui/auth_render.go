@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/config"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
@@ -195,13 +195,13 @@ func (a *App) renderAuthOptions() string {
 	for i, opt := range visible {
 		actual := start + i
 		cursor := "  "
-		style := lipgloss.NewStyle()
+		rowStyle := style.NewStyle()
 		if actual == a.auth.Cursor {
 			cursor = "› "
-			style = style.Foreground(lipgloss.Color("86")).Bold(true)
+			rowStyle = rowStyle.Foreground(style.Color("86")).Bold(true)
 		}
 		scroll := authScrollMarker(actual, len(opts), start, end)
-		lines = append(lines, style.Render(cursor+opt.Title)+scroll)
+		lines = append(lines, rowStyle.Render(cursor+opt.Title)+scroll)
 		if opt.Description != "" {
 			lines = append(lines, statusStyle.Render("  "+opt.Description))
 		}

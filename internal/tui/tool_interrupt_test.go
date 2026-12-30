@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
@@ -17,7 +17,7 @@ func newInterruptTestApp(t *testing.T) *App {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.messages = []string{"assistant start"}
 	a.printedMessageIdx = map[int]bool{0: true}
 	return a
@@ -33,8 +33,6 @@ func startRunningBashTool(a *App) {
 }
 
 func queuedPrints(a *App) string {
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	return stripANSI(strings.Join(a.printQueue, "\n"))
 }
 
@@ -50,7 +48,7 @@ func TestAbortTerminalizesRunningToolRow(t *testing.T) {
 		t.Fatalf("running tool missing before abort: %q", live)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	if live := stripANSI(a.renderLiveTranscriptContent()); strings.Contains(live, "sleep 100") {
 		t.Fatalf("aborted tool row stayed in the live viewport: %q", live)
@@ -91,7 +89,7 @@ func TestAbortedToolRowDoesNotLingerIntoNextRun(t *testing.T) {
 	a.isThinking = true
 	startRunningBashTool(a)
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	a.handleAgentEvent(agent.Event{Type: agent.EventTurnStart})
 	a.handleAgentEvent(agent.Event{Type: agent.EventTextDelta, TextDelta: "second attempt"})
@@ -116,7 +114,7 @@ func TestInterruptedToolRowRendersCanceledState(t *testing.T) {
 		ToolArgs:   map[string]any{"path": "/tmp/file.go"},
 	})
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	printed := queuedPrints(a)
 	if !strings.Contains(printed, "🔧 [read] /tmp/file.go canceled") {
@@ -153,7 +151,7 @@ func TestLateToolResultAfterAbortIsIgnored(t *testing.T) {
 	a.isThinking = true
 	startRunningBashTool(a)
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 	a.handleAgentEvent(agent.Event{
 		Type:       agent.EventToolExecutionEnd,
 		ToolCallID: "tool-1",
@@ -177,7 +175,7 @@ func TestInterruptedBashRowStaysSingleLineInFullMode(t *testing.T) {
 	a.isThinking = true
 	startRunningBashTool(a)
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	printed := queuedPrints(a)
 	if !strings.Contains(printed, "🔧 [bash] sleep 100 (canceled)") || strings.Contains(printed, "...") {
@@ -191,7 +189,7 @@ func TestRestartedToolCallAfterInterruptStillCompletes(t *testing.T) {
 	a := newInterruptTestApp(t)
 	a.isThinking = true
 	startRunningBashTool(a)
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	startRunningBashTool(a)
 	a.handleAgentEvent(agent.Event{
@@ -244,7 +242,7 @@ func TestAbortCommitsStreamedAssistantText(t *testing.T) {
 	a.handleAgentEvent(agent.Event{Type: agent.EventTurnStart})
 	a.handleAgentEvent(agent.Event{Type: agent.EventTextDelta, TextDelta: "partial answer"})
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	printed := queuedPrints(a)
 	if !strings.Contains(printed, "partial answer") {

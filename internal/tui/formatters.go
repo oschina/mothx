@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -485,18 +485,18 @@ func truncate(s string, maxWidth int) string {
 	if maxWidth <= 0 {
 		return ""
 	}
-	if lipgloss.Width(s) <= maxWidth {
+	if style.Width(s) <= maxWidth {
 		return s
 	}
 	const suffix = "..."
-	target := maxWidth - lipgloss.Width(suffix)
+	target := maxWidth - style.Width(suffix)
 	if target <= 0 {
 		return suffix
 	}
 	var b strings.Builder
 	w := 0
 	for _, r := range s {
-		rw := lipgloss.Width(string(r))
+		rw := style.Width(string(r))
 		if w+rw > target {
 			break
 		}

@@ -5,12 +5,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 type toolModalTarget struct {
@@ -347,8 +347,8 @@ func (a *App) renderToolModalTabs(targets []toolModalTarget, width int) string {
 	if len(targets) <= 1 {
 		return ""
 	}
-	active := lipgloss.NewStyle().Foreground(lipgloss.Color("86")).Bold(true)
-	inactive := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	active := style.NewStyle().Foreground(style.Color("86")).Bold(true)
+	inactive := style.NewStyle().Foreground(style.Color("240"))
 	parts := make([]string, 0, len(targets))
 	for i, target := range targets {
 		label := target.Label
@@ -362,8 +362,8 @@ func (a *App) renderToolModalTabs(targets []toolModalTarget, width int) string {
 		}
 	}
 	row := strings.Join(parts, "  |  ")
-	if lipgloss.Width(row) > width {
-		return xansi.Truncate(row, width, "…")
+	if style.Width(row) > width {
+		return ansi.Truncate(row, width, "…")
 	}
 	return row
 }
@@ -471,7 +471,7 @@ func (a *App) formatExpandedEditHeader(result toolResult) string {
 func (a *App) renderToolModal() string {
 	footerHeight := 0
 	if a.height > 0 {
-		footerHeight = lipgloss.Height(a.renderFooter())
+		footerHeight = style.Height(a.renderFooter())
 	}
 	return a.renderToolModalWithAvailableHeight(a.height - footerHeight)
 }
@@ -482,7 +482,7 @@ func (a *App) renderToolModal() string {
 func (a *App) renderToolModalWithFooter(footer string) string {
 	footerHeight := 0
 	if a.height > 0 {
-		footerHeight = lipgloss.Height(footer)
+		footerHeight = style.Height(footer)
 	}
 	return a.renderToolModalWithAvailableHeight(a.height - footerHeight)
 }
@@ -513,13 +513,13 @@ func (a *App) renderToolModalWithAvailableHeight(availableHeight int) string {
 		position = a.translator.Text(i18n.MsgToolModalPositionEmpty)
 	}
 	title := a.translator.Text(i18n.MsgToolModalTitle) + "  " + position + "  " + a.translator.Text(i18n.MsgToolModalSwitchTargetHint) + "  " + a.translator.Text(i18n.MsgToolModalPageHint) + "  " + a.translator.Text(i18n.MsgToolModalScrollHint) + "  " + a.translator.Text(i18n.MsgToolModalCloseHint)
-	title = xansi.Truncate(title, contentWidth, "…")
+	title = ansi.Truncate(title, contentWidth, "…")
 	tabs := a.renderToolModalTabs(targets, contentWidth)
 	header := title
 	if tabs != "" {
 		header += "\n" + tabs
 	}
-	content := header + "\n" + strings.Repeat("─", minInt(contentWidth, lipgloss.Width(title))) + "\n" + visible
+	content := header + "\n" + strings.Repeat("─", minInt(contentWidth, style.Width(title))) + "\n" + visible
 	chrome := toolModalChrome(len(targets) > 1)
 	return toolModalStyle.Width(width).Height(height + chrome).Render(content)
 }
@@ -571,7 +571,7 @@ func (a *App) scrollToolModal(delta int) {
 func (a *App) toolModalPageSize() int {
 	footerHeight := 0
 	if a.height > 0 {
-		footerHeight = lipgloss.Height(a.renderFooter())
+		footerHeight = style.Height(a.renderFooter())
 	}
 	return a.toolModalPageSizeFor(a.toolModalTargets(), a.height-footerHeight)
 }

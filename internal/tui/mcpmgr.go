@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/editor"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/config"
-	"github.com/oschina/mothx/internal/tui/components/editor"
 )
 
 // mcpMgrState is a UI projection of one mcp.json scope. Configuration remains
@@ -106,7 +106,7 @@ func (a *App) loadMCPMgrScope(scope string) {
 // saveMCPMgr persists the edited MCP configuration and returns the command
 // that reconnects the configured servers. Reconnecting in place means the
 // change takes effect for this session without restarting the client.
-func (a *App) saveMCPMgr() (tea.Cmd, error) {
+func (a *App) saveMCPMgr() (mothxui.Cmd, error) {
 	cfg := &config.MCPConfig{MCPServers: append([]config.MCPServer(nil), a.mcpMgr.Servers...)}
 	config.NormalizeMCPConfig(cfg)
 	if err := config.SaveMCPConfig(a.mcpMgr.Path, cfg); err != nil {
@@ -431,7 +431,7 @@ func parseMCPMgrPairs(value string) ([]struct {
 	return pairs, nil
 }
 
-func (a *App) saveMCPMgrDraft() tea.Cmd {
+func (a *App) saveMCPMgrDraft() mothxui.Cmd {
 	draft := a.mcpMgr.Draft
 	if err := validateMCPMgrServer(draft, a.mcpMgr.Servers, a.mcpMgr.EditingIndex); err != nil {
 		a.mcpMgr.Error = err.Error()
@@ -488,19 +488,19 @@ func validateMCPMgrServer(server config.MCPServer, existing []config.MCPServer, 
 	return nil
 }
 
-func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleMCPMgrKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.mcpMgr.Open {
 		return false, nil
 	}
 	if a.mcpMgr.InputField != "" {
 		switch msg.Type {
-		case tea.KeyEsc:
+		case mothxui.KeyEsc:
 			a.mcpMgr.InputField = ""
 			a.mcpMgr.Input = editor.Model{}
-		case tea.KeyEnter:
+		case mothxui.KeyEnter:
 			a.submitMCPMgrFieldInput()
 		default:
-			var cmd tea.Cmd
+			var cmd mothxui.Cmd
 			a.mcpMgr.Input, cmd = a.mcpMgr.Input.Update(msg)
 			a.scheduleRender()
 			return true, cmd
@@ -510,13 +510,13 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	}
 	if a.mcpMgr.ChoosingType {
 		switch {
-		case msg.Type == tea.KeyEsc:
+		case msg.Type == mothxui.KeyEsc:
 			a.mcpMgr.ChoosingType = false
-		case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+		case msg.Type == mothxui.KeyUp || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "k"):
 			a.mcpMgr.TypeCursor = max(0, a.mcpMgr.TypeCursor-1)
-		case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+		case msg.Type == mothxui.KeyDown || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "j"):
 			a.mcpMgr.TypeCursor = min(len(mcpMgrTransportOptions)-1, a.mcpMgr.TypeCursor+1)
-		case msg.Type == tea.KeyEnter:
+		case msg.Type == mothxui.KeyEnter:
 			a.chooseMCPMgrType()
 		}
 		a.scheduleRender()
@@ -525,18 +525,18 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	if a.mcpMgr.HeadersEditing {
 		opts := a.mcpMgrHeaderOptions()
 		switch {
-		case msg.Type == tea.KeyEsc:
+		case msg.Type == mothxui.KeyEsc:
 			a.mcpMgr.HeadersEditing = false
 			a.mcpMgr.HeadersCursor = 0
-		case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+		case msg.Type == mothxui.KeyUp || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "k"):
 			a.mcpMgr.HeadersCursor = max(0, a.mcpMgr.HeadersCursor-1)
-		case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+		case msg.Type == mothxui.KeyDown || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "j"):
 			a.mcpMgr.HeadersCursor = min(len(opts)-1, a.mcpMgr.HeadersCursor+1)
-		case msg.Type == tea.KeyBackspace:
+		case msg.Type == mothxui.KeyBackspace:
 			if a.deleteSelectedMCPMgrHeader() {
 				a.mcpMgr.Error = ""
 			}
-		case msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && string(msg.Runes) == "e"):
+		case msg.Type == mothxui.KeyEnter || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "e"):
 			if a.mcpMgr.HeadersCursor >= 0 && a.mcpMgr.HeadersCursor < len(opts) {
 				a.selectMCPMgrHeaderOption(opts[a.mcpMgr.HeadersCursor].Key)
 			}
@@ -547,13 +547,13 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	if a.mcpMgr.Editing {
 		fields := a.mcpMgrFormFields()
 		switch {
-		case msg.Type == tea.KeyEsc:
+		case msg.Type == mothxui.KeyEsc:
 			a.closeMCPMgrForm()
-		case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+		case msg.Type == mothxui.KeyUp || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "k"):
 			a.mcpMgr.FormCursor = max(0, a.mcpMgr.FormCursor-1)
-		case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+		case msg.Type == mothxui.KeyDown || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "j"):
 			a.mcpMgr.FormCursor = min(len(fields)-1, a.mcpMgr.FormCursor+1)
-		case msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && string(msg.Runes) == "e"):
+		case msg.Type == mothxui.KeyEnter || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "e"):
 			if a.mcpMgr.FormCursor < 0 || a.mcpMgr.FormCursor >= len(fields) {
 				break
 			}
@@ -583,11 +583,11 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		return true, nil
 	}
 	if a.mcpMgr.ConfirmDelete {
-		var reloadCmd tea.Cmd
+		var reloadCmd mothxui.Cmd
 		switch {
-		case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && strings.EqualFold(string(msg.Runes), "n")):
+		case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && strings.EqualFold(string(msg.Runes), "n")):
 			a.mcpMgr.ConfirmDelete = false
-		case msg.Type == tea.KeyRunes && strings.EqualFold(string(msg.Runes), "y"):
+		case msg.Type == mothxui.KeyRunes && strings.EqualFold(string(msg.Runes), "y"):
 			if a.mcpMgr.Cursor < len(a.mcpMgr.Servers) {
 				a.mcpMgr.Servers = append(a.mcpMgr.Servers[:a.mcpMgr.Cursor], a.mcpMgr.Servers[a.mcpMgr.Cursor+1:]...)
 				if a.mcpMgr.Cursor >= len(a.mcpMgr.Servers) {
@@ -605,17 +605,15 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		return true, reloadCmd
 	}
 	switch {
-	case msg.Type == tea.KeyCtrlC:
-		a.finalizeForShutdown()
-		a.stopPrintLoop()
-		return true, tea.Quit
-	case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+	case msg.Type == mothxui.KeyCtrlC:
+		return true, a.quit()
+	case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 		a.closeMCPMgr()
-	case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+	case msg.Type == mothxui.KeyUp || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "k"):
 		a.mcpMgr.Cursor = max(0, a.mcpMgr.Cursor-1)
-	case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+	case msg.Type == mothxui.KeyDown || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "j"):
 		a.mcpMgr.Cursor = min(len(a.mcpMgr.Servers)-1, a.mcpMgr.Cursor+1)
-	case msg.Type == tea.KeySpace:
+	case msg.Type == mothxui.KeySpace:
 		if a.mcpMgr.Cursor < len(a.mcpMgr.Servers) {
 			server := &a.mcpMgr.Servers[a.mcpMgr.Cursor]
 			server.Enabled = mcpMgrBoolPtr(!config.MCPServerEnabled(*server))
@@ -626,19 +624,19 @@ func (a *App) handleMCPMgrKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			a.scheduleRender()
 			return true, cmd
 		}
-	case msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && string(msg.Runes) == "e"):
+	case msg.Type == mothxui.KeyEnter || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "e"):
 		a.beginMCPMgrEdit(a.mcpMgr.Cursor)
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "a":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "a":
 		a.beginMCPMgrCreate()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "d":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "d":
 		if a.mcpMgr.Cursor < len(a.mcpMgr.Servers) {
 			a.mcpMgr.ConfirmDelete = true
 		}
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "r":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "r":
 		a.loadMCPMgrScope(a.mcpMgr.Scope)
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "g":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "g":
 		a.loadMCPMgrScope("global")
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "p":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "p":
 		a.loadMCPMgrScope("project")
 	}
 	a.scheduleRender()
@@ -658,7 +656,7 @@ func (a *App) mcpMgrInputPrompt() string {
 
 func (a *App) renderMCPMgr() string {
 	width := max(42, a.width-4)
-	height := max(8, a.height-lipgloss.Height(a.renderFooter())-5)
+	height := max(8, a.height-style.Height(a.renderFooter())-5)
 	lines := []string{"MCP Manager", strings.Repeat("-", width)}
 	switch {
 	case a.mcpMgr.InputField != "":
@@ -670,7 +668,7 @@ func (a *App) renderMCPMgr() string {
 			if i == a.mcpMgr.HeadersCursor {
 				cursor = ">"
 			}
-			lines = append(lines, xansi.Truncate(fmt.Sprintf("%s %-24s %s", cursor, field.Title, field.Description), width, "..."))
+			lines = append(lines, ansi.Truncate(fmt.Sprintf("%s %-24s %s", cursor, field.Title, field.Description), width, "..."))
 		}
 		lines = append(lines, "", "Up/Down: choose  Enter: edit/add  Backspace: delete  Esc: back")
 	case a.mcpMgr.ChoosingType:
@@ -690,7 +688,7 @@ func (a *App) renderMCPMgr() string {
 			if i == a.mcpMgr.FormCursor {
 				cursor = ">"
 			}
-			lines = append(lines, xansi.Truncate(fmt.Sprintf("%s %-14s %s", cursor, field.Title, field.Description), width, "..."))
+			lines = append(lines, ansi.Truncate(fmt.Sprintf("%s %-14s %s", cursor, field.Title, field.Description), width, "..."))
 		}
 		lines = append(lines, "", "Up/Down: choose  Enter: set/toggle  Esc: cancel")
 	case a.mcpMgr.ConfirmDelete:
@@ -714,7 +712,7 @@ func (a *App) renderMCPMgr() string {
 			if target == "" {
 				target = server.URL
 			}
-			lines = append(lines, xansi.Truncate(fmt.Sprintf("%s [%s] %-18s %-5s %s", cursor, state, server.Name, server.Type, target), width, "..."))
+			lines = append(lines, ansi.Truncate(fmt.Sprintf("%s [%s] %-18s %-5s %s", cursor, state, server.Name, server.Type, target), width, "..."))
 		}
 	}
 	if a.mcpMgr.Message != "" {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/skillhub"
@@ -36,11 +36,11 @@ func TestSkillHubCommandSearchOpensOverlay(t *testing.T) {
 
 func TestSkillHubKeysChangeScopeAndClose(t *testing.T) {
 	a := &App{skillHubOpen: true, skillHubScope: "project", skillHubMarket: skillhub.MarketSkillHub}
-	a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("g")})
 	if a.skillHubScope != "global" {
 		t.Fatalf("scope = %q, want global", a.skillHubScope)
 	}
-	a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyEsc})
+	a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if a.skillHubOpen {
 		t.Fatal("Esc did not close SkillHub")
 	}
@@ -57,7 +57,7 @@ func TestSkillHubConfiguredOfficialViewAndUnicodeSearch(t *testing.T) {
 	a.skillHubLoading = false
 	a.skillHubSearchFocused = true
 	a.skillHubQuery = "测试"
-	a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyBackspace})
 	if a.skillHubQuery != "测" {
 		t.Fatalf("query after backspace = %q", a.skillHubQuery)
 	}
@@ -76,20 +76,20 @@ func TestSkillHubOfficialCursorStopsAndPagesWithLeftRight(t *testing.T) {
 		width:            80,
 		height:           24,
 	}
-	a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyDown})
+	a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyDown})
 	if a.skillHubSelected != 1 {
 		t.Fatalf("cursor overflowed page: %d", a.skillHubSelected)
 	}
 	a.skillHubTotal = int64(a.skillHubPageSize() + 1)
-	if cmd := a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyRight}); cmd == nil || a.skillHubPage != 2 {
+	if cmd := a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyRight}); cmd == nil || a.skillHubPage != 2 {
 		t.Fatalf("right page: cmd=%v page=%d", cmd != nil, a.skillHubPage)
 	}
 	a.skillHubLoading = false
-	if cmd := a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyLeft}); cmd == nil || a.skillHubPage != 1 {
+	if cmd := a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyLeft}); cmd == nil || a.skillHubPage != 1 {
 		t.Fatalf("left page: cmd=%v page=%d", cmd != nil, a.skillHubPage)
 	}
 	a.skillHubLoading = false
-	if cmd := a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyLeft}); cmd != nil || a.skillHubPage != 1 {
+	if cmd := a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyLeft}); cmd != nil || a.skillHubPage != 1 {
 		t.Fatalf("left crossed first page: cmd=%v page=%d", cmd != nil, a.skillHubPage)
 	}
 }
@@ -168,14 +168,14 @@ func TestClawHubCursorPagesForwardAndBack(t *testing.T) {
 		width:              80,
 		height:             24,
 	}
-	if cmd := a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyRight}); cmd == nil {
+	if cmd := a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyRight}); cmd == nil {
 		t.Fatal("right did not request the next cursor page")
 	}
 	if a.skillHubCursor != "cursor-2" || a.skillHubPage != 2 || len(a.skillHubCursorHistory) != 1 {
 		t.Fatalf("forward cursor state: cursor=%q page=%d history=%#v", a.skillHubCursor, a.skillHubPage, a.skillHubCursorHistory)
 	}
 	a.skillHubLoading = false
-	if cmd := a.handleSkillHubKey(tea.KeyMsg{Type: tea.KeyLeft}); cmd == nil {
+	if cmd := a.handleSkillHubKey(mothxui.KeyMsg{Type: mothxui.KeyLeft}); cmd == nil {
 		t.Fatal("left did not request the previous cursor page")
 	}
 	if a.skillHubCursor != "" || a.skillHubPage != 1 || len(a.skillHubCursorHistory) != 0 {

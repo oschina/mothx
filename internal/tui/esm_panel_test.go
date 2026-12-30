@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/esm"
 	"github.com/oschina/mothx/internal/provider"
@@ -25,7 +26,7 @@ func newESMPanelTestApp() *App {
 func TestCtrlEOpensAndClosesESMProgressPanel(t *testing.T) {
 	a := newESMPanelTestApp()
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlE})
 	if !a.esmPanelOpen {
 		t.Fatal("Ctrl+E did not open ESM panel")
 	}
@@ -34,24 +35,28 @@ func TestCtrlEOpensAndClosesESMProgressPanel(t *testing.T) {
 		t.Fatalf("empty ESM panel missing expected content:\n%s", view)
 	}
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlE})
 	if a.esmPanelOpen {
 		t.Fatal("second Ctrl+E did not close ESM panel")
 	}
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
-	a.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlE})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if a.esmPanelOpen {
 		t.Fatal("Esc did not close ESM panel")
 	}
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
-	_, cmd := a.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlE})
+	_, cmd := a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlC})
 	if cmd == nil {
 		t.Fatal("Ctrl+C in ESM panel did not return quit command")
 	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatal("Ctrl+C in ESM panel did not produce tea.QuitMsg")
+	msg := cmd()
+	if batch, ok := msg.(mothxui.BatchMsg); ok && len(batch) == 1 {
+		msg = batch[0]()
+	}
+	if _, ok := msg.(mothxui.QuitMsg); !ok {
+		t.Fatal("Ctrl+C in ESM panel did not produce mothxui.QuitMsg")
 	}
 }
 
@@ -111,15 +116,15 @@ func TestESMProgressPanelScrollKeysStayInPanel(t *testing.T) {
 	a.esmPanelOpen = true
 	a.esmPanelObjective = &esm.Objective{Objective: "long objective", Status: esm.StatusActive, Phase: esm.PhaseWorker, RemainingWork: remaining}
 
-	a.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyPgDown})
 	if a.esmPanelScroll == 0 {
 		t.Fatal("PgDown did not scroll ESM panel")
 	}
-	a.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyEnd})
 	if a.esmPanelScroll != a.maxESMPanelOffset() {
 		t.Fatalf("End scroll = %d, want %d", a.esmPanelScroll, a.maxESMPanelOffset())
 	}
-	a.Update(tea.KeyMsg{Type: tea.KeyHome})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyHome})
 	if a.esmPanelScroll != 0 {
 		t.Fatalf("Home scroll = %d, want 0", a.esmPanelScroll)
 	}
@@ -141,7 +146,7 @@ func TestESMProgressPanelFitsNarrowShortTerminal(t *testing.T) {
 		t.Fatalf("panel top was cropped:\n%s", view)
 	}
 	for i, line := range lines {
-		if width := lipgloss.Width(line); width > a.width {
+		if width := style.Width(line); width > a.width {
 			t.Fatalf("line %d width = %d, want <= %d: %q", i, width, a.width, line)
 		}
 	}

@@ -4,10 +4,11 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/editor"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/config"
-	"github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -67,18 +68,18 @@ func (a *App) startEnvInput(mode, key, value string) {
 	a.scheduleRender()
 }
 
-func (a *App) handleEnvKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleEnvKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.envDialog.Open {
 		return false, nil
 	}
 	if a.envDialog.InputMode != "" {
 		switch msg.Type {
-		case tea.KeyEsc:
+		case mothxui.KeyEsc:
 			a.envDialog.InputMode = ""
 			a.envDialog.Error = ""
 			a.scheduleRender()
 			return true, nil
-		case tea.KeyEnter:
+		case mothxui.KeyEnter:
 			value := a.envInput.Value()
 			if a.envDialog.InputMode == "key" {
 				key := strings.TrimSpace(value)
@@ -95,28 +96,28 @@ func (a *App) handleEnvKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			}
 			return true, nil
 		default:
-			var cmd tea.Cmd
+			var cmd mothxui.Cmd
 			a.envInput, cmd = a.envInput.Update(msg)
 			a.scheduleRender()
 			return true, cmd
 		}
 	}
 	switch msg.Type {
-	case tea.KeyCtrlC:
+	case mothxui.KeyCtrlC:
 		a.closeEnvDialog()
 		return true, nil
-	case tea.KeyEsc:
+	case mothxui.KeyEsc:
 		a.closeEnvDialog()
 		return true, nil
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.moveEnvCursor(-1)
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.moveEnvCursor(1)
-	case tea.KeyRunes:
+	case mothxui.KeyRunes:
 		if a.envDialog.LoadFailed && msg.String() == "r" {
 			a.rebuildEnvAfterBackup()
 		}
-	case tea.KeyBackspace, tea.KeyDelete:
+	case mothxui.KeyBackspace, mothxui.KeyDelete:
 		if a.envDialog.LoadFailed {
 			return true, nil
 		}
@@ -125,7 +126,7 @@ func (a *App) handleEnvKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			delete(a.envDialog.Vars, keys[a.envDialog.Cursor])
 			a.moveEnvCursor(0)
 		}
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		if a.envDialog.LoadFailed {
 			a.envDialog.Error = a.translator.Text(i18n.MsgEnvDialogLoadFailedAction)
 			return true, nil
@@ -227,5 +228,5 @@ func (a *App) renderEnvDialog() string {
 	if width > 100 {
 		width = 100
 	}
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("63")).Padding(1, 2).Width(width).Render(strings.Join(lines, "\n"))
+	return style.NewStyle().Border(style.RoundedBorder()).BorderForeground(style.Color("63")).Padding(1, 2).Width(width).Render(strings.Join(lines, "\n"))
 }

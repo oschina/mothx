@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 )
@@ -15,7 +15,7 @@ const sessionTitleGenerationTimeout = 20 * time.Second
 // request after a successful Run has crossed the submission completion
 // barrier. It never delays the next queued prompt and only projects a redraw
 // after the Runtime has persisted the title.
-func (a *App) generateSessionTitleCommand(sub *tuiSubmission) tea.Cmd {
+func (a *App) generateSessionTitleCommand(sub *tuiSubmission) mothxui.Cmd {
 	if a == nil || sub == nil || sub.runtime == nil {
 		return nil
 	}
@@ -25,7 +25,7 @@ func (a *App) generateSessionTitleCommand(sub *tuiSubmission) tea.Cmd {
 	thinkingLevel := sub.thinkingLevel
 	maxTokens := sub.maxTokens
 	maxTokensSet := sub.maxTokensSet
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), sessionTitleGenerationTimeout)
 		defer cancel()
 		name, err := runtime.GenerateSessionTitle(ctx, agentruntime.SessionTitleOptions{

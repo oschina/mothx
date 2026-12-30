@@ -33,7 +33,7 @@ var crossEntrySources = []entrySource{
 
 // canonicalRunFacts is the storage-level truth that every projection must
 // reproduce identically. Anything adapter-specific (SSE frame, JSON-RPC id,
-// Bubble Tea msg, WeChat card) is deliberately absent. Per-session identifiers
+// TUI message, WeChat card) is deliberately absent. Per-session identifiers
 // (session/run/turn/intent IDs) are normalized to stable placeholders because
 // each entry point necessarily owns its own IDs; what must agree across
 // projections is the shape, ordering, ownership linkage, and payload content.

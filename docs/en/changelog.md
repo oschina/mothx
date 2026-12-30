@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fixed the MothX logo on the TUI startup screen. All five rows now share the same teal color as the information panel border.
+
+- Fixed a jump at the end of a streamed reply that left only the input box visible. The final lines now stay above the prompt as you continue typing.
+
+- Continuous typing, Backspace and cursor movement now update the prompt while you hold a key. The terminal redraws fewer rows during editing and reuses the visible part of long replies between updates.
+
+- The terminal interface now uses MothX UI. Long replies enter scrollback once, typed text stays ahead of a subsequent paste, and pasting `y` or `n` in bracketed paste mode leaves approval requests pending.
+
 - The TUI shows the session name and project directory in the terminal title. A spinner marks active work, and a blinking indicator signals a pending approval or question.
 
 - Fish and Ksh now recognize quoted literal arguments, reducing approval prompts for filenames with spaces or Chinese characters and for Go test name filters.

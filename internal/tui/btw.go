@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -14,7 +15,6 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tools"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 // btwReadOnlyTools is the tool set granted to a /btw side-question sub-agent.
@@ -45,7 +45,7 @@ type btwDoneMsg struct {
 // handleBtwCommand starts a side-question sub-agent that inherits the main
 // task's conversation history (read-only) without writing anything back to the
 // main session or context. The answer is shown in a floating overlay.
-func (a *App) handleBtwCommand(cmd string) tea.Cmd {
+func (a *App) handleBtwCommand(cmd string) mothxui.Cmd {
 	question := strings.TrimSpace(strings.TrimPrefix(cmd, "/btw"))
 	if question == "" {
 		a.addCommandStatus(commandUsage(a.translator, "/btw <question> — ask a side question without touching the main task"))
@@ -118,7 +118,7 @@ func (a *App) handleBtwCommand(cmd string) tea.Cmd {
 	a.btwAnswerDirty = false
 	a.btwRenderer = nil
 
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		return btwStreamStartMsg{eventCh: sub.Run(ctx, question), generation: generation}
 	}
 }
@@ -198,9 +198,9 @@ func btwMessageLen(m provider.Message) int {
 }
 
 // listenBtwEvents consumes one event from the /btw channel.
-func (a *App) listenBtwEvents(generation uint64) tea.Cmd {
+func (a *App) listenBtwEvents(generation uint64) mothxui.Cmd {
 	eventCh := a.btwEventCh
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		if eventCh == nil {
 			return btwDoneMsg{generation: generation}
 		}
@@ -218,7 +218,7 @@ func (a *App) listenBtwEvents(generation uint64) tea.Cmd {
 
 // handleBtwEvent updates overlay state from a /btw event and returns a command
 // to keep listening.
-func (a *App) handleBtwEvent(event agent.Event) tea.Cmd {
+func (a *App) handleBtwEvent(event agent.Event) mothxui.Cmd {
 	if !a.btwOpen || a.btwEventCh == nil {
 		return nil
 	}
@@ -291,7 +291,7 @@ func (a *App) renderBtwOverlay() string {
 
 	footerHeight := 0
 	if a.height > 0 {
-		footerHeight = lipgloss.Height(a.renderFooter())
+		footerHeight = style.Height(a.renderFooter())
 	}
 	// chrome: border(2) + padding(0) + title + divider + status line
 	height := a.height - footerHeight - 5
@@ -299,7 +299,7 @@ func (a *App) renderBtwOverlay() string {
 		height = 3
 	}
 
-	questionStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("86")).Bold(true)
+	questionStyle := style.NewStyle().Foreground(style.Color("86")).Bold(true)
 	header := questionStyle.Render(a.translator.Text(i18n.MsgBTWTitle, truncatePlain(a.btwQuestion, innerWidth-10)))
 
 	var bodyLines []string
@@ -345,7 +345,7 @@ func (a *App) renderBtwOverlay() string {
 	}
 	status := statusStyle.Render(a.translator.Text(i18n.MsgBTWStatus, state, a.btwScroll+1, end, len(bodyLines)))
 
-	content := header + "\n" + strings.Repeat("\u2500", minInt(innerWidth, lipgloss.Width(header))) + "\n" + visible + "\n" + status
+	content := header + "\n" + strings.Repeat("\u2500", minInt(innerWidth, style.Width(header))) + "\n" + visible + "\n" + status
 	return toolModalStyle.Width(width).Render(content)
 }
 
@@ -360,15 +360,12 @@ func (a *App) btwAnswerBody(innerWidth int) string {
 	raw := a.btwAnswer
 	var out string
 	if renderutil.LooksLikeMarkdown(raw) {
-		mdWidth := renderutil.MarkdownStyleWrapWidth(innerWidth)
-		if a.btwRenderer == nil || a.btwRenderWidth != innerWidth {
-			a.btwRenderer = newMarkdownStream(mdWidth)
+		if a.btwRenderer == nil {
+			a.btwRenderer = renderutil.NewMarkdownRenderer(innerWidth)
+		} else {
+			a.btwRenderer.SetWidth(innerWidth)
 		}
-		a.btwRenderer.Update(raw)
-		rendered := renderutil.TrimANSIBlankLines(a.btwRenderer.Output())
-		if strings.TrimSpace(rendered) != "" {
-			out = renderutil.WrapANSI(rendered, innerWidth)
-		}
+		out = a.btwRenderer.RenderWrapped(raw)
 	}
 	if out == "" {
 		out = renderutil.WrapPlainText(raw, innerWidth)

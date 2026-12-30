@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -84,7 +85,7 @@ func TestPreviewLastPastedImageUsesCtrlR(t *testing.T) {
 	a.fileOpener = opener
 	a.lastPastedImagePath = "/tmp/paste-1.png"
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlR})
 
 	if len(opener.opened) != 1 || opener.opened[0] != "/tmp/paste-1.png" {
 		t.Fatalf("opened = %#v, want latest pasted image path", opener.opened)
@@ -102,7 +103,7 @@ func TestPreviewLastPastedImageReportsOpenError(t *testing.T) {
 	a.fileOpener = &fakeFileOpener{err: errors.New("no display")}
 	a.lastPastedImagePath = "/tmp/paste-1.png"
 
-	a.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlR})
 
 	plain := stripANSI(a.messages[len(a.messages)-1])
 	if !strings.Contains(plain, "Could not open pasted image: no display") || !strings.Contains(plain, "/tmp/paste-1.png") {

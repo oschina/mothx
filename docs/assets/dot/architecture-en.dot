@@ -14,7 +14,7 @@ digraph MothXArchitecture {
         fillcolor="#e0e7ff";
         color="#6366f1";
         fontsize=13;
-        tui [label="🖥️ TUI Terminal\n(BubbleTea + Lipgloss)", fillcolor="#c7d2fe"];
+        tui [label="🖥️ TUI Terminal\n(MothX UI)", fillcolor="#c7d2fe"];
         cli [label="⌨️ CLI\n(Cobra)", fillcolor="#c7d2fe"];
         acp [label="💻 ACP Protocol\n(VS Code/Zed/JetBrains)", fillcolor="#c7d2fe"];
         serve [label="🌐 Serve Gateway\n(OpenAI API + Web UI)", fillcolor="#c7d2fe"];
