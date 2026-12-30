@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/renderutil"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"

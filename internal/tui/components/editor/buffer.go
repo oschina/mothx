@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-tui/ansi"
 )
 
 // buffer is a Unicode-aware multi-line text buffer.

@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/editor"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/editor"
+	"github.com/startvibecoding/mothx-tui/style"
 
 	"github.com/oschina/mothx/internal/config"
 )

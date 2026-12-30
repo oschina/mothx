@@ -10,13 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/editor"
-	"github.com/startvibecoding/mothx-ui/renderutil"
-	"github.com/startvibecoding/mothx-ui/style"
-	"github.com/startvibecoding/mothx-ui/suggest"
-	"github.com/startvibecoding/mothx-ui/timer"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/editor"
+	"github.com/startvibecoding/mothx-tui/renderutil"
+	"github.com/startvibecoding/mothx-tui/style"
+	"github.com/startvibecoding/mothx-tui/suggest"
+	"github.com/startvibecoding/mothx-tui/timer"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -212,6 +212,7 @@ type App struct {
 	// UI Components
 	// The composer navigates wrapped rows before falling back to history.
 	input      composer.Model
+	terminal   *cursorOutput
 	authInput  editor.Model
 	envInput   editor.Model
 	modelInput editor.Model
@@ -1954,6 +1955,9 @@ func (a *App) scheduleRender() {
 
 // View implements mothxui.Model.
 func (a *App) View() string {
+	if a.terminal != nil {
+		a.terminal.target.Store(nil)
+	}
 	if !a.ready {
 		return "\n  " + a.translator.Text(i18n.MsgLoading) + "\n"
 	}
@@ -2023,6 +2027,7 @@ func (a *App) View() string {
 	}
 
 	// 4. Dialog or input field
+	inputPart, cursorRow, cursorCol := -1, -1, 0
 	if a.waitingForApproval {
 		parts = append(parts, a.renderApprovalDialog())
 	} else if a.sessionsDialog.Open {
@@ -2040,7 +2045,9 @@ func (a *App) View() string {
 			Foreground(style.Color("236")).
 			Render(strings.Repeat("▄", a.width))
 		parts = append(parts, inputGap)
-		parts = append(parts, a.input.View())
+		input, row, col := a.input.ViewWithCursor()
+		inputPart, cursorRow, cursorCol = len(parts), row, col
+		parts = append(parts, input)
 		if suggestions := a.suggest.View(); suggestions != "" {
 			parts = append(parts, suggestions)
 		}
@@ -2057,6 +2064,13 @@ func (a *App) View() string {
 	frame := strings.Join(parts, "\n")
 	if a.width > 0 {
 		lines := strings.Split(frame, "\n")
+		cursorLine := -1
+		if a.terminal != nil && cursorRow >= 0 {
+			cursorLine = cursorRow
+			for _, part := range parts[:inputPart] {
+				cursorLine += strings.Count(part, "\n") + 1
+			}
+		}
 		changed := false
 		for index, line := range lines {
 			if ansi.StringWidth(line) > a.width {
@@ -2066,6 +2080,15 @@ func (a *App) View() string {
 		}
 		if changed {
 			frame = strings.Join(lines, "\n")
+		}
+		if cursorLine >= 0 && cursorCol < a.width {
+			below := len(lines) - 1 - cursorLine
+			for _, line := range lines[cursorLine:] {
+				below += strings.Count(line, "\n")
+			}
+			if below < a.height {
+				a.terminal.target.Store(&cursorTarget{below, cursorCol})
+			}
 		}
 	}
 	// MothX UI sends overflowing rows to native scrollback. The transcript

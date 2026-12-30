@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/suggest"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/suggest"
 )
 
 func TestFilterAndNavigate(t *testing.T) {

@@ -3,9 +3,9 @@ package vscroll
 import (
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/style"
 )
 
 // mouseWheelScrollLines is the number of lines scrolled per mouse wheel event

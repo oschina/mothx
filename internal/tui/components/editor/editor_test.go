@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/style"
 )
 
 func TestBufferInsertAndValue(t *testing.T) {
@@ -548,5 +548,20 @@ func TestEditorVisualNavigationAcrossLogicalLines(t *testing.T) {
 	line, col := m.CursorPos()
 	if line != 0 || col != 3 {
 		t.Fatalf("cursor = (%d,%d), want (0,3)", line, col)
+	}
+}
+
+func TestViewWithCursor(t *testing.T) {
+	for _, tc := range []struct {
+		text     string
+		row, col int
+	}{
+		{"", 0, 1}, {"中文a", 0, 6}, {"中文ab字", 1, 3}, {"a\nb\nc\nd\n字", 2, 3},
+	} {
+		m := New(8).SetMaxLines(3).SetValue(tc.text)
+		_, row, col := m.ViewWithCursor()
+		if row != tc.row || col != tc.col {
+			t.Errorf("%q cursor=(%d,%d), want (%d,%d)", tc.text, row, col, tc.row, tc.col)
+		}
 	}
 }

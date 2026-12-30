@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-tui/ansi"
 
 	"github.com/oschina/mothx/internal/tui/i18n"
 )

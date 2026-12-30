@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/renderutil"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/renderutil"
+	"github.com/startvibecoding/mothx-tui/style"
 
 	"github.com/oschina/mothx/internal/esm"
 	"github.com/oschina/mothx/internal/tui/i18n"

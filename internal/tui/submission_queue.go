@@ -7,7 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-tui"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"

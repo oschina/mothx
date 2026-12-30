@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-tui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"

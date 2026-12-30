@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-tui/ansi"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"

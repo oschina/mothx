@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-tui"
 )
 
 func TestNewModel(t *testing.T) {

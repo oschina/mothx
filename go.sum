@@ -63,8 +63,8 @@ github.com/startvibecoding/mothx-ast v0.0.6 h1:qVKKj9IPSosrNPbkAYV1z5jeOx0jwkRgY
 github.com/startvibecoding/mothx-ast v0.0.6/go.mod h1:wK6ZBHoHISv3WrZMKdpxvzbJtcs3uagq3XbQTe5DT9M=
 github.com/startvibecoding/mothx-runner v0.0.5 h1:o5yoEbyGkiwgswoyocS+UDanj5njgRdv4P3GniJa27s=
 github.com/startvibecoding/mothx-runner v0.0.5/go.mod h1:paulEI5aHLpIinKrZ+GWVjUe7VnGP0CXCH+/hLuBChs=
-github.com/startvibecoding/mothx-ui v0.0.4 h1:CcKTTMUzwFUQOgqnOKFAj/Zm1HOldroj+YEU31ZlGGc=
-github.com/startvibecoding/mothx-ui v0.0.4/go.mod h1:pUvWXrdbF4yKZaMoKzcFl0n/XkmnBB5QSrGBIaq/G7M=
+github.com/startvibecoding/mothx-tui v0.0.5 h1:1YQDrNubfBmTmrsBPddA8PQU7D2CKNXx0QR/k6L4OdQ=
+github.com/startvibecoding/mothx-tui v0.0.5/go.mod h1:3XXMuGARlnNaoRtZAggZx7Nf9vlZESISto9oSgwn/KI=
 github.com/startvibecoding/vibe-browser v0.1.9 h1:a+nxtYfM0gFF14KMZuo91MI2smQfAZnA6KeuUauo2kQ=
 github.com/startvibecoding/vibe-browser v0.1.9/go.mod h1:t62BPkQUBQApMIlR0BYQXUpOt9iUAH6Rzw1jFLTmnNY=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=

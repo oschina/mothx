@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-tui"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	internalagent "github.com/oschina/mothx/internal/agent"

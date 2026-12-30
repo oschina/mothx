@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/renderutil"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/renderutil"
+	"github.com/startvibecoding/mothx-tui/style"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"

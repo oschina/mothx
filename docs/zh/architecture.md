@@ -456,7 +456,7 @@ A2A Master 模式通过 `--enable-a2a-master` 启用，加载 `a2a-list.json`
 
 ### 11. TUI 系统
 
-终端界面使用 MothX UI（`github.com/startvibecoding/mothx-ui`）处理输入事件、渲染、样式、命令补全和计时。主回答与 `/btw` 各自使用独立的流式 Markdown 渲染器。
+终端界面使用 MothX UI（`github.com/startvibecoding/mothx-tui`）处理输入事件、渲染、样式、命令补全和计时。主回答与 `/btw` 各自使用独立的流式 Markdown 渲染器。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐

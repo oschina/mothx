@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/startvibecoding/mothx-ui/style"
+import "github.com/startvibecoding/mothx-tui/style"
 
 const mothxLogo = `██   ██  ███  ████ █  █ █  █
 ███ ███ █   █  ██  █  █  ██

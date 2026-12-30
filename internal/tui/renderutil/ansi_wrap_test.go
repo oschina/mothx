@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/renderutil"
 )
 
 var sgrRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)

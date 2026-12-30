@@ -15,7 +15,7 @@ require (
 	github.com/startvibecoding/go-ripgrep v0.1.10
 	github.com/startvibecoding/mothx-ast v0.0.6
 	github.com/startvibecoding/mothx-runner v0.0.5
-	github.com/startvibecoding/mothx-ui v0.0.4
+	github.com/startvibecoding/mothx-tui v0.0.5
 	github.com/startvibecoding/vibe-browser v0.1.9
 	github.com/uptrace/bun v1.3.0
 	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0

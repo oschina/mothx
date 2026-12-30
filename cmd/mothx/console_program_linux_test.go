@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-tui"
 	"golang.org/x/term"
 
 	"github.com/oschina/mothx/internal/config"
@@ -78,7 +78,7 @@ func TestTUIProgramRestoresTerminal(t *testing.T) {
 	if bytes.LastIndex(output.Bytes(), []byte("\x1b[?25h")) <= bytes.LastIndex(output.Bytes(), []byte("\x1b[?25l")) {
 		t.Fatal("last transcript repaint left the cursor hidden")
 	}
-	for _, seq := range []string{"\x1b[?1004h", "\x1b[?2004h", "/mode ", "\x1b[?2004l", "\x1b[?1004l", "\x1b[?25h"} {
+	for _, seq := range []string{"\x1b[?1004h", "\x1b[?2004h", "\x1b[2G", "/mode ", "\x1b[8G", "\x1b[?2004l", "\x1b[?1004l", "\x1b[?25h"} {
 		if !bytes.Contains(output.Bytes(), []byte(seq)) {
 			t.Errorf("terminal output missing %q", seq)
 		}

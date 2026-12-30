@@ -2,13 +2,14 @@ package tui
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/renderutil"
 
 	"github.com/oschina/mothx/internal/agent"
 )
@@ -312,5 +313,37 @@ func TestMothxUIEOFDrainsTranscriptAndCancelsRun(t *testing.T) {
 	}
 	if p.Context().Err() == nil || tick() != nil {
 		t.Fatal("pending tick outlived the program")
+	}
+}
+
+func TestIMEFrameCursor(t *testing.T) {
+	a := newInterruptTestApp(t)
+	a.SetWindowSize(60, 16)
+	var out bytes.Buffer
+	w := a.CursorOutput(&out)
+	a.input = a.input.SetValue("中文a")
+	frame := a.View()
+	below := strings.Count(frame[strings.Index(frame, "中文a"):], "\n")
+	end := "\x1b[0m\x1b[?7h"
+	up := fmt.Sprintf("\x1b[%dA", below)
+	down := fmt.Sprintf("\x1b[%dB", below)
+	io.WriteString(w, end)
+	if got := out.String(); got != end+up+"\x1b[7G" {
+		t.Fatalf("first frame %q", got)
+	}
+	out.Reset()
+	a.Update(specialKeyMsgForTest(mothxui.KeyLeft))
+	a.flushInputQueue()
+	a.View()
+	io.WriteString(w, end)
+	if got := out.String(); got != down+end+up+"\x1b[6G" {
+		t.Fatalf("moved cursor %q", got)
+	}
+	out.Reset()
+	a.SetWindowSize(60, 1)
+	a.View()
+	io.WriteString(w, end)
+	if got := out.String(); got != down+end {
+		t.Fatalf("clipped composer %q", got)
 	}
 }

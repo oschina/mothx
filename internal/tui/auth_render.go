@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui/style"
 
 	"github.com/oschina/mothx/internal/config"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"

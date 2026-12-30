@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/style"
 
 	browserfeature "github.com/oschina/mothx/internal/browser"
 	"github.com/oschina/mothx/internal/tui/i18n"

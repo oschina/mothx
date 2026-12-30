@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.5.
+
 - Fixed extra blank lines between short branches in TUI Bash command trees when a long command wraps.
 
 - Native Appearance settings now have three tabs. Use Theme & language, Fonts and scaling, or Home & background to jump to the controls you need. You can choose separate system fonts and sizes for the interface and chat. Automatic 4K scaling accounts for system scaling and can be switched off.

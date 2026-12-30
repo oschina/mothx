@@ -49,13 +49,13 @@ go test -run TestReadTool ./internal/tools/
 
 ### 终端界面检查
 
-MothX 默认使用 `go.mod` 锁定的 MothX UI 版本。要与同级目录中的 `mothx-ui` 源码联调，在 MothX 根目录运行以下命令。临时 Go 工作区只对第二次测试生效。
+MothX 默认使用 `go.mod` 锁定的 MothX UI 版本。要与同级目录中的 `mothx-tui` 源码联调，在 MothX 根目录运行以下命令。临时 Go 工作区只对第二次测试生效。
 
 ```bash
 GOWORK=off go test ./internal/tui/... ./cmd/mothx
 mothx_root=$PWD
 work=$(mktemp -d)
-(cd "$work" && go work init "$mothx_root" "$mothx_root/../mothx-ui")
+(cd "$work" && go work init "$mothx_root" "$mothx_root/../mothx-tui")
 GOWORK="$work/go.work" go test -race ./internal/tui/... ./cmd/mothx
 ```
 

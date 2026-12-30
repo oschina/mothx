@@ -4,9 +4,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/startvibecoding/mothx-ui"
-	"github.com/startvibecoding/mothx-ui/ansi"
-	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-tui"
+	"github.com/startvibecoding/mothx-tui/ansi"
+	"github.com/startvibecoding/mothx-tui/style"
 )
 
 // cursorBlinkMsg is sent to toggle cursor visibility.
@@ -342,16 +342,14 @@ func (m Model) handleKey(msg mothxui.KeyMsg) (Model, mothxui.Cmd) {
 
 // View renders the editor.
 func (m Model) View() string {
-	promptW := displayWidth(m.prompt)
-	frameW := m.style.GetHorizontalFrameSize()
-	contentW := m.width - frameW
-	if contentW < 1 {
-		contentW = 1
-	}
-	availW := contentW - promptW
-	if availW < 1 {
-		availW = 1
-	}
+	view, _, _ := m.ViewWithCursor()
+	return view
+}
+
+// ViewWithCursor returns the visible composer row and cell column, zero-based.
+// The composer uses symmetric horizontal padding and no vertical padding.
+func (m Model) ViewWithCursor() (view string, row, col int) {
+	availW := m.VisualWidth()
 
 	isEmpty := len(m.buf.lines) == 1 && m.buf.lines[0] == ""
 
@@ -394,6 +392,16 @@ func (m Model) View() string {
 	// Render visible lines with cursor
 	var renderedLines []string
 	cursorBufLine, cursorBufCol := m.buf.CursorPos()
+	row = -1
+	if m.focus {
+		row = cursorDispLine - startLine
+		col = m.style.GetHorizontalFrameSize()/2 + displayWidth(m.prompt)
+		if !isEmpty {
+			line := displayLines[cursorDispLine]
+			prefix := string([]rune(line.text)[:cursorBufCol-line.startCol])
+			col += displayWidth(strings.ReplaceAll(prefix, "\t", "    "))
+		}
+	}
 
 	for i := startLine; i < endLine; i++ {
 		line := displayLines[i].text
@@ -406,9 +414,9 @@ func (m Model) View() string {
 		renderedLines = append(renderedLines, m.prompt+line)
 	}
 
-	view := m.style.Width(m.width).Render(strings.Join(renderedLines, "\n"))
+	view = m.style.Width(m.width).Render(strings.Join(renderedLines, "\n"))
 	if !strings.Contains(view, "\n") {
-		return view
+		return view, row, col
 	}
 	// Keep the layout (including borders and padding), but make each row
 	// independently repaintable as the cursor moves through a wrapped draft.
@@ -419,7 +427,7 @@ func (m Model) View() string {
 		styles.WriteLine(&out, line)
 		out.WriteByte('\n')
 	}
-	return strings.TrimSuffix(out.String(), "\n")
+	return strings.TrimSuffix(out.String(), "\n"), row, col
 }
 
 // cursorDisplayLine computes which display line the cursor is on,

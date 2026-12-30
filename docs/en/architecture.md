@@ -469,7 +469,7 @@ Sandbox implements process isolation through bubblewrap (bwrap).
 
 ### 11. TUI System
 
-The terminal interface uses MothX UI (`github.com/startvibecoding/mothx-ui`) for input events, rendering, styling, command suggestions and timers. The main reply and `/btw` each use a separate streaming Markdown renderer.
+The terminal interface uses MothX UI (`github.com/startvibecoding/mothx-tui`) for input events, rendering, styling, command suggestions and timers. The main reply and `/btw` each use a separate streaming Markdown renderer.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
