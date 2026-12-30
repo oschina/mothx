@@ -873,7 +873,6 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 	run.id = msg.submission.handle.RunID
 	run.coordinator = a.runtime.SubmissionCoordinator()
 	run.submission = msg.submission.handle
-	run.projection = msg.submission
 	msg.submission.captureTitleResources(a.provider, a.model)
 	run.admitted = true
 	run.submissionDone = make(chan error, 1)
@@ -918,6 +917,9 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 				if a.agent == nil {
 					err = fmt.Errorf("agent construction failed")
 				} else {
+					titleConversation := append(append([]provider.Message(nil), a.session.GetMessages()...), userMessage)
+					titleSettings := a.agent.GenerationSettings()
+					msg.submission.captureTitleContext(titleSettings.ThinkingLevel, titleSettings.MaxTokens, titleConversation)
 					a.registerManagedAgent()
 					events, startErr := run.startAdmitted(msg.ctx, a.agent, input, userMessage)
 					err = startErr
@@ -928,8 +930,9 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 						if msg.echoInput {
 							streamInput = msg.submission.text
 						}
+						titleCmd := a.generateSessionTitleCommand(msg.submission)
 						return func() tea.Msg {
-							return agentStreamStartMsg{input: streamInput, submission: input, eventCh: events, run: run}
+							return agentStreamStartMsg{input: streamInput, submission: input, eventCh: events, run: run, titleCmd: titleCmd}
 						}
 					}
 				}

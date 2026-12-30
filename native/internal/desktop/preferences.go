@@ -20,20 +20,21 @@ import (
 const nativePreferencesFile = "native-preferences.json"
 
 type nativePreferences struct {
-	ThemeMode                string   `json:"themeMode,omitempty"`
-	HomePreset               string   `json:"homePreset,omitempty"`
-	HomeLogoVisible          *bool    `json:"homeLogoVisible,omitempty"`
-	HomeLogoPath             string   `json:"homeLogoPath,omitempty"`
-	HomeBackgroundPath       string   `json:"homeBackgroundPath,omitempty"`
-	HomeBackgroundScope      string   `json:"homeBackgroundScope,omitempty"`
-	HomeBackgroundOpacity    *float64 `json:"homeBackgroundOpacity,omitempty"`
-	HomeBackgroundBrightness *float64 `json:"homeBackgroundBrightness,omitempty"`
-	HomeBackgroundBlur       float64  `json:"homeBackgroundBlur,omitempty"`
-	HomeBackgroundFit        string   `json:"homeBackgroundFit,omitempty"`
-	HomeBackgroundPosition   string   `json:"homeBackgroundPosition,omitempty"`
-	RuntimeBinary            string   `json:"runtimeBinary,omitempty"`
-	Locale                   string   `json:"locale,omitempty"`
-	TaskMonitorVisible       *bool    `json:"taskMonitorVisible,omitempty"`
+	Fonts                    fontPreferences `json:"fonts"`
+	ThemeMode                string          `json:"themeMode,omitempty"`
+	HomePreset               string          `json:"homePreset,omitempty"`
+	HomeLogoVisible          *bool           `json:"homeLogoVisible,omitempty"`
+	HomeLogoPath             string          `json:"homeLogoPath,omitempty"`
+	HomeBackgroundPath       string          `json:"homeBackgroundPath,omitempty"`
+	HomeBackgroundScope      string          `json:"homeBackgroundScope,omitempty"`
+	HomeBackgroundOpacity    *float64        `json:"homeBackgroundOpacity,omitempty"`
+	HomeBackgroundBrightness *float64        `json:"homeBackgroundBrightness,omitempty"`
+	HomeBackgroundBlur       float64         `json:"homeBackgroundBlur,omitempty"`
+	HomeBackgroundFit        string          `json:"homeBackgroundFit,omitempty"`
+	HomeBackgroundPosition   string          `json:"homeBackgroundPosition,omitempty"`
+	RuntimeBinary            string          `json:"runtimeBinary,omitempty"`
+	Locale                   string          `json:"locale,omitempty"`
+	TaskMonitorVisible       *bool           `json:"taskMonitorVisible,omitempty"`
 	// LastWorkspace/RecentWorkspaces are picker conveniences only, matching
 	// Desktop's desktop-store boundary: the session cwd stays Runtime-owned
 	// and a remembered directory never becomes a session fallback.
@@ -99,6 +100,7 @@ func (a *nativeApp) saveNativePreferences() error {
 		return nil
 	}
 	prefs := nativePreferences{
+		Fonts:                    a.fonts,
 		ThemeMode:                a.themeMode,
 		HomePreset:               a.home.preset,
 		HomeLogoVisible:          &a.home.logoVisible,
@@ -128,6 +130,7 @@ func (a *nativeApp) saveNativePreferences() error {
 }
 
 func (a *nativeApp) applyNativePreferences(prefs nativePreferences) {
+	a.fonts = prefs.Fonts.normalized()
 	if mode := strings.ToLower(strings.TrimSpace(prefs.ThemeMode)); mode == "dark" || mode == "light" || mode == "system" {
 		a.themeMode = mode
 		a.themeSet = false

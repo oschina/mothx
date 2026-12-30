@@ -58,6 +58,7 @@ func (a *nativeApp) composer(p palette) {
 				in.OnChange(func() { draftReady.Set(strings.TrimSpace(a.draft) != "") })
 				in.Placeholder(T("描述你想要构建的内容，/ 调用指令，@ 文件或对话"))
 				in.Lines(1, 8)
+				in.Style(s.Font(a.fonts.chatFamily()), s.FontSize(a.fonts.chatSize()))
 				in.OnPaste(func(text string) bool {
 					if strings.TrimSpace(text) != "" {
 						return false

@@ -40,22 +40,10 @@ type tuiRun struct {
 	artifacts            *agentruntime.ArtifactCollector
 	coordinator          *agentruntime.SubmissionCoordinator
 	submission           *agentruntime.ExecutionHandle
-	// projection is the TUI submission row that owns this Run. It carries the
-	// provider/model captured at start and records whether the canonical
-	// terminal event permits a post-completion title request.
-	projection     *tuiSubmission
-	submissionDone chan error
-	submissionOnce sync.Once
-	admitted       bool
-	permissions    atomic.Pointer[agentruntime.RunPermissions]
-}
-
-func (r *tuiRun) markTitleEligible(main *agent.Agent) {
-	if r == nil || r.projection == nil {
-		return
-	}
-	settings := main.GenerationSettings()
-	r.projection.markTitleEligible(settings.ThinkingLevel, settings.MaxTokens)
+	submissionDone       chan error
+	submissionOnce       sync.Once
+	admitted             bool
+	permissions          atomic.Pointer[agentruntime.RunPermissions]
 }
 
 func (r *tuiRun) registerDecision(id string, kind agentruntime.DecisionKind) error {

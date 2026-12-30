@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed extra blank lines between short branches in TUI Bash command trees when a long command wraps.
+
+- Native Appearance settings now have three tabs. Use Theme & language, Fonts and scaling, or Home & background to jump to the controls you need. You can choose separate system fonts and sizes for the interface and chat. Automatic 4K scaling accounts for system scaling and can be switched off.
+
+- Automatic session titles for providers without native title generation now start when the first user message is admitted, alongside the Run, and appear as soon as the title is persisted. TUI redraws when ready and WebUI publishes `title_updated` immediately instead of waiting for the Run to finish. Provider-native inline titles are unchanged.
+
 - Updated MothX Native to MyGo `v1.0.0-beta.18`. Dragging files over the composer highlights the drop target. Hover over a clipped attachment name, artifact name, or tool title to see the full text. Chat Markdown now underlines links and adds space inside inline code backgrounds.
 
 - Updated the JavaScript workflow engine `goja` to `bc4beeab621b`. This fixes array operations when callbacks modify the array and adds a regular expression nesting limit through `regexp2` v2.19.0.

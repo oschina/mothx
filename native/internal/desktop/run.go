@@ -86,6 +86,7 @@ func Run() {
 		opts := nativeWindowOptions()
 		opts.Content = ui.View(a.view)
 		a.win = mygo.NewWindow(opts)
+		a.watchDisplay()
 		// Preference application happens before the window exists, when async
 		// image work cannot be dispatched. Start it again now that the UI loop
 		// is available to publish the decoded images.

@@ -64,6 +64,10 @@ func (p *scriptedToolProvider) Chat(ctx context.Context, params provider.ChatPar
 func (p *scriptedToolProvider) Name() string              { return "scripted" }
 func (p *scriptedToolProvider) API() string               { return "openai-chat" }
 func (p *scriptedToolProvider) Models() []*provider.Model { return p.models }
+
+// SupportsNativeTitle keeps this scripted call sequence to the main Agent's
+// two turns instead of interleaving an independent title request.
+func (p *scriptedToolProvider) SupportsNativeTitle() bool { return true }
 func (p *scriptedToolProvider) GetModel(id string) *provider.Model {
 	for _, m := range p.models {
 		if m.ID == id {

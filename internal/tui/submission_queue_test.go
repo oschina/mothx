@@ -231,6 +231,9 @@ func TestQueuedPromptsRunInOrderThroughCoordinator(t *testing.T) {
 		if !ok || start.err != nil || start.eventCh == nil {
 			t.Fatalf("submission %d stream start = %#v err=%v", index, start, start.err)
 		}
+		if start.titleCmd == nil {
+			t.Fatalf("submission %d did not schedule first-message title generation", index)
+		}
 		app.Update(start)
 		finished := false
 		for !finished {

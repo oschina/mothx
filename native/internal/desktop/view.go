@@ -64,7 +64,11 @@ func (a *nativeApp) applyTheme() palette {
 	if !a.dark {
 		t = ui.LightTheme()
 	}
-	t.FontSize = 13
+	t.FontSize = baseFontSize
+	t.Font = a.fonts.InterfaceFont
+	c.SetZoom(a.fonts.zoom(a.display))
+	a.md.Theme.Font = a.fonts.chatFamily()
+	a.md.Theme.FontSize = a.fonts.chatSize()
 	t.Radius = 8
 	t.Spacing = 4
 	t.Accent = s.Hex("#4d6bfe")

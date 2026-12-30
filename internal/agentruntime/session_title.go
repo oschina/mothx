@@ -20,10 +20,11 @@ const (
 	sessionTitleAgentMaxIterations = 6
 )
 
-// SessionTitleOptions supplies the resources captured for the completed
-// conversational Run. The Runtime owns the transient title subagent, durable
-// persistence, and the no-overwrite rule; adapters only decide when a
-// successful Run makes the best-effort request and project the result.
+// SessionTitleOptions supplies the resources captured for the user turn that
+// starts the title request. The Runtime owns the transient title subagent,
+// durable persistence, and the no-overwrite rule; adapters only decide when a
+// newly received user message makes the best-effort request and project the
+// result.
 type SessionTitleOptions struct {
 	Provider provider.Provider
 	Model    *provider.Model
@@ -33,15 +34,21 @@ type SessionTitleOptions struct {
 	ThinkingLevel provider.ThinkingLevel
 	MaxTokens     int
 	MaxTokensSet  bool
+	// Conversation optionally supplies the canonical conversation snapshot for
+	// a title request started when the first user message is admitted, before
+	// the Run's own admission has refreshed the Manager transcript. Empty uses
+	// the Manager's current messages.
+	Conversation []provider.Message
 	// OnTitle runs after the generated title is durable. It is a projection
 	// hook only and must not persist or normalize the title itself.
 	OnTitle func(string)
 }
 
 // GenerateSessionTitle creates and persists one automatic title for a titleless
-// session. It is safe to call after every completed Run: an existing title is
-// never overwritten, and only one title subagent may be in flight per
-// SessionRuntime.
+// session. It is safe to call when every new user message is admitted: an
+// existing title is never overwritten, and only one title subagent may be in
+// flight per SessionRuntime. Native-title providers are skipped because Agent
+// Core requests their title in-band on the first model request.
 //
 // Generation runs in a transient Agent with no session manager, so its
 // messages, reasoning, and tool results are never persisted. Its registry is
@@ -95,9 +102,18 @@ func (r *SessionRuntime) GenerateSessionTitle(ctx context.Context, opts SessionT
 	if model == nil {
 		return "", fmt.Errorf("title model is unavailable")
 	}
+	if native, ok := titleProvider.(provider.NativeTitleProvider); ok && native.SupportsNativeTitle() {
+		// Native-title endpoints answer the title in-band during the first model
+		// request. The independent generator must not duplicate that path.
+		return "", nil
+	}
 	thinkingLevel := opts.ThinkingLevel
 	if thinkingLevel == "" {
 		thinkingLevel = runtimeThinking
+	}
+	conversation := opts.Conversation
+	if len(conversation) == 0 {
+		conversation = manager.GetMessages()
 	}
 
 	if existing, err := currentSessionTitle(manager); err != nil {
@@ -136,7 +152,7 @@ func (r *SessionRuntime) GenerateSessionTitle(ctx context.Context, opts SessionT
 		thinkingLevel: thinkingLevel,
 		maxTokens:     opts.MaxTokens,
 		maxTokensSet:  opts.MaxTokensSet,
-		conversation:  manager.GetMessages(),
+		conversation:  conversation,
 	})
 	if err != nil {
 		return "", fmt.Errorf("generate session title: %w", err)
@@ -162,9 +178,15 @@ func (r *SessionRuntime) GenerateSessionTitle(ctx context.Context, opts SessionT
 	return name, nil
 }
 
-// PersistGeneratedSessionTitle reserves an idle session only for the final
-// check and write. Detached work must neither borrow a Run's lease nor start
-// orphan recovery. A later completed Run can try again if the session is busy.
+// PersistGeneratedSessionTitle performs the final no-overwrite check and write
+// for an automatic title. A title requested when the first user message arrives
+// may finish while the session's own Run is still active: that write travels
+// under the execution lease this process already holds for the Run, which is
+// the same fenced transcript write the Run's own entries use. It never borrows
+// an admission, mutation or other process's reservation. An idle session still
+// takes the short mutation reservation so its check and write stay atomic
+// against concurrent manual renames. If another owner is running the session,
+// a later admitted user message can try again.
 func PersistGeneratedSessionTitle(ctx context.Context, manager *session.Manager, name string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -176,14 +198,21 @@ func PersistGeneratedSessionTitle(ctx context.Context, manager *session.Manager,
 	if header == nil || header.ID == "" {
 		return false, fmt.Errorf("session ID is unavailable")
 	}
-	guard, err := session.AcquireMutation(manager.GetSessionDir(), header.ID)
-	if errors.Is(err, session.ErrRuntimeLeaseBusy) || errors.Is(err, session.ErrSessionRunActive) {
-		return false, nil
+	sessionDir := manager.GetSessionDir()
+	if !heldExecutionLeaseForTitleWrite(sessionDir, header.ID) {
+		guard, err := session.AcquireMutation(sessionDir, header.ID)
+		if errors.Is(err, session.ErrRuntimeLeaseBusy) || errors.Is(err, session.ErrSessionRunActive) {
+			// The session may have become this process's active Run between the
+			// lease probe and the reservation attempt.
+			if !heldExecutionLeaseForTitleWrite(sessionDir, header.ID) {
+				return false, nil
+			}
+		} else if err != nil {
+			return false, fmt.Errorf("reserve session for title: %w", err)
+		} else {
+			defer guard.Release()
+		}
 	}
-	if err != nil {
-		return false, fmt.Errorf("reserve session for title: %w", err)
-	}
-	defer guard.Release()
 	if existing, err := currentSessionTitle(manager); err != nil || existing != "" {
 		return false, err
 	}
@@ -194,6 +223,38 @@ func PersistGeneratedSessionTitle(ctx context.Context, manager *session.Manager,
 		return false, fmt.Errorf("persist session title: %w", err)
 	}
 	return true, nil
+}
+
+// heldExecutionLeaseForTitleWrite reports whether this process already holds
+// the execution lease for the session's active Run. Only execution authority
+// carries the title write through; admission, mutation, fork and recovery
+// reservations do not authorize a detached title write.
+func heldExecutionLeaseForTitleWrite(sessionDir, sessionID string) bool {
+	if sessionDir == "" || sessionID == "" {
+		return false
+	}
+	binding, lostCh, holding := session.HeldRuntimeLeaseBinding(sessionDir, sessionID)
+	if !holding || titleLeaseLost(lostCh) {
+		return false
+	}
+	switch binding.Purpose {
+	case session.RuntimeLeasePurposeExecution, session.RuntimeLeasePurposeLegacyRun:
+		return true
+	default:
+		return false
+	}
+}
+
+func titleLeaseLost(lostCh <-chan struct{}) bool {
+	if lostCh == nil {
+		return false
+	}
+	select {
+	case <-lostCh:
+		return true
+	default:
+		return false
+	}
 }
 
 type sessionTitleAgentInput struct {

@@ -50,7 +50,13 @@ func (a *App) renderToolResult(result toolResult) string {
 		return toolStyle.Render(a.formatJobsLine(result, a.compactMode))
 	}
 	if result.toolName == "bash" {
-		header := toolStyle.Render(formatBashCommandLine(a.translator, result, a.compactMode))
+		// Lip Gloss pads multiline blocks to the widest row. That padding
+		// wraps into blank lines on shorter branches in narrow terminals.
+		lines := strings.Split(formatBashCommandLine(a.translator, result, a.compactMode), "\n")
+		for i, line := range lines {
+			lines[i] = toolStyle.Render(line)
+		}
+		header := strings.Join(lines, "\n")
 		if a.compactMode || result.status == toolResultStatusRunning || result.block != nil {
 			return header
 		}

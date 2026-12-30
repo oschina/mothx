@@ -35,6 +35,15 @@ import (
 	"github.com/oschina/mothx/internal/workflow"
 )
 
+// nativeTitleMockProvider marks the default test provider as a native-title
+// endpoint so integration fixtures that do not test titles see only their own
+// scripted Chat calls. Title behavior has dedicated tests.
+type nativeTitleMockProvider struct {
+	*provider.MockProvider
+}
+
+func (nativeTitleMockProvider) SupportsNativeTitle() bool { return true }
+
 type recordingAPIProvider struct {
 	models []*provider.Model
 	calls  []provider.ChatParams
@@ -68,6 +77,9 @@ func (p *recordingAPIProvider) Chat(ctx context.Context, params provider.ChatPar
 func (p *recordingAPIProvider) Name() string              { return "recording-API" }
 func (p *recordingAPIProvider) API() string               { return "openai-chat" }
 func (p *recordingAPIProvider) Models() []*provider.Model { return p.models }
+
+// SupportsNativeTitle keeps unrelated API tests free of independent title calls.
+func (p *recordingAPIProvider) SupportsNativeTitle() bool { return true }
 func (p *recordingAPIProvider) GetModel(id string) *provider.Model {
 	for _, m := range p.models {
 		if m.ID == id {
@@ -1700,7 +1712,7 @@ func newTestServer(t *testing.T) *Server {
 		cfg:        cfg,
 		settings:   settings,
 		version:    "test",
-		provider:   mockP,
+		provider:   nativeTitleMockProvider{MockProvider: mockP},
 		model:      models[0],
 		sandboxMgr: sbMgr,
 		skillsMgr:  skillsMgr,

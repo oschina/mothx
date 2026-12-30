@@ -93,7 +93,7 @@ func TestGenerateSessionTitleCommandPersistsToolCallTitle(t *testing.T) {
 		provider:  mock,
 		model:     mock.Models()[0],
 	}
-	sub.markTitleEligible(provider.ThinkingHigh, 222)
+	sub.captureTitleContext(provider.ThinkingHigh, 222, manager.GetMessages())
 
 	app := &App{}
 	cmd := app.generateSessionTitleCommand(sub)
@@ -106,5 +106,64 @@ func TestGenerateSessionTitleCommandPersistsToolCallTitle(t *testing.T) {
 	info, ok := manager.GetLatestSessionInfo()
 	if !ok || info.Name != "修复 TUI 标题生成" || info.Source != "auto" {
 		t.Fatalf("persisted title = %#v ok=%v", info, ok)
+	}
+}
+
+// The admitted submission's first user message is captured before the Run
+// reloads the Manager transcript, so title generation can start while the Run
+// is still active without waiting for completion.
+func TestGenerateSessionTitleCommandUsesAdmissionConversation(t *testing.T) {
+	workDir := t.TempDir()
+	manager := session.New(workDir, t.TempDir())
+	if err := manager.Init(); err != nil {
+		t.Fatalf("init session: %v", err)
+	}
+	t.Cleanup(func() { _ = session.CloseDatabases() })
+	runtime, err := agentruntime.AttachSessionResources(agentruntime.AttachedResources{
+		Source: agentruntime.SourceTUI, WorkDir: workDir, Manager: manager,
+		Registry: tools.NewRegistry(workDir, sandbox.NewNoneSandbox()),
+	})
+	if err != nil {
+		t.Fatalf("attach session resources: %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	arguments, _ := json.Marshal(map[string]string{"title": "首句即命名"})
+	mock := &scriptedTUITitleProvider{
+		models: []*provider.Model{{ID: "generic-model"}},
+		responses: [][]provider.StreamEvent{
+			{
+				{Type: provider.StreamStart},
+				{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "title-call", Name: "set_title", Arguments: arguments}},
+				{Type: provider.StreamDone, StopReason: "toolUse"},
+			},
+			{
+				{Type: provider.StreamStart},
+				{Type: provider.StreamTextDelta, TextDelta: "done"},
+				{Type: provider.StreamDone, StopReason: "stop"},
+			},
+		},
+	}
+	sub := &tuiSubmission{
+		sessionID: manager.GetHeader().ID,
+		runtime:   runtime,
+		provider:  mock,
+		model:     mock.Models()[0],
+	}
+	sub.captureTitleContext(provider.ThinkingOff, 128, []provider.Message{provider.NewUserMessage("帮我检查标题生成时机")})
+
+	cmd := (&App{}).generateSessionTitleCommand(sub)
+	if cmd == nil {
+		t.Fatal("title command is nil")
+	}
+	if _, ok := cmd().(renderRequestMsg); !ok {
+		t.Fatal("title command did not request a redraw after persistence")
+	}
+	info, ok := manager.GetLatestSessionInfo()
+	if !ok || info.Name != "首句即命名" || info.Source != "auto" {
+		t.Fatalf("persisted title = %#v ok=%v", info, ok)
+	}
+	if len(manager.GetMessages()) != 0 {
+		t.Fatalf("title subagent persisted conversation messages: %d", len(manager.GetMessages()))
 	}
 }

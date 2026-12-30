@@ -1512,7 +1512,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.compacting && msg.input != "" {
 			a.addMessage(userStyle.Render(a.translator.Text(i18n.MsgYouPrefix)) + msg.input)
 		}
-		return a, tea.Batch(a.listenAgentEvents(), a.tickSpinner(), a.timer.Reset(), a.timer.Start())
+		cmds := []tea.Cmd{a.listenAgentEvents(), a.tickSpinner(), a.timer.Reset(), a.timer.Start()}
+		if msg.titleCmd != nil {
+			cmds = append(cmds, msg.titleCmd)
+		}
+		return a, tea.Batch(cmds...)
 
 	case queuedPromptStartMsg:
 		return a, a.startNextQueuedPrompt()
@@ -2233,6 +2237,9 @@ type agentStreamStartMsg struct {
 	err        error
 	run        *tuiRun
 	compacting bool
+	// titleCmd starts the best-effort independent title request captured at
+	// admission; nil for paths that did not receive a first user message.
+	titleCmd tea.Cmd
 }
 type renderRequestMsg struct{}
 

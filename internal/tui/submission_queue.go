@@ -31,15 +31,14 @@ type tuiSubmission struct {
 	// a model selected after it was accepted.
 	provider provider.Provider
 	model    *provider.Model
-	// thinkingLevel and maxTokens are snapshotted from the main Agent when its
-	// canonical terminal event succeeds. The transient title subagent inherits
-	// both verbatim.
+	// thinkingLevel, maxTokens and conversation are snapshotted when the
+	// admitted submission becomes its Run, before the Run appends to the
+	// transcript. The transient title subagent inherits them verbatim so the
+	// first user message can be titled while the Run is still active.
 	thinkingLevel provider.ThinkingLevel
 	maxTokens     int
 	maxTokensSet  bool
-	// titleEligible is set only by a successful canonical terminal event. The
-	// Runtime completion barrier later starts the detached title request.
-	titleEligible atomic.Bool
+	conversation  []provider.Message
 
 	// handle is published by the coordinator runner before the admission
 	// hand-off message is sent.
@@ -75,14 +74,14 @@ func (s *tuiSubmission) captureTitleResources(titleProvider provider.Provider, m
 	s.model = model
 }
 
-func (s *tuiSubmission) markTitleEligible(thinkingLevel provider.ThinkingLevel, maxTokens int) {
+func (s *tuiSubmission) captureTitleContext(thinkingLevel provider.ThinkingLevel, maxTokens int, conversation []provider.Message) {
 	if s == nil {
 		return
 	}
 	s.thinkingLevel = thinkingLevel
 	s.maxTokens = maxTokens
 	s.maxTokensSet = true
-	s.titleEligible.Store(true)
+	s.conversation = append([]provider.Message(nil), conversation...)
 }
 
 // waitingBehindRun reports whether the shared coordinator is holding this
@@ -211,9 +210,6 @@ func (a *App) handleSubmissionCompleted(msg tuiSubmissionCompletedMsg) tea.Cmd {
 	}
 	a.refreshIdleStateAfterSubmission()
 	a.scheduleRender()
-	if msg.completion.Error == nil && msg.submission.titleEligible.Load() {
-		return a.generateSessionTitleCommand(msg.submission)
-	}
 	return nil
 }
 

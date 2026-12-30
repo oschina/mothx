@@ -82,22 +82,24 @@ func TestSettingsStandaloneThreePaneView(t *testing.T) {
 
 func TestSettingsCapabilityGatesAndFallbacks(t *testing.T) {
 	wantFeatures := map[string]string{
-		"application": "manageApplicationSettings",
-		"providers":   "manageProviders",
-		"knowledge":   "manageKnowledgeBases",
-		"skills":      "manageSkills",
-		"skillhub":    "manageSkillHub",
-		"experts":     "manageExperts",
-		"env":         "manageEnv",
-		"channels":    "manageChannels",
-		"mcp":         "manageMcp",
-		"memory":      "manageMemory",
-		"cron":        "manageCron",
-		"serve":       "manageServeConfig",
-		"stats":       "manageStats",
-		"appearance":  "",
-		"runtime":     "",
-		"about":       "",
+		"application":     "manageApplicationSettings",
+		"providers":       "manageProviders",
+		"knowledge":       "manageKnowledgeBases",
+		"skills":          "manageSkills",
+		"skillhub":        "manageSkillHub",
+		"experts":         "manageExperts",
+		"env":             "manageEnv",
+		"channels":        "manageChannels",
+		"mcp":             "manageMcp",
+		"memory":          "manageMemory",
+		"cron":            "manageCron",
+		"serve":           "manageServeConfig",
+		"stats":           "manageStats",
+		"appearance":      "",
+		"fonts":           "",
+		"home-appearance": "",
+		"runtime":         "",
+		"about":           "",
 	}
 	a := testApp()
 	for id, feature := range wantFeatures {
@@ -276,6 +278,24 @@ func TestSettingsManagedPaneNamesServiceWithoutLoading(t *testing.T) {
 	}
 }
 
+func TestSettingsAppearanceTabs(t *testing.T) {
+	a := settingsTestApp(t, nil, "appearance", "appearance")
+	tt := newTestWindow(t, a.view, 860, 760)
+	for _, tc := range []struct{ label, tab, visible, hidden string }{
+		{"字体与缩放", "fonts", "4K 自动缩放", "实时预览"},
+		{"首页与背景", "home-appearance", "首页背景", "4K 自动缩放"},
+		{"主题与语言", "appearance", "实时预览", "首页背景"},
+	} {
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		if a.settingsTab != tc.tab || !tt.HasText(tc.visible) || tt.HasText(tc.hidden) {
+			t.Fatalf("%s selected %q with %q", tc.label, a.settingsTab, tt.Texts())
+		}
+	}
+}
+
 func TestSettingsAppearancePageSelectsTheme(t *testing.T) {
 	a := testApp()
 	a.themeSet = true
@@ -308,7 +328,7 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	a.dark = true
 	a.settingsOpen = true
 	a.settingsCategory = "appearance"
-	a.settingsTab = "appearance"
+	a.settingsTab = "home-appearance"
 	a.home.backgroundImage = reviewImage(t, 4, 4, color.RGBA{R: 255, G: 0, B: 255, A: 255})
 	a.home.backgroundScope = "app"
 	a.home.backgroundOpacity = 1
@@ -318,7 +338,8 @@ func TestAppearanceOpacityToggleKeepsSettingsScroll(t *testing.T) {
 	if !ok {
 		t.Fatalf("appearance page missing background card: %q", tt.Texts())
 	}
-	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
+	// Stay within the shorter Home pane's scroll range to avoid overscroll bounce.
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 160)
 	scrolled, ok := tt.Find("首页背景")
 	if !ok {
 		t.Fatalf("background card disappeared after scrolling: %q", tt.Texts())
@@ -361,7 +382,7 @@ func TestAppearanceBackgroundOpacitySliderDragReachesEnd(t *testing.T) {
 	a.dark = true
 	a.settingsOpen = true
 	a.settingsCategory = "appearance"
-	a.settingsTab = "appearance"
+	a.settingsTab = "home-appearance"
 	a.prefsPath = filepath.Join(t.TempDir(), nativePreferencesFile)
 	a.home.backgroundImage = reviewImage(t, 8, 8, color.RGBA{R: 40, G: 180, B: 90, A: 255})
 	a.home.backgroundScope = "app"
@@ -494,7 +515,7 @@ func appearanceBackgroundPreview(t *testing.T, windowW float32, name string, w, 
 	a.dark = true
 	a.settingsOpen = true
 	a.settingsCategory = "appearance"
-	a.settingsTab = "appearance"
+	a.settingsTab = "home-appearance"
 	a.home.backgroundImage = reviewImage(t, w, h, color.RGBA{R: 255, G: 0, B: 255, A: 255})
 	a.home.backgroundScope = "home"
 	a.home.backgroundOpacity = 1
@@ -504,10 +525,9 @@ func appearanceBackgroundPreview(t *testing.T, windowW float32, name string, w, 
 	if _, ok := tt.Find("首页背景"); !ok {
 		t.Fatalf("%s: appearance page missing background card: %q", name, tt.Texts())
 	}
-	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 400)
 	preview, ok := tt.Find("图片")
 	if !ok {
-		t.Fatalf("%s: background preview missing after scrolling: %q", name, tt.Texts())
+		t.Fatalf("%s: background preview missing: %q", name, tt.Texts())
 	}
 	save, ok := tt.Find("保存首页外观")
 	if !ok {
@@ -657,9 +677,20 @@ func TestEnglishSettingsPagesRenderTranslatedState(t *testing.T) {
 	a.settingsCategory = "appearance"
 	a.settingsTab = "appearance"
 	tt := newTestWindow(t, a.view, 1180, 900)
-	for _, want := range []string{"Appearance", "Theme", "System", "Dark", "Light", "Home Logo"} {
+	for _, want := range []string{"Appearance", "Theme", "System", "Dark", "Light", "Home & background", "Fonts and scaling"} {
 		if !textPresent(tt, want) {
 			t.Fatalf("english appearance missing %q: %q", want, tt.Texts())
+		}
+	}
+	for _, tab := range []struct{ id, control string }{
+		{"fonts", "Automatic 4K scaling"},
+		{"home-appearance", "Home Logo"},
+	} {
+		a.setSettingsTab(tab.id)
+		repaintAll()
+		tt.Frame()
+		if !textPresent(tt, tab.control) {
+			t.Fatalf("English %s missing %q: %q", tab.id, tab.control, tt.Texts())
 		}
 	}
 	a.settingsCategory = "system"

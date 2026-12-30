@@ -82,6 +82,17 @@ func TestToolModalDividerMatchesDisplayWidth(t *testing.T) {
 	}
 }
 
+func TestBashCommandTreeDoesNotPadShortRows(t *testing.T) {
+	app := newInterruptTestApp(t)
+	command := "pwd && echo " + strings.Repeat("x", 100) + " && date"
+	result := toolResult{toolName: "bash", toolArgs: map[string]any{"command": command}, status: toolResultStatusRunning}
+	got := stripANSI(app.renderToolResult(result))
+	_, tree, ok := strings.Cut(got, "\n")
+	if !ok || tree != indentLines(bashCommandTree(command), "  ") {
+		t.Fatalf("unexpected command tree padding: %q", got)
+	}
+}
+
 func TestBashCommandTree(t *testing.T) {
 	const command = `go test ./... && git commit -m "fix" && git push`
 	const want = "├─ go test ./... &&\n├─ git commit -m \"fix\" &&\n└─ git push"

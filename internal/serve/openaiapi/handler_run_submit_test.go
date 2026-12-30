@@ -51,6 +51,10 @@ func (p *approvalBlockingProvider) Chat(ctx context.Context, params provider.Cha
 func (p *approvalBlockingProvider) Name() string              { return "approval-blocking" }
 func (p *approvalBlockingProvider) API() string               { return "openai-chat" }
 func (p *approvalBlockingProvider) Models() []*provider.Model { return p.models }
+
+// SupportsNativeTitle avoids an extra independent title request in approval
+// tests that only script the main Agent's single tool call.
+func (p *approvalBlockingProvider) SupportsNativeTitle() bool { return true }
 func (p *approvalBlockingProvider) GetModel(id string) *provider.Model {
 	for _, m := range p.models {
 		if m.ID == id {
@@ -155,6 +159,11 @@ func (p *historyRecordingProvider) Chat(ctx context.Context, params provider.Cha
 func (p *historyRecordingProvider) Name() string              { return "history-recording" }
 func (p *historyRecordingProvider) API() string               { return "openai-chat" }
 func (p *historyRecordingProvider) Models() []*provider.Model { return p.models }
+
+// SupportsNativeTitle keeps these unrelated submit tests on the in-band title
+// path so their recorded Chat calls contain only the Agent's own requests. The
+// independent generator has separate title tests.
+func (p *historyRecordingProvider) SupportsNativeTitle() bool { return true }
 func (p *historyRecordingProvider) GetModel(id string) *provider.Model {
 	for _, m := range p.models {
 		if m.ID == id {
@@ -200,13 +209,155 @@ func (p *blockingTitleProvider) GetModel(id string) *provider.Model {
 	return nil
 }
 
-// TestSessionTitleTaskIsDrainable pins the ownership of best-effort post-run
-// work. Session title generation runs after the run has already finalized, so
-// it appends its entry into the session database and the EventStore while the
-// HTTP caller is long gone. Spawning it untracked made that write undrainable:
-// neither server shutdown nor a test's temporary-directory cleanup waited for
-// it, so a finished request kept publishing `manifest.json` into a directory
-// being removed and TempDir cleanup failed with "directory not empty".
+// earlyTitleProvider blocks the main Agent response so the test can observe
+// the independent title request completing while the Run is still active.
+type earlyTitleProvider struct {
+	models         []*provider.Model
+	titleRequested chan struct{}
+	titleOnce      sync.Once
+	releaseMain    chan struct{}
+	releaseOnce    sync.Once
+}
+
+func newEarlyTitleProvider() *earlyTitleProvider {
+	return &earlyTitleProvider{
+		models:         []*provider.Model{{ID: "m1", Name: "Model 1", ContextWindow: 32768, MaxTokens: 2048}},
+		titleRequested: make(chan struct{}),
+		releaseMain:    make(chan struct{}),
+	}
+}
+
+func (p *earlyTitleProvider) release() {
+	p.releaseOnce.Do(func() { close(p.releaseMain) })
+}
+
+func (p *earlyTitleProvider) Chat(ctx context.Context, params provider.ChatParams) <-chan provider.StreamEvent {
+	if strings.Contains(params.SystemPrompt, "You create short conversation titles") {
+		p.titleOnce.Do(func() { close(p.titleRequested) })
+		ch := make(chan provider.StreamEvent, 3)
+		ch <- provider.StreamEvent{Type: provider.StreamStart}
+		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "early title"}
+		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"}
+		close(ch)
+		return ch
+	}
+	ch := make(chan provider.StreamEvent, 3)
+	go func() {
+		defer close(ch)
+		select {
+		case <-p.releaseMain:
+		case <-ctx.Done():
+			ch <- provider.StreamEvent{Type: provider.StreamError, Error: ctx.Err()}
+			return
+		}
+		ch <- provider.StreamEvent{Type: provider.StreamStart}
+		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "main answer"}
+		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"}
+	}()
+	return ch
+}
+
+func (p *earlyTitleProvider) Name() string              { return "early-title" }
+func (p *earlyTitleProvider) API() string               { return "openai-chat" }
+func (p *earlyTitleProvider) Models() []*provider.Model { return p.models }
+func (p *earlyTitleProvider) GetModel(id string) *provider.Model {
+	if id == p.models[0].ID {
+		return p.models[0]
+	}
+	return nil
+}
+
+// TestSubmitRunGeneratesTitleBeforeRunCompletes pins the early trigger: the
+// independent title call starts when the admitted user message is available,
+// persists while the main Run is still streaming, and publishes title_updated
+// immediately instead of waiting for the Run terminal event.
+func TestSubmitRunGeneratesTitleBeforeRunCompletes(t *testing.T) {
+	srv := newTestServer(t)
+	defer srv.pool.Stop()
+	srv.cfg.DefaultMode = "yolo"
+	p := newEarlyTitleProvider()
+	srv.provider = p
+	srv.providerName = p.Name()
+	srv.model = p.models[0]
+	sess, err := srv.getOrCreateSession("early-title-session", srv.cfg.GetWorkDir())
+	if err != nil {
+		t.Fatalf("getOrCreateSession: %v", err)
+	}
+	events, cancel := srv.getEventBroker().Subscribe(sess.ID)
+	defer cancel()
+
+	w := submitRun(t, srv, sess.ID, `{"message":"马上给这个会话起标题","transcript":false}`)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("submit status = %d, body = %s", w.Code, w.Body.String())
+	}
+	defer p.release()
+	var accepted struct {
+		RunID string `json:"runId"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &accepted); err != nil || accepted.RunID == "" {
+		t.Fatalf("decode submit response: %v body=%s", err, w.Body.String())
+	}
+
+	select {
+	case <-p.titleRequested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("independent title request did not start while the run was active")
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		name, _, err := session.LatestSessionTitle(srv.settings.GetSessionDir(), sess.ID)
+		if err == nil && name == "early title" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("title was not persisted while the run was active: name=%q err=%v", name, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	run, err := session.GetSessionRun(srv.settings.GetSessionDir(), accepted.RunID)
+	if err != nil || run == nil || (run.Status != "queued" && run.Status != "running") {
+		t.Fatalf("run status after title persistence = %#v err=%v, want unfinished run", run, err)
+	}
+
+	for {
+		select {
+		case ev := <-events:
+			if ev.Event != "title_updated" {
+				continue
+			}
+			data, _ := ev.Data.(map[string]any)
+			if data["title"] != "early title" {
+				t.Fatalf("title_updated data = %#v", ev.Data)
+			}
+			goto titlePublished
+		case <-time.After(5 * time.Second):
+			t.Fatal("title_updated was not published while the run was active")
+		}
+	}
+
+titlePublished:
+	p.release()
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		run, err := session.GetSessionRun(srv.settings.GetSessionDir(), accepted.RunID)
+		if err == nil && run != nil && run.Status == "completed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("run did not complete after releasing main response: run=%#v err=%v", run, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestSessionTitleTaskIsDrainable pins the ownership of best-effort title
+// work. Independent title generation runs alongside the Run, so it appends its
+// entry into the session database and the EventStore while the HTTP caller may
+// already be gone. Spawning it untracked made that write undrainable: neither
+// server shutdown nor a test's temporary-directory cleanup waited for it, so a
+// finished request kept publishing `manifest.json` into a directory being
+// removed and TempDir cleanup failed with "directory not empty".
 //
 // The contract is therefore that the task goes through the pool's tracked
 // background boundary, which Shutdown drains, and that a server without a pool
@@ -288,21 +439,20 @@ func (nativeTitleSchedulingProvider) SupportsNativeTitle() bool { return true }
 // Failed/cancelled turns do not spend a provider call, and native-title
 // providers stay in Agent Core's in-band path instead of getting a duplicate
 // request.
-func TestShouldScheduleSessionTitleUsesEveryCompletedTitlelessRun(t *testing.T) {
+// TestShouldScheduleSessionTitleSkipsNativeProviders pins the provider split:
+// independent title generation starts on an admitted user message for every
+// non-native provider (independent of the Run's eventual terminal status), while
+// native-title providers stay in Agent Core's in-band path instead of getting a
+// duplicate request.
+func TestShouldScheduleSessionTitleSkipsNativeProviders(t *testing.T) {
 	mock := provider.NewMockProvider("title-schedule", []*provider.Model{{ID: "m1"}}, nil)
-	if !shouldScheduleSessionTitle(mock, "completed") {
-		t.Fatal("non-native completed turn did not schedule title generation")
+	if !shouldScheduleSessionTitle(mock) {
+		t.Fatal("non-native provider did not schedule title generation")
 	}
-	if shouldScheduleSessionTitle(mock, "failed") {
-		t.Fatal("failed turn scheduled title generation")
-	}
-	if shouldScheduleSessionTitle(mock, "cancelled") {
-		t.Fatal("cancelled turn scheduled title generation")
-	}
-	if shouldScheduleSessionTitle(nativeTitleSchedulingProvider{mock}, "completed") {
+	if shouldScheduleSessionTitle(nativeTitleSchedulingProvider{mock}) {
 		t.Fatal("native-title provider scheduled a duplicate detached generation")
 	}
-	if shouldScheduleSessionTitle(nil, "completed") {
+	if shouldScheduleSessionTitle(nil) {
 		t.Fatal("missing provider scheduled title generation")
 	}
 }

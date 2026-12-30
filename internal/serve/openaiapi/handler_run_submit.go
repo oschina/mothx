@@ -973,6 +973,11 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 		return
 	}
 
+	// Independent title generation starts alongside the local Run when its
+	// admitted first user message is available, so the title can appear while
+	// the Run is still streaming. Native-title providers keep their in-band path.
+	s.scheduleSessionTitle(sess, runProvider, model)
+
 	// Generated files are declared through the Runtime-owned publication tool.
 	// Register it before BuildAgent freezes the canonical tool definition set,
 	// matching channel execution rather than giving the Web UI a separate file
@@ -1085,46 +1090,36 @@ func (s *Server) executeBackgroundRun(sess *APISession, durableCtx context.Conte
 
 	s.finishExecutedBackgroundRun(sess, runID, source, model, mode, transcript, executor, result, terminalStatus, terminalErrMsg, durableLifecycle)
 	finalized = true
+}
 
-	// Session title generation is best-effort and must not delay the run
-	// completion events published above. Every completed titleless turn retries
-	// it: the first turn may fail, be cancelled, or return no usable title,
-	// and a later turn must still be able to name the session. The generator
-	// re-checks the durable title before and after its provider call.
-	if shouldScheduleSessionTitle(runProvider, terminalStatus) && !s.sessionTitleKnown(sess) {
-		// The task must be pool-tracked even when this Server has no pool at all:
-		// an untracked goroutine outlives the run that spawned it, so it appends
-		// its title entry into the session database and EventStore after the
-		// caller has already returned. Nothing drains it — neither server
-		// shutdown nor a test's temporary-directory cleanup — which is how a
-		// finished request kept writing manifest.json into a directory that was
-		// already being removed. `(*SessionPool)(nil).Go` reports false for
-		// exactly this case, so a pool-less server skips the optional write
-		// instead of inventing an undrainable one. When shutdown won the race
-		// with the execution goroutine the same check skips the write too.
-		// GoCtx also hands the task the shutdown context: a title call parked in
-		// the provider is cancelled by the very drain waiting for it, instead of
-		// holding Shutdown hostage until its own internal timeout expires.
-		if !s.claimSessionTitleGeneration(sess.ID) {
-			return
-		}
-		if !s.pool.GoCtx(func(ctx context.Context) {
-			defer s.releaseSessionTitleGeneration(sess.ID)
-			s.generateSessionTitleOnce(ctx, sess, model)
-		}) {
-			s.releaseSessionTitleGeneration(sess.ID)
-		}
+// scheduleSessionTitle starts the best-effort independent title model call
+// when a titleless session admits a user message. The task runs alongside the
+// Run through the pool's tracked background boundary so Shutdown drains or
+// cancels it; the Runtime publishes the title as soon as its durable write
+// succeeds. A session that is busy is left for the next admitted message.
+func (s *Server) scheduleSessionTitle(sess *APISession, runProvider provider.Provider, model *provider.Model) {
+	if s == nil || sess == nil || !shouldScheduleSessionTitle(runProvider) || s.sessionTitleKnown(sess) {
+		return
+	}
+	if !s.claimSessionTitleGeneration(sess.ID) {
+		return
+	}
+	if !s.pool.GoCtx(func(ctx context.Context) {
+		defer s.releaseSessionTitleGeneration(sess.ID)
+		s.generateSessionTitleOnce(ctx, sess, model)
+	}) {
+		s.releaseSessionTitleGeneration(sess.ID)
 	}
 }
 
-// shouldScheduleSessionTitle reports whether a completed run should schedule
-// the detached title model call. Native-title providers already request the
-// title in-band on every titleless run through Agent Core, so an extra call
-// would duplicate that path. Non-native providers retry after every completed
-// run until a title exists; generateSessionTitle performs the durable no-title
-// check before doing any provider work.
-func shouldScheduleSessionTitle(runProvider provider.Provider, terminalStatus string) bool {
-	if terminalStatus != "completed" || runProvider == nil {
+// shouldScheduleSessionTitle reports whether an admitted user message should
+// start the independent title model call. Native-title providers already
+// request the title in-band on every titleless run through Agent Core, so an
+// extra call would duplicate that path. Non-native providers retry on each
+// admitted message until a title exists; generateSessionTitle performs the
+// durable no-title check before doing any provider work.
+func shouldScheduleSessionTitle(runProvider provider.Provider) bool {
+	if runProvider == nil {
 		return false
 	}
 	if native, ok := runProvider.(provider.NativeTitleProvider); ok && native.SupportsNativeTitle() {
@@ -1267,9 +1262,10 @@ func (s *Server) generateSessionTitle(ctx context.Context, sess *APISession, mod
 }
 
 // generateSessionTitleOnce writes the optional display title for a titleless
-// session. ctx is the pool's shutdown-derived context when called through
-// GoCtx: cancelling it must stop the provider call, because the drain that
-// cancels it is simultaneously waiting for this task to return.
+// session once its first user message has been admitted. ctx is the pool's
+// shutdown-derived context when called through GoCtx: cancelling it must stop
+// the provider call, because the drain that cancels it is simultaneously
+// waiting for this task to return.
 func (s *Server) generateSessionTitleOnce(ctx context.Context, sess *APISession, model *provider.Model) {
 	if s == nil {
 		log.Printf("[serve] session title generation skipped: server is nil")

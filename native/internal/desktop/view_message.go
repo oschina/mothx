@@ -39,7 +39,7 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 		ui.Column().Key(m.ID).Style(s.Width(s.Percent(100)), s.MaxWidth(760), s.Margin(0, s.AutoMargin)).Children(func() {
 			ui.Row().Style(s.Justify(s.End), s.Align(s.Start), s.Gap(8)).Children(func() {
 				ui.Column().Style(s.MaxWidth(560), s.Padding(9, 13), s.Radius(13), s.Background(p.Bubble)).Children(func() {
-					ui.Text(m.Text).Style(s.FontSize(12.8), s.LineHeight(1.5)).Selectable()
+					ui.Text(m.Text).Style(s.Font(a.fonts.chatFamily()), s.FontSize(a.fonts.chatSize()), s.LineHeight(1.5)).Selectable()
 					a.renderChatImages(p, m.Images, a.userImageMaxWidth())
 				})
 				chatAvatar(p, "user")

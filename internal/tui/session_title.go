@@ -12,9 +12,9 @@ import (
 const sessionTitleGenerationTimeout = 20 * time.Second
 
 // generateSessionTitleCommand starts the Runtime-owned best-effort title
-// request after a successful Run has crossed the submission completion
-// barrier. It never delays the next queued prompt and only projects a redraw
-// after the Runtime has persisted the title.
+// request when the first user message is admitted. It runs alongside the Run
+// instead of waiting for its terminal event, never delays the next queued
+// prompt, and only projects a redraw after the Runtime has persisted the title.
 func (a *App) generateSessionTitleCommand(sub *tuiSubmission) tea.Cmd {
 	if a == nil || sub == nil || sub.runtime == nil {
 		return nil
@@ -25,6 +25,7 @@ func (a *App) generateSessionTitleCommand(sub *tuiSubmission) tea.Cmd {
 	thinkingLevel := sub.thinkingLevel
 	maxTokens := sub.maxTokens
 	maxTokensSet := sub.maxTokensSet
+	conversation := sub.conversation
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), sessionTitleGenerationTimeout)
 		defer cancel()
@@ -34,6 +35,7 @@ func (a *App) generateSessionTitleCommand(sub *tuiSubmission) tea.Cmd {
 			ThinkingLevel: thinkingLevel,
 			MaxTokens:     maxTokens,
 			MaxTokensSet:  maxTokensSet,
+			Conversation:  conversation,
 		})
 		if err != nil {
 			// Title generation is optional and must not turn a successful Run

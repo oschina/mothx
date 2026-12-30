@@ -48,7 +48,9 @@ func settingsCategories() []settingsCategory {
 		{
 			ID: "appearance", Label: "外观", Icon: iconSun,
 			Sections: []settingsSection{
-				{ID: "appearance", Label: "外观", Description: "选择深色或浅色主题", Icon: iconSun},
+				{ID: "appearance", Label: "主题与语言", Description: "选择界面语言和主题模式", Icon: iconSun},
+				{ID: "fonts", Label: "字体与缩放", Description: "界面字号同时缩放控件。聊天字号单独应用于消息正文和输入框。", Icon: iconSettings},
+				{ID: "home-appearance", Label: "首页与背景", Description: "自定义首页 Logo 和背景图片", Icon: iconImage},
 			},
 		},
 		{
@@ -762,7 +764,11 @@ func (a *nativeApp) settingsDetailPane(p palette) {
 					case "serve":
 						a.settingsServePane(p)
 					case "appearance":
-						a.settingsAppearancePane(p)
+						a.settingsThemePane(p)
+					case "fonts":
+						a.fontSettings(p)
+					case "home-appearance":
+						a.settingsHomeAppearancePane(p)
 					case "runtime":
 						a.settingsRuntimePane(p)
 					case "about":
@@ -833,7 +839,7 @@ func (a *nativeApp) appearanceBackgroundSlider(value *float64, lo, hi float64) u
 	return slider
 }
 
-func (a *nativeApp) settingsAppearancePane(p palette) {
+func (a *nativeApp) settingsThemePane(p palette) {
 	a.settingsCard(p, "语言", "切换 Native 界面语言；选择由 shell 保存，重启后保持。", func() {
 		groupRows(p, func() {
 			settingRow(p, iconGlobe, "界面语言", "", func() {
@@ -864,6 +870,9 @@ func (a *nativeApp) settingsAppearancePane(p palette) {
 			})
 		})
 	})
+}
+
+func (a *nativeApp) settingsHomeAppearancePane(p palette) {
 	a.settingsCard(p, "首页 Logo", "使用自定义图片替换首页默认 MothX 标志。", func() {
 		logoDesc := T("当前使用默认 MothX 标志。")
 		if a.home.logoPath != "" {

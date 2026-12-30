@@ -247,6 +247,9 @@ type nativeApp struct {
 	themeMode string
 
 	prefsPath string
+	fonts     fontPreferences
+	display   displayMetrics
+	fontNames []string
 	home      homeAppearance
 
 	// binaryRollbackPrevious holds the runtime binary preference to restore
@@ -357,6 +360,7 @@ func newNativeApp() *nativeApp {
 		dark:             true,
 		themeMode:        "system",
 		home:             defaultHomeAppearance(),
+		fonts:            fontPreferences{}.normalized(),
 		providers:        providers.NewPanel(),
 		mcp:              mcp.NewPanel(),
 		knowledge:        knowledge.NewPanel(),

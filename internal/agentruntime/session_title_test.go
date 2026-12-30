@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/session"
 )
 
 type scriptedTitleProvider struct {
@@ -47,6 +49,12 @@ func (p *scriptedTitleProvider) Name() string                       { return "sc
 func (p *scriptedTitleProvider) API() string                        { return "scripted" }
 func (p *scriptedTitleProvider) Models() []*provider.Model          { return p.models }
 func (p *scriptedTitleProvider) GetModel(id string) *provider.Model { return p.models[0] }
+
+type nativeTitleScriptedProvider struct {
+	*scriptedTitleProvider
+}
+
+func (nativeTitleScriptedProvider) SupportsNativeTitle() bool { return true }
 
 func (p *scriptedTitleProvider) callCount() int {
 	p.mu.Lock()
@@ -136,8 +144,8 @@ func TestGenerateSessionTitleUsesTransientToolCallAgent(t *testing.T) {
 		t.Fatalf("title agent tools = %#v, want %#v", got, want)
 	}
 
-	// A later completed Run may retry the best-effort path, but an existing
-	// title must stop it before another provider request or overwrite.
+	// A later admitted user message may retry the best-effort path, but an
+	// existing title must stop it before another provider request or overwrite.
 	name, err = runtime.GenerateSessionTitle(context.Background(), SessionTitleOptions{Provider: mock, Model: mock.Models()[0]})
 	if err != nil {
 		t.Fatalf("GenerateSessionTitle for titled session: %v", err)
@@ -147,6 +155,93 @@ func TestGenerateSessionTitleUsesTransientToolCallAgent(t *testing.T) {
 	}
 	if calls := mock.callCount(); calls != 2 {
 		t.Fatalf("provider calls after titled retry = %d, want 2", calls)
+	}
+}
+
+func TestGenerateSessionTitleSkipsNativeTitleProvider(t *testing.T) {
+	runtime, manager := nativeTitleRuntime(t)
+	if _, err := manager.AppendMessage(provider.NewUserMessage("北京明天会下雨吗")); err != nil {
+		t.Fatalf("append user message: %v", err)
+	}
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "deepseek-flash"}}}
+	name, err := runtime.GenerateSessionTitle(context.Background(), SessionTitleOptions{
+		Provider: nativeTitleScriptedProvider{mock}, Model: mock.Models()[0],
+	})
+	if err != nil {
+		t.Fatalf("GenerateSessionTitle for native provider: %v", err)
+	}
+	if name != "" {
+		t.Fatalf("native provider returned independent title %q", name)
+	}
+	if calls := mock.callCount(); calls != 0 {
+		t.Fatalf("native provider independent calls = %d, want 0", calls)
+	}
+	if info, ok := manager.GetLatestSessionInfo(); ok && info.Name != "" {
+		t.Fatalf("native provider independent path persisted title %#v", info)
+	}
+}
+
+// A title request started on the first user message may complete while the
+// session's own Run still holds the execution lease. Its durable write must
+// use that execution authority and appear immediately, without waiting for the
+// Run to finish.
+func TestGenerateSessionTitlePersistsDuringActiveRun(t *testing.T) {
+	runtime, manager := nativeTitleRuntime(t)
+	sessionDir := manager.GetSessionDir()
+	sessionID := manager.GetHeader().ID
+	if _, err := manager.AppendMessage(provider.NewUserMessage("给运行中的会话起标题")); err != nil {
+		t.Fatalf("append user message: %v", err)
+	}
+	guard, err := session.AcquireExecutionAdmission(sessionDir, sessionID)
+	if err != nil {
+		t.Fatalf("acquire execution admission: %v", err)
+	}
+	execution := &ExecutionRuntime{}
+	execution.SetRunStore(RunStore{SessionDir: sessionDir})
+	execution.SetEventSink(SessionRunEventSink{SessionDir: sessionDir})
+	runID := "title-active-run"
+	startedAt := time.Now()
+	if _, err := execution.BeginDurable(context.Background(), DurableRun{
+		ID: runID, SessionID: sessionID, Source: "test", Model: "test", Mode: ModeYolo,
+		Status: string(RunStateRunning), StartedAt: startedAt,
+	}, RunEvent{SessionID: sessionID, RunID: runID, EventType: "started", Source: "test", Status: string(RunStateRunning), Timestamp: startedAt}); err != nil {
+		guard.Release()
+		t.Fatalf("begin durable run: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = execution.FinishDurable(runID, RunStateCancelled, "test cleanup", RunEvent{
+			SessionID: sessionID, RunID: runID, EventType: "finished", Source: "test", Status: string(RunStateCancelled), Timestamp: time.Now(),
+		})
+		guard.Release()
+	})
+
+	mock := &scriptedTitleProvider{
+		models: []*provider.Model{{ID: "generic-model"}},
+		responses: [][]provider.StreamEvent{
+			{
+				{Type: provider.StreamStart},
+				titleToolCall("运行中的会话"),
+				{Type: provider.StreamDone, StopReason: "toolUse"},
+			},
+			{
+				{Type: provider.StreamStart},
+				{Type: provider.StreamTextDelta, TextDelta: "done"},
+				{Type: provider.StreamDone, StopReason: "stop"},
+			},
+		},
+	}
+	name, err := runtime.GenerateSessionTitle(context.Background(), SessionTitleOptions{
+		Provider: mock, Model: mock.Models()[0],
+	})
+	if err != nil {
+		t.Fatalf("GenerateSessionTitle during active run: %v", err)
+	}
+	if name != "运行中的会话" {
+		t.Fatalf("generated title = %q, want %q", name, "运行中的会话")
+	}
+	info, ok := manager.GetLatestSessionInfo()
+	if !ok || info.Name != name || info.Source != "auto" {
+		t.Fatalf("persisted active-run title = %#v ok=%v", info, ok)
 	}
 }
 
