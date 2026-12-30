@@ -129,6 +129,9 @@ const (
 	MsgToolArgsCommand                    MessageID = "tool.args.command"
 	MsgToolExecutionRunning               MessageID = "tool.execution.running"
 	MsgShellNotExecuted                   MessageID = "shell.NotExecuted"
+	MsgShellOmitted                       MessageID = "shell.Omitted"
+	MsgShellRepeated                      MessageID = "shell.Repeated"
+	MsgShellUnsupported                   MessageID = "shell.Unsupported"
 	MsgShellMixed                         MessageID = "shell.Mixed"
 	MsgShellAuth                          MessageID = "shell.Auth"
 	MsgShellTimeout                       MessageID = "shell.Timeout"
@@ -860,6 +863,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "Main",
 		MsgShellNotExecuted:                   "not executed",
+		MsgShellOmitted:                       "%d command rows omitted",
+		MsgShellRepeated:                      "This request was already denied",
+		MsgShellUnsupported:                   "Unable to assess this shell operation",
 		MsgShellMixed:                         "Git metadata writes need a separate permission scope",
 		MsgShellAuth:                          "Missing authorization for this operation",
 		MsgShellTimeout:                       "Review timed out",
@@ -1469,6 +1475,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgToolModalAgentTab:                  "[ %s %s ]",
 		MsgToolModalMain:                      "主界面",
 		MsgShellNotExecuted:                   "未执行",
+		MsgShellOmitted:                       "已折叠 %d 行命令",
+		MsgShellRepeated:                      "本次任务已拒绝过这项请求",
+		MsgShellUnsupported:                   "无法评估这项 Shell 操作",
 		MsgShellMixed:                         "Git 写权限需要独立的授权范围",
 		MsgShellAuth:                          "该操作缺少授权",
 		MsgShellTimeout:                       "审核超时",

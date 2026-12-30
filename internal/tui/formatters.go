@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -52,7 +53,7 @@ func formatToolArgsWithTranslator(tr i18n.Translator, toolName string, args map[
 			parts = append(parts, tr.Text(i18n.MsgToolArgsPath, path))
 		}
 	case "bash":
-		if cmd, ok := args["command"]; ok {
+		if cmd := bashCommand(toolResult{toolArgs: args}); cmd != "" {
 			parts = append(parts, tr.Text(i18n.MsgToolArgsCommand, cmd))
 		}
 	default:
@@ -94,7 +95,7 @@ func formatBashCommandLine(tr i18n.Translator, result toolResult, compact bool) 
 		reason = blockLabel(tr, block)
 		id = block.OperationID
 	}
-	tree, marked := commandTree(command, result.shell, id, reason)
+	tree, marked := transcriptCommandTree(tr, command, result, id, reason)
 	var text string
 	if tree != "" {
 		header := "🔧 [bash]"
@@ -129,6 +130,8 @@ func blockLabel(tr i18n.Translator, block *agent.ExecutionBlock) string {
 		return tr.Text(i18n.MsgShellInvalid)
 	case "policy_prohibited":
 		return tr.Text(i18n.MsgShellPolicy)
+	case "repeated_block":
+		return tr.Text(i18n.MsgShellRepeated)
 	case "sandbox_capability_missing":
 		label := tr.Text(i18n.MsgShellCapability)
 		if block.Feature != "" {
@@ -138,10 +141,71 @@ func blockLabel(tr i18n.Translator, block *agent.ExecutionBlock) string {
 	case "target_changed":
 		return tr.Text(i18n.MsgShellTarget)
 	case "syntax_error", "invalid_input", "analysis_limit", "unsupported_syntax", "unknown_dialect":
+		if block.End <= block.Start {
+			return tr.Text(i18n.MsgShellUnsupported)
+		}
 		return tr.Text(i18n.MsgShellParse, block.Start, block.End)
 	default:
 		return tr.Text(i18n.MsgShellScope)
 	}
+}
+
+// Collapse only transcript previews. Approval and expanded details retain the
+// full source. Keep the first and last rows plus the affected row and neighbors.
+func transcriptCommandTree(tr i18n.Translator, command string, result toolResult, id, reason string) (string, bool) {
+	view := result.shell
+	if view == nil || len(view.Rows) == 0 {
+		return commandTree(command, view, id, reason)
+	}
+	rows := view.Rows
+	focus := -1
+	long := len(rows) > 16 || len(command) > 4096 || strings.ContainsAny(command, "\r\n")
+	for i, row := range rows {
+		if !validShellSpan(command, row.Start, row.End) || i > 0 && row.Start < rows[i-1].End {
+			return "", false
+		}
+		if row.ID != "" && (row.ID == id || strings.HasPrefix(id, row.ID+".")) {
+			focus = i
+		}
+		long = long || lipgloss.Width(command[row.Start:row.End]) > 160
+	}
+	if !long {
+		return commandTree(command, view, id, reason)
+	}
+	var lines []string
+	var omitted int
+	for i, row := range rows {
+		if len(rows) > 8 && i >= 2 && i < len(rows)-2 && (i < focus-1 || i > focus+1) {
+			omitted++
+			continue
+		}
+		if omitted > 0 {
+			lines = append(lines, "│  … "+tr.Text(i18n.MsgShellOmitted, omitted))
+			omitted = 0
+		}
+		branch, prefix, end := "└─ ", "   ", len(command)
+		if i+1 < len(rows) {
+			branch, prefix, end = "├─ ", "│  ", rows[i+1].Start
+		}
+		text := strings.TrimSpace(command[row.Start:end])
+		text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == '\r' || r == '\n' }), " ↵ ")
+		preview := truncate(text, 160)
+		if block := result.block; i == focus && block != nil && preview != text && block.Start >= row.Start && block.End <= row.End && validShellSpan(command, block.Start, block.End) {
+			// An affected pipeline stage can be far beyond the first screen.
+			fragment := strings.Join(strings.FieldsFunc(command[block.Start:block.End], func(r rune) bool { return r == '\r' || r == '\n' }), " ↵ ")
+			preview = "… " + truncate(fragment, 154) + " …"
+		}
+		lines = append(lines, branch+preview)
+		if i == focus {
+			lines = append(lines, prefix+"└─ "+reason)
+		}
+	}
+	return strings.Join(lines, "\n"), focus >= 0
+}
+
+func validShellSpan(command string, start, end int) bool {
+	return start >= 0 && start < end && end <= len(command) && utf8.RuneStart(command[start]) &&
+		(end == len(command) || utf8.RuneStart(command[end]))
 }
 
 func bashCommandTree(command string) string {
@@ -237,8 +301,8 @@ func bashCommandStatus(tr i18n.Translator, result toolResult) string {
 }
 
 func bashCommand(result toolResult) string {
-	if result.toolArgs != nil {
-		if command, ok := result.toolArgs["command"].(string); ok && strings.TrimSpace(command) != "" {
+	for _, key := range []string{"command", "cmd"} {
+		if command, ok := result.toolArgs[key].(string); ok && strings.TrimSpace(command) != "" {
 			return command
 		}
 	}
@@ -252,6 +316,11 @@ func bashCommand(result toolResult) string {
 
 func bashExitCode(result toolResult) (int, bool) {
 	for _, content := range []string{result.fullContent, result.summary} {
+		// The shell can print section markers. The runner appends the real
+		// exit status after stdout and stderr.
+		if index := strings.LastIndex(content, "\n[exit_code]\n"); index >= 0 {
+			content = content[index+1:]
+		}
 		value := toolSectionValue(content, "[exit_code]")
 		if value == "" {
 			continue

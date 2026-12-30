@@ -465,6 +465,7 @@ func (s *Server) executeResponsesBackgroundToolsWithProgress(ctx context.Context
 		call := calls[index]
 		stream := backgroundAgent.ExecuteBackgroundToolCallOrdered(ctx, call, localTurnID, recoverReadOnly, launchOrder.Handle(index))
 		var output *provider.Message
+		var dialect string
 		interrupted := false
 		for ev := range stream {
 			if recoverReadOnly && ev.Type == agent.EventToolApprovalRequest {
@@ -473,6 +474,9 @@ func (s *Server) executeResponsesBackgroundToolsWithProgress(ctx context.Context
 				s.publishResponsesBackgroundToolEvent(sess, backgroundAgent, runID, ev)
 			}
 			if ev.Type == agent.EventToolExecutionStart {
+				if ev.Shell != nil {
+					dialect = ev.Shell.Dialect
+				}
 				sendProgress(fmt.Sprintf("Tool %s running", ev.ToolName))
 			}
 			if ev.Type == agent.EventToolExecutionEnd {
@@ -495,12 +499,9 @@ func (s *Server) executeResponsesBackgroundToolsWithProgress(ctx context.Context
 			if ev.ToolExecutionState == "interrupted" {
 				interrupted = true
 			}
-			if ev.Type == agent.EventToolResult {
+			if ev.Type == agent.EventToolResult || ev.Type == agent.EventToolExecutionEnd && output == nil {
 				result := provider.NewToolResultMessage(ev.ToolCallID, ev.ToolName, ev.ToolResult, ev.ToolError != nil)
-				result.ToolKind = call.Kind
-				output = &result
-			} else if ev.Type == agent.EventToolExecutionEnd && output == nil {
-				result := provider.NewToolResultMessage(ev.ToolCallID, ev.ToolName, ev.ToolResult, ev.ToolError != nil)
+				agent.RecordShellResult(&result, dialect, ev.ExecutionBlock)
 				result.ToolKind = call.Kind
 				output = &result
 			}

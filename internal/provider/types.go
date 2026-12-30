@@ -138,6 +138,7 @@ func NormalizeToolCallArguments(tc *ToolCallBlock) (args map[string]any, repaire
 // model instead of silently changing a request.
 func NormalizeMessage(msg Message) (normalized Message, notices []string) {
 	normalized = msg
+	normalized.ExecutionBlock = slices.Clone(msg.ExecutionBlock)
 	if len(msg.Contents) == 0 {
 		return normalized, nil
 	}
@@ -189,20 +190,22 @@ func NormalizeMessage(msg Message) (normalized Message, notices []string) {
 
 // Message represents a conversation message.
 type Message struct {
-	PlanVersion    string         `json:"planVersion,omitempty"`
-	PlanPolicy     string         `json:"planPolicy,omitempty"`
-	PlanMode       string         `json:"planMode,omitempty"`
-	Role           string         `json:"role"`                  // "user", "assistant", "toolResult"
-	Content        string         `json:"content,omitempty"`     // simple text content
-	Contents       []ContentBlock `json:"contents,omitempty"`    // rich content blocks
-	Attachments    []Attachment   `json:"attachments,omitempty"` // provider-neutral output artifacts
-	ToolCallID     string         `json:"toolCallId,omitempty"`  // for toolResult
-	ToolName       string         `json:"toolName,omitempty"`    // for toolResult
-	ToolKind       string         `json:"toolKind,omitempty"`    // function or custom
-	IsError        bool           `json:"isError,omitempty"`     // for toolResult
-	Timestamp      time.Time      `json:"timestamp"`
-	Usage          *Usage         `json:"usage,omitempty"`          // token usage from API response
-	SystemInjected bool           `json:"systemInjected,omitempty"` // true for injected messages (session context, compression instructions) - skipped by cache markers
+	PlanVersion    string          `json:"planVersion,omitempty"`
+	PlanPolicy     string          `json:"planPolicy,omitempty"`
+	PlanMode       string          `json:"planMode,omitempty"`
+	Role           string          `json:"role"`                   // "user", "assistant", "toolResult"
+	Content        string          `json:"content,omitempty"`      // simple text content
+	Contents       []ContentBlock  `json:"contents,omitempty"`     // rich content blocks
+	Attachments    []Attachment    `json:"attachments,omitempty"`  // provider-neutral output artifacts
+	ToolCallID     string          `json:"toolCallId,omitempty"`   // for toolResult
+	ToolName       string          `json:"toolName,omitempty"`     // for toolResult
+	ToolKind       string          `json:"toolKind,omitempty"`     // function or custom
+	IsError        bool            `json:"isError,omitempty"`      // for toolResult
+	ShellDialect   string          `json:"shellDialect,omitempty"` // local shell result metadata for replay
+	ExecutionBlock json.RawMessage `json:"executionBlock,omitempty"`
+	Timestamp      time.Time       `json:"timestamp"`
+	Usage          *Usage          `json:"usage,omitempty"`          // token usage from API response
+	SystemInjected bool            `json:"systemInjected,omitempty"` // true for injected messages (session context, compression instructions) - skipped by cache markers
 }
 
 // NewUserMessage creates a simple user text message.

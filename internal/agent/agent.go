@@ -1669,6 +1669,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	runCtx = sandbox.ContextWithRunTasks(runCtx, a.config.RunID)
+	runCtx = withShellDenials(runCtx)
 	plan := a.planning(a.GetMessages(), false)
 	if plan.Confirmed && !submitted {
 		plan = PlanningTurn{ReadOnly: true, Prompt: "\n\nA replay cannot confirm execution. Ask for fresh confirmation."}
@@ -1826,6 +1827,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			if len(steeringMessages) > 0 {
 				a.mu.Lock()
 				for _, msg := range steeringMessages {
+					resetShellDenials(runCtx, msg)
 					a.appendReviewIntent(msg)
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
@@ -2580,6 +2582,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			steeringMessages := a.config.GetSteeringMessages()
 			if len(steeringMessages) > 0 {
 				for _, msg := range steeringMessages {
+					resetShellDenials(runCtx, msg)
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 					a.mu.Lock()
@@ -2662,6 +2665,7 @@ func (a *Agent) injectFollowUpMessages(ctx context.Context, ch chan<- Event) boo
 		return false
 	}
 	for _, msg := range messages {
+		resetShellDenials(ctx, msg)
 		a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 		a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 		a.mu.Lock()
@@ -2980,9 +2984,14 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	// the rest of the batch.
 	defer launch.Release()
 	tc.Name = a.canonicalToolName(tc.Name)
+	var shell *shellCall
+	var executionBlock *ExecutionBlock
 	toolResult := func(content string, contents []provider.ContentBlock, isError bool) provider.Message {
 		message := provider.NewToolResultMessageWithContents(tc.ID, tc.Name, content, contents, isError)
 		message.ToolKind = tc.Kind
+		if shell != nil {
+			RecordShellResult(&message, shell.interpreter.Dialect, executionBlock)
+		}
 		return message
 	}
 	// Parse arguments
@@ -3028,7 +3037,6 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		return toolResult(errMsg, nil, true)
 	}
 
-	var shell *shellCall
 	var analysis ShellAnalysis
 	if tc.Name == "bash" && a.config.AnalyzeShell != nil {
 		ctx, shell = a.prepareShell(ctx, params)
@@ -3078,9 +3086,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 
 	stopBeforeExecution := func(block *ExecutionBlock, message string) provider.Message {
-		reason := block.feedback(message)
+		executionBlock = shell.describe(block)
+		reason := executionBlock.feedback(message)
 		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name,
-			ExecutionBlock: block, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
+			ExecutionBlock: executionBlock, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
 		return toolResult(reason, nil, true)
 	}
 
@@ -3111,6 +3120,9 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	if shell != nil && (shell.argsHash == "" || shell.argsHash != tools.ExternalArgsHash(params)) {
 		return stopBeforeExecution(shell.blocked("target_changed", "revalidate_target"), "shell arguments changed before review")
 	}
+	if shell.repeatedDenial() {
+		return stopBeforeExecution(shell.blocked("repeated_block", "omit_blocked_effect"), "This unchanged shell request was already denied in the current task.")
+	}
 	approval := a.shellDecision(tc.Name, params, analysis)
 	if approval.BlockReason != "" {
 		if approval.ExecutionBlock == nil {
@@ -3120,11 +3132,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	}
 	params, external, pathErr := a.prepareToolPath(ctx, ch, tc, params, approval)
 	if pathErr != nil {
-		block := shell.blocked("path_scope_unavailable", "check_target")
-		if block != nil {
-			pathErr = fmt.Errorf("%s", block.feedback(pathErr.Error()))
+		if shell != nil {
+			return stopBeforeExecution(shell.blocked("path_scope_unavailable", "check_target"), pathErr.Error())
 		}
-		a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
+		a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: pathErr.Error(), ToolError: pathErr})
 		return toolResult(pathErr.Error(), nil, true)
 	}
 	if shell != nil {
@@ -3150,16 +3161,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			var feedback string
 			gitAccessApproved, feedback = a.requestApproval(ctx, ch, tc.ID, "git_access", request)
 			if gitAccessApproved && a.ApprovalPolicyDigest() != policyDigest {
-				block := shell.blocked("target_changed", "revalidate_target")
-				reason := block.feedback("Approval policy changed while waiting for confirmation; retry the operation")
-				a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
-				return toolResult(reason, nil, true)
+				return stopBeforeExecution(shell.blocked("target_changed", "revalidate_target"), "Approval policy changed while waiting for confirmation; revalidate the target")
 			}
 			if !gitAccessApproved {
-				block := shell.blocked("authorization_missing", "omit_unauthorized_effect")
-				reason := block.feedback("Git metadata access denied; .git is protected by the sandbox" + feedback)
-				a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
-				return toolResult(reason, nil, true)
+				return stopBeforeExecution(shell.blocked("authorization_missing", "omit_unauthorized_effect"), "Git metadata access denied; .git is protected by the sandbox"+feedback)
 			}
 		}
 	}
@@ -3220,10 +3225,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			return toolResult(reason, nil, true)
 		}
 		if approved && serviceApprovalPlan == nil && a.ApprovalPolicyDigest() != policyDigest {
-			block := shell.blocked("target_changed", "revalidate_target")
-			reason := block.feedback("Approval policy changed while waiting for confirmation; retry the operation")
-			a.sendEvent(ch, Event{ExecutionBlock: block, Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
-			return toolResult(reason, nil, true)
+			return stopBeforeExecution(shell.blocked("target_changed", "revalidate_target"), "Approval policy changed while waiting for confirmation; revalidate the target")
 		}
 		if !approved {
 			block := shell.blocked("authorization_missing", "omit_unauthorized_effect")
@@ -3307,10 +3309,16 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			SideEffecting:    sideEffecting,
 		})
 		if blockResult != nil && blockResult.Block {
-			reason := blockResult.ExecutionBlock.feedback(blockResult.Reason)
+			executionBlock = blockResult.ExecutionBlock
+			if executionBlock == nil {
+				executionBlock = shell.blocked("execution_interrupted", "check_target")
+			}
+			executionBlock = shell.describe(executionBlock)
+			reason := blockResult.Reason
 			if reason == "" {
 				reason = "Tool execution was blocked before the side effect fence"
 			}
+			reason = executionBlock.feedback(reason)
 			if claimed != nil && a.config.Session != nil {
 				completed := time.Now()
 				claimed.ExecutionState = "interrupted"
@@ -3320,7 +3328,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 					log.Printf("[agent] failed to persist blocked tool execution: %v", updateErr)
 				}
 			}
-			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason), ToolExecutionState: "interrupted"})
+			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ExecutionBlock: executionBlock, ToolError: fmt.Errorf("%s", reason), ToolExecutionState: "interrupted"})
 			return toolResult(reason, nil, true)
 		}
 	}
@@ -3337,12 +3345,11 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			}
 		}
 	}
-	var executionBlock *ExecutionBlock
 	if external != nil && external.ArgsHash != tools.ExternalArgsHash(params) {
 		err = fmt.Errorf("external operation changed after approval")
 		executionBlock = shell.blocked("target_changed", "revalidate_target")
 	} else if shell != nil && !shell.valid(a, params) {
-		err = fmt.Errorf("shell target or policy changed before execution")
+		err = fmt.Errorf("shell target or policy changed before execution, authorization is no longer valid")
 		executionBlock = shell.blocked("target_changed", "revalidate_target")
 	} else if hosted && (tc.ID == "" || inputDigest == "" || inputHash == "") {
 		err = fmt.Errorf("exec-server requires a bound operation")
@@ -3375,6 +3382,7 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 	resultDiff := result.Diff
 	resultPlan := result.Plan
 	if err != nil {
+		executionBlock = shell.describe(executionBlock)
 		resultContent = executionBlock.feedback(err.Error())
 		resultContents = nil
 		resultDiff = nil

@@ -62,11 +62,11 @@ func TestSSHPolicyCompatibility(test *testing.T) {
 }
 
 func TestSSHTransport(t *testing.T) {
-	t.Run("on-demand", func(test *testing.T) { testSSHTransport(test, nil) })
-	t.Run("resident", func(test *testing.T) { testSSHTransport(test, new(ExecResidence)) })
+	t.Run("on-demand", func(test *testing.T) { testSSHTransport(test, nil, false) })
+	t.Run("resident", func(test *testing.T) { testSSHTransport(test, new(ExecResidence), false) })
 }
 
-func testSSHTransport(t *testing.T, residence *ExecResidence) {
+func testSSHTransport(t *testing.T, residence *ExecResidence, loopback bool) {
 	binary := os.Getenv("MOTHX_TEST_EXEC_SERVER")
 	if binary == "" {
 		t.Skip("set MOTHX_TEST_EXEC_SERVER to a trusted local Runner")
@@ -82,6 +82,9 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 		t.Skip("requires a non-root account")
 	}
 	target := SSHTarget{Name: account.Username + "@lab.invalid", Workspace: remote, Resident: residence != nil}
+	if loopback {
+		target.Name = account.Username + "@127.0.0.1"
+	}
 	flags := ""
 	t.Setenv("MOTHX_SSH_RESIDENT", "")
 	if residence != nil {
@@ -99,7 +102,11 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 	host := backend.(*execHost)
 	stub := filepath.Join(directory, "ssh")
 	log := filepath.Join(directory, "calls")
-	script := "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexec '" + binary + "' exec-server" + flags + " --ssh-target '" + target.Name + "' --workspace '" + remote + "'\n"
+	command := "'" + binary + "' exec-server" + flags + " --ssh-target '" + target.Name + "' --workspace '" + remote + "'"
+	if loopback {
+		command = loopbackSSH(t, target, command)
+	}
+	script := "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexec " + command + "\n"
 	if err := os.WriteFile(stub, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +143,12 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 	run := ContextWithRunTasks(ctx, "run")
 	action := func(call string) context.Context { return ContextWithHostedAction(run, "agent", "policy", call) }
 	opts := ExecOpts{WorkDir: remote, Timeout: 8 * time.Second}
+	if host.CommandShell() != "/bin/sh" {
+		t.Fatal("SSH must use the remote POSIX shell")
+	}
+	if process, err := host.StartCommand(action("wrong-shell"), "/bin/bash", "touch unexpected", opts, nil, nil); !errors.Is(err, ErrPolicyRejected) || process != nil {
+		t.Fatal("accepted an unbound remote interpreter")
+	}
 	for _, bad := range []ExecOpts{{WorkDir: local, Timeout: time.Second}, {WorkDir: remote, Timeout: time.Second, HostedInput: true}, {WorkDir: remote, Timeout: time.Second, EnvVars: map[string]string{"LOCAL_TEST_VALUE": "local-only"}}} {
 		if process, err := host.StartCommand(action("bad"), "/bin/sh", "touch unexpected", bad, nil, nil); err == nil || process != nil {
 			t.Fatal("accepted unsupported SSH options")
@@ -145,7 +158,7 @@ func testSSHTransport(t *testing.T, residence *ExecResidence) {
 		t.Fatal("invalid options opened transport")
 	}
 	var stdout, stderr bytes.Buffer
-	process, err := host.StartCommand(action("start"), "/bin/sh", `test -z "$LOCAL_TEST_VALUE" && test ! -w .git && printf ok > marker && pwd`, opts, &stdout, &stderr)
+	process, err := host.StartCommand(action("start"), "/bin/sh", `test -z "$LOCAL_TEST_VALUE" && test ! -w .git && printf ok | cat > '中文 日志' && cat '中文 日志' > marker && pwd`, opts, &stdout, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/oschina/mothx/internal/agent"
@@ -15,8 +16,9 @@ import (
 type CommandRisk string
 
 type shellWord struct {
-	text    string
-	dynamic bool
+	text       string
+	start, end int
+	dynamic    bool
 }
 
 type shellRedirect struct {
@@ -25,6 +27,7 @@ type shellRedirect struct {
 }
 
 type shellSegment struct {
+	step       agent.ShellStep
 	normalized []shellWord
 	known      bool
 	id         string
@@ -33,6 +36,8 @@ type shellSegment struct {
 	words      []shellWord
 	redirects  []shellRedirect
 	piped      bool
+	inputID    string // Direct upstream operation, when it supplies input.
+	xargs      bool
 	background bool
 	scoped     bool
 	review     bool
@@ -101,7 +106,8 @@ func skipWrapperValue(words []shellWord, count int) []shellWord {
 
 // The AST already separates assignments and control syntax from executable words.
 // Unwrap transparent command wrappers, retaining review for ambiguous forms.
-func normalizeShellCommand(words []shellWord) ([]shellWord, bool) {
+func (seg *shellSegment) normalizeShellCommand() ([]shellWord, bool) {
+	words := seg.words
 	for len(words) > 0 && !words[0].dynamic {
 		switch commandBase(words[0].text) {
 		case "env":
@@ -198,9 +204,13 @@ func normalizeShellCommand(words []shellWord) ([]shellWord, bool) {
 			}
 			words = rest
 		case "xargs":
+			seg.xargs = true
 			rest := words[1:]
 			for len(rest) > 0 && !rest[0].dynamic {
 				arg := rest[0].text
+				if strings.HasPrefix(arg, "-a") || arg == "--arg-file" || strings.HasPrefix(arg, "--arg-file=") {
+					seg.inputID = ""
+				}
 				if arg == "--" {
 					rest = rest[1:]
 					break
@@ -367,7 +377,9 @@ func commandHighRisk(words []shellWord) bool {
 	case base == "git":
 		return segmentContainsSequence(fields, 1, "reset", "--hard") || segmentContainsForcedGitClean(fields, 1)
 	case base == "find":
-		return segmentContains(fields, 1, "-delete")
+		// The AST already bounds the command. Grouping parentheses and
+		// -exec terminators must not hide a later delete action.
+		return slices.Contains(fields[1:], "-delete")
 	}
 	return false
 }
@@ -471,7 +483,7 @@ func (a *shellAnalysis) Approval(backend sandbox.Sandbox, blacklist []string) ag
 		}
 	}
 	if !isolated {
-		if required || a.risk == CommandRiskHigh {
+		if required || a.risk == CommandRiskHigh || a.needsIsolation {
 			return ask
 		}
 		return agent.BashDecision{}
@@ -1091,7 +1103,7 @@ func shellGuard(analysis *shellAnalysis) ToolCallPolicyDecision {
 		return ToolCallPolicyDecision{Block: true, Reason: analysis.diagnosticMessage(), ExecutionBlock: block}
 	}
 	if analysis.risk == CommandRiskUnknown {
-		return ToolCallPolicyDecision{Block: true, Reason: "Cannot assess this interpreter in unattended execution", ExecutionBlock: &agent.ExecutionBlock{Reason: "unsupported_syntax", Feature: analysis.view.Dialect, Recovery: "check_interpreter"}}
+		return ToolCallPolicyDecision{Block: true, Reason: "Cannot assess this interpreter in unattended execution", ExecutionBlock: &agent.ExecutionBlock{Reason: "unsupported_syntax", OperationID: analysis.riskID, Feature: analysis.view.Dialect, Recovery: "check_interpreter"}}
 	}
 	if analysis.risk != CommandRiskHigh {
 		return ToolCallPolicyDecision{}

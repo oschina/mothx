@@ -91,6 +91,108 @@ func TestShellASTInspectionScope(t *testing.T) {
 	}
 }
 
+func TestShellASTUnresolvedOperands(t *testing.T) {
+	for _, tc := range []struct {
+		dialect, source string
+		kind            string
+		dynamicCommand  bool
+	}{
+		{"fish", `private\x41 value`, "command", true},
+		{"fish", `echo private\x41`, "command", false},
+		{"powershell", "& $private arg", "command", true},
+		{"powershell", "echo private,other", "command", false},
+		{"powershell", "echo ok >private,other", "redirect", false},
+		{"bash", "for name in $private; do echo ok; done", "for", false},
+		{"fish", "for name in $private; echo ok; end", "for", false},
+		{"powershell", "switch ($private) { default { echo ok } }", "switch", false},
+	} {
+		a := analyzeShell(tc.source, tc.dialect)
+		if !slices.ContainsFunc(a.evidence.Actions, func(action shellAction) bool {
+			return action.Kind == tc.kind && action.Dynamic && action.DynamicCommand == tc.dynamicCommand
+		}) {
+			t.Errorf("%s %q: missing unresolved %s in %+v", tc.dialect, tc.source, tc.kind, a.evidence)
+		}
+	}
+}
+
+func TestShellASTDialectFlow(t *testing.T) {
+	const source = "echo '项目 说明' && cat private | sort 2>>'日志 文件' || echo $private"
+	for _, dialect := range []string{"bash", "sh", "ash", "zsh", "ksh", "fish", "powershell"} {
+		t.Run(dialect, func(t *testing.T) {
+			a := analyzeShell(source, dialect)
+			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: source, Shell: a, ShellDialect: dialect}
+			tool := newReviewTool(request)
+			data, err := tool.input(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload struct {
+				Syntax   shellEvidence `json:"shellSyntax"`
+				Segments []string      `json:"shellSegments"`
+			}
+			if err := json.Unmarshal(data, &payload); err != nil {
+				t.Fatal(err)
+			}
+			ops := payload.Syntax.Actions
+			if len(ops) != 7 || len(payload.Segments) != 4 || len(tool.operationIDs) != 4 || len(a.Display().Rows) != 3 {
+				t.Fatalf("actions=%+v segments=%v rows=%v", ops, payload.Segments, a.Display().Rows)
+			}
+			if ops[1].ID != a.Display().Rows[1].ID || ops[1].Connector != "&&" || ops[1].Kind != "pipeline" || ops[1].Segment != 0 ||
+				ops[2].ParentID != ops[1].ID || ops[2].Stage != 1 || ops[3].ParentID != ops[1].ID || ops[3].Stage != 2 ||
+				ops[5].Connector != "||" || !ops[5].Dynamic || ops[5].DynamicCommand || ops[6].Kind != "parameter" {
+				t.Fatalf("unexpected flow %+v", ops)
+			}
+			redirect := ops[4]
+			if redirect.ParentID != ops[3].ID || redirect.Operator != ">>" || redirect.Segment != 0 || redirect.Dynamic || source[redirect.Start:redirect.End] != "2>>'日志 文件'" {
+				t.Fatalf("unexpected redirect %+v", redirect)
+			}
+			for i, index := range []int{0, 2, 3, 5} {
+				op := ops[index]
+				if op.Segment != i+1 || tool.operationIDs[i] != op.ID || payload.Segments[i] != source[op.Start:op.End] {
+					t.Fatalf("segment %d: %+v", i+1, op)
+				}
+			}
+			meta, err := json.Marshal(tool.syntax)
+			if err != nil || strings.Contains(string(meta), "private") || strings.Contains(string(meta), "日志") {
+				t.Fatalf("unexpected raw operand: %s", meta)
+			}
+		})
+	}
+}
+
+func TestShellASTNestedFlow(t *testing.T) {
+	const source = "echo $(cat file | sort) | grep ok && git push"
+	for _, dialect := range []string{"bash", "sh", "ash", "zsh", "ksh", "fish", "powershell"} {
+		a := analyzeShell(source, dialect)
+		ops := a.evidence.Actions
+		if len(ops) != 8 || len(a.view.Rows) != 2 || len(a.segments) != 5 {
+			t.Fatalf("%s: %+v", dialect, a)
+		}
+		if ops[3].ParentID != ops[2].ID || ops[4].Stage != 1 || ops[5].Stage != 2 || ops[5].ParentID != ops[3].ID || ops[6].ParentID != ops[0].ID || ops[6].Stage != 2 {
+			t.Errorf("%s: unexpected nested pipeline %+v", dialect, ops)
+		}
+		if a.segments[1].piped || !a.segments[2].piped || !a.segments[3].piped || ops[7].Segment != 5 || ops[7].ID != a.view.Rows[1].ID || a.segments[4].effect != "git push" {
+			t.Errorf("%s: inconsistent segments %+v", dialect, a.segments)
+		}
+	}
+	ps := analyzeShell("& 'git' status; . ./profile.ps1", "powershell")
+	if ops := ps.evidence.Actions; len(ops) != 2 || ops[0].Operator != "&" || ops[1].Operator != "." || ops[1].Connector != ";" {
+		t.Fatal(ps.evidence)
+	}
+}
+
+func TestShellASTFlowBeyondReviewLimit(t *testing.T) {
+	src := strings.Repeat("echo ok; ", 16) + "cat file | git push"
+	a := analyzeShell(src, "bash")
+	tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: src, Shell: a, ShellDialect: "bash"})
+	if !tool.syntax.Truncated || len(tool.syntax.Actions) != 16 || len(tool.segments) != 16 || len(a.view.Rows) != 17 || len(a.segments) != 18 {
+		t.Fatal("unexpected truncation", tool.syntax)
+	}
+	if !a.segments[17].piped || len(tool.protected) != 1 || tool.protected[0].OperationID != "op-17.2" || tool.protected[0].Segment != 18 {
+		t.Fatal("lost protected pipeline stage", tool.protected)
+	}
+}
+
 func TestShellASTScopeAndGuard(t *testing.T) {
 	for _, source := range []string{"go test ./... && git push", "echo ok; npm publish", "ls & wait"} {
 		if ClassifyBashCommand(source) != CommandRiskMedium {
@@ -202,22 +304,21 @@ func TestShellDialectRoutineApproval(t *testing.T) {
 	}
 }
 
-// Track routine calls that still need review separately from deliberately
-// protected actions. Remove a dialect from a row as its support improves.
+// Exercise the same routine workflows through approval and unattended guards.
 func TestShellDialectWorkflowMatrix(t *testing.T) {
 	backend := inspectionSandbox{protected: true}
 	workflows := []struct {
-		command, powerShell, pending string
+		command, powerShell string
 	}{
-		{"cat README.md", "Get-Content README.md", ""},
-		{"git status && git diff", "", ""},
-		{"go build ./...", "", ""},
-		{"go test ./... -run 'TestExample'", "", ""},
-		{"cat 'project notes.txt'", "Get-Content -LiteralPath 'project notes.txt'", ""},
-		{"cat '中文文档.md'", "Get-Content '中文文档.md'", ""},
-		{"cat README.md | grep install", "Get-Content README.md | Select-String install", "fish ksh powershell"},
-		{"go test ./... > test.log", "", "fish ksh powershell"},
-		{"cd src && ls", "Set-Location src && Get-ChildItem", "fish ksh powershell"},
+		{"cat README.md", "Get-Content README.md"},
+		{"git status && git diff", ""},
+		{"go build ./...", ""},
+		{"go test ./... -run 'TestExample'", ""},
+		{"cat 'project notes.txt'", "Get-Content -LiteralPath 'project notes.txt'"},
+		{"cat '中文文档.md'", "Get-Content '中文文档.md'"},
+		{"cat README.md | grep install", "Get-Content README.md | Select-String install"},
+		{"go test ./... > test.log", ""},
+		{"cd src && ls", "Set-Location src && Get-ChildItem"},
 	}
 	for _, dialect := range []string{"bash", "sh", "ash", "zsh", "fish", "ksh", "powershell"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -229,28 +330,109 @@ func TestShellDialectWorkflowMatrix(t *testing.T) {
 				}
 				analysis := analyzeShell(command, dialect)
 				decision := analysis.Approval(backend, nil)
-				pending := slices.Contains(strings.Fields(row.pending), dialect)
-				if !decision.Decided || decision.BlockReason != "" || decision.GitAccess || decision.Required != pending {
-					t.Errorf("%q: unexpected approval %+v, want review=%t", command, decision, pending)
+				if !decision.Decided || decision.BlockReason != "" || decision.GitAccess || decision.Required || decision.HardRisk {
+					t.Errorf("%q: unexpected approval %+v", command, decision)
 				}
 				if decision.Required {
 					reviews++
 				}
 				call := agent.BeforeToolCallContext{Shell: analysis, ToolCall: provider.ToolCallBlock{Name: "bash"}, Args: map[string]any{"command": command}}
 				for _, source := range []RuntimeSource{SourceCLI, SourceCron, SourceWeChat, SourceFeishu, SourceUnknown} {
-					guard := beforeToolCallForPolicy(ExecutionPolicy{Source: source}, nil)
+					guard := beforeToolCallForPolicy(PolicyForSource(source, ModeYolo), nil)
 					result := guard(call)
 					blocked := result != nil && result.Block
 					if source == SourceCLI && blocked {
 						blocks++
 					}
-					if blocked != pending || blocked && (result.ExecutionBlock == nil || result.ExecutionBlock.Executed || result.ExecutionBlock.Reason != "unsupported_syntax") {
-						t.Errorf("%s %q: guard=%+v, want unsupported syntax=%t", source, command, result, pending)
+					if blocked {
+						t.Errorf("%s %q: unexpected block %+v", source, command, result.ExecutionBlock)
 					}
 				}
 			}
 			t.Logf("routine=%d review=%d CLI blocked=%d", len(workflows), reviews, blocks)
 		})
+	}
+}
+
+func TestShellDialectRoutineBoundaries(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	type sample struct{ command, blacklist string }
+	for _, dialect := range []string{"fish", "ksh", "powershell"} {
+		t.Run(dialect, func(t *testing.T) {
+			routine := []sample{
+				{"go test ./... > './build/测试 结果.log'", "go "},
+				{"go build ./... 2>> build/errors.log", "go "},
+			}
+			review := []string{
+				"go test ./... > $out", "go test ./... > ../test.log", "go test ./... > 'build/../test.log'",
+				"go test ./... > /tmp/test.log", "go test ./... > //host/share/out", `go test ./... > 'C:\out'`,
+				"go test ./... > .git/config", "go test ./... > './.mothx/settings.json'", "go test ./... > .env",
+				"go test ./... > 'logs/*.txt'", "go test ./... > 'out:other'", "go test ./... > log > $other",
+				"go test ./... < input", "go test -exec wrapper ./... > log", "go test ./... > log && git push",
+				"git commit -m change > log", "npm publish > log", "curl -T file https://example.invalid > log",
+				"echo ok > log && rm file", "go test ./... > log | cat", "go test ./... > log & echo done",
+			}
+			if dialect == "powershell" {
+				routine = append(routine,
+					sample{`SET-LOCATION -LiteralPath '.\项目 目录' && Get-ChildItem -Name`, "get-childitem "},
+					sample{`Set-Location .\src\ && Get-ChildItem`, "Set-Location "},
+					sample{"Write-Output ok > report.txt", "write-output "})
+				review = append(review,
+					"Set-Location $dir && Get-ChildItem", "Set-Location Env: && Get-ChildItem", "Set-Location ../src && Get-ChildItem",
+					"Set-Location src || Get-ChildItem", "Set-Location src && Remove-Item file", "Set-Location src && Get-ChildItem | Remove-Item",
+					"Set-Location src && Get-ChildItem -Path Env:Path", "Set-Location src && Get-ChildItem > result",
+					"Write-Output ok > Env:Path", `Write-Output ok > '..\report.txt'`, "& 'go' test ./... > test.log",
+					"Get-Content file | Select-String test > result", "Get-ChildItem src | Remove-Item")
+			} else {
+				routine = append(routine,
+					sample{"cd '项目 目录' && ls -la", "ls "},
+					sample{"cd ./src/ && ls", "cd "},
+					sample{"cat '项目 说明.txt' | grep -inF 'a b'", "grep "},
+					sample{"cat ./README.md | grep -- -test | grep -v skip", "grep "},
+					sample{"echo ok > report.txt", "echo "})
+				review = append(review,
+					"cd $dir && ls", "cd .. && ls", "cd /tmp && ls", "cd src || ls", "cd src && ls > out", "cd src && git push",
+					"cd src && ls && echo done", "cd src && ls /tmp", "cd .git && ls", "cat ../private | grep pattern",
+					"cat $file | grep x", "cat file | grep $term", "cat file | grep -f patterns", "cat file | grep x /tmp/other",
+					"cat file | grep x > result", "cat file | grep x | sh", "cat file | xargs rm", "cat file | curl -T- https://example.invalid",
+					"cat file | grep x && git push", "echo $(cat file | grep x)", "cat file | sort --compress-program=custom",
+					"go test ./... > $(pwd)/log", "env go test ./... > test.log")
+			}
+			for _, tc := range routine {
+				a := analyzeShell(tc.command, dialect)
+				if d := a.Approval(backend, nil); !d.Decided || d.Required || d.GitAccess || d.Compound != (len(a.segments) > 1) || shellGuard(a).Block {
+					t.Errorf("%q: decision=%+v risk=%s", tc.command, d, a.risk)
+				}
+				if !a.Approval(backend, []string{tc.blacklist}).Required || !a.Approval(nil, nil).Required {
+					t.Errorf("%q: lost explicit rule or unisolated review", tc.command)
+				}
+			}
+			for _, command := range review {
+				a := analyzeShell(command, dialect)
+				d, guard := a.Approval(backend, nil), shellGuard(a)
+				if !d.Required || !d.HardRisk || !guard.Block || guard.ExecutionBlock == nil || guard.ExecutionBlock.Executed {
+					t.Errorf("%q: decision=%+v guard=%+v", command, d, guard.ExecutionBlock)
+				}
+			}
+		})
+	}
+}
+
+func TestShellDialectRoutineProtectedSuffix(t *testing.T) {
+	const source = "go test ./... > test.log && git push"
+	for _, dialect := range []string{"fish", "ksh", "powershell"} {
+		for _, command := range []string{source, strings.Repeat("echo ok && ", maxShellEvidence) + source} {
+			a := analyzeShell(command, dialect)
+			guard := shellGuard(a)
+			tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Shell: a, ShellDialect: dialect, Operation: command})
+			if !guard.Block || guard.ExecutionBlock == nil || guard.ExecutionBlock.Executed || len(tool.protected) != 1 {
+				t.Fatalf("%s: guard=%+v protected=%+v", dialect, guard, tool.protected)
+			}
+			last := a.view.Rows[len(a.view.Rows)-1]
+			if command[last.Start:last.End] != "git push" || guard.ExecutionBlock.OperationID != last.ID || tool.protected[0].OperationID != last.ID || tool.syntax.Truncated != (command != source) {
+				t.Fatalf("%s: row=%+v guard=%+v protected=%+v", dialect, last, guard.ExecutionBlock, tool.protected)
+			}
+		}
 	}
 }
 
@@ -308,5 +490,85 @@ func TestPowerShellApproval(t *testing.T) {
 	}
 	if a := analyzeShell("& 'git' push", "powershell"); len(a.segments) != 1 || a.segments[0].effect != "git push" {
 		t.Fatal(a)
+	}
+}
+
+const psObjectFilter = "Get-ChildItem ./src | Where-Object { $_.Extension -eq '.go' } | "
+
+func TestPowerShellApprovalPipelines(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, src := range []string{
+		"Get-Content README.md | Select-String install",
+		"Get-Content README.md |\r\n Select-String install\r\n",
+		"get-content -LiteralPath '项目 说明.txt' | SELECT-STRING -SimpleMatch -Pattern 'a b'",
+		"Get-ChildItem -Path ./src -File | Select-Object -Property Name",
+	} {
+		a := analyzeShell(src, "powershell")
+		if d := a.Approval(backend, nil); d.Required || !d.Decided || !d.Compound || shellGuard(a).Block {
+			t.Errorf("%q: %+v, risk %s", src, d, a.risk)
+		}
+		if !a.Approval(backend, []string{"Select-"}).Required {
+			t.Errorf("downstream blacklist ignored: %q", src)
+		}
+	}
+	for _, src := range []string{
+		"Get-Content file | Select-String install # note\rGet-Content $other",
+		"Get-Content $path | Select-String install", "Get-Content -Path Env:Path | Select-String install",
+		"Get-Content 'FileSystem::./src/a' | Select-String install", "Get-Content //host/share | Select-String install",
+		"Get-Content file | Select-String -Path other", "Get-Content file | Select-String $pattern",
+		"Get-Content file | Select-String -OutVariable out", "Get-Content file | Select-String x > result",
+		"Get-Content file | & 'Select-String' x", "Get-Content file | Select-String x | Remove-Item",
+		"Get-ChildItem | Select-Object @args", "Get-ChildItem | Select-Object -ExpandProperty Name",
+		"Get-ChildItem | Where-Object { $_.Name -eq $env:Name }", "Get-ChildItem | Where-Object { $_.Name -eq $(Get-Content file) }",
+		"Get-ChildItem | Where-Object { $_.Name -eq 'x' > file }", "Get-ChildItem | Where-Object { $_.Name -eq 'x'; Remove-Item $_ }",
+		"Get-ChildItem | Where-Object { $_.Name -eq 'x' | Remove-Item }", "Get-ChildItem | Where-Object { $other.Name -eq 'x' }",
+		"Get-ChildItem | Where-Object { $_.Name -eq 'x' } -Other", "Get-ChildItem | Where-Object {}",
+		"Get-ChildItem | Where-Object { $_.Delete() }", "Get-ChildItem | ForEach-Object { $_.Name }",
+		"Get-ChildItem | Where-Object { $_.Name -eq 'x'", "& { Get-Content file | Select-String ok }",
+		"git status | Select-String ok", "Get-ChildItem | Select-Object Name && npm publish",
+	} {
+		a := analyzeShell(src, "powershell")
+		d, guard := a.Approval(backend, nil), shellGuard(a)
+		if !d.Required || d.GitAccess || !guard.Block || guard.ExecutionBlock == nil || guard.ExecutionBlock.Executed {
+			t.Errorf("%q: %+v, guard %+v", src, d, guard)
+		}
+	}
+}
+
+func TestPowerShellApprovalBlockEvidence(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	read := analyzeShell(psObjectFilter+"Select-Object Name", "powershell")
+	if d := read.Approval(backend, nil); d.Required || !d.Decided || !d.Compound || shellGuard(read).Block || len(read.segments) != 3 || len(read.Display().Rows) != 1 {
+		t.Fatalf("read pipeline: %+v, risk %s, actions %+v", d, read.risk, read.evidence.Actions)
+	}
+	if !read.Approval(backend, []string{"WHERE-OBJECT "}).Required {
+		t.Fatal("blacklist ignored")
+	}
+	src := psObjectFilter + "Remove-Item"
+	a := analyzeShell(src, "powershell")
+	guard := shellGuard(a)
+	if !a.Approval(backend, nil).Required || !guard.Block || guard.ExecutionBlock == nil || guard.ExecutionBlock.Executed || guard.ExecutionBlock.OperationID != "op-1.3" {
+		t.Fatalf("delete decision: %+v", guard.ExecutionBlock)
+	}
+	tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: src, ShellDialect: "powershell", Shell: a})
+	if len(tool.inspectionSegments) != 0 || len(tool.syntax.Actions) != 7 || len(tool.syntax.Impacts) != 2 {
+		t.Fatalf("review evidence: %+v", tool.syntax)
+	}
+	predicate := tool.syntax.Actions[4]
+	impact := tool.syntax.Impacts[1]
+	if predicate.Kind != "expression" || predicate.DynamicCommand || !predicate.Dynamic || predicate.ParentID != "op-1.2.1" || !slices.Equal(predicate.Scope, []string{"pipeline", "script_block"}) || src[predicate.Start:predicate.End] != "$_.Extension -eq '.go'" {
+		t.Fatal(predicate)
+	}
+	if tail := tool.syntax.Actions[6]; predicate.Segment != 0 || tail.Segment != 3 || tail.Stage != 3 || tail.ID != impact.OperationID {
+		t.Fatalf("filter changed segment numbering: %+v", tool.syntax.Actions)
+	}
+	if impact.OperationID != "op-1.3" || impact.InputOperationID != "op-1.2" || impact.Kind != "filesystem.delete" || src[impact.Start:impact.End] != "Remove-Item" || !impact.Dynamic {
+		t.Fatal(impact)
+	}
+	for _, src := range []string{"Get-ChildItem | Where-Object { git push }", "& { " + strings.Repeat("echo ok; ", 20) + "git push }"} {
+		tool := newReviewTool(agent.ApprovalReviewRequest{Tool: "bash", Operation: src, ShellDialect: "powershell"})
+		if !tool.requireExplicit || len(tool.protected) != 1 || tool.protected[0].Effect != "git push" || !strings.Contains(tool.protected[0].OperationID, ".") {
+			t.Fatalf("missing nested effect: %+v", tool.protected)
+		}
 	}
 }

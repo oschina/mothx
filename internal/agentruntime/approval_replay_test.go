@@ -65,7 +65,7 @@ func replayApprovalContinuation(test *testing.T, options AgentBuildOptions) {
 	options.Provider = &replayProvider{Provider: options.Provider}
 	options.Mode, options.MinimalContext = ModeAgent, true
 	options.Settings = config.DefaultSettings()
-	options.MaxIterations = 3
+	options.MaxIterations = 4
 	lead, err := shared.BuildTransientAgent(registry, options)
 	if err != nil {
 		test.Fatal("cannot build replay agent")
@@ -91,6 +91,9 @@ func replayApprovalContinuation(test *testing.T, options AgentBuildOptions) {
 			if event.ToolCallID == "call_initial" {
 				receivedFeedback = strings.Contains(event.ToolResult, "[approval_feedback]") && strings.Contains(event.ToolResult, "shell segment 2")
 			}
+			if event.ToolCallID == "duplicate" && (event.ExecutionBlock == nil || event.ExecutionBlock.Reason != "repeated_block" || strings.Contains(event.ToolResult, "[approval_feedback]")) {
+				test.Error("unchanged request was not independently blocked")
+			}
 		case agent.EventRunFinished:
 			finished = event.Status.IsSuccessful()
 		}
@@ -107,12 +110,15 @@ func TestApprovalReviewSafeContinuation(test *testing.T) {
 			ID: "assessment", Name: reviewToolName, Arguments: json.RawMessage(`{"risk":"medium","authorization":"low","restriction":"explicit_limit","issue":"shared_mutation","blockingSegment":2,"summary":"private reviewer notes"}`),
 		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
+			ID: "duplicate", Name: "bash", Arguments: json.RawMessage(`{"command":"npm test && npm publish","description":"运行测试并发布包。"}`),
+		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
+		{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{
 			ID: "safe", Name: "bash", Arguments: json.RawMessage(`{"command":"npm test","description":"仅运行测试。"}`),
 		}}, {Type: provider.StreamDone, StopReason: "toolUse"}},
 		{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "Done"}, {Type: provider.StreamDone, StopReason: "stop"}},
 	}}
 	replayApprovalContinuation(test, AgentBuildOptions{Provider: mock, Model: model})
-	if mock.callCount() != 3 {
+	if mock.callCount() != 4 {
 		test.Fatalf("unexpected turn count: %d", mock.callCount())
 	}
 	evidence, _ := json.Marshal(mock.request(0).Messages)

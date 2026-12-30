@@ -13,12 +13,13 @@ import (
 
 // shellAnalysis is immutable once built. It is carried by one call, never cached by command text.
 type shellAnalysis struct {
-	source   string
-	view     agent.ShellView
-	evidence shellEvidence
-	segments []shellSegment
-	risk     CommandRisk
-	riskID   string
+	source         string
+	view           agent.ShellView
+	evidence       shellEvidence
+	segments       []shellSegment
+	risk           CommandRisk
+	riskID         string
+	needsIsolation bool
 }
 
 func (a *shellAnalysis) Display() agent.ShellView {
@@ -52,32 +53,11 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 		}
 		return result
 	}
-	ids := make(map[ast.Node]string)
-	tree.WalkOperations(func(op ast.Operation) error {
-		ids[op.Node] = op.ID
-		if len(evidence.Actions) == 16 {
-			evidence.Truncated = true
-			return nil
-		}
-		action := shellAction{ID: op.ID, ParentID: op.ParentID, Scope: op.Scope, Kind: op.Kind, Start: op.Span.Offset, End: op.Span.End, Dynamic: op.Dynamic}
-		if cmd, ok := op.Node.(*ast.Command); ok {
-			action.DynamicCommand = cmd.Words[0].Dynamic
-		}
-		evidence.Actions = append(evidence.Actions, action)
-		return nil
-	})
-	for i := range tree.Pipelines {
-		pipeline := &tree.Pipelines[i]
-		id := ids[pipeline]
-		if id == "" {
-			id = commandID(&pipeline.Commands[0], ids)
-		}
-		result.view.Rows = append(result.view.Rows, agent.ShellRow{ID: id, Start: pipeline.Offset, End: pipeline.End})
-	}
+	index := result.indexOperations(tree)
 	var segments []shellSegment
-	var piped = make(map[*ast.Command]bool)
 	restricted := tree.Shell == ast.Fish || tree.Shell == ast.PowerShell || tree.Shell == ast.Ksh
 	unresolved := false
+	var unresolvedID string
 	// Walk every potential operation even after the review display reaches its limit.
 	tree.WalkScoped(func(node ast.Node, scope []string) error {
 		switch n := node.(type) {
@@ -85,27 +65,44 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 			if restricted {
 				unresolved = true
 			}
-		case *ast.Pipeline:
-			for i := 1; i < len(n.Commands); i++ {
-				piped[&n.Commands[i]] = true
-			}
+		case *ast.Script:
+			index.recordScript(n, n != tree)
 		case *ast.Command:
+			element := index.powershell[n]
+			if element == psPredicate {
+				return nil
+			}
 			if len(n.Words) == 0 && len(n.Assignments) == 0 && len(n.Redirects) == 0 && n.Arithmetic == nil {
 				return nil
 			}
-			seg := shellSegment{id: commandID(n, ids), raw: source[n.Offset:n.End], piped: piped[n], background: slices.Contains(scope, "background"), assigned: len(n.Assignments) > 0}
+			step := index.steps[n]
+			step.Segment = len(segments) + 1
+			step.Background = slices.Contains(scope, "background")
+			seg := shellSegment{
+				id: step.OperationID, raw: source[n.Offset:n.End], step: step,
+				piped: step.Stage > 1, inputID: step.InputID, background: step.Background,
+				assigned: len(n.Assignments) > 0,
+			}
 			seg.review = n.Invocation != "" || n.Arithmetic != nil || n.Control != nil || n.Subshell != nil
 			for _, label := range scope {
 				if label != "&&" && label != "||" {
 					seg.scoped = true
 				}
 				switch label {
-				case "substitution", "subshell", "arithmetic", "function.body":
+				case "substitution", "subshell", "arithmetic", "function.body", "script_block":
 					seg.review = true
 				}
 			}
 			for _, w := range n.Words {
 				seg.words = append(seg.words, projectWord(tree.Shell, w))
+			}
+			if action := index.visible[seg.id]; action != nil {
+				action.Segment = len(segments) + 1
+				if action.Kind == "command" {
+					action.Operator = n.Invocation
+					action.DynamicCommand = seg.words[0].dynamic
+					action.Dynamic = action.Dynamic || hasDynamicWord(seg.words)
+				}
 			}
 			for i := range n.Redirects {
 				redirect := &n.Redirects[i]
@@ -116,34 +113,45 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 					seg.review = true
 				}
 				target := projectWord(tree.Shell, redirect.Target)
-				switch op {
-				case ">", ">>", ">|", "&>", "&>>", "<>":
-					evidence.addImpact(shellImpact{OperationID: ids[redirect], Kind: "filesystem.write",
-						Start: redirect.Target.Offset, End: redirect.Target.End, Dynamic: target.dynamic, Background: seg.background})
+				if action := index.visible[index.ids[redirect]]; action != nil {
+					action.Operator = op
+					action.Dynamic = action.Dynamic || target.dynamic
+				}
+				evidence.redirectImpacts(index.ids[redirect], redirect.Operator, op, target, seg.background)
+				if strings.HasPrefix(strings.TrimLeft(redirect.Operator, "0"), "<") {
+					seg.inputID = ""
+					seg.step.InputID = ""
 				}
 				seg.redirects = append(seg.redirects, shellRedirect{word: target, output: op != "<" && op != "<&"})
 			}
 			policyWords := seg.words
-			if tree.Shell == ast.PowerShell && len(seg.words) > 0 {
+			if element == psExpression {
+				seg.review = true
+			} else if tree.Shell == ast.PowerShell && len(seg.words) > 0 {
 				// PowerShell resolves command names case-insensitively. Preserve argument case.
 				seg.normalized = slices.Clone(seg.words)
 				seg.normalized[0].text = strings.ToLower(seg.words[0].text)
 				seg.known = !seg.words[0].dynamic
 				policyWords = seg.normalized
 			} else {
-				seg.normalized, seg.known = normalizeShellCommand(seg.words)
+				seg.normalized, seg.known = seg.normalizeShellCommand()
 			}
-			if restricted {
-				if seg.review || seg.scoped || seg.assigned || seg.background || seg.piped || len(seg.redirects) > 0 || !routineDialectCommand(tree.Shell, policyWords) {
+			if restricted && element != psRead {
+				routine := !seg.scoped && !seg.piped && len(seg.redirects) == 0 && routineDialectCommand(tree.Shell, policyWords)
+				if !routine && routineDialectStep(tree, n, scope, policyWords, &seg) {
+					routine = true
+					result.needsIsolation = true
+				}
+				if seg.review || seg.assigned || seg.background || !routine {
 					seg.review = true
 					unresolved = true
+					if unresolvedID == "" {
+						unresolvedID = seg.id
+					}
 				}
 			}
 			seg.effect = commandEffect(seg.normalized)
-			impact := commandImpact(seg)
-			if impact != "" {
-				evidence.addImpact(shellImpact{OperationID: seg.id, Kind: impact, Dynamic: hasDynamicWord(seg.words), Background: seg.background, Start: n.Offset, End: n.End})
-			}
+			evidence.commandImpacts(seg, n)
 			segments = append(segments, seg)
 		}
 		return nil
@@ -159,9 +167,146 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 		result.risk, result.riskID = shellRisk(segments)
 	}
 	if unresolved && result.risk != CommandRiskHigh {
-		result.risk = CommandRiskUnknown
+		result.risk, result.riskID = CommandRiskUnknown, unresolvedID
 	}
 	return result
+}
+
+// A transient index joins the two AST walks. Only visible is bounded by the
+// reviewer payload. Policy checks and display rows use the complete tree.
+type shellOperationIndex struct {
+	ids        map[ast.Node]string
+	visible    map[string]*shellAction
+	steps      map[*ast.Command]agent.ShellStep
+	powershell map[*ast.Command]powerShellElement
+}
+
+func (a *shellAnalysis) indexOperations(tree *ast.Script) shellOperationIndex {
+	index := shellOperationIndex{
+		ids: make(map[ast.Node]string), steps: make(map[*ast.Command]agent.ShellStep),
+		powershell: make(map[*ast.Command]powerShellElement),
+	}
+	blocks := make(map[ast.Span]*ast.Nested)
+	tree.WalkOperations(func(op ast.Operation) error {
+		index.ids[op.Node] = op.ID
+		switch node := op.Node.(type) {
+		case *ast.Nested:
+			if op.Kind == "script_block" {
+				blocks[op.Span] = node
+			}
+		case *ast.Command:
+			if op.Kind == "expression" {
+				index.powershell[node] = psExpression
+			}
+		}
+		if len(a.evidence.Actions) == maxShellEvidence {
+			a.evidence.Truncated = true
+			return nil
+		}
+		a.evidence.Actions = append(a.evidence.Actions, shellAction{
+			ID: op.ID, ParentID: op.ParentID, Scope: op.Scope, Kind: op.Kind,
+			Start: op.Span.Offset, End: op.Span.End, Dynamic: op.Dynamic,
+		})
+		return nil
+	})
+	index.visible = make(map[string]*shellAction, len(a.evidence.Actions))
+	for i := range a.evidence.Actions {
+		action := &a.evidence.Actions[i]
+		index.visible[action.ID] = action
+	}
+	for i := range tree.Pipelines {
+		pipeline := &tree.Pipelines[i]
+		if tree.Shell == ast.PowerShell {
+			markPowerShellReads(pipeline.Commands, blocks, index.powershell)
+		}
+		a.view.Rows = append(a.view.Rows, agent.ShellRow{ID: index.pipelineID(pipeline), Start: pipeline.Offset, End: pipeline.End})
+	}
+	return index
+}
+
+func (index shellOperationIndex) pipelineID(pipeline *ast.Pipeline) string {
+	if len(pipeline.Commands) == 1 {
+		return commandID(&pipeline.Commands[0], index.ids)
+	}
+	return index.ids[pipeline]
+}
+
+// Each script has its own list of pipelines. A conditional depends on the
+// previous pipeline's status, while stdin comes from the previous stage.
+func (index shellOperationIndex) recordScript(script *ast.Script, nested bool) {
+	var previous, cwdFrom, envFrom string
+	for i := range script.Pipelines {
+		pipeline := &script.Pipelines[i]
+		id := index.pipelineID(pipeline)
+		if action := index.visible[id]; action != nil {
+			action.Connector = pipeline.Connector
+		}
+		for j := range pipeline.Commands {
+			cmd := &pipeline.Commands[j]
+			step := agent.ShellStep{
+				OperationID: commandID(cmd, index.ids), Start: cmd.Offset, End: cmd.End,
+				Connector: pipeline.Connector, CwdFrom: cwdFrom, EnvFrom: envFrom, Nested: nested,
+			}
+			if pipeline.Connector == "&&" || pipeline.Connector == "||" {
+				step.ConditionOn = previous
+			}
+			if len(pipeline.Commands) > 1 {
+				step.PipelineID, step.Stage = id, j+1
+				if j > 0 {
+					step.InputID = commandID(&pipeline.Commands[j-1], index.ids)
+				}
+				if action := index.visible[step.OperationID]; action != nil {
+					action.Stage = step.Stage
+				}
+			} else if !pipeline.Background {
+				// These are possible state dependencies, not resolved values.
+				if len(cmd.Words) == 0 {
+					if len(cmd.Assignments) > 0 {
+						envFrom = step.OperationID
+					}
+				} else {
+					name := strings.ToLower(projectWord(script.Shell, cmd.Words[0]).text)
+					switch name {
+					case "cd", "chdir", "pushd", "popd", "set-location", "push-location", "pop-location", "sl":
+						cwdFrom = step.OperationID
+					case "export", "unset", "set", "setenv", "unsetenv", "set-variable", "remove-variable", "set-item", "remove-item", "source", ".":
+						envFrom = step.OperationID
+					default:
+						if script.Shell == ast.PowerShell && strings.HasPrefix(name, "$env:") {
+							envFrom = step.OperationID
+						}
+					}
+				}
+			}
+			index.steps[cmd] = step
+		}
+		previous = id
+	}
+}
+
+// DescribeBlock keeps the affected operation visible even when it is beyond
+// the bounded review evidence. Never infer a blocker for a call-wide failure.
+func (a *shellAnalysis) DescribeBlock(block *agent.ExecutionBlock) *agent.ExecutionBlock {
+	if len(a.segments) == 0 || block.Executed {
+		return block
+	}
+	out := *block
+	plan := &agent.ShellRecovery{Total: len(a.segments), Truncated: len(a.segments) > maxShellEvidence}
+	if block.OperationID != "" {
+		for _, seg := range a.segments {
+			if seg.id == block.OperationID {
+				plan.Segment = seg.step.Segment
+				out.Start, out.End = seg.step.Start, seg.step.End
+				break
+			}
+		}
+	}
+	first := max(0, min(plan.Segment-1-maxShellEvidence/2, plan.Total-maxShellEvidence))
+	for _, seg := range a.segments[first:min(first+maxShellEvidence, plan.Total)] {
+		plan.Steps = append(plan.Steps, seg.step)
+	}
+	out.Plan = plan
+	return &out
 }
 
 // Only simple, known commands have equivalent policy across these dialects.
@@ -247,71 +392,14 @@ func (a *shellAnalysis) diagnosticMessage() string {
 }
 
 func projectWord(dialect ast.Shell, word ast.Word) shellWord {
-	if value, ok := word.StaticValue(dialect); ok {
-		return shellWord{text: value}
+	value, ok := word.StaticValue(dialect)
+	if !ok {
+		value = word.Raw
 	}
-	return shellWord{text: word.Raw, dynamic: true}
+	return shellWord{text: value, start: word.Offset, end: word.End, dynamic: !ok}
 }
 
-type shellImpact struct {
-	OperationID string `json:"operationId"`
-	Kind        string `json:"kind"`
-	Start       int    `json:"start"`
-	End         int    `json:"end"`
-	Dynamic     bool   `json:"dynamic,omitempty"`
-	Background  bool   `json:"background,omitempty"`
-}
-
-func (e *shellEvidence) addImpact(impact shellImpact) {
-	if len(e.Impacts) >= 16 {
-		e.Truncated = true
-		return
-	}
-	e.Impacts = append(e.Impacts, impact)
-}
-
-// Effects describe potential behavior. The operation range links to exact
-// operands in the bounded reviewer input without copying target strings.
-func commandImpact(seg shellSegment) string {
-	if seg.effect != "" {
-		return seg.effect
-	}
-	if !seg.known || len(seg.normalized) == 0 || seg.normalized[0].dynamic {
-		return "unresolved"
-	}
-	switch commandBase(seg.normalized[0].text) {
-	case "get-childitem", "get-content", "get-item", "test-path", "cat", "ls", "stat", "head", "tail", "rg", "grep":
-		return "filesystem.read"
-	case "set-content", "add-content", "out-file", "mkdir", "touch", "cp", "mv", "tee":
-		return "filesystem.write"
-	case "remove-item", "rm", "rmdir", "unlink", "shred":
-		return "filesystem.delete"
-	case "ssh":
-		return "remote.execute"
-	case "scp", "rsync", "sftp":
-		return "network.transfer"
-	case "git":
-		if gitInspection(wordTexts(seg.normalized)) {
-			return "git.read"
-		}
-		return "git.operation"
-	case "curl":
-		for _, word := range seg.normalized[1:] {
-			if word.text == "--" {
-				break
-			}
-			flag, _, _ := strings.Cut(word.text, "=")
-			switch flag {
-			case "-T", "--upload-file", "-F", "--form", "--data-binary", "--data", "-d", "--json":
-				return "network.upload"
-			}
-		}
-		return "network.request"
-	case "systemctl", "sysctl", "mount", "umount":
-		return "system.modify"
-	}
-	return ""
-}
+const maxShellEvidence = 16
 
 type shellEvidence struct {
 	Impacts         []shellImpact `json:"impacts,omitempty"`
@@ -328,6 +416,10 @@ type shellEvidence struct {
 type shellAction struct {
 	ID             string   `json:"id"`
 	ParentID       string   `json:"parentId,omitempty"`
+	Segment        int      `json:"segment,omitempty"`
+	Stage          int      `json:"stage,omitempty"`
+	Connector      string   `json:"connector,omitempty"`
+	Operator       string   `json:"operator,omitempty"`
 	DynamicCommand bool     `json:"dynamicCommand,omitempty"`
 	Scope          []string `json:"scope,omitempty"`
 	Kind           string   `json:"kind"`
@@ -336,39 +428,41 @@ type shellAction struct {
 	Dynamic        bool     `json:"dynamic,omitempty"`
 }
 
+func gitSubcommand(args []shellWord) []shellWord {
+	for len(args) > 0 {
+		switch args[0].text {
+		case "-C":
+			args = skipWrapperValue(args, 2)
+		case "--no-pager", "--no-optional-locks":
+			args = args[1:]
+		default:
+			return args
+		}
+	}
+	return nil
+}
+
 // commandEffect identifies operations requiring separate, explicit consent.
 func commandEffect(words []shellWord) string {
 	if len(words) < 2 || words[0].dynamic {
 		return ""
 	}
 	base := commandBase(words[0].text)
+	args := words[1:]
 	if base == "git" {
-		for len(words) > 1 {
-			switch words[1].text {
-			case "-C":
-				if len(words) < 4 {
-					return ""
-				}
-				words = words[2:]
-				continue
-			case "--no-pager", "--no-optional-locks":
-				words = words[1:]
-				continue
-			}
-			break
-		}
+		args = gitSubcommand(args)
 	}
-	if len(words) < 2 || words[1].dynamic {
+	if len(args) == 0 || args[0].dynamic {
 		return ""
 	}
-	effect := base + " " + words[1].text
+	effect := base + " " + args[0].text
 	switch effect {
 	case "git push", "git add", "git commit", "git rebase", "npm publish", "pnpm publish", "yarn publish", "cargo publish":
-		fields := wordTexts(words)
-		if segmentContains(fields, 2, "--dry-run") {
+		fields := wordTexts(args)
+		if segmentContains(fields, 1, "--dry-run") {
 			return ""
 		}
-		if effect == "git push" && (segmentHasFlag(fields, 2, 'f', "--force") || segmentHasFlag(fields, 2, 0, "--force-with-lease")) {
+		if effect == "git push" && (segmentHasFlag(fields, 1, 'f', "--force") || segmentHasFlag(fields, 1, 0, "--force-with-lease")) {
 			return "git force push"
 		}
 		return effect

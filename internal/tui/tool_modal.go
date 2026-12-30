@@ -145,7 +145,11 @@ func (a *App) formatToolModalContent(result toolResult) string {
 		}
 	}
 	if result.fullContent != "" {
-		parts = append(parts, "---", result.fullContent)
+		content := result.fullContent
+		if result.block != nil {
+			content, _, _ = strings.Cut(content, "\n[execution_block] ")
+		}
+		parts = append(parts, "---", content)
 	}
 	if result.diff != nil && result.diff.Unified != "" {
 		parts = append(parts, a.translator.Text(i18n.MsgToolModalDiff), result.diff.Unified)

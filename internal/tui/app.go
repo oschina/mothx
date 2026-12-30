@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -807,14 +808,22 @@ func (a *App) LoadHistoryMessages() {
 	a.historyLoaded = true
 
 	// Display history messages in TUI
+	pending := make(map[string]json.RawMessage)
 	for _, msg := range historyMessages {
 		switch msg.Role {
 		case "user":
+			clear(pending)
 			if msg.SystemInjected {
 				continue
 			}
 			a.messages = append(a.messages, userStyle.Render(a.translator.Text(i18n.MsgYouPrefix))+msg.Content)
 		case "assistant":
+			clear(pending)
+			for _, block := range msg.Contents {
+				if call := block.ToolCall; call != nil && call.Name == "bash" && call.ID != "" {
+					pending[call.ID] = call.Arguments
+				}
+			}
 			// Extract text content from assistant message
 			var textContent string
 			if msg.Content != "" {
@@ -832,8 +841,40 @@ func (a *App) LoadHistoryMessages() {
 				a.assistantRaw[idx] = textContent
 				a.assistantDirty[idx] = true
 			}
+		case "toolResult":
+			if args, ok := pending[msg.ToolCallID]; ok && msg.ToolName == "bash" {
+				delete(pending, msg.ToolCallID)
+				a.appendHistoricalShell(args, msg)
+			}
 		}
 	}
+}
+
+// Match calls only within their saved batch. Historical IDs must never absorb
+// events from a new run, even when a provider reuses its call IDs.
+func (a *App) appendHistoricalShell(args json.RawMessage, msg provider.Message) {
+	entry := toolResult{toolName: msg.ToolName, status: toolResultStatusCompleted, msgIndex: len(a.messages),
+		block: agent.RecordedExecutionBlock(msg), fullContent: msg.Content}
+	if json.Unmarshal(args, &entry.toolArgs) != nil {
+		return
+	}
+	if entry.fullContent == "" {
+		for _, part := range msg.Contents {
+			if part.Type == "text" {
+				entry.fullContent += part.Text
+			}
+		}
+	}
+	if msg.IsError {
+		entry.executionState = "failed"
+	}
+	if msg.ShellDialect != "" {
+		view := agentruntime.ShellDisplay(strings.TrimSpace(bashCommand(entry)), msg.ShellDialect)
+		entry.shell = &view
+	}
+	entry.summary = a.summarizeToolResult(msg.ToolName, entry.fullContent, nil, entry.toolError)
+	a.toolResults = append(a.toolResults, entry)
+	a.messages = append(a.messages, a.renderToolResult(entry))
 }
 
 // computeContextUsage estimates context usage from the current session's

@@ -108,6 +108,14 @@ func (a *App) renderToolResult(result toolResult) string {
 
 func renderBashToolResult(header string, result toolResult) string {
 	summary := result.summary
+	// The runtime envelope repeats the source. Keep the preview bounded while
+	// retaining the original output and the complete command in the detail view.
+	if command := approvalCommand(result.toolArgs); command != "" && strings.HasPrefix(result.fullContent, "[runtime]\n") {
+		_, body, found := strings.Cut(result.fullContent, "\n[command]\n")
+		if rest, matched := strings.CutPrefix(body, command+"\n"); found && matched {
+			summary = compactBashOutput(rest)
+		}
+	}
 	if summary == "" && result.status == toolResultStatusInterrupted {
 		// An interrupted command has no output; the header already carries the
 		// terminal state.

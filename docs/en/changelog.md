@@ -4,6 +4,18 @@
 
 - The TUI shows the session name and project directory in the terminal title. A spinner marks active work, and a blinking indicator signals a pending approval or question.
 
+- When a shell call is blocked before launch, unattended agents can see which operation was blocked, which steps depend on pipelines, conditions, directories or environment changes, and that no step ran. They can continue independent authorized work. Repeating an identical request denied by review in the same turn stops before launch.
+
+- The TUI keeps the blocked operation and nearby steps visible when folding long commands. Expand details for the full command. Reopening a session restores command results and recorded reasons for blocks.
+
+- Fish and Ksh now recognize read-only pipelines such as `cat README.md | grep install`. In the standard sandbox, Fish, Ksh and PowerShell also need fewer approval prompts when saving Go test output to a workspace log or listing files after changing to a subdirectory.
+
+- Shell reviews now identify which files a copy, move or redirection may read, write or delete. They trace targets and upload data back to the preceding pipeline stage and distinguish common Git changes from read-only queries. Unattended runs now block `find -delete` even when it follows grouped conditions.
+
+- Shell approval reviews now link commands to their pipeline positions, preceding connectors and redirection operators across Bash, Sh, Ash, Zsh, Ksh, Fish and PowerShell. The reviewer can distinguish an unresolved command name from an unresolved argument.
+
+- Upgraded to `mothx-ast v0.0.6`. PowerShell can run read-only pipelines such as `Get-Content README.md | Select-String install` and `Get-ChildItem ./src | Select-Object Name` with fewer approval prompts. Review recognizes simple `Where-Object` file filters and identifies downstream deletion targets supplied by the pipeline.
+
 - Fish and Ksh now recognize quoted literal arguments, reducing approval prompts for filenames with spaces or Chinese characters and for Go test name filters.
 
 - Fixed repeated approval requests for routine queries and tests in PowerShell, Fish and Ksh. PowerShell analysis recognizes common read-only cmdlets, invocation operators and dynamic arguments.
