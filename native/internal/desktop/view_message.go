@@ -147,7 +147,8 @@ func (a *nativeApp) messageRow(p palette, m *chatMessage) {
 					label = T("制品（来自 publish_artifact 工具调用）")
 				}
 				ui.Text(label).Style(s.FontSize(10), s.TextColor(p.T.TextMuted))
-				ui.Text(m.Filename).Style(s.FontSize(12), s.FontWeight(550), s.SingleLine(true))
+				ui.Text(m.Filename).Style(s.FontSize(12), s.FontWeight(550), s.SingleLine(true)).
+					TooltipTruncated().TooltipAtPointer()
 				meta := []string{}
 				if m.ArtifactKind != "" {
 					meta = append(meta, m.ArtifactKind)
@@ -228,7 +229,8 @@ func (a *nativeApp) toolCard(p palette, m *chatMessage) {
 				icon = iconTerminal
 			}
 			ui.Icon(icon).Style(s.FontSize(14), s.TextColor(p.T.TextMuted))
-			ui.Text(m.ToolTitle).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.SingleLine(true), s.Grow(1))
+			ui.Text(m.ToolTitle).Style(s.FontSize(11.5), s.TextColor(p.T.Text), s.SingleLine(true), s.Grow(1)).
+				TooltipTruncated().TooltipAtPointer()
 			statusPill(p, status)
 			if m.ToolText != "" {
 				if m.ToolExpanded {

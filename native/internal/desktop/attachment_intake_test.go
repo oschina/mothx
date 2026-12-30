@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
+	"time"
 )
 
 func writeAttachmentTestFile(t *testing.T, root, rel, content string) string {
@@ -208,6 +207,7 @@ func TestComposerTakesDroppedFiles(t *testing.T) {
 	a := testApp()
 	a.workspace = t.TempDir()
 	a.draftCwd = a.workspace
+	a.draft = "keep this draft"
 	file := writeAttachmentTestFile(t, t.TempDir(), "dropped.txt", "hello")
 
 	tt := newTestWindow(t, a.view, 1180, 760)
@@ -217,13 +217,45 @@ func TestComposerTakesDroppedFiles(t *testing.T) {
 	if !ok {
 		t.Fatal("composer attachment button not rendered")
 	}
-	if taken := tt.DropFiles(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}, file); !taken {
+	hint := T("松开以添加附件")
+	if tt.HasExactText(hint) || !tt.DragFiles(rect.Center()) || !tt.HasExactText(hint) {
+		t.Fatal("dragging a file over the composer should reveal the drop hint")
+	}
+	tt.DragFilesOut()
+	if tt.HasExactText(hint) || len(a.attachments) != 0 || a.draft != "keep this draft" {
+		t.Fatal("leaving the composer should clear the hint and preserve the draft")
+	}
+	tt.DragFiles(rect.Center())
+	drop, ok := tt.Find(hint)
+	if !ok || !tt.DropFiles(drop.Center(), file) {
 		t.Fatal("the composer did not take the dropped file")
+	}
+	if tt.HasExactText(hint) || a.draft != "keep this draft" {
+		t.Fatal("dropping a file should clear the hint and preserve the draft")
 	}
 	if len(a.attachments) != 1 || a.attachments[0].Name != "dropped.txt" {
 		t.Fatalf("attachments = %+v, want the dropped file", a.attachments)
 	}
 	if !tt.HasText("dropped.txt") {
 		t.Fatal("the composer did not render the dropped attachment chip")
+	}
+}
+
+func TestComposerShowsFullNameOnlyForClippedAttachments(t *testing.T) {
+	a := testApp()
+	long := strings.Repeat("project-", 8) + "report.md"
+	a.attachments = []attachment{{Name: "notes.txt"}, {Name: long}}
+	tt := newTestWindow(t, a.view, 1180, 760)
+	for _, tc := range []struct {
+		name string
+		want int // label, plus a tooltip when clipped
+	}{{"notes.txt", 1}, {long, 2}} {
+		if err := tt.Hover(tc.name); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		if got := countText(tt.Texts(), tc.name); got != tc.want {
+			t.Fatalf("hovering %q showed the name %d times, want %d", tc.name, got, tc.want)
+		}
 	}
 }

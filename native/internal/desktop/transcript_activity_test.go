@@ -190,6 +190,30 @@ func TestTranscriptActivityHeadlessExpandCollapseAndProgress(t *testing.T) {
 	}
 }
 
+func TestClippedToolTitleShowsTooltipAndStillExpands(t *testing.T) {
+	a := testApp()
+	m := &chatMessage{
+		ID: "tool:read", Kind: messageTool, ToolID: "read", ToolStatus: "completed",
+		ToolTitle: "read: " + strings.Repeat("folder/", 12) + "notes.md", ToolText: "result",
+	}
+	tt := newTestWindow(t, func() { a.toolCard(a.applyTheme(), m) }, 360, 180)
+	// The button's accessible label also contains the title.
+	before := countText(tt.Texts(), m.ToolTitle)
+	if err := tt.Hover(m.ToolTitle); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if got := countText(tt.Texts(), m.ToolTitle); got != before+1 {
+		t.Fatalf("hover should add one full title tooltip, got %d labels after %d before", got, before)
+	}
+	if err := tt.Click(m.ToolTitle); err != nil {
+		t.Fatal(err)
+	}
+	if !m.ToolExpanded {
+		t.Fatal("clicking the title should expand the tool card")
+	}
+}
+
 func TestTranscriptActivityEnglishAndToolOnlyLabels(t *testing.T) {
 	SetLocale("en")
 	t.Cleanup(func() { SetLocale("zh") })

@@ -51,6 +51,8 @@ make native-dist-windows # windows/amd64
   and shows elapsed thinking time when available. Expand it to review the steps
   in order. Select text in a reply or expanded reasoning, right-click, and
   choose **Quote in composer** to add a Markdown quote to the current draft.
+  Replies and expanded reasoning underline links and add padding around inline
+  code. Hover over a clipped tool title or artifact filename to see it in full.
   Chat also includes tool cards with input, diffs, and output, plan cards,
   and a plan progress side panel
   (including the Runtime-provided plan title/note), inline approval/question
@@ -63,7 +65,8 @@ make native-dist-windows # windows/amd64
   expert binding (replacement forks), sandbox/browser/web-search capabilities,
   attachments (workspace files as links, outside files and clipboard images
   embedded), slash commands, and a workspace menu backed by recent-directory
-  history.
+  history. Drag a file over the composer to see **Release to attach**. Drop it
+  to add it to the draft. Hover over a clipped attachment name to read it in full.
 - **Pages:** Skills (command cards + SkillHub marketplace), Automation (cron),
   Library (knowledge-base status), each with page-level management dialogs.
 - **Settings:** the full management surface — application defaults,

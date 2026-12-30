@@ -27,7 +27,8 @@ func (a *nativeApp) composer(p palette) {
 								if f.Embedded {
 									label += T("（内嵌）")
 								}
-								ui.Text(label).Style(s.FontSize(10.5), s.TextColor(p.T.Text), s.SingleLine(true), s.MaxWidth(180))
+								ui.Text(label).Style(s.FontSize(10.5), s.TextColor(p.T.Text), s.SingleLine(true), s.MaxWidth(180)).
+									TooltipTruncated().TooltipAtPointer()
 								details := attachmentDetailLabel(f)
 								if details != "" {
 									ui.Text(details).Style(s.FontSize(8.5), s.TextColor(p.T.TextMuted), s.SingleLine(true))
@@ -42,13 +43,9 @@ func (a *nativeApp) composer(p palette) {
 			if !a.dark {
 				box.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 22, Spread: 0, Color: s.RGBA(20, 24, 40, 0.06)}))
 			}
-			// The composer is the primary drop target for files dragged from
-			// another application. Highlighting it while the pointer is over it
-			// keeps the intake discoverable; files dropped elsewhere in the
-			// window are taken by the window's OnFileDrop listener.
-			box.OnFileDragOver(func(over bool) {
-				a.repaint()
-			})
+			// Keep drag feedback local so the draft and drop target stay mounted.
+			fileHover := ui.NewSignal(false)
+			box.OnFileDragHover(fileHover.Set).Style(s.When(fileHover, s.BorderColor(p.T.Accent)))
 			box.Children(func() {
 				box.OnFileDrop(func(files []string) {
 					if len(files) > 0 {
@@ -135,6 +132,15 @@ func (a *nativeApp) composer(p palette) {
 					a.expertMenu(p)
 					a.modelMenu(p)
 					ui.DynamicOn(draftReady.Get, func(ready bool) { a.sendButton(p, ready) })
+				})
+				ui.Show(fileHover, func() {
+					ui.Row().IgnoreInput(true).Style(
+						s.Position(s.Absolute), s.Insets(1), s.Radius(14), s.Background(p.Composer.Alpha(0.95)),
+						s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
+					).Children(func() {
+						ui.Icon(iconPaperclip).Style(s.FontSize(15), s.TextColor(p.T.Accent))
+						ui.Text(T("松开以添加附件")).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.T.Text))
+					})
 				})
 			})
 			cacheLabel, cacheDetail := a.usageCacheSummary()

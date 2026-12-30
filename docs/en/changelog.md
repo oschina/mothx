@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Updated MothX Native to MyGo `v1.0.0-beta.18`. Dragging files over the composer highlights the drop target. Hover over a clipped attachment name, artifact name, or tool title to see the full text. Chat Markdown now underlines links and adds space inside inline code backgrounds.
+
+- Updated the JavaScript workflow engine `goja` to `bc4beeab621b`. This fixes array operations when callbacks modify the array and adds a regular expression nesting limit through `regexp2` v2.19.0.
+
+- Upgraded `go-ripgrep` to v0.1.10 and `vibe-browser` to v0.1.9. Timeouts for `waitUntil` navigation and waits for selectors, text, or URLs now cover the underlying browser commands, even when they stall.
+
 - The TUI shows the session name and project directory in the terminal title. A spinner marks active work, and a blinking indicator signals a pending approval or question.
 
 - When a shell call is blocked before launch, unattended agents can see which operation was blocked, which steps depend on pipelines, conditions, directories or environment changes, and that no step ran. They can continue independent authorized work. Repeating an identical request denied by review in the same turn stops before launch.

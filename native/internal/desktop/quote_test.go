@@ -27,17 +27,21 @@ func TestQuoteMarkdownMenuKeepsDefaultsAndQuotesSelection(t *testing.T) {
 	SetLocale("zh")
 	t.Cleanup(func() { SetLocale("zh") })
 
-	a := quoteTestApp("Some **bold** text.")
+	const source = "Some **bold** text with `code` and [docs](https://example.org)."
+	a := quoteTestApp(source)
 	a.draft = "my draft"
 	a.attachments = []attachment{{Name: "notes.txt"}}
 	tester := newTestWindow(t, a.view, 1180, 760)
 	tester.SetClipboard("unchanged")
 
-	rect, ok := tester.Find("Some bold text.")
+	rect, ok := tester.Find("Some bold text with code and docs.")
 	if !ok {
 		t.Fatalf("reply did not render: %q", tester.Texts())
 	}
-	point := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	if _, ok := tester.AccessByRole(ui.RoleLink, "docs"); !ok {
+		t.Fatal("reply link is missing from the accessibility tree")
+	}
+	point := ui.Point{X: rect.X + 6, Y: rect.Y + rect.H/2}
 
 	// A menu without a selection keeps only the defaults: a whitespace-free
 	// empty selection must not offer the quote action.
@@ -62,7 +66,7 @@ func TestQuoteMarkdownMenuKeepsDefaultsAndQuotesSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := a.draft, "my draft\n\n> Some **bold** text."; got != want {
+	if got, want := a.draft, "my draft\n\n> "+source; got != want {
 		t.Fatalf("draft = %q, want %q", got, want)
 	}
 	if len(a.attachments) != 1 || a.attachments[0].Name != "notes.txt" {

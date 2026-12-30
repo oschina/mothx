@@ -9,17 +9,17 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/creack/pty v1.1.17
-	github.com/dop251/goja v0.0.0-20261212152308-d06156346660
+	github.com/dop251/goja v0.0.0-20261229123615-bc4beeab621b
 	github.com/larksuite/oapi-sdk-go/v3 v3.14.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/startvibecoding/GoStreamingMarkdown v0.1.8
 	github.com/startvibecoding/go-fd v0.0.7
-	github.com/startvibecoding/go-ripgrep v0.1.9
+	github.com/startvibecoding/go-ripgrep v0.1.10
 	github.com/startvibecoding/mothx-ast v0.0.6
 	github.com/startvibecoding/mothx-runner v0.0.5
-	github.com/startvibecoding/vibe-browser v0.1.8
+	github.com/startvibecoding/vibe-browser v0.1.9
 	github.com/uptrace/bun v1.3.0
 	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
 	golang.org/x/image v0.49.0
@@ -37,7 +37,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f // indirect
 	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect

@@ -374,7 +374,12 @@ func newNativeApp() *nativeApp {
 		worktree:         newWorktreePanelState(),
 		subagentRosters:  make(map[string][]subagentInfoView),
 	}
-	a.md = markdown.Options{WrapCode: true, PreserveLineBreaks: true, Menu: a.quoteMenu}
+	a.md = markdown.Options{
+		Theme:              &markdown.Theme{LinkUnderline: true, InlineCodePadding: 0.2},
+		WrapCode:           true,
+		PreserveLineBreaks: true,
+		Menu:               a.quoteMenu,
+	}
 
 	a.transcriptOlderArmed = true
 	// Both management panels notify the dock after a successful write so its
