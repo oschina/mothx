@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"golang.org/x/sys/windows"
 )
 
 const cpUTF8 = 65001
+const terminalInputDevice = "CONIN$"
 
 // initConsole sets the Windows console to UTF-8 code page for both input
 // and output. This is required for CJK IME (Chinese, Japanese, Korean)
@@ -43,12 +43,4 @@ func enableVirtualTerminal(fd uintptr, flags uint32) error {
 		return fmt.Errorf("set console mode: %w", err)
 	}
 	return nil
-}
-
-// teaProgramOptions returns platform-specific BubbleTea program options.
-// On Windows we must NOT use tea.WithInputTTY() because the Windows input
-// path reads directly from the console via coninput; TTY mode is a Unix
-// concept and can break IME input.
-func teaProgramOptions() []tea.ProgramOption {
-	return []tea.ProgramOption{tea.WithReportFocus()}
 }

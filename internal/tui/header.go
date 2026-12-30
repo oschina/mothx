@@ -1,10 +1,6 @@
 package tui
 
-import (
-	"strings"
-
-	"github.com/charmbracelet/lipgloss"
-)
+import "github.com/startvibecoding/mothx-ui/style"
 
 const mothxLogo = `██   ██  ███  ████ █  █ █  █
 ███ ███ █   █  ██  █  █  ██
@@ -14,32 +10,22 @@ const mothxLogo = `██   ██  ███  ████ █  █ █  █
 
 const renameNotice = "Make OSCHINA Tokens Harness eXecution"
 
-func logoWidth() int {
-	lines := strings.Split(mothxLogo, "\n")
-	max := 0
-	for _, l := range lines {
-		if w := lipgloss.Width(l); w > max {
-			max = w
-		}
-	}
-	return max
-}
-
 func renderHeader(width int, version string, providerName string, modelName string, cwd string) string {
-	logoW := logoWidth()
+	const accent = style.Color("86")
+	logoW := style.Width(mothxLogo)
 
-	infoStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("86")).
+	infoStyle := style.NewStyle().
+		Border(style.RoundedBorder()).
+		BorderForeground(accent).
 		Padding(0, 0)
 
-	line1 := lipgloss.NewStyle().Bold(true).Render("MothX (" + version + ")")
+	line1 := style.NewStyle().Bold(true).Render("MothX (" + version + ")")
 	line2 := providerName + " | " + modelName
 	line3 := cwd
 
 	infoContent := line1 + "\n" + line2 + "\n" + line3 + "\n" + renameNotice
 	infoPanel := infoStyle.Render(infoContent)
-	infoW := lipgloss.Width(infoPanel)
+	infoW := style.Width(infoPanel)
 
 	gap := 2
 	if width < logoW+infoW+gap+2 {
@@ -50,18 +36,17 @@ func renderHeader(width int, version string, providerName string, modelName stri
 
 	// Truncate cwd to fit
 	available := width - logoW - gap - 4 // border chars
-	if lipgloss.Width(line3) > available && available > 3 {
-		line3 = lipgloss.NewStyle().MaxWidth(available).Render(cwd)
+	if style.Width(line3) > available && available > 3 {
+		line3 = style.NewStyle().MaxWidth(available).Render(cwd)
 		infoContent = line1 + "\n" + line2 + "\n" + line3 + "\n" + renameNotice
 		infoPanel = infoStyle.Render(infoContent)
 	}
 
-	boxHeight := lipgloss.Height(infoPanel)
-	logoStyled := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("86")).
-		Height(boxHeight).
-		AlignVertical(lipgloss.Center).
+	logoStyled := style.NewStyle().
+		Foreground(accent).
+		Height(style.Height(infoPanel)).
+		AlignVertical(style.Center).
 		MarginRight(gap).
 		Render(mothxLogo)
-	return lipgloss.JoinHorizontal(lipgloss.Top, logoStyled, infoPanel)
+	return style.JoinHorizontal(style.Top, logoStyled, infoPanel)
 }

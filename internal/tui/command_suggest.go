@@ -3,9 +3,9 @@ package tui
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/suggest"
 
-	"github.com/oschina/mothx/internal/tui/components/suggest"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -29,7 +29,6 @@ func (a *App) updateCommandSuggestions() {
 	value := a.input.Value()
 	items, query, ok := commandSuggestionItemsForInputWithTranslator(value, a.translator)
 	if a.auth.Open || a.envDialog.Open || a.defaultModelDialog.Open || a.thinkDialog.Open || a.sessionsDialog.Open || a.toolModalOpen || a.statsOverlayOpen || a.skillHubOpen || a.skillMgrOpen || a.esmPanelOpen || a.waitingForApproval || a.waitingForQuestion || !ok {
-		a.suggest = a.suggest.SetItems(commandSuggestionItems(a.translator))
 		a.suggest = a.suggest.Update("")
 		return
 	}
@@ -70,20 +69,20 @@ func (a *App) applySelectedCommandSuggestion() bool {
 	return true
 }
 
-func (a *App) handleCommandSuggestionKey(msg tea.KeyMsg) bool {
+func (a *App) handleCommandSuggestionKey(msg mothxui.KeyMsg) bool {
 	if !a.commandSuggestionsVisible() {
 		return false
 	}
 	switch msg.Type {
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.suggest = a.suggest.CursorUp()
 		a.scheduleRender()
 		return true
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.suggest = a.suggest.CursorDown()
 		a.scheduleRender()
 		return true
-	case tea.KeyTab:
+	case mothxui.KeyTab:
 		return a.applySelectedCommandSuggestion()
 	}
 	return false

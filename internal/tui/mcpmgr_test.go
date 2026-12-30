@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
@@ -34,7 +34,7 @@ func TestMCPMgrCRUDAndEnablement(t *testing.T) {
 		t.Fatalf("add error=%q servers=%#v", app.mcpMgr.Error, app.mcpMgr.Servers)
 	}
 
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 	cfg, err := config.LoadMCPConfig(filepath.Join(workDir, config.ProjectMCPPath()))
 	if err != nil {
 		t.Fatalf("load saved config: %v", err)
@@ -54,8 +54,8 @@ func TestMCPMgrCRUDAndEnablement(t *testing.T) {
 		t.Fatalf("edit error=%q servers=%#v", app.mcpMgr.Error, app.mcpMgr.Servers)
 	}
 
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("d")})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("y")})
 	if len(app.mcpMgr.Servers) != 0 {
 		t.Fatalf("delete left servers=%#v", app.mcpMgr.Servers)
 	}
@@ -80,7 +80,7 @@ func TestMCPMgrHeadersEditorMirrorsProviderHeaders(t *testing.T) {
 
 	// The Headers form field opens the nested header list editor.
 	app.mcpMgr.FormCursor = 5
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if !app.mcpMgr.HeadersEditing {
 		t.Fatal("the headers field must open the header list editor")
 	}
@@ -91,7 +91,7 @@ func TestMCPMgrHeadersEditorMirrorsProviderHeaders(t *testing.T) {
 
 	// Add a header: name first, then value.
 	app.mcpMgr.HeadersCursor = 0
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if app.mcpMgr.InputField != "headerKey" {
 		t.Fatalf("add header input field = %q", app.mcpMgr.InputField)
 	}
@@ -108,7 +108,7 @@ func TestMCPMgrHeadersEditorMirrorsProviderHeaders(t *testing.T) {
 
 	// Editing an existing entry pre-fills its value.
 	app.mcpMgr.HeadersCursor = 0
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if app.mcpMgr.InputField != "headerValue" || app.mcpMgr.Input.Value() != "Bearer token" {
 		t.Fatalf("edit prefill field=%q value=%q", app.mcpMgr.InputField, app.mcpMgr.Input.Value())
 	}
@@ -119,14 +119,14 @@ func TestMCPMgrHeadersEditorMirrorsProviderHeaders(t *testing.T) {
 	}
 
 	// Backspace on a selected entry deletes it, like the provider header view.
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyBackspace})
 	if len(app.mcpMgr.Draft.Headers) != 0 {
 		t.Fatalf("delete left headers = %#v", app.mcpMgr.Draft.Headers)
 	}
 
 	// Done returns to the server form and the headers survive the save.
 	app.mcpMgr.HeadersCursor = 1
-	_, _ = app.handleMCPMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	_, _ = app.handleMCPMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if app.mcpMgr.HeadersEditing {
 		t.Fatal("done must close the header list editor")
 	}

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/style"
 )
 
 func TestBufferInsertAndValue(t *testing.T) {
@@ -264,6 +264,19 @@ func TestBufferCJK(t *testing.T) {
 	}
 }
 
+func TestEditorInsertRunesMidLine(t *testing.T) {
+	m := New(24).SetValue("首尾")
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyLeft})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("中文🙂")})
+	if row, col := m.buf.CursorPos(); row != 0 || col != 4 || m.Value() != "首中文🙂尾" {
+		t.Fatalf("after insert %q, cursor (%d,%d)", m.Value(), row, col)
+	}
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("\n分行")})
+	if row, col := m.buf.CursorPos(); row != 1 || col != 2 || m.Value() != "首中文🙂\n分行尾" {
+		t.Fatalf("after split %q, cursor (%d,%d)", m.Value(), row, col)
+	}
+}
+
 func TestBufferInsertStringMultiline(t *testing.T) {
 	b := newBuffer()
 	b.InsertString("ab")
@@ -306,7 +319,7 @@ func TestEditorReset(t *testing.T) {
 
 func TestEditorKeyRunes(t *testing.T) {
 	m := New(80)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h', 'i'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'h', 'i'}})
 	if got := m.Value(); got != "hi" {
 		t.Errorf("Value() = %q, want %q", got, "hi")
 	}
@@ -314,8 +327,8 @@ func TestEditorKeyRunes(t *testing.T) {
 
 func TestEditorBackspace(t *testing.T) {
 	m := New(80)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a', 'b'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'a', 'b'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyBackspace})
 	if got := m.Value(); got != "a" {
 		t.Errorf("Value() = %q, want %q", got, "a")
 	}
@@ -323,9 +336,9 @@ func TestEditorBackspace(t *testing.T) {
 
 func TestEditorAltEnterNewline(t *testing.T) {
 	m := New(80)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'a'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyEnter, Alt: true})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'b'}})
 	if got := m.Value(); got != "a\nb" {
 		t.Errorf("Value() = %q, want %q", got, "a\nb")
 	}
@@ -333,9 +346,9 @@ func TestEditorAltEnterNewline(t *testing.T) {
 
 func TestEditorCtrlJNewline(t *testing.T) {
 	m := New(80)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'x'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlJ})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'y'}})
 	if got := m.Value(); got != "x\ny" {
 		t.Errorf("Value() = %q, want %q", got, "x\ny")
 	}
@@ -345,12 +358,12 @@ func TestEditorCtrlArrowMovesByWord(t *testing.T) {
 	m := New(80)
 	m = m.SetValue("hello world")
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlLeft})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlLeft})
 	if line, col := m.CursorPos(); line != 0 || col != 6 {
 		t.Errorf("after ctrl+left: (%d,%d), want (0,6)", line, col)
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlRight})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyCtrlRight})
 	if line, col := m.CursorPos(); line != 0 || col != 11 {
 		t.Errorf("after ctrl+right: (%d,%d), want (0,11)", line, col)
 	}
@@ -360,12 +373,12 @@ func TestEditorAltArrowMovesByWord(t *testing.T) {
 	m := New(80)
 	m = m.SetValue("hello world")
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft, Alt: true})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyLeft, Alt: true})
 	if line, col := m.CursorPos(); line != 0 || col != 6 {
 		t.Errorf("after alt+left: (%d,%d), want (0,6)", line, col)
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight, Alt: true})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRight, Alt: true})
 	if line, col := m.CursorPos(); line != 0 || col != 11 {
 		t.Errorf("after alt+right: (%d,%d), want (0,11)", line, col)
 	}
@@ -382,7 +395,7 @@ func TestEditorInsertStringPreservesNewlines(t *testing.T) {
 func TestEditorCursorDisplayLineWithWrappedText(t *testing.T) {
 	m := New(3)
 	m = m.SetValue("abcd")
-	if got := m.cursorDisplayLine(3); got != 1 {
+	if got := m.cursorDisplayLine(m.buildDisplayLines(3)); got != 1 {
 		t.Errorf("cursorDisplayLine() = %d, want 1", got)
 	}
 }
@@ -394,7 +407,7 @@ func TestEditorFocusBlur(t *testing.T) {
 		t.Error("should not be focused after Blur()")
 	}
 	// Key input should be ignored when blurred
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m, _ = m.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'a'}})
 	if got := m.Value(); got != "" {
 		t.Errorf("blurred editor Value() = %q, want empty", got)
 	}
@@ -424,11 +437,24 @@ func TestEditorPlaceholderDoesNotLeakANSIFragment(t *testing.T) {
 	}
 }
 
+func TestWrappedDraftResetsStyleOnEachRow(t *testing.T) {
+	m := New(9).SetValue("中文 English\nnext")
+	rows := strings.Split(m.View(), "\n")
+	if len(rows) < 3 {
+		t.Fatalf("expected a wrapped draft, got %q", rows)
+	}
+	for _, row := range rows {
+		if !strings.HasSuffix(row, "\x1b[0m") || style.Width(row) > 9 {
+			t.Fatalf("row cannot be repainted independently: %q", row)
+		}
+	}
+}
+
 func TestEditorViewHasLightBackgroundWithinWidth(t *testing.T) {
 	m := New(20)
 	m = m.SetValue("hello")
 
-	if got := m.style.GetBackground(); got != lipgloss.Color("236") {
+	if got := m.style.GetBackground(); got != style.Color("236") {
 		t.Fatalf("background = %#v, want subtle gray", got)
 	}
 
@@ -437,7 +463,7 @@ func TestEditorViewHasLightBackgroundWithinWidth(t *testing.T) {
 		t.Fatalf("View() should not render a border: %q", view)
 	}
 	for _, line := range strings.Split(view, "\n") {
-		if w := lipgloss.Width(line); w > 20 {
+		if w := style.Width(line); w > 20 {
 			t.Fatalf("line width = %d, want <= 20: %q", w, line)
 		}
 	}

@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/platform"
@@ -59,7 +59,7 @@ type clipboardImageReadyMsg struct {
 	err       error
 }
 
-func (a *App) handlePasteImageCommand() tea.Cmd {
+func (a *App) handlePasteImageCommand() mothxui.Cmd {
 	// Keep the old injected saver usable for existing package tests. It is not
 	// installed by NewApp and therefore cannot become the production path.
 	if a.clipboardImageSaver != nil {
@@ -89,9 +89,9 @@ func (a *App) handlePasteImageCommand() tea.Cmd {
 	source := a.clipboardImageSource
 	rt := a.runtime
 	sessionID := a.currentSessionID()
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		// Clipboard helpers (pngpaste, wl-paste, xclip, PowerShell) can hang;
-		// never run them on the Bubble Tea update loop without a deadline.
+		// never run them on the UI update loop without a deadline.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		stream, ok, err := source.OpenImage(ctx)
@@ -148,7 +148,7 @@ func (a *App) insertPastedImage(path string) {
 	a.addCommandStatus(a.translator.Text(i18n.MsgClipboardImagePasted, displayPath), a.translator.Text(i18n.MsgClipboardPreviewHint))
 }
 
-func (a *App) previewLastPastedImage() tea.Cmd {
+func (a *App) previewLastPastedImage() mothxui.Cmd {
 	if a.lastPastedImagePath == "" {
 		a.addCommandStatus(a.translator.Text(i18n.MsgClipboardNoImage))
 		return nil

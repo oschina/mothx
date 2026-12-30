@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/editor"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
-	"github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -45,9 +45,9 @@ type defaultModelDialogState struct {
 	Error      string
 }
 
-var modelDialogStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(lipgloss.Color("63")).
+var modelDialogStyle = style.NewStyle().
+	Border(style.RoundedBorder()).
+	BorderForeground(style.Color("63")).
 	Padding(1, 2)
 
 // openModelPicker opens the shared provider → model picker. Target decides
@@ -165,16 +165,16 @@ func (a *App) confirmDefaultModelDialog() {
 	}
 }
 
-func (a *App) handleDefaultModelKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleDefaultModelKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.defaultModelDialog.Open {
 		return false, nil
 	}
 
 	switch msg.Type {
-	case tea.KeyCtrlC:
+	case mothxui.KeyCtrlC:
 		a.closeDefaultModelDialog()
 		return true, nil
-	case tea.KeyEsc:
+	case mothxui.KeyEsc:
 		if a.defaultModelDialog.View == defaultModelViewModel {
 			a.defaultModelDialog.View = defaultModelViewProvider
 			a.defaultModelDialog.Cursor = 0
@@ -187,17 +187,17 @@ func (a *App) handleDefaultModelKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 		}
 		a.closeDefaultModelDialog()
 		return true, nil
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.moveDefaultModelCursor(-1)
 		return true, nil
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.moveDefaultModelCursor(1)
 		return true, nil
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		a.confirmDefaultModelDialog()
 		return true, nil
 	default:
-		var cmd tea.Cmd
+		var cmd mothxui.Cmd
 		a.modelInput, cmd = a.modelInput.Update(msg)
 		a.defaultModelDialog.Search = a.modelInput.Value()
 		a.filterDefaultModelOptions()
@@ -236,10 +236,10 @@ func (a *App) renderDefaultModelDialog() string {
 		for i := start; i < end; i++ {
 			id := a.defaultModelDialog.Filtered[i]
 			cursor := "  "
-			style := lipgloss.NewStyle()
+			rowStyle := style.NewStyle()
 			if i == a.defaultModelDialog.Cursor {
 				cursor = "› "
-				style = style.Foreground(lipgloss.Color("86")).Bold(true)
+				rowStyle = rowStyle.Foreground(style.Color("86")).Bold(true)
 			}
 			marker := "  "
 			// The default flow marks the persisted default; the session
@@ -257,7 +257,7 @@ func (a *App) renderDefaultModelDialog() string {
 			if a.defaultModelDialog.View == defaultModelViewModel && id == currentModel {
 				marker = "* "
 			}
-			lines = append(lines, style.Render(cursor+marker+id))
+			lines = append(lines, rowStyle.Render(cursor+marker+id))
 		}
 		if len(a.defaultModelDialog.Filtered) > limit {
 			lines = append(lines, "", statusStyle.Render(a.translator.Text(i18n.MsgModelDialogShowing, start+1, end, len(a.defaultModelDialog.Filtered))))

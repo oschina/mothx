@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -61,8 +62,8 @@ func TestSkillMgrMidSessionActivationUsesRuntime(t *testing.T) {
 		t.Fatal("alpha not listed")
 	}
 	app.skillMgrCursor = idx
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if got := runtime.ActiveSkillsSnapshot(); len(got) != 1 || got[0] != "alpha" {
 		t.Fatalf("runtime active skills = %#v, want [alpha]", got)
@@ -131,8 +132,8 @@ func TestSkillMgrPreSessionActivationTransfersToRuntime(t *testing.T) {
 	app.settings.SessionDir = t.TempDir()
 	app.openSkillMgr()
 	app.skillMgrCursor = skillMgrCursorFor(app, "alpha")
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if app.runtime != nil {
 		t.Fatal("test must start without a runtime")

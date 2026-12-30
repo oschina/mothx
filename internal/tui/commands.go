@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -608,7 +608,7 @@ func (a *App) handleWorkflowsCommand(parts []string) {
 	}
 }
 
-func (a *App) handleSystemInitCommand(cmd string) tea.Cmd {
+func (a *App) handleSystemInitCommand(cmd string) mothxui.Cmd {
 	if a.isThinking {
 		a.addCommandError(a.translator.Text(i18n.MsgSystemInitRunning))
 		return nil
@@ -679,17 +679,14 @@ func parseRuleForce(parts []string) (bool, bool) {
 // handleReloadCommand starts a brand-new session and re-execs the process so
 // the next run behaves exactly like a freshly started program (config, context
 // files, skills, and MCP are all reloaded).
-func (a *App) handleReloadCommand() tea.Cmd {
+func (a *App) handleReloadCommand() mothxui.Cmd {
 	// Reload shares the quit shutdown path: abort ESM, cancel and terminalize
 	// the active run, wait for finalization and the print queue before re-exec.
-	a.finalizeForShutdown()
 	a.reloadRequested = true
-	a.addCommandStatus(a.translator.Text(i18n.MsgReloading))
-	a.stopPrintLoop()
-	return tea.Quit
+	return a.quit()
 }
 
-func (a *App) handleCommand(cmd string) tea.Cmd {
+func (a *App) handleCommand(cmd string) mothxui.Cmd {
 	parts := strings.Fields(cmd)
 	if len(parts) == 0 {
 		return nil
@@ -879,9 +876,7 @@ func (a *App) handleCommand(cmd string) tea.Cmd {
 		a.addCommandStatus(a.translator.Text(i18n.MsgConversationCleared))
 
 	case "/quit":
-		a.finalizeForShutdown()
-		a.stopPrintLoop()
-		return tea.Quit
+		return a.quit()
 	case "/sessions":
 		return a.handleSessionsCommand(parts)
 	case "/mcpmgr":

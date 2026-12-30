@@ -361,6 +361,8 @@ func (a *App) saveTUILangForScope(value, scope string) error {
 	a.tuiLangConfigured = configured
 	now := time.Now()
 	a.translator = i18n.New(i18n.Resolve(configured, now, time.Local))
+	// Translated prefixes can change the width available to wrapped replies.
+	a.markAssistantRenderedDirty()
 	a.tuiLangOffset = i18n.UTCOffset(now, time.Local)
 	a.input = a.input.SetPlaceholder(a.translator.Text(i18n.MsgInputPlaceholder))
 	a.suggest = a.suggest.SetItems(commandSuggestionItems(a.translator))

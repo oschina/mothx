@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -128,7 +128,7 @@ func (a *App) authModelListOptions() []authOption {
 	return opts
 }
 
-func (a *App) selectModelList(value string) tea.Cmd {
+func (a *App) selectModelList(value string) mothxui.Cmd {
 	if value == "done" {
 		// All models done → go to default setting
 		if a.isReviewEdit() {
@@ -664,7 +664,7 @@ func (a *App) authSettingsDetailOptions() []authOption {
 	return opts
 }
 
-func (a *App) selectSettingsDetail(value string) tea.Cmd {
+func (a *App) selectSettingsDetail(value string) mothxui.Cmd {
 	switch value {
 	case "providerGroups":
 		a.pushAuthView(authViewProviderGroupList)

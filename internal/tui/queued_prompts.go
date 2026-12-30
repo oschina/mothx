@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
 
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -60,8 +60,8 @@ func queuedPromptPreview(text string, width int) string {
 	if flat == "" {
 		flat = "…"
 	}
-	if width > 4 && xansi.StringWidth(flat) > width {
-		flat = xansi.Truncate(flat, width, "…")
+	if width > 4 && ansi.StringWidth(flat) > width {
+		flat = ansi.Truncate(flat, width, "…")
 	}
 	return flat
 }

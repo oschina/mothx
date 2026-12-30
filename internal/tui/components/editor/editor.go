@@ -4,8 +4,9 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/style"
 )
 
 // cursorBlinkMsg is sent to toggle cursor visibility.
@@ -16,7 +17,7 @@ const cursorBlinkInterval = 530 * time.Millisecond
 // SubmitMsg is sent when the user presses Enter to submit.
 type SubmitMsg struct{}
 
-// Model is a multi-line text editor Bubble Tea component.
+// Model is a multi-line text editor MothX UI component.
 // Enter submits, Alt+Enter / Ctrl+J inserts a newline.
 type Model struct {
 	buf         *buffer
@@ -26,8 +27,8 @@ type Model struct {
 	maxLines    int
 	placeholder string
 	prompt      string
-	style       lipgloss.Style
-	cursorStyle lipgloss.Style
+	style       style.Style
+	cursorStyle style.Style
 }
 
 // New creates a new editor Model.
@@ -40,10 +41,10 @@ func New(width int) Model {
 		maxLines:    5,
 		placeholder: "Type a message...",
 		prompt:      "",
-		style: lipgloss.NewStyle().
-			Background(lipgloss.Color("236")).
+		style: style.NewStyle().
+			Background(style.Color("236")).
 			Padding(0, 1),
-		cursorStyle: lipgloss.NewStyle().Background(lipgloss.Color("236")).Reverse(true),
+		cursorStyle: style.NewStyle().Background(style.Color("236")).Reverse(true),
 	}
 }
 
@@ -113,13 +114,13 @@ func (m Model) SetPrompt(s string) Model {
 }
 
 // SetStyle sets the editor style.
-func (m Model) SetStyle(s lipgloss.Style) Model {
+func (m Model) SetStyle(s style.Style) Model {
 	m.style = s
 	return m
 }
 
 // SetCursorStyle sets the cursor style.
-func (m Model) SetCursorStyle(s lipgloss.Style) Model {
+func (m Model) SetCursorStyle(s style.Style) Model {
 	m.cursorStyle = s
 	return m
 }
@@ -217,18 +218,18 @@ func (m Model) MoveVisualDown(width int) bool {
 }
 
 // Init starts the cursor blink timer.
-func (m Model) Init() tea.Cmd {
+func (m Model) Init() mothxui.Cmd {
 	return nil
 }
 
-func blinkCursor() tea.Cmd {
-	return tea.Tick(cursorBlinkInterval, func(t time.Time) tea.Msg {
+func blinkCursor() mothxui.Cmd {
+	return mothxui.Tick(cursorBlinkInterval, func(t time.Time) mothxui.Msg {
 		return cursorBlinkMsg(t)
 	})
 }
 
 // Update processes messages and returns the updated model.
-func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) Update(msg mothxui.Msg) (Model, mothxui.Cmd) {
 	if !m.focus {
 		return m, nil
 	}
@@ -238,39 +239,39 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.cursorOn = true
 		return m, nil
 
-	case tea.KeyMsg:
+	case mothxui.KeyMsg:
 		return m.handleKey(msg)
 	}
 
 	return m, nil
 }
 
-func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
+func (m Model) handleKey(msg mothxui.KeyMsg) (Model, mothxui.Cmd) {
 	// Alt+Enter inserts a newline (works on most terminals)
-	if msg.Type == tea.KeyEnter && msg.Alt {
+	if msg.Type == mothxui.KeyEnter && msg.Alt {
 		m.buf.InsertNewline()
 		return m, nil
 	}
 
 	switch msg.Type {
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		// Enter submits
-		return m, func() tea.Msg { return SubmitMsg{} }
+		return m, func() mothxui.Msg { return SubmitMsg{} }
 
-	case tea.KeyCtrlJ:
+	case mothxui.KeyCtrlJ:
 		// Ctrl+J also inserts a newline
 		m.buf.InsertNewline()
 		return m, nil
 
-	case tea.KeyBackspace:
+	case mothxui.KeyBackspace:
 		m.buf.DeleteBack()
 		return m, nil
 
-	case tea.KeyDelete:
+	case mothxui.KeyDelete:
 		m.buf.DeleteForward()
 		return m, nil
 
-	case tea.KeyLeft:
+	case mothxui.KeyLeft:
 		if msg.Alt {
 			m.buf.MoveWordLeft()
 		} else {
@@ -278,7 +279,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyRight:
+	case mothxui.KeyRight:
 		if msg.Alt {
 			m.buf.MoveWordRight()
 		} else {
@@ -286,57 +287,51 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyCtrlLeft:
+	case mothxui.KeyCtrlLeft:
 		m.buf.MoveWordLeft()
 		return m, nil
 
-	case tea.KeyCtrlRight:
+	case mothxui.KeyCtrlRight:
 		m.buf.MoveWordRight()
 		return m, nil
 
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		m.buf.MoveUp()
 		return m, nil
 
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		m.buf.MoveDown()
 		return m, nil
 
-	case tea.KeyHome, tea.KeyCtrlA:
+	case mothxui.KeyHome, mothxui.KeyCtrlA:
 		m.buf.MoveHome()
 		return m, nil
 
-	case tea.KeyEnd, tea.KeyCtrlE:
+	case mothxui.KeyEnd, mothxui.KeyCtrlE:
 		m.buf.MoveEnd()
 		return m, nil
 
-	case tea.KeyCtrlK:
+	case mothxui.KeyCtrlK:
 		m.buf.DeleteToLineEnd()
 		return m, nil
 
-	case tea.KeyCtrlU:
+	case mothxui.KeyCtrlU:
 		m.buf.DeleteToLineStart()
 		return m, nil
 
-	case tea.KeyCtrlW:
+	case mothxui.KeyCtrlW:
 		m.buf.DeleteWordBack()
 		return m, nil
 
-	case tea.KeyRunes:
-		for _, r := range msg.Runes {
-			if r == '\n' {
-				m.buf.InsertNewline()
-			} else {
-				m.buf.InsertRune(r)
-			}
-		}
+	case mothxui.KeyRunes:
+		m.buf.insertText(string(msg.Runes))
 		return m, nil
 
-	case tea.KeySpace:
+	case mothxui.KeySpace:
 		m.buf.InsertRune(' ')
 		return m, nil
 
-	case tea.KeyTab:
+	case mothxui.KeyTab:
 		// Tab inserts two spaces (used for indentation, not submission)
 		m.buf.InsertString("  ")
 		return m, nil
@@ -358,8 +353,7 @@ func (m Model) View() string {
 		availW = 1
 	}
 
-	text := m.buf.Value()
-	isEmpty := text == ""
+	isEmpty := len(m.buf.lines) == 1 && m.buf.lines[0] == ""
 
 	var displayLines []displayLine
 	if isEmpty && !m.focus {
@@ -379,7 +373,7 @@ func (m Model) View() string {
 	totalLines := len(displayLines)
 
 	// Compute the display line index of the cursor
-	cursorDispLine := m.cursorDisplayLine(availW)
+	cursorDispLine := m.cursorDisplayLine(displayLines)
 
 	// Window the visible lines around the cursor
 	startLine := 0
@@ -412,20 +406,26 @@ func (m Model) View() string {
 		renderedLines = append(renderedLines, m.prompt+line)
 	}
 
-	view := strings.Join(renderedLines, "\n")
-	return m.style.Width(m.width).Render(view)
+	view := m.style.Width(m.width).Render(strings.Join(renderedLines, "\n"))
+	if !strings.Contains(view, "\n") {
+		return view
+	}
+	// Keep the layout (including borders and padding), but make each row
+	// independently repaintable as the cursor moves through a wrapped draft.
+	var styles ansi.LineStyles
+	var out strings.Builder
+	out.Grow(len(view))
+	for line := range strings.SplitSeq(view, "\n") {
+		styles.WriteLine(&out, line)
+		out.WriteByte('\n')
+	}
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // cursorDisplayLine computes which display line the cursor is on,
 // accounting for line wrapping.
-func (m Model) cursorDisplayLine(availW int) int {
-	text := m.buf.Value()
-	if text == "" {
-		return 0
-	}
-
+func (m Model) cursorDisplayLine(displayLines []displayLine) int {
 	cursorLine, cursorCol := m.buf.CursorPos()
-	displayLines := m.buildDisplayLines(availW)
 	for i, line := range displayLines {
 		if line.bufLine != cursorLine {
 			continue
@@ -479,7 +479,7 @@ func (m Model) renderEmptyLine() string {
 		return " "
 	}
 
-	dimStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Background(lipgloss.Color("236"))
+	dimStyle := style.NewStyle().Foreground(style.Color("240")).Background(style.Color("236"))
 	if !m.cursorOn {
 		return dimStyle.Render(m.placeholder)
 	}
@@ -506,7 +506,7 @@ type displayLine struct {
 }
 
 func (m Model) buildDisplayLines(availW int) []displayLine {
-	rawLines := strings.Split(m.buf.Value(), "\n")
+	rawLines := m.buf.lines
 	displayLines := make([]displayLine, 0, len(rawLines))
 	for lineNum, line := range rawLines {
 		displayLines = append(displayLines, wrapLineSegments(line, availW, lineNum, 0)...)

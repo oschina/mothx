@@ -3,7 +3,7 @@ package tui
 import (
 	"context"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 )
@@ -39,7 +39,7 @@ func (a *App) ShowUpdateNotice(notice string) {
 	a.program.Send(updateNoticeMsg(notice))
 }
 
-func (a *App) listenAgentEvents() tea.Cmd {
+func (a *App) listenAgentEvents() mothxui.Cmd {
 	if a.mailboxWakeProjection {
 		// A Runtime-owned continuation is delivered through mailboxWakeEventMsg.
 		// It has no adapter event channel, and re-arming the foreground listener
@@ -49,7 +49,7 @@ func (a *App) listenAgentEvents() tea.Cmd {
 		return nil
 	}
 	eventCh := a.eventCh
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		var next agent.Event
 		var lastDone agent.Event
 		err := agent.ConsumeEvents(context.Background(), eventCh, agent.EventHandlerFunc(func(_ context.Context, event agent.Event) error {

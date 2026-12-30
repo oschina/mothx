@@ -37,7 +37,7 @@ Paths in this table are relative to `internal/` unless marked **root**.
 | Tools, isolation, independent review | `tools/`, `sandbox/`, `agent/agent_approval.go`, `agentruntime/approval_review.go` | §4.6 |
 | Session replay, leases, persistence, settings | `session/`, `db/`, `dao/`, `config/` | §4.5, §4.7–4.10 |
 | Model clients, vendor behavior, MCP | `provider/`, `provider/factory/`, `mcp/server.go` | §4.12, §4.15 |
-| Cobra CLI, Bubble Tea/Lipgloss TUI | **root** `cmd/mothx/`, `internal/tui/` | §4.11, §4.13 |
+| Cobra CLI, TUI (MothX UI) | **root** `cmd/mothx/`, `internal/tui/` | §4.11, §4.13 |
 | HTTP API, Web backend, messaging, protocols | `serve/`, `serve/openaiapi/`, `messaging/`, `acp/`, `a2a/` | §4.11, §4.13 |
 | Svelte 5/Vite Web UI, pure-Go MyGo desktop | **root** `ui/src/`, `native/` (nested Go module) | §4.13 |
 | Experts, knowledge indexes | `expert/`, `agentruntime/knowledge_*.go`, `session/knowledge_*.go`, `dao/knowledge_bases.go` | §4.14–4.15 |
@@ -133,7 +133,7 @@ GOMAXPROCS=2 GOMEMLIMIT=550MiB go test -p=1 -run 'Approval|Review' ./internal/ag
 
 ### 4.11 Events and output projections
 
-Core/Runtime own events and terminal states. SSE, WebSocket, JSON-RPC, Bubble Tea, CLI text/NDJSON and messaging preserve canonical IDs, Run ownership, ordering and terminal semantics. Never synthesize a second success, failure or artifact stream.
+Core/Runtime own events and terminal states. SSE, WebSocket, JSON-RPC, MothX UI, CLI text/NDJSON and messaging preserve canonical IDs, Run ownership, ordering and terminal semantics. Never synthesize a second success, failure or artifact stream.
 
 ### 4.12 Providers
 

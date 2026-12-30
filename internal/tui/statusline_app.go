@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -37,16 +37,16 @@ func (a *App) statusLineEnabled() bool {
 	return tuistatusline.Enabled(a.statusLineConfig())
 }
 
-func (a *App) tickStatusLine() tea.Cmd {
+func (a *App) tickStatusLine() mothxui.Cmd {
 	interval := tuistatusline.RefreshInterval(a.statusLineConfig())
 	if interval <= 0 {
 		return nil
 	}
-	return tea.Tick(interval, func(t time.Time) tea.Msg { return statusLineTickMsg(t) })
+	return a.tick(interval, func(t time.Time) mothxui.Msg { return statusLineTickMsg(t) })
 }
 
 func (a *App) requestStatusLineRefresh(force bool) {
-	if !a.statusLineEnabled() || a.width <= 0 || !a.ready {
+	if a.shuttingDown || !a.statusLineEnabled() || a.width <= 0 || !a.ready {
 		return
 	}
 	payload, err := tuistatusline.MarshalPayload(a.buildStatusLinePayload())
@@ -118,7 +118,7 @@ func (a *App) startStatusLineRequest(req *statusLineRequest) {
 	}()
 }
 
-func (a *App) handleStatusLineRendered(msg statusLineRenderedMsg) tea.Cmd {
+func (a *App) handleStatusLineRendered(msg statusLineRenderedMsg) mothxui.Cmd {
 	if msg.generation != a.statusLineGeneration || msg.sessionID != a.currentStatusLineSessionID() || msg.workingDir != a.currentStatusLineWorkingDir() {
 		return nil
 	}

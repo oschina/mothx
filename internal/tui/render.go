@@ -6,13 +6,13 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 func (a *App) renderMessageAt(idx int) string {
@@ -138,19 +138,22 @@ func (a *App) renderAssistantMessage(idx int) string {
 	prefixText := a.translator.Text(i18n.MsgAssistantPrefix)
 	prefix := assistantStyle.Render(prefixText)
 	width := a.assistantMarkdownWidth()
-	tableMarkdown := containsMarkdownTable(raw)
 	if renderutil.LooksLikeMarkdown(raw) {
+		tableMarkdown := containsMarkdownTable(raw)
 		if a.assistantDirty[idx] && a.mdRenderer != nil {
-			a.mdRenderer.Update(raw)
-			rendered := a.mdRenderer.Output()
-			a.assistantRendered[idx] = renderutil.TrimANSIBlankLines(rendered)
+			// Tables get their own line below the label and use the whole viewport.
+			if tableMarkdown {
+				width = a.assistantFullWidth()
+			}
+			a.mdRenderer.SetWidth(width)
+			a.assistantRendered[idx] = a.mdRenderer.RenderWrapped(raw)
 			a.assistantDirty[idx] = false
 		}
 		if rendered, ok := a.assistantRendered[idx]; ok && rendered != "" {
 			if tableMarkdown {
-				return assistantStyle.Render(strings.TrimRight(prefixText, " ")) + "\n" + renderutil.WrapANSI(rendered, a.assistantFullWidth())
+				return assistantStyle.Render(strings.TrimRight(prefixText, " ")) + "\n" + rendered
 			}
-			return prefix + renderutil.WrapANSI(rendered, width)
+			return prefix + rendered
 		}
 	}
 	return prefix + wrapPlainText(raw, width)
@@ -170,7 +173,7 @@ func (a *App) thinkMessageWidth() int {
 	if width <= 0 {
 		width = 80
 	}
-	width -= lipgloss.Width(a.translator.Text(i18n.MsgThinkingPrefix))
+	width -= style.Width(a.translator.Text(i18n.MsgThinkingPrefix))
 	if width < 1 {
 		return 1
 	}
@@ -193,6 +196,9 @@ func (a *App) assistantFullWidth() int {
 }
 
 func containsMarkdownTable(s string) bool {
+	if !strings.Contains(s, "|") {
+		return false
+	}
 	lines := strings.Split(s, "\n")
 	for i := 0; i+1 < len(lines); i++ {
 		header := strings.TrimSpace(lines[i])
@@ -297,8 +303,8 @@ func (a *App) approvalReviewFooterLine() string {
 		return ""
 	}
 	line := " " + a.renderApprovalReviewFooterAlert(reviewing.toolName)
-	if a.width > 0 && xansi.StringWidth(line) > a.width {
-		line = xansi.Truncate(line, a.width, "…")
+	if a.width > 0 && ansi.StringWidth(line) > a.width {
+		line = ansi.Truncate(line, a.width, "…")
 	}
 	return line
 }
@@ -358,7 +364,7 @@ func (a *App) footerSessionLabel() string {
 		return r
 	}, label)
 	label = strings.Join(strings.Fields(label), " ")
-	return xansi.Truncate(label, maxFooterSessionWidth, "…")
+	return ansi.Truncate(label, maxFooterSessionWidth, "…")
 }
 
 // truncateFooterSegment keeps a useful prefix even in a one- or two-cell slot.
@@ -369,10 +375,10 @@ func truncateFooterSegment(value string, width int) string {
 		return ""
 	}
 	tail := "…"
-	if width <= xansi.StringWidth(tail)+1 {
+	if width <= ansi.StringWidth(tail)+1 {
 		tail = ""
 	}
-	return xansi.Truncate(value, width, tail)
+	return ansi.Truncate(value, width, tail)
 }
 
 // fitFooterLeftSegments allocates one footer row between mode, model, path,
@@ -399,7 +405,7 @@ func fitFooterLeftSegments(width int, mode, model, cwd, session string) []string
 	desired := make([]int, len(segments))
 	totalDesired := 0
 	for i, segment := range segments {
-		desired[i] = xansi.StringWidth(segment)
+		desired[i] = ansi.StringWidth(segment)
 		totalDesired += desired[i]
 	}
 	separatorWidth := 3 * (len(segments) - 1)
@@ -541,7 +547,7 @@ func (a *App) renderBuiltinFooter() string {
 		rightParts = append(rightParts, expertStatus)
 	}
 	rightStr := strings.Join(rightParts, " | ")
-	rightWidth := lipgloss.Width(rightStr)
+	rightWidth := style.Width(rightStr)
 
 	// Build left column: mode | model | path | session (single line). The
 	// segments stay plain until width allocation is known; styling them first
@@ -588,8 +594,8 @@ func (a *App) renderBuiltinFooter() string {
 				maxRightWidth = 0
 			}
 			if rightWidth > maxRightWidth {
-				rightStr = xansi.Truncate(rightStr, maxRightWidth, "…")
-				rightWidth = lipgloss.Width(rightStr)
+				rightStr = ansi.Truncate(rightStr, maxRightWidth, "…")
+				rightWidth = style.Width(rightStr)
 			}
 		}
 		leftWidth = a.width - rightWidth - sepWidth
@@ -613,15 +619,15 @@ func (a *App) renderBuiltinFooter() string {
 	}
 	leftLine1 := " " + strings.Join(leftParts, " "+sep+" ")
 	leftLines := []string{leftLine1, leftLine2}
-	if xansi.StringWidth(leftLines[0]) > firstLineWidth {
-		leftLines[0] = xansi.Truncate(leftLines[0], firstLineWidth, "…")
+	if ansi.StringWidth(leftLines[0]) > firstLineWidth {
+		leftLines[0] = ansi.Truncate(leftLines[0], firstLineWidth, "…")
 	}
-	if xansi.StringWidth(leftLines[1]) > leftWidth {
-		leftLines[1] = xansi.Truncate(leftLines[1], leftWidth, "…")
+	if ansi.StringWidth(leftLines[1]) > leftWidth {
+		leftLines[1] = ansi.Truncate(leftLines[1], leftWidth, "…")
 	}
 
 	// Build footer: left lines + right-aligned last line
-	rightPadding := leftWidth - xansi.StringWidth(leftLines[len(leftLines)-1])
+	rightPadding := leftWidth - ansi.StringWidth(leftLines[len(leftLines)-1])
 	if rightPadding < 2 {
 		rightPadding = 2
 	}
@@ -631,14 +637,19 @@ func (a *App) renderBuiltinFooter() string {
 	lines := []string{leftLines[0]}
 	if summary := a.footerRunPermissionsSummary(permissions); summary != "" {
 		permissionLine := " " + a.translator.Text(i18n.MsgFooterPermissions, summary)
-		if a.width > 0 && xansi.StringWidth(permissionLine) > a.width {
-			permissionLine = xansi.Truncate(permissionLine, a.width, "…")
+		if a.width > 0 && ansi.StringWidth(permissionLine) > a.width {
+			permissionLine = ansi.Truncate(permissionLine, a.width, "…")
 		}
 		lines = append(lines, text(permissionLine))
 	}
 	lines = append(lines, leftLines[len(leftLines)-1])
 
-	return footerStyle.Width(a.width).Render(strings.Join(lines, "\n"))
+	// End each row's style so editing the prompt only repaints that row.
+	rowStyle := footerStyle.Width(a.width)
+	for i, line := range lines {
+		lines[i] = rowStyle.Render(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func footerModeLabel(mode string) string {
@@ -687,14 +698,14 @@ func (a *App) renderApprovalFooterAlert() string {
 	if a.spinnerIndex%2 == 0 {
 		return warningStyle.Render(alert)
 	}
-	return strings.Repeat(" ", lipgloss.Width(alert))
+	return strings.Repeat(" ", style.Width(alert))
 }
 
 func (a *App) renderApprovalReviewFooterAlert(toolName string) string {
 	label := a.translator.Text(i18n.MsgFooterAIReviewAlert, toolName)
 	// Keep the takeover shortcut visible in narrow terminals.
 	const travel = 5
-	if a.width >= xansi.StringWidth(label)+travel+5 {
+	if a.width >= ansi.StringWidth(label)+travel+5 {
 		frame := a.spinnerIndex % (2 * travel)
 		pos := min(frame, 2*travel-frame)
 		label = strings.Repeat("─", pos) + "━━━" + strings.Repeat("─", travel-pos) + " " + label

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -23,7 +23,7 @@ type approvalReviewMsg struct {
 	result  agentruntime.ApprovalReview
 }
 
-func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
+func (a *App) handleAgentEvent(event agent.Event) mothxui.Cmd {
 	if a.isBackgroundAgentEvent(event) {
 		a.recordAgentActivity(event)
 		a.projectMemberLifecycle(event)
@@ -149,7 +149,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 
 	case agent.EventToolApprovalRequest:
 		a.commitActiveStream()
-		var reviewCmd tea.Cmd
+		var reviewCmd mothxui.Cmd
 		nextApproval := pendingApproval{
 			shell:      event.Shell,
 			agentID:    event.AgentID,
@@ -194,7 +194,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 					if review := a.runtime.PrepareApprovalReview(target.ApprovalOwner(a.agentMgr, event), event.ApprovalID, event.ApprovalTool, event.ApprovalArgs); review != nil {
 						run := a.run
 						nextApproval.reviewing = true
-						reviewCmd = func() tea.Msg {
+						reviewCmd = func() mothxui.Msg {
 							return approvalReviewMsg{run, nextApproval, review()}
 						}
 					} else {
@@ -217,12 +217,12 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		}
 		a.scheduleRender()
 		if reviewCmd != nil {
-			return tea.Batch(a.listenAgentEvents(), reviewCmd)
+			return mothxui.Batch(a.listenAgentEvents(), reviewCmd)
 		}
 		if a.isThinking {
 			return a.listenAgentEvents()
 		}
-		return tea.Batch(a.listenAgentEvents(), a.tickSpinner())
+		return mothxui.Batch(a.listenAgentEvents(), a.tickSpinner())
 
 	case agent.EventQuestionRequest:
 		if event.AgentID != "" {
@@ -337,7 +337,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.currentThinkIdx = -1
 			a.refreshESMPanel()
 			a.updateViewportContent()
-			return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error), nextPrompt)
+			return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error), nextPrompt)
 		case agent.TaskIncomplete:
 			a.commitActiveStream()
 			if a.managesTUILeadAgent() {
@@ -360,7 +360,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.currentThinkIdx = -1
 			a.refreshESMPanel()
 			a.updateViewportContent()
-			return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error), nextPrompt)
+			return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error), nextPrompt)
 
 		case agent.TaskCanceled:
 			a.commitActiveStream()
@@ -384,7 +384,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.currentThinkIdx = -1
 			a.refreshESMPanel()
 			a.updateViewportContent()
-			return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil), nextPrompt)
+			return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil), nextPrompt)
 		case agent.TaskSuccess:
 			// Only a successful canonical terminal event permits a detached title
 			// request. The submission completion barrier starts it after durable
@@ -419,7 +419,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 			a.currentThinkIdx = -1
 			a.refreshESMPanel()
 			a.updateViewportContent()
-			return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil), nextPrompt)
+			return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil), nextPrompt)
 		}
 
 	case agent.EventDone:
@@ -454,7 +454,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		a.currentThinkIdx = -1
 		a.refreshESMPanel()
 		a.updateViewportContent()
-		return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil))
+		return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(nil))
 
 	case agent.EventRetry:
 		a.commitActiveStream()
@@ -480,7 +480,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 		a.currentThinkIdx = -1
 		a.refreshESMPanel()
 		a.updateViewportContent()
-		return tea.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error))
+		return mothxui.Batch(a.timer.Stop(), a.listenAgentEvents(), a.finishESMRun(event.Error))
 
 	case agent.EventUsage:
 		if event.ContextUsage != nil {
@@ -567,7 +567,7 @@ func (a *App) handleAgentEvent(event agent.Event) tea.Cmd {
 
 // projectMemberLifecycle renders only canonical member start/terminal events
 // as transcript blocks. The Runtime remains the owner of member state; this is
-// a Bubble Tea projection of immutable event metadata rather than a second
+// a MothX UI projection of immutable event metadata rather than a second
 // member state machine.
 func (a *App) projectMemberLifecycle(event agent.Event) {
 	if event.MemberID == "" {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -148,8 +148,8 @@ func TestRenderQueuedPromptsOmitsHeadOfLineSubmissions(t *testing.T) {
 func TestQueuedPromptPreviewBoundsWidth(t *testing.T) {
 	long := strings.Repeat("宽", 60)
 	got := queuedPromptPreview(long, 20)
-	if xansi.StringWidth(got) > 20 {
-		t.Fatalf("preview width = %d, want <= 20 (%q)", xansi.StringWidth(got), got)
+	if ansi.StringWidth(got) > 20 {
+		t.Fatalf("preview width = %d, want <= 20 (%q)", ansi.StringWidth(got), got)
 	}
 	if !strings.HasSuffix(got, "…") {
 		t.Fatalf("truncated preview must end with an ellipsis: %q", got)

@@ -9,13 +9,13 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 )
 
-// TestScheduleRenderTrailingRefreshStaysOnTeaLoop exercises the throttled
-// scheduleRender path while a simulated Bubble Tea loop mutates status line
+// TestScheduleRenderTrailingRefreshStaysOnUILoop exercises the throttled
+// scheduleRender path while a simulated UI loop mutates status line
 // state. The trailing time.AfterFunc callback must not touch statusLine*
 // fields directly; it may only send renderRequestMsg so the refresh runs on
-// the tea loop. Run with -race: before the fix the timer goroutine raced
+// the UI loop. Run with -race: before the fix the timer goroutine raced
 // with the loop inside requestStatusLineRefresh/startStatusLineRequest.
-func TestScheduleRenderTrailingRefreshStaysOnTeaLoop(t *testing.T) {
+func TestScheduleRenderTrailingRefreshStaysOnUILoop(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.width = 80
 	a.ready = true
@@ -30,7 +30,7 @@ func TestScheduleRenderTrailingRefreshStaysOnTeaLoop(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
-	go func() { // simulated tea loop: one goroutine owning App state
+	go func() { // simulated UI loop: one goroutine owning App state
 		defer wg.Done()
 		for {
 			select {

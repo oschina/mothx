@@ -7,14 +7,14 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/renderutil"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/tools"
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 type approvalAction int
@@ -126,8 +126,8 @@ func (a *App) takeOverApprovalReviewIntoManual(pending pendingApproval) {
 	a.scheduleRender()
 }
 
-func (a *App) handleApprovalReviewTakeoverKey(msg tea.KeyMsg) (bool, tea.Cmd) {
-	if msg.Type != tea.KeyF2 || a.waitingForApproval {
+func (a *App) handleApprovalReviewTakeoverKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
+	if msg.Type != mothxui.KeyF2 || a.waitingForApproval {
 		return false, nil
 	}
 	index := a.firstReviewingApprovalIndex()
@@ -169,9 +169,13 @@ func (a *App) handlePendingApprovalResponse(p pendingApproval, approved bool) {
 	}
 }
 
-func (a *App) handleApprovalKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleApprovalKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.waitingForApproval {
 		return false, nil
+	}
+	// A paste containing a single y or n is still text, not a decision.
+	if msg.Paste {
+		return true, nil
 	}
 	opts := a.approvalOptions()
 	if len(opts) == 0 {
@@ -185,26 +189,26 @@ func (a *App) handleApprovalKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	}
 
 	switch msg.Type {
-	case tea.KeyCtrlC:
+	case mothxui.KeyCtrlC:
 		return false, nil
-	case tea.KeyEsc:
+	case mothxui.KeyEsc:
 		return true, a.abortPendingRequest("user pressed Esc")
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		if a.approvalCursor > 0 {
 			a.approvalCursor--
 			a.scheduleRender()
 		}
 		return true, nil
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		if a.approvalCursor < len(opts)-1 {
 			a.approvalCursor++
 			a.scheduleRender()
 		}
 		return true, nil
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		a.confirmApprovalSelection(opts[a.approvalCursor].Action)
 		return true, nil
-	case tea.KeyRunes:
+	case mothxui.KeyRunes:
 		switch strings.ToLower(strings.TrimSpace(string(msg.Runes))) {
 		case "y":
 			a.confirmApprovalSelection(approvalActionApprove)

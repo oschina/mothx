@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
@@ -247,7 +248,7 @@ func TestEscAbortFinalizesDurableRunBeforeNextInput(t *testing.T) {
 	app.run = run
 	app.eventCh = make(chan agent.Event)
 	app.isThinking = true
-	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	// Esc finalizes off the update loop; the coordinator still gates the next
 	// submission on that completion.
 	app.waitForRunFinalization(10 * time.Second)
@@ -347,7 +348,7 @@ func TestEscAbortThenNextInputCompletes(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("first provider call did not start")
 	}
-	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if app.isThinking {
 		t.Fatal("app remains thinking immediately after Esc")
 	}

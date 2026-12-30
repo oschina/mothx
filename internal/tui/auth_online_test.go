@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -308,7 +308,7 @@ func TestOnlineModelSearchKeysFilterAndEsc(t *testing.T) {
 	}
 	a.pushAuthView(authViewModelsOnline)
 
-	if handled, _ := a.handleAuthKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("gpt")}); !handled {
+	if handled, _ := a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("gpt")}); !handled {
 		t.Fatal("runes not handled in online view")
 	}
 	if a.auth.OnlineSearch != "gpt" {
@@ -319,12 +319,12 @@ func TestOnlineModelSearchKeysFilterAndEsc(t *testing.T) {
 		t.Fatalf("options after typing = %#v", opts)
 	}
 
-	if _, _ = a.handleAuthKey(tea.KeyMsg{Type: tea.KeyBackspace}); a.auth.OnlineSearch != "gp" {
+	if _, _ = a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyBackspace}); a.auth.OnlineSearch != "gp" {
 		t.Fatalf("OnlineSearch after backspace = %q, want gp", a.auth.OnlineSearch)
 	}
 
 	// Esc with an active search clears the search instead of leaving the view.
-	if _, _ = a.handleAuthKey(tea.KeyMsg{Type: tea.KeyEsc}); a.auth.OnlineSearch != "" || a.auth.View != authViewModelsOnline {
+	if _, _ = a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyEsc}); a.auth.OnlineSearch != "" || a.auth.View != authViewModelsOnline {
 		t.Fatalf("Esc should clear search: search=%q view=%v", a.auth.OnlineSearch, a.auth.View)
 	}
 	if len(a.authOnlineModelOptions()) != 3 {
@@ -332,7 +332,7 @@ func TestOnlineModelSearchKeysFilterAndEsc(t *testing.T) {
 	}
 
 	// Esc without search pops back to the model list.
-	if _, _ = a.handleAuthKey(tea.KeyMsg{Type: tea.KeyEsc}); a.auth.View != authViewModelList {
+	if _, _ = a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyEsc}); a.auth.View != authViewModelList {
 		t.Fatalf("view after second Esc = %v, want authViewModelList", a.auth.View)
 	}
 }

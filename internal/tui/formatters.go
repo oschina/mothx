@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -167,7 +167,7 @@ func transcriptCommandTree(tr i18n.Translator, command string, result toolResult
 		if row.ID != "" && (row.ID == id || strings.HasPrefix(id, row.ID+".")) {
 			focus = i
 		}
-		long = long || lipgloss.Width(command[row.Start:row.End]) > 160
+		long = long || style.Width(command[row.Start:row.End]) > 160
 	}
 	if !long {
 		return commandTree(command, view, id, reason)
@@ -554,18 +554,18 @@ func truncate(s string, maxWidth int) string {
 	if maxWidth <= 0 {
 		return ""
 	}
-	if lipgloss.Width(s) <= maxWidth {
+	if style.Width(s) <= maxWidth {
 		return s
 	}
 	const suffix = "..."
-	target := maxWidth - lipgloss.Width(suffix)
+	target := maxWidth - style.Width(suffix)
 	if target <= 0 {
 		return suffix
 	}
 	var b strings.Builder
 	w := 0
 	for _, r := range s {
-		rw := lipgloss.Width(string(r))
+		rw := style.Width(string(r))
 		if w+rw > target {
 			break
 		}

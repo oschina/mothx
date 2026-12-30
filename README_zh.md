@@ -39,7 +39,7 @@
 - **bwrap 沙箱**：通过 [bubblewrap](https://github.com/containers/bubblewrap) 实现 Linux 沙箱化安全执行
 - **会话管理**：基于 SQLite 的会话存储，支持树形结构、分支和压缩
 - **上下文管理**：自动上下文窗口管理和令牌估算
-- **丰富终端界面**：使用 BubbleTea 构建的终端界面，支持 Markdown 渲染和代码高亮
+- **丰富终端界面**：使用 MothX UI 构建的终端界面，支持 Markdown 渲染和代码高亮
 - **缓存命中率**：页脚实时显示缓存命中百分比，每轮缓存统计
 - **ACP 支持**：可作为代理客户端协议（ACP）标准输入输出代理运行，用于编辑器集成和兼容客户端，包括 VS Code、Zed 和 JetBrains IDE（如 IntelliJ IDEA/WebStorm），通过 ACP 兼容插件
 - **更安全的审批处理**：`bashBlacklist` 现在优先于白名单生效，包括在 YOLO 模式下；当 `--print` 遇到需要审批的命令时会直接失败退出
@@ -343,7 +343,7 @@ mothx/
 │   ├── session/           # 会话管理 (SQLite)
 │   ├── skills/            # 技能系统
 │   ├── tools/             # 工具实现
-│   ├── tui/               # 终端界面 (BubbleTea)
+│   ├── tui/               # 终端界面 (MothX UI)
 │   ├── ua/                # 用户代理字符串生成
 │   └── vendored/          # (已移除，rg/fd 已替换为 Go SDK)
 └── agent/               # 公共 Go SDK 类型和接口（bootstrap/ 负责接入实现）

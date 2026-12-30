@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -47,25 +46,9 @@ func (a *App) addEventMessage(msg string, visibleInCompact bool) {
 	a.updateViewportContent()
 }
 
-// wrapPrintBlock hard-wraps a transcript block before it is queued for Bubble
-// Tea's unmanaged print path, one cell narrower than the terminal.
-//
-// The print path is the only one that does not clamp its lines to the terminal
-// width (the managed frame runs every line through ansi.Truncate), and Bubble
-// Tea only erases the rest of a printed row when the line is narrower than the
-// terminal. A row that reaches or exceeds the last column therefore depends on
-// the terminal: it may wrap in the terminal, which leaves the tail of the last
-// physical row holding stale content from the previously rendered frame (the
-// input box's own wrapped line, reading as the submitted input printed twice),
-// or leaves an extra row between the wrapped rows. Thinking and assistant
-// blocks hit this structurally, because their first row is the prefix plus a
-// full wrap width, i.e. exactly the terminal width.
-//
-// The one-cell margin keeps every printed row inside the terminal, so the
-// renderer always erases the rest of the row and nothing depends on the
-// terminal's last-column behaviour. It also absorbs the common case of a
-// character the terminal renders one cell wider than the width calculation
-// (East Asian Ambiguous punctuation such as … — “ ” · →).
+// wrapPrintBlock leaves one cell free for native scrollback. This avoids
+// last-column autowrap and allows for terminals that display ambiguous-width
+// punctuation one cell wider than the ANSI width calculation.
 func (a *App) wrapPrintBlock(rendered string) string {
 	if a.width <= 1 || rendered == "" {
 		return rendered
@@ -74,10 +57,10 @@ func (a *App) wrapPrintBlock(rendered string) string {
 	lines := strings.Split(rendered, "\n")
 	changed := false
 	for i, line := range lines {
-		if xansi.StringWidth(line) <= limit {
+		if ansi.StringWidth(line) <= limit {
 			continue
 		}
-		lines[i] = xansi.Hardwrap(line, limit, true)
+		lines[i] = ansi.Hardwrap(line, limit, true)
 		changed = true
 	}
 	if !changed {
@@ -109,13 +92,7 @@ func (a *App) printMessageOnce(idx int) {
 		a.updateViewportContent()
 		return
 	}
-	if a.printCond == nil {
-		a.printCond = sync.NewCond(&a.printMu)
-	}
-	a.printMu.Lock()
 	a.printQueue = append(a.printQueue, rendered)
-	a.printCond.Signal()
-	a.printMu.Unlock()
 	a.printedMessageIdx[idx] = true
 	a.updateViewportContent()
 }
@@ -142,13 +119,7 @@ func (a *App) printToolGroupOnce(groupID int) {
 		a.updateViewportContent()
 		return
 	}
-	if a.printCond == nil {
-		a.printCond = sync.NewCond(&a.printMu)
-	}
-	a.printMu.Lock()
 	a.printQueue = append(a.printQueue, rendered)
-	a.printCond.Signal()
-	a.printMu.Unlock()
 	for _, member := range members {
 		a.printedMessageIdx[member.msgIndex] = true
 	}
@@ -223,6 +194,7 @@ func (a *App) appendThinkDelta(idx int, delta string) {
 }
 
 func (a *App) finalizeAssistantStream(idx int) {
+	a.liveAssistant = liveStreamFrame{}
 	if b := a.assistantBuilders[idx]; b != nil {
 		a.assistantRaw[idx] = b.String()
 		delete(a.assistantBuilders, idx)
@@ -230,6 +202,7 @@ func (a *App) finalizeAssistantStream(idx int) {
 }
 
 func (a *App) finalizeThinkStream(idx int) {
+	a.liveThinking = liveStreamFrame{}
 	if b := a.thinkBuilders[idx]; b != nil {
 		a.thinkRaw[idx] = b.String()
 		delete(a.thinkBuilders, idx)
@@ -276,7 +249,7 @@ func (a *App) resetAgent(cause error) {
 		run := a.run
 		a.run = nil
 		// Stop the loop immediately; the canonical stop decision and terminal
-		// persistence run off the Bubble Tea update loop. The submission
+		// persistence run off the UI update loop. The submission
 		// coordinator remains the admission barrier, so a following prompt
 		// cannot start before this finalization releases the lease.
 		run.cancel()
@@ -421,7 +394,7 @@ func (a *App) resetInputHistoryNavigation() {
 	a.inputHistoryDraft = ""
 }
 
-func (a *App) handleInputSubmit() tea.Cmd {
+func (a *App) handleInputSubmit() mothxui.Cmd {
 	if a.commandSuggestionsVisible() && a.commandNameInputActive() && a.applySelectedCommandSuggestion() {
 		return nil
 	}
@@ -516,12 +489,12 @@ func (a *App) handleInputSubmit() tea.Cmd {
 	return nil
 }
 
-func (a *App) processInput(input string) tea.Cmd {
+func (a *App) processInput(input string) mothxui.Cmd {
 	if a.manualCompactionActive {
 		a.addCommandError("Cannot send input while context compaction is running.")
 		return nil
 	}
-	// Session creation for the very first submission runs off the Bubble Tea
+	// Session creation for the very first submission runs off the MothX UI
 	// update loop. While it is in flight the Runtime has no session to admit
 	// against, so additional submissions are staged locally and flushed into the
 	// shared SubmissionCoordinator once the session activates.
@@ -550,7 +523,7 @@ func (a *App) processInput(input string) tea.Cmd {
 		resources := a.pendingInputResources
 		a.pendingInputResources = nil
 		if a.program == nil {
-			// Headless fixtures do not have a Bubble Tea owner to receive the
+			// Headless fixtures do not have a MothX UI owner to receive the
 			// admission handoff; retain the compatibility queue for them.
 			a.queuedPrompts = append(a.queuedPrompts, queuedPrompt{text: input, resources: resources})
 			a.scheduleRender()
@@ -592,16 +565,16 @@ func (a *App) processInput(input string) tea.Cmd {
 		a.spinnerIndex = 0
 		a.requestStart = time.Now()
 		a.streamRate.reset(a.requestStart)
-		return tea.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
+		return mothxui.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
 	}
 	return a.launchPromptRun(input, true)
 }
 
 // beginSessionPreparation accepts the prompt immediately and moves the slow
-// session bootstrap into a Bubble Tea command. The transcript echo and waiting
+// session bootstrap into a MothX UI command. The transcript echo and waiting
 // state are committed before any database work, so Enter never appears to hang
 // while a new session is created, migrated, or recovered.
-func (a *App) beginSessionPreparation(input string) tea.Cmd {
+func (a *App) beginSessionPreparation(input string) mothxui.Cmd {
 	cwd := a.currentCwd()
 	sessionDir := a.getSessionDir()
 	background := a.backgroundSubmitter != nil && providerResponsesBackgroundEnabled(a.provider)
@@ -623,23 +596,23 @@ func (a *App) beginSessionPreparation(input string) tea.Cmd {
 	}
 	a.scheduleRender()
 
-	create := func() tea.Msg {
+	create := func() mothxui.Msg {
 		sess, err := agentruntime.CreateSession(agentruntime.CreateSessionOptions{WorkDir: cwd, SessionDir: sessionDir})
 		return tuiSessionReadyMsg{seq: seq, sess: sess, input: input, err: err}
 	}
 	if background {
-		return tea.Batch(create, a.tickSpinner())
+		return mothxui.Batch(create, a.tickSpinner())
 	}
 	// Reset only; the run-start transition owns the stopwatch start so the first
 	// submission cannot create a second concurrent tick chain.
-	return tea.Batch(create, a.tickSpinner(), a.timer.Reset())
+	return mothxui.Batch(create, a.tickSpinner(), a.timer.Reset())
 }
 
 // launchPromptRun performs the adapter-side preparation for one accepted
 // prompt and returns the command that starts its Runtime execution. echo asks
 // the stream-start message to render the user transcript line; paths that
 // already rendered it immediately pass false.
-func (a *App) launchPromptRun(input string, echo bool) tea.Cmd {
+func (a *App) launchPromptRun(input string, echo bool) mothxui.Cmd {
 	if err := a.ensureSession(); err != nil {
 		a.failPromptStart()
 		a.addCommandError(sessionCreationError(a.translator, err, a.getSessionDir()))
@@ -736,7 +709,7 @@ func (a *App) launchPromptRun(input string, echo bool) tea.Cmd {
 		// asynchronous session bootstrap so the acknowledgement is immediate.
 		streamInput = ""
 	}
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		eventCh, err := run.start(context.Background(), runtimeAgent, runInput, userMessage)
 		return agentStreamStartMsg{
 			input:      streamInput,
@@ -761,7 +734,7 @@ func (a *App) failPromptStart() {
 
 // cancelSessionPreparation abandons a pending first submission. Session
 // creation itself is not cancellable, so its late result is invalidated by seq.
-func (a *App) cancelSessionPreparation() tea.Cmd {
+func (a *App) cancelSessionPreparation() mothxui.Cmd {
 	a.sessionPrepSeq++
 	a.preparingSession = false
 	a.isThinking = false
@@ -773,7 +746,7 @@ func (a *App) cancelSessionPreparation() tea.Cmd {
 	a.scheduleRender()
 	// Prompts staged behind the abandoned first submission still run; nothing
 	// else restarts the local queue because no run terminal event will arrive.
-	return tea.Batch(a.timer.Stop(), a.scheduleNextQueuedPrompt())
+	return mothxui.Batch(a.timer.Stop(), a.scheduleNextQueuedPrompt())
 }
 
 // submitForeground transfers one foreground input to the shared Runtime. The
@@ -844,7 +817,7 @@ func (a *App) submitForeground(input string, resources []agentruntime.PreparedIn
 	return nil
 }
 
-func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
+func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) mothxui.Cmd {
 	if a == nil || msg.submission == nil || msg.submission.handle == nil || a.run != nil || a.manualCompactionActive {
 		if msg.submission != nil {
 			msg.submission.discardPreparedResources()
@@ -928,7 +901,7 @@ func (a *App) startAdmittedSubmission(msg tuiSubmissionAdmittedMsg) tea.Cmd {
 						if msg.echoInput {
 							streamInput = msg.submission.text
 						}
-						return func() tea.Msg {
+						return func() mothxui.Msg {
 							return agentStreamStartMsg{input: streamInput, submission: input, eventCh: events, run: run}
 						}
 					}
@@ -967,7 +940,7 @@ func (a *App) discardPreparedResources(resources []agentruntime.PreparedInput) {
 // startNextQueuedPrompt starts exactly one locally staged (pre-session or
 // headless) prompt. Runtime-owned submissions are never present in queuedPrompts
 // and are admitted by SubmissionCoordinator instead.
-func (a *App) startNextQueuedPrompt() tea.Cmd {
+func (a *App) startNextQueuedPrompt() mothxui.Cmd {
 	if a == nil || len(a.queuedPrompts) == 0 || a.run != nil || a.isThinking || a.preparingSession || a.manualCompactionActive || a.hasPendingSubmissions() {
 		return nil
 	}
@@ -977,11 +950,11 @@ func (a *App) startNextQueuedPrompt() tea.Cmd {
 	return a.processInput(prompt.text)
 }
 
-func (a *App) scheduleNextQueuedPrompt() tea.Cmd {
+func (a *App) scheduleNextQueuedPrompt() mothxui.Cmd {
 	if a == nil || len(a.queuedPrompts) == 0 || a.hasPendingSubmissions() {
 		return nil
 	}
-	return func() tea.Msg { return queuedPromptStartMsg{} }
+	return func() mothxui.Msg { return queuedPromptStartMsg{} }
 }
 
 // flushSessionPreparedPrompts moves prompts staged during the session bootstrap
@@ -1005,7 +978,7 @@ func (a *App) flushSessionPreparedPrompts() {
 	}
 }
 
-func (a *App) submitBackgroundInput(input string) tea.Cmd {
+func (a *App) submitBackgroundInput(input string) mothxui.Cmd {
 	header := a.session.GetHeader()
 	if header == nil || strings.TrimSpace(header.ID) == "" {
 		a.addCommandError("Cannot submit background run without an active session.")
@@ -1051,7 +1024,7 @@ func (a *App) submitBackgroundInput(input string) tea.Cmd {
 		},
 	}
 	submitter := a.backgroundSubmitter
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		runID, err := submitter(request)
 		return backgroundSubmittedMsg{Input: input, Submission: runInput, RunID: runID, Err: err}
 	}
@@ -1094,7 +1067,7 @@ func providerResponsesBackgroundEnabled(p provider.Provider) bool {
 
 // submitAgentPrompt runs the agent with an internally-generated prompt (e.g.
 // /systeminit) without echoing the raw prompt text as a "You:" message.
-func (a *App) submitAgentPrompt(prompt string) tea.Cmd {
+func (a *App) submitAgentPrompt(prompt string) mothxui.Cmd {
 	if a.manualCompactionActive {
 		a.addCommandError("Cannot run while context compaction is running.")
 		return nil
@@ -1264,7 +1237,7 @@ func (a *App) rebuildAgentWithCurrentConfig(cause error) {
 	a.registerManagedAgent()
 }
 
-func (a *App) startManualCompaction() tea.Cmd {
+func (a *App) startManualCompaction() mothxui.Cmd {
 	compactAgent := a.agent
 	// Compaction is an admitted operation, not a durable Run: route it through
 	// the shared SubmissionCoordinator so it serializes with prompts and ESM

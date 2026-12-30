@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"slices"
 	"strings"
+	"unicode"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/tui/i18n"
-	"github.com/oschina/mothx/internal/tui/renderutil"
-	"github.com/startvibecoding/GoStreamingMarkdown/gsm"
 )
 
 func (a *App) updateViewportContent() {
@@ -30,7 +32,7 @@ func (a *App) renderTranscriptContent() string {
 	for idx := 0; idx < count; idx++ {
 		indices = append(indices, idx)
 	}
-	return a.joinTranscriptBlocks(indices)
+	return a.joinTranscriptBlocks(indices, 0)
 }
 
 func (a *App) renderLiveTranscriptContent() string {
@@ -38,29 +40,27 @@ func (a *App) renderLiveTranscriptContent() string {
 		return a.liveContent
 	}
 
-	count := len(a.messages)
-	if a.currentThinkIdx >= count {
-		count = a.currentThinkIdx + 1
-	}
-	if a.currentAssistantIdx >= count {
-		count = a.currentAssistantIdx + 1
-	}
-	indices := make([]int, 0, 2)
-	for idx := 0; idx < count; idx++ {
-		if a.printedMessageIdx[idx] {
-			continue
+	// Completed messages already live in terminal scrollback. Collect the
+	// active indices directly instead of searching all tools for each message.
+	indices := make([]int, 0, 4)
+	add := func(idx int) {
+		if idx >= 0 && !a.printedMessageIdx[idx] {
+			indices = append(indices, idx)
 		}
-		isCurrentApproval := a.waitingForApproval && a.currentApprovalIdx >= 0 && idx == a.currentApprovalIdx
-		// Keep an active tool in the managed viewport until its terminal result
-		// arrives. This is shared by compact and full event display so the
-		// transient "running" row is never committed to terminal scrollback.
-		isRunningTool := a.isToolMessageIndex(idx) && a.toolResultRunningAt(idx)
-		if idx != a.currentThinkIdx && idx != a.currentAssistantIdx && !isCurrentApproval && !isRunningTool {
-			continue
-		}
-		indices = append(indices, idx)
 	}
-	return a.joinTranscriptBlocks(indices)
+	add(a.currentThinkIdx)
+	add(a.currentAssistantIdx)
+	if a.waitingForApproval {
+		add(a.currentApprovalIdx)
+	}
+	for i := range a.toolResults {
+		tool := &a.toolResults[i]
+		if tool.status == toolResultStatusRunning {
+			add(tool.msgIndex)
+		}
+	}
+	slices.Sort(indices)
+	return a.joinTranscriptBlocks(slices.Compact(indices), a.height)
 }
 
 // minToolGroupSize is the number of tool calls that ran in parallel at which
@@ -72,7 +72,7 @@ const minToolGroupSize = 2
 // non-empty blocks with a blank line. Tool calls that ran in parallel are
 // coalesced into a single tree block so the batch reads as one unit for its
 // whole lifetime, from "running" through its committed terminal state.
-func (a *App) joinTranscriptBlocks(indices []int) string {
+func (a *App) joinTranscriptBlocks(indices []int, height int) string {
 	blocks := make([]string, 0, len(indices))
 	emitted := make(map[int]bool)
 	for _, idx := range indices {
@@ -86,19 +86,58 @@ func (a *App) joinTranscriptBlocks(indices []int) string {
 			}
 			continue
 		}
-		if rendered := a.renderTranscriptBlock(idx); rendered != "" {
+		if rendered := a.renderTranscriptBlock(idx, height); strings.TrimSpace(rendered) != "" {
 			blocks = append(blocks, rendered)
 		}
 	}
-	return strings.Join(blocks, "\n\n")
+	return lastRows(strings.Join(blocks, "\n\n"), height)
 }
 
-func (a *App) renderTranscriptBlock(idx int) string {
-	rendered := strings.TrimRight(a.renderMessageAt(idx), "\n")
-	if strings.TrimSpace(rendered) == "" {
-		return ""
+// Reuse the active block across input, cursor and spinner frames. Final
+// scrollback output uses renderMessageAt directly and always gets the full text.
+type liveStreamFrame struct {
+	raw, rendered string
+	width, height int
+	translator    i18n.Translator
+}
+
+func (a *App) renderTranscriptBlock(idx, height int) string {
+	if height > 0 {
+		switch idx {
+		case a.currentAssistantIdx:
+			return a.liveAssistant.render(a, idx, a.assistantRaw[idx])
+		case a.currentThinkIdx:
+			return a.liveThinking.render(a, idx, a.thinkRaw[idx])
+		}
 	}
+	return strings.TrimRight(a.renderMessageAt(idx), "\n")
+}
+
+func (frame *liveStreamFrame) render(a *App, idx int, raw string) string {
+	if frame.raw == raw && frame.width == a.width && frame.height == a.height && frame.translator == a.translator {
+		return frame.rendered
+	}
+	rendered := a.renderStreamTail(idx, raw)
+	rendered = lastRows(strings.TrimRight(rendered, "\n"), a.height)
+	*frame = liveStreamFrame{raw: raw, rendered: rendered, width: a.width, height: a.height, translator: a.translator}
 	return rendered
+}
+
+// One logical line occupies at least one row. Skip offscreen plain text
+// before wrapping, accounting for blank lines removed at the end. Inherited
+// ANSI styles and Markdown blocks require the full source for context.
+func (a *App) renderStreamTail(idx int, raw string) string {
+	body := strings.TrimRightFunc(raw, unicode.IsSpace)
+	start := len(body) - len(lastRows(body, a.height))
+	if start > 0 && !strings.ContainsRune(raw[:start], '\x1b') {
+		if idx == a.currentThinkIdx {
+			return renderutil.WrapPlainText(raw[start:], a.thinkMessageWidth())
+		}
+		if !renderutil.LooksLikeMarkdown(raw) {
+			return wrapPlainText(raw[start:], a.assistantMarkdownWidth())
+		}
+	}
+	return a.renderMessageAt(idx)
 }
 
 // renderToolGroupBlock renders a parallel tool-call batch as a tree: a title
@@ -186,23 +225,13 @@ func (a *App) toolResultRunningAt(idx int) bool {
 	return false
 }
 
-// newMarkdownStream builds the streaming Markdown renderer used for assistant
-// and /btw answers.
-//
-// gsm's default theme sets LineSpacing to 1, which inserts a blank line between
-// the segments of a wrapped paragraph (or list item / block quote). Whenever a
-// single line exceeds the wrap width, that blank line reads as a spurious empty
-// row between the wrapped rows in the transcript, so wrapping must stay
-// contiguous. Viewport fitting is handled afterwards by renderutil.WrapANSI.
-func newMarkdownStream(width int) *gsm.Stream {
-	theme := gsm.DefaultTheme()
-	theme.LineSpacing = 0
-	return gsm.NewStream(width, theme)
-}
-
 func (a *App) configureMarkdownRenderer() {
-	width := renderutil.MarkdownStyleWrapWidth(a.assistantMarkdownWidth())
-	a.mdRenderer = newMarkdownStream(width)
+	width := a.assistantMarkdownWidth()
+	if a.mdRenderer == nil {
+		a.mdRenderer = renderutil.NewMarkdownRenderer(width)
+	} else {
+		a.mdRenderer.SetWidth(width)
+	}
 }
 
 func (a *App) assistantMarkdownWidth() int {
@@ -210,7 +239,7 @@ func (a *App) assistantMarkdownWidth() int {
 	if width <= 0 {
 		width = 80
 	}
-	width -= lipgloss.Width(a.translator.Text(i18n.MsgAssistantPrefix))
+	width -= style.Width(a.translator.Text(i18n.MsgAssistantPrefix))
 	if width < 1 {
 		return 1
 	}

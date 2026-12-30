@@ -44,7 +44,7 @@ mothx/
 │   ├── stats/                   # Usage statistics dashboard and queries
 │   ├── systeminit/              # AGENTS.md generation
 │   ├── tools/                   # Built-in tool implementations
-│   ├── tui/                     # Bubble Tea terminal UI
+│   ├── tui/                     # Terminal UI (MothX UI)
 │   └── workflow/                # JavaScript workflow runtime
 ├── example/                     # Public SDK examples
 └── docs/                        # Bilingual docs, generated indexes, site
@@ -469,7 +469,7 @@ Sandbox implements process isolation through bubblewrap (bwrap).
 
 ### 11. TUI System
 
-Terminal user interface based on Bubble Tea.
+The terminal interface uses MothX UI (`github.com/startvibecoding/mothx-ui`) for input events, rendering, styling, command suggestions and timers. The main reply and `/btw` each use a separate streaming Markdown renderer.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -493,7 +493,7 @@ Terminal user interface based on Bubble Tea.
 Key TUI behaviors:
 
 - Completed messages are printed to the terminal's native scrollback so the terminal owns history scrolling and text selection.
-- The managed Bubble Tea view focuses on live streaming content, multiline input, footer status, loading state, and active plan/todo context.
+- The managed MothX UI view keeps streaming content, multiline input, footer status, loading state and active tasks within the terminal height. Long replies enter scrollback once, on completion.
 - The input editor supports multiline prompt composition: `Enter` submits, `Alt+Enter` / `Ctrl+J` insert newlines, and `Up` / `Down` move within the input before browsing history at boundaries.
 - The default TUI transcript is a simple event view: each tool call is one concise line, routine lifecycle events are hidden, and a running tool is replaced by its completed summary. `Ctrl+G` switches to the full event view; `Ctrl+O` opens the latest tool/details modal with raw arguments, output, diffs, and activity timeline.
 - In multi-agent mode, a tab bar shows active agents and their status when more than one agent exists.

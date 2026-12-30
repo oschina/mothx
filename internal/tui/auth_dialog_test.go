@@ -9,11 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/editor"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
-	"github.com/oschina/mothx/internal/tui/components/editor"
+	composer "github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -247,7 +248,7 @@ func TestOpenSettingsDialogShowsRootMenu(t *testing.T) {
 	a := &App{
 		settings: config.DefaultSettings(),
 		width:    80,
-		input:    editor.New(80),
+		input:    composer.New(80),
 	}
 
 	a.openSettingsDialog(nil)
@@ -313,14 +314,14 @@ func TestSettingsGroupKeyboardBack(t *testing.T) {
 		settings:   config.DefaultSettings(),
 		translator: i18n.New(i18n.LanguageEN),
 		width:      80,
-		input:      editor.New(80),
+		input:      composer.New(80),
 		auth:       authDialogState{Open: true, View: authViewSettingsRoot, Mode: "settings"},
 	}
 	a.selectSettingsRoot("advanced")
 	if a.auth.View != authViewSettingsAdvanced {
 		t.Fatalf("view = %v, want authViewSettingsAdvanced", a.auth.View)
 	}
-	handled, _ := a.handleAuthKey(tea.KeyMsg{Type: tea.KeyEsc})
+	handled, _ := a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if !handled || a.auth.View != authViewSettingsRoot {
 		t.Fatalf("Esc handled=%v view=%v, want root", handled, a.auth.View)
 	}
@@ -330,7 +331,7 @@ func TestSettingsRootProvidersBranchReturnsToRoot(t *testing.T) {
 	a := &App{
 		settings: config.DefaultSettings(),
 		width:    80,
-		input:    editor.New(80),
+		input:    composer.New(80),
 		auth: authDialogState{
 			Open: true,
 			View: authViewSettingsRoot,
@@ -363,7 +364,7 @@ func TestSettingsFieldPatchSavesGlobalTopLevelOnly(t *testing.T) {
 		settings:  config.DefaultSettings(),
 		width:     80,
 		mode:      "agent",
-		input:     editor.New(80),
+		input:     composer.New(80),
 		authInput: editor.New(80).SetValue("4242"),
 		auth: authDialogState{
 			Open:       true,
@@ -409,7 +410,7 @@ func TestSettingsAuthoredToggleSavesGlobalValue(t *testing.T) {
 		settings: config.DefaultSettings(),
 		width:    80,
 		mode:     "agent",
-		input:    editor.New(80),
+		input:    composer.New(80),
 		auth: authDialogState{
 			Open: true,
 			View: authViewSettingsBehavior,
@@ -1255,7 +1256,7 @@ func TestAuthModelListShortcutDeletesSelectedModel(t *testing.T) {
 		Cursor:     2,
 	}
 
-	handled, _ := a.handleAuthKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	handled, _ := a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyBackspace})
 	if !handled {
 		t.Fatal("Backspace was not handled")
 	}
@@ -1269,7 +1270,7 @@ func TestAuthModelListShortcutDeletesSelectedModel(t *testing.T) {
 		t.Fatalf("CurrentModelID = %q, want m2", a.auth.CurrentModelID)
 	}
 
-	handled, _ = a.handleAuthKey(tea.KeyMsg{Type: tea.KeyDelete})
+	handled, _ = a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyDelete})
 	if !handled {
 		t.Fatal("Delete was not handled")
 	}
@@ -1296,13 +1297,13 @@ func TestAuthModelListShortcutIgnoresActions(t *testing.T) {
 		Cursor:     0,
 	}
 
-	a.handleAuthKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyBackspace})
 	if _, ok := a.auth.Models["m1"]; !ok {
 		t.Fatal("Add Model action should not delete a model")
 	}
 
 	a.auth.Cursor = len(a.authModelListOptions()) - 1
-	a.handleAuthKey(tea.KeyMsg{Type: tea.KeyDelete})
+	a.handleAuthKey(mothxui.KeyMsg{Type: mothxui.KeyDelete})
 	if _, ok := a.auth.Models["m1"]; !ok {
 		t.Fatal("Done action should not delete a model")
 	}

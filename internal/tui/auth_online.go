@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -33,7 +33,7 @@ func (a *App) bumpAuthFetchGeneration() {
 // startFetchOnlineModels kicks off model discovery against the draft provider
 // configuration. Selected models are only added to the draft; nothing is
 // persisted until the provider is saved.
-func (a *App) startFetchOnlineModels() tea.Cmd {
+func (a *App) startFetchOnlineModels() mothxui.Cmd {
 	if a.auth.OnlineLoading {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (a *App) startFetchOnlineModels() tea.Cmd {
 		Headers:     config.CloneStringMap(pe.Headers),
 	}
 	providerID := a.auth.ProviderID
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		models, err := provider.DiscoverModels(ctx, opts)

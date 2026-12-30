@@ -47,6 +47,18 @@ go test ./internal/tools/
 go test -run TestReadTool ./internal/tools/
 ```
 
+### Terminal UI checks
+
+MothX uses the version of MothX UI pinned in `go.mod`. To test changes in a sibling `mothx-ui` checkout, run these commands from the MothX root. The temporary Go workspace applies only to the second test run.
+
+```bash
+GOWORK=off go test ./internal/tui/... ./cmd/mothx
+mothx_root=$PWD
+work=$(mktemp -d)
+(cd "$work" && go work init "$mothx_root" "$mothx_root/../mothx-ui")
+GOWORK="$work/go.work" go test -race ./internal/tui/... ./cmd/mothx
+```
+
 ### Native desktop checks
 
 MothX Native (the primary desktop client) is a nested Go module with headless
@@ -113,7 +125,7 @@ mothx/
 │   ├── stats/                 # Usage statistics
 │   ├── systeminit/            # AGENTS.md generation
 │   ├── tools/                 # Built-in tools
-│   ├── tui/                   # Bubble Tea TUI
+│   ├── tui/                   # TUI (MothX UI)
 │   └── workflow/              # JavaScript workflow runtime
 ├── example/                   # Public SDK examples
 └── docs/                      # Bilingual docs, generated indexes, site

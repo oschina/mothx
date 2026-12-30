@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/tools"
@@ -12,7 +13,7 @@ import (
 
 // A first submission must become visible before the slow session bootstrap
 // completes: the input is acknowledged, the waiting state is active, and the
-// synchronous Bubble Tea update returns without creating the session.
+// synchronous UI update returns without creating the session.
 func TestFirstPromptAcknowledgesBeforeSessionCreation(t *testing.T) {
 	workDir := t.TempDir()
 	settings := config.DefaultSettings()
@@ -35,7 +36,7 @@ func TestFirstPromptAcknowledgesBeforeSessionCreation(t *testing.T) {
 		t.Fatalf("user prompt was not acknowledged immediately: %#v", app.messages)
 	}
 
-	batch, ok := cmd().(tea.BatchMsg)
+	batch, ok := cmd().(mothxui.BatchMsg)
 	if !ok || len(batch) == 0 {
 		t.Fatalf("first prompt command = %#v, want a non-empty batch", cmd())
 	}
@@ -106,13 +107,13 @@ func TestAbortFirstPromptInvalidatesLateSessionCreation(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("first prompt did not return a command")
 	}
-	batch, ok := cmd().(tea.BatchMsg)
+	batch, ok := cmd().(mothxui.BatchMsg)
 	if !ok || len(batch) == 0 {
 		t.Fatal("first prompt command is not a batch")
 	}
 	late := batch[0]()
 
-	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if app.preparingSession || app.isThinking {
 		t.Fatalf("abort left waiting state = preparingSession=%v isThinking=%v", app.preparingSession, app.isThinking)
 	}

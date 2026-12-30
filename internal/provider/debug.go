@@ -12,7 +12,7 @@ var debugLogMu sync.Mutex
 
 // DebugLogOnlyEnv suppresses debug stderr output while retaining debug.log.
 // The interactive TUI sets it so asynchronous provider output cannot disrupt
-// Bubble Tea rendering.
+// live terminal rendering.
 const DebugLogOnlyEnv = "VIBECODING_DEBUG_LOG_ONLY"
 
 // DebugResponse is the complete response reconstructed from a streamed provider response.
