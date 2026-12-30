@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -81,21 +81,21 @@ func TestSkillMgrPanelSpaceTogglesActivation(t *testing.T) {
 
 	// Space toggles the skill under the cursor on, then off.
 	app.skillMgrCursor = alphaIdx
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 	if !app.skillMgrSelected["alpha"] {
 		t.Fatal("space should select alpha")
 	}
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 	if app.skillMgrSelected["alpha"] {
 		t.Fatal("second space should deselect alpha")
 	}
 
 	// Select alpha + beta and apply.
 	app.skillMgrCursor = alphaIdx
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 	app.skillMgrCursor = betaIdx
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if app.skillMgrOpen {
 		t.Fatal("panel should close after apply")
@@ -116,8 +116,8 @@ func TestSkillMgrPanelSpaceTogglesActivation(t *testing.T) {
 		t.Fatal("active skills should reopen selected")
 	}
 	app.skillMgrCursor = skillMgrCursorFor(app, "alpha")
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeyEnter})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if _, ok := app.activeSkills["alpha"]; ok {
 		t.Fatal("alpha should be deactivated")
@@ -144,11 +144,11 @@ func TestSkillMgrEscClosesWithoutApplying(t *testing.T) {
 		t.Fatal("gamma not listed")
 	}
 	app.skillMgrCursor = idx
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 	if !app.skillMgrSelected["gamma"] {
 		t.Fatal("space should select gamma")
 	}
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeyEsc})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 	if app.skillMgrOpen {
 		t.Fatal("esc should close the panel")
 	}
@@ -166,7 +166,7 @@ func TestSkillMgrRenderShowsCheckboxAndCursor(t *testing.T) {
 	app := newSkillMgrApp(t, "alpha", "beta")
 	app.openSkillMgr()
 	app.skillMgrCursor = skillMgrCursorFor(app, "alpha")
-	app.handleSkillMgrKey(tea.KeyMsg{Type: tea.KeySpace})
+	app.handleSkillMgrKey(mothxui.KeyMsg{Type: mothxui.KeySpace})
 
 	out := app.renderSkillMgr()
 	if !strings.Contains(out, "Skill Manager") {

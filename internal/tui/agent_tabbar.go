@@ -3,8 +3,9 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -20,25 +21,25 @@ func renderAgentTabBar(tr i18n.Translator, agentMgr *agent.AgentManager, activeI
 		return ""
 	}
 
-	activeStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("86")).
+	activeStyle := style.NewStyle().
+		Foreground(style.Color("86")).
 		Bold(true)
 
-	inactiveStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("240"))
+	inactiveStyle := style.NewStyle().
+		Foreground(style.Color("240"))
 
 	stateIcon := func(state string) string {
 		switch state {
 		case "running":
-			return lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Render("●")
+			return style.NewStyle().Foreground(style.Color("82")).Render("●")
 		case "ready":
-			return lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("○")
+			return style.NewStyle().Foreground(style.Color("240")).Render("○")
 		case "done":
-			return lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Render("✓")
+			return style.NewStyle().Foreground(style.Color("82")).Render("✓")
 		case "error":
-			return lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗")
+			return style.NewStyle().Foreground(style.Color("196")).Render("✗")
 		case "canceled":
-			return lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("⊘")
+			return style.NewStyle().Foreground(style.Color("214")).Render("⊘")
 		default:
 			return " "
 		}
@@ -82,14 +83,14 @@ func renderAgentTabBar(tr i18n.Translator, agentMgr *agent.AgentManager, activeI
 	}
 
 	row := strings.Join(tabs, " ")
-	if lipgloss.Width(row) > width {
-		row = xansi.Truncate(row, width, "...")
+	if style.Width(row) > width {
+		row = ansi.Truncate(row, width, "...")
 	}
 
-	border := lipgloss.NewStyle().
+	border := style.NewStyle().
 		BorderBottom(true).
-		BorderForeground(lipgloss.Color("240")).
+		BorderForeground(style.Color("240")).
 		Width(width)
 
-	return lipgloss.JoinVertical(lipgloss.Left, row, border.Render(""))
+	return style.JoinVertical(style.Left, row, border.Render(""))
 }

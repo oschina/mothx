@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -17,7 +17,7 @@ import (
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
-func newSubmissionQueueTestApp(t *testing.T) (*App, string, string, chan tea.Msg) {
+func newSubmissionQueueTestApp(t *testing.T) (*App, string, string, chan mothxui.Msg) {
 	t.Helper()
 	workDir := t.TempDir()
 	sessionDir := filepath.Join(workDir, "sessions")
@@ -30,13 +30,13 @@ func newSubmissionQueueTestApp(t *testing.T) (*App, string, string, chan tea.Msg
 	mock := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock"}}, nil)
 	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
-	app.program = tea.NewProgram(app)
-	msgs := make(chan tea.Msg, 64)
-	app.sendHook = func(msg tea.Msg) { msgs <- msg }
+	app.program = mothxui.NewProgram(app)
+	msgs := make(chan mothxui.Msg, 64)
+	app.sendHook = func(msg mothxui.Msg) { msgs <- msg }
 	return app, workDir, sessionDir, msgs
 }
 
-func waitForSubmissionCompletions(t *testing.T, app *App, msgs <-chan tea.Msg, want int) {
+func waitForSubmissionCompletions(t *testing.T, app *App, msgs <-chan mothxui.Msg, want int) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for got := 0; got < want; {
@@ -193,9 +193,9 @@ func TestQueuedPromptsRunInOrderThroughCoordinator(t *testing.T) {
 	settings.DefaultThinkingLevel = "off"
 	app := NewApp(mock, mock.Models()[0], settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "yolo", false, nil, nil, nil)
 	app.cwd = workDir
-	app.program = tea.NewProgram(app)
-	msgs := make(chan tea.Msg, 64)
-	app.sendHook = func(msg tea.Msg) { msgs <- msg }
+	app.program = mothxui.NewProgram(app)
+	msgs := make(chan mothxui.Msg, 64)
+	app.sendHook = func(msg mothxui.Msg) { msgs <- msg }
 
 	if cmd := app.processInput("first"); cmd == nil {
 		t.Fatal("first prompt returned no waiting command")

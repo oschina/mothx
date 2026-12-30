@@ -8,15 +8,15 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/skillhub"
 	"github.com/oschina/mothx/internal/skills"
 	"github.com/oschina/mothx/internal/tools"
-	"github.com/oschina/mothx/internal/tui/renderutil"
 )
 
 type skillHubView int
@@ -57,7 +57,7 @@ type skillHubInstalledMsg struct {
 	err      error
 }
 
-func (a *App) openSkillHub() tea.Cmd {
+func (a *App) openSkillHub() mothxui.Cmd {
 	if a.isThinking {
 		a.addCommandError("Cannot open /skillhub while the agent is running.")
 		return nil
@@ -95,10 +95,10 @@ func (a *App) openSkillHub() tea.Cmd {
 	a.skillHubDetailExpanded = false
 	a.skillHubDetailScroll = 0
 	a.skillHubMessage = ""
-	return tea.Batch(a.loadSkillHub(), a.loadSkillHubCategories())
+	return mothxui.Batch(a.loadSkillHub(), a.loadSkillHubCategories())
 }
 
-func (a *App) handleSkillHubCommand(parts []string) tea.Cmd {
+func (a *App) handleSkillHubCommand(parts []string) mothxui.Cmd {
 	if len(parts) == 1 {
 		return a.openSkillHub()
 	}
@@ -312,12 +312,12 @@ func (a *App) closeSkillHub() {
 	a.resetSkillHubPaging()
 }
 
-func (a *App) loadSkillHubCategories() tea.Cmd {
+func (a *App) loadSkillHubCategories() mothxui.Cmd {
 	if a.skillHub == nil || !skillHubBrowseFilters(a.skillHubMarket) {
 		return nil
 	}
 	service, market := a.skillHub, a.skillHubMarket
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		categories, err := service.Categories(context.Background(), market)
 		return skillHubCategoriesLoadedMsg{market: market, categories: categories, err: err}
 	}
@@ -330,7 +330,7 @@ func (a *App) resetSkillHubPaging() {
 	a.skillHubCursorHistory = nil
 }
 
-func (a *App) loadSkillHub() tea.Cmd {
+func (a *App) loadSkillHub() mothxui.Cmd {
 	if a.skillHub == nil {
 		return nil
 	}
@@ -345,7 +345,7 @@ func (a *App) loadSkillHub() tea.Cmd {
 	}
 	pageSize := a.skillHubPageSize()
 	service := a.skillHub
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		var page skillhub.SearchPage
 		var err error
 		switch view {
@@ -377,20 +377,20 @@ func (a *App) loadSkillHub() tea.Cmd {
 	}
 }
 
-func (a *App) loadSkillHubDetail() tea.Cmd {
+func (a *App) loadSkillHubDetail() mothxui.Cmd {
 	item, ok := a.selectedSkillHubItem()
 	if !ok || a.skillHub == nil {
 		return nil
 	}
 	a.skillHubLoading = true
 	service := a.skillHub
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		detail, err := service.Detail(context.Background(), item.Market, item.ID)
 		return skillHubDetailLoadedMsg{detail: detail, id: item.ID, err: err}
 	}
 }
 
-func (a *App) installSelectedSkillHub(activate bool) tea.Cmd {
+func (a *App) installSelectedSkillHub(activate bool) mothxui.Cmd {
 	item, ok := a.selectedSkillHubItem()
 	if !ok || a.skillHub == nil {
 		a.skillHubMessage = "Select a skill first."
@@ -399,13 +399,13 @@ func (a *App) installSelectedSkillHub(activate bool) tea.Cmd {
 	a.skillHubInstalling = true
 	a.skillHubMessage = ""
 	service, scope := a.skillHub, a.skillHubScope
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		result, err := service.Install(context.Background(), skillhub.InstallRequest{Market: item.Market, ID: item.ID, Version: item.Version, Scope: scope})
 		return skillHubInstalledMsg{result: result, id: item.ID, activate: activate, err: err}
 	}
 }
 
-func (a *App) updateSelectedSkillHub() tea.Cmd {
+func (a *App) updateSelectedSkillHub() mothxui.Cmd {
 	item, ok := a.selectedSkillHubItem()
 	if !ok || a.skillHub == nil {
 		a.skillHubMessage = "Select a skill first."
@@ -428,7 +428,7 @@ func (a *App) updateSelectedSkillHub() tea.Cmd {
 	service := a.skillHub
 	installed := *item.Installed
 	activate := installed.Active
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		result, err := service.Install(context.Background(), skillhub.InstallRequest{
 			Market:    item.Market,
 			ID:        item.ID,
@@ -569,27 +569,27 @@ func (a *App) selectedSkillHubItem() (skillhub.SkillSummary, bool) {
 	return a.skillHubResults[a.skillHubSelected], true
 }
 
-func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
+func (a *App) handleSkillHubKey(msg mothxui.KeyMsg) mothxui.Cmd {
 	if !a.skillHubOpen {
 		return nil
 	}
 	if a.skillHubSearchFocused {
 		switch msg.Type {
-		case tea.KeyEsc:
+		case mothxui.KeyEsc:
 			a.skillHubSearchFocused = false
 			return nil
-		case tea.KeyEnter:
+		case mothxui.KeyEnter:
 			a.skillHubSearchFocused = false
 			a.skillHubView = skillHubSearch
 			a.resetSkillHubPaging()
 			return a.loadSkillHub()
-		case tea.KeyBackspace, tea.KeyDelete:
+		case mothxui.KeyBackspace, mothxui.KeyDelete:
 			runes := []rune(a.skillHubQuery)
 			if len(runes) > 0 {
 				a.skillHubQuery = string(runes[:len(runes)-1])
 			}
 			return nil
-		case tea.KeyRunes:
+		case mothxui.KeyRunes:
 			a.skillHubQuery += string(msg.Runes)
 			return nil
 		}
@@ -597,23 +597,23 @@ func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
 	}
 	if a.skillHubDetailExpanded {
 		switch msg.Type {
-		case tea.KeyEsc:
+		case mothxui.KeyEsc:
 			a.skillHubDetailExpanded = false
 			a.skillHubDetailScroll = 0
 			return nil
-		case tea.KeyUp:
+		case mothxui.KeyUp:
 			a.scrollSkillHubDetail(-1)
 			return nil
-		case tea.KeyDown:
+		case mothxui.KeyDown:
 			a.scrollSkillHubDetail(1)
 			return nil
-		case tea.KeyPgUp:
+		case mothxui.KeyPgUp:
 			a.scrollSkillHubDetail(-a.skillHubPageSize())
 			return nil
-		case tea.KeyPgDown:
+		case mothxui.KeyPgDown:
 			a.scrollSkillHubDetail(a.skillHubPageSize())
 			return nil
-		case tea.KeyRunes:
+		case mothxui.KeyRunes:
 			if string(msg.Runes) == "d" || string(msg.Runes) == "q" {
 				a.skillHubDetailExpanded = false
 				a.skillHubDetailScroll = 0
@@ -623,41 +623,41 @@ func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	if a.skillHubLoading || a.skillHubInstalling {
-		if msg.Type == tea.KeyEsc {
+		if msg.Type == mothxui.KeyEsc {
 			a.closeSkillHub()
 		}
 		return nil
 	}
 
 	switch {
-	case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+	case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 		a.closeSkillHub()
 		return nil
-	case msg.Type == tea.KeyTab:
+	case msg.Type == mothxui.KeyTab:
 		return a.cycleSkillHubMarket(1)
-	case msg.Type == tea.KeyShiftTab:
+	case msg.Type == mothxui.KeyShiftTab:
 		return a.cycleSkillHubMarket(-1)
-	case msg.Type == tea.KeyUp:
+	case msg.Type == mothxui.KeyUp:
 		if a.skillHubSelected > 0 {
 			a.skillHubSelected--
 		}
 		a.skillHubDetail = nil
 		return nil
-	case msg.Type == tea.KeyDown:
+	case msg.Type == mothxui.KeyDown:
 		if a.skillHubSelected < len(a.skillHubResults)-1 {
 			a.skillHubSelected++
 		}
 		a.skillHubDetail = nil
 		return nil
-	case msg.Type == tea.KeyEnter:
+	case msg.Type == mothxui.KeyEnter:
 		return a.loadSkillHubDetail()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "d":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "d":
 		if a.skillHubDetail != nil {
 			a.skillHubDetailExpanded = true
 			a.skillHubDetailScroll = 0
 		}
 		return nil
-	case msg.Type == tea.KeyLeft && a.skillHubCanPage():
+	case msg.Type == mothxui.KeyLeft && a.skillHubCanPage():
 		if skillHubCursorMarket(a.skillHubMarket) {
 			if len(a.skillHubCursorHistory) == 0 {
 				return nil
@@ -675,7 +675,7 @@ func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
 			return a.loadSkillHub()
 		}
 		return nil
-	case msg.Type == tea.KeyRight && a.skillHubCanPage():
+	case msg.Type == mothxui.KeyRight && a.skillHubCanPage():
 		if skillHubCursorMarket(a.skillHubMarket) {
 			if a.skillHubNextCursor == "" {
 				return nil
@@ -690,16 +690,16 @@ func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
 			return a.loadSkillHub()
 		}
 		return nil
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "/":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "/":
 		a.skillHubSearchFocused = true
 		return nil
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "[":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "[":
 		if a.skillHubView > skillHubBrowse {
 			a.skillHubView--
 		}
 		a.resetSkillHubPaging()
 		return a.loadSkillHub()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "]":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "]":
 		if a.skillHubView < skillHubOfficial && a.skillHubMarket == skillhub.MarketSkillHub {
 			a.skillHubView++
 		} else if a.skillHubView < skillHubSearch {
@@ -707,29 +707,29 @@ func (a *App) handleSkillHubKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		a.resetSkillHubPaging()
 		return a.loadSkillHub()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "g":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "g":
 		a.skillHubScope = "global"
 		return nil
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "p":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "p":
 		a.skillHubScope = "project"
 		return nil
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "r":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "r":
 		return a.loadSkillHub()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "c":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "c":
 		return a.cycleSkillHubCategory()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "s":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "s":
 		return a.cycleSkillHubSort()
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "i":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "i":
 		return a.installSelectedSkillHub(false)
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "a":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "a":
 		return a.installSelectedSkillHub(true)
-	case msg.Type == tea.KeyRunes && string(msg.Runes) == "u":
+	case msg.Type == mothxui.KeyRunes && string(msg.Runes) == "u":
 		return a.updateSelectedSkillHub()
 	}
 	return nil
 }
 
-func (a *App) cycleSkillHubMarket(delta int) tea.Cmd {
+func (a *App) cycleSkillHubMarket(delta int) mothxui.Cmd {
 	markets := []skillhub.Market{skillhub.MarketYuandun, skillhub.MarketSkillHub, skillhub.MarketClawHub}
 	if a.skillHub != nil {
 		infos := a.skillHub.Markets()
@@ -758,11 +758,11 @@ func (a *App) cycleSkillHubMarket(delta int) tea.Cmd {
 	a.skillHubCategory = ""
 	a.skillHubCategories = nil
 	a.resetSkillHubPaging()
-	return tea.Batch(a.loadSkillHub(), a.loadSkillHubCategories())
+	return mothxui.Batch(a.loadSkillHub(), a.loadSkillHubCategories())
 }
 
 func (a *App) skillHubPageSize() int {
-	height := a.height - lipgloss.Height(a.renderFooter()) - 5
+	height := a.height - style.Height(a.renderFooter()) - 5
 	pageSize := height - 8
 	if pageSize < 1 {
 		return 1
@@ -773,7 +773,7 @@ func (a *App) skillHubPageSize() int {
 	return pageSize
 }
 
-func (a *App) cycleSkillHubCategory() tea.Cmd {
+func (a *App) cycleSkillHubCategory() mothxui.Cmd {
 	if !skillHubBrowseFilters(a.skillHubMarket) || a.skillHubView != skillHubBrowse {
 		a.skillHubMessage = "Category filtering is available in 源盾 / SkillHub.cn Browse."
 		return nil
@@ -809,7 +809,7 @@ var skillHubSortOptions = []skillHubSortOption{
 	{key: "updated_at", label: "Updated"},
 }
 
-func (a *App) cycleSkillHubSort() tea.Cmd {
+func (a *App) cycleSkillHubSort() mothxui.Cmd {
 	if !skillHubBrowseFilters(a.skillHubMarket) || a.skillHubView != skillHubBrowse {
 		a.skillHubMessage = "Sorting is available in 源盾 / SkillHub.cn Browse."
 		return nil
@@ -889,7 +889,7 @@ func (a *App) renderSkillHub() string {
 	if width < 30 {
 		width = 30
 	}
-	height := a.height - lipgloss.Height(a.renderFooter()) - 5
+	height := a.height - style.Height(a.renderFooter()) - 5
 	if height < 5 {
 		height = 5
 	}
@@ -920,7 +920,7 @@ func (a *App) renderSkillHub() string {
 	if skillHubBrowseFilters(a.skillHubMarket) && a.skillHubView == skillHubBrowse {
 		filter = "Category: " + a.skillHubCategoryLabel() + " (c)   Sort: " + a.skillHubSortLabel() + " desc (s)"
 	}
-	lines := []string{"SkillHub", marketTabs, views, searchLabel, xansi.Truncate(filter, width, "..."), xansi.Truncate(status, width, "..."), strings.Repeat("-", width)}
+	lines := []string{"SkillHub", marketTabs, views, searchLabel, ansi.Truncate(filter, width, "..."), ansi.Truncate(status, width, "..."), strings.Repeat("-", width)}
 	notice := ""
 	if a.skillHubLoading || a.skillHubInstalling {
 		notice = "Loading..."
@@ -934,7 +934,7 @@ func (a *App) renderSkillHub() string {
 	detailLines := []string{}
 	if a.skillHubDetail != nil {
 		detail := a.skillHubDetail
-		detailLines = append(detailLines, strings.Repeat("-", width), "Detail: "+detail.Name, "Version: "+detail.Version+"  Author: "+detail.Author+"  Downloads: "+formatSkillHubCount(detail.Downloads), xansi.Truncate(detail.Description, width, "..."))
+		detailLines = append(detailLines, strings.Repeat("-", width), "Detail: "+detail.Name, "Version: "+detail.Version+"  Author: "+detail.Author+"  Downloads: "+formatSkillHubCount(detail.Downloads), ansi.Truncate(detail.Description, width, "..."))
 		metadata := make([]string, 0, 2)
 		if detail.Source != "" {
 			metadata = append(metadata, "Source: "+detail.Source)
@@ -946,7 +946,7 @@ func (a *App) renderSkillHub() string {
 			detailLines = append(detailLines, strings.Join(metadata, "  "))
 		}
 		if len(detail.Tags) > 0 {
-			detailLines = append(detailLines, "Tags: "+xansi.Truncate(strings.Join(detail.Tags, ", "), max(1, width-6), "..."))
+			detailLines = append(detailLines, "Tags: "+ansi.Truncate(strings.Join(detail.Tags, ", "), max(1, width-6), "..."))
 		}
 		if detail.PublisherVerified {
 			detailLines = append(detailLines, "Certified publisher: "+detail.PublisherName+"  "+detail.CertifiedName)
@@ -968,7 +968,7 @@ func (a *App) renderSkillHub() string {
 				detailLines = append(detailLines, fmt.Sprintf("... and %d more files", len(detail.Files)-i))
 				break
 			}
-			detailLines = append(detailLines, "  "+xansi.Truncate(file.Path, max(1, width-2), "..."))
+			detailLines = append(detailLines, "  "+ansi.Truncate(file.Path, max(1, width-2), "..."))
 		}
 	}
 	resultCapacity := height - len(lines) - len(detailLines)
@@ -992,7 +992,7 @@ func (a *App) renderSkillHub() string {
 			badgeText = " [" + strings.Join(badges, "][") + "]"
 		}
 		label := fmt.Sprintf("%s %s%s  DL %s  %s  %s", marker, item.Name, badgeText, formatSkillHubCount(item.Downloads), item.Version, item.Author)
-		lines = append(lines, xansi.Truncate(label, width, "..."))
+		lines = append(lines, ansi.Truncate(label, width, "..."))
 	}
 	lines = append(lines, detailLines...)
 	maxLines := height
@@ -1017,7 +1017,7 @@ func (a *App) renderExpandedSkillHubDetail(width, height int) string {
 		visible = strings.Join(lines[a.skillHubDetailScroll:end], "\n")
 	}
 	title := fmt.Sprintf("Skill Detail  lines %d-%d/%d  Up/Down/PgUp/PgDn:scroll  d/Esc:back", min(len(lines), a.skillHubDetailScroll+1), end, len(lines))
-	content := xansi.Truncate(title, width, "...") + "\n" + strings.Repeat("-", width) + "\n" + visible
+	content := ansi.Truncate(title, width, "...") + "\n" + strings.Repeat("-", width) + "\n" + visible
 	return toolModalStyle.Width(width).Height(height + 2).Render(content)
 }
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
@@ -132,7 +132,7 @@ func TestModelDialogSessionFlowSwitchesWithoutPersisting(t *testing.T) {
 	} else {
 		t.Fatalf("anthropic missing from provider options %v", a.defaultModelDialog.Filtered)
 	}
-	if handled, _ := a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter}); !handled {
+	if handled, _ := a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter}); !handled {
 		t.Fatal("provider step did not handle enter")
 	}
 	if a.defaultModelDialog.View != defaultModelViewModel {
@@ -149,7 +149,7 @@ func TestModelDialogSessionFlowSwitchesWithoutPersisting(t *testing.T) {
 		t.Fatalf("no alternate model in %v", a.defaultModelDialog.Filtered)
 	}
 	a.defaultModelDialog.Cursor = pickerCursorIndex(a.defaultModelDialog.Filtered, pick)
-	if handled, _ := a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter}); !handled {
+	if handled, _ := a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter}); !handled {
 		t.Fatal("model step did not handle enter")
 	}
 
@@ -198,7 +198,7 @@ func TestDefaultModelDialogPersistFlowSavesSettings(t *testing.T) {
 	}
 
 	a.defaultModelDialog.Cursor = pickerCursorIndex(a.defaultModelDialog.Filtered, "anthropic")
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	pick := ""
 	for _, id := range a.defaultModelDialog.Filtered {
 		if id != settings.DefaultModel {
@@ -210,7 +210,7 @@ func TestDefaultModelDialogPersistFlowSavesSettings(t *testing.T) {
 		t.Fatalf("no alternate model in %v", a.defaultModelDialog.Filtered)
 	}
 	a.defaultModelDialog.Cursor = pickerCursorIndex(a.defaultModelDialog.Filtered, pick)
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if a.defaultModelDialog.Open {
 		t.Fatal("picker stayed open after saving the default model")
@@ -242,7 +242,7 @@ func driveToModelStep(t *testing.T, a *App, command string) {
 	} else {
 		t.Fatalf("anthropic missing from provider options %v", a.defaultModelDialog.Filtered)
 	}
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if a.defaultModelDialog.View != defaultModelViewModel {
 		t.Fatal("provider step did not advance to the model step")
 	}
@@ -261,7 +261,7 @@ func confirmThinkLevel(t *testing.T, a *App, level provider.ThinkingLevel) {
 			break
 		}
 	}
-	if handled, _ := a.handleThinkKey(tea.KeyMsg{Type: tea.KeyEnter}); !handled {
+	if handled, _ := a.handleThinkKey(mothxui.KeyMsg{Type: mothxui.KeyEnter}); !handled {
 		t.Fatal("think dialog did not handle enter")
 	}
 }
@@ -278,7 +278,7 @@ func TestModelChainRunsThinkFlowWithoutPersisting(t *testing.T) {
 	a := NewApp(nil, &provider.Model{ID: "claude-sonnet-4-5", Provider: "anthropic"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	driveToModelStep(t, a, "/model")
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if a.model == nil || a.model.ID != "claude-opus-4-1" {
 		t.Fatalf("runtime model = %v, want claude-opus-4-1", a.model)
@@ -313,7 +313,7 @@ func TestDefaultModelChainPersistsThinkingLevel(t *testing.T) {
 	a := NewApp(nil, &provider.Model{ID: "claude-sonnet-4-5", Provider: "anthropic"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	driveToModelStep(t, a, "/defaultModel")
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if !a.thinkDialog.Open {
 		t.Fatal("default-model change did not continue into the /think flow")
@@ -346,11 +346,11 @@ func TestChainedThinkEscapeSkipsPersist(t *testing.T) {
 	a := NewApp(nil, &provider.Model{ID: "claude-sonnet-4-5", Provider: "anthropic"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
 	driveToModelStep(t, a, "/defaultModel")
-	a.handleDefaultModelKey(tea.KeyMsg{Type: tea.KeyEnter})
+	a.handleDefaultModelKey(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 	if !a.thinkDialog.Open {
 		t.Fatal("default-model change did not continue into the /think flow")
 	}
-	if handled, _ := a.handleThinkKey(tea.KeyMsg{Type: tea.KeyEsc}); !handled {
+	if handled, _ := a.handleThinkKey(mothxui.KeyMsg{Type: mothxui.KeyEsc}); !handled {
 		t.Fatal("think dialog did not handle esc")
 	}
 	if a.thinkDialog.Open {

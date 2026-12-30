@@ -47,6 +47,18 @@ go test ./internal/tools/
 go test -run TestReadTool ./internal/tools/
 ```
 
+### 终端界面检查
+
+MothX 默认使用 `go.mod` 锁定的 MothX UI 版本。要与同级目录中的 `mothx-ui` 源码联调，在 MothX 根目录运行以下命令。临时 Go 工作区只对第二次测试生效。
+
+```bash
+GOWORK=off go test ./internal/tui/... ./cmd/mothx
+mothx_root=$PWD
+work=$(mktemp -d)
+(cd "$work" && go work init "$mothx_root" "$mothx_root/../mothx-ui")
+GOWORK="$work/go.work" go test -race ./internal/tui/... ./cmd/mothx
+```
+
 ### Native 桌面检查
 
 MothX Native（主力桌面客户端）是嵌套 Go module，用无头 UI 覆盖代替浏览器驱动：
@@ -107,7 +119,7 @@ mothx/
 │   ├── stats/                 # 用量统计
 │   ├── systeminit/            # AGENTS.md 生成
 │   ├── tools/                 # 内置工具
-│   ├── tui/                   # Bubble Tea TUI
+│   ├── tui/                   # TUI (MothX UI)
 │   └── workflow/              # JavaScript workflow 运行时
 ├── example/                   # 公共 SDK 示例
 └── docs/                      # 双语文档、生成索引与站点

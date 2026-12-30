@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/config"
 	ctxpkg "github.com/oschina/mothx/internal/context"
@@ -53,6 +55,16 @@ func TestRenderHeaderShowsMothXRenameNotice(t *testing.T) {
 	}
 	if strings.Contains(got, "VibeCoding (1.2.3)") {
 		t.Fatalf("renderHeader() kept old title: %q", got)
+	}
+}
+
+func TestHeaderLogoUsesOneColorAcrossRows(t *testing.T) {
+	header := renderHeader(100, "1.2.3", "openai", "gpt-4o", "/repo")
+	rows := strings.Split(header, "\n")
+	for i, line := range strings.Split(mothxLogo, "\n") {
+		if i >= len(rows) || !strings.HasPrefix(rows[i], "\x1b[38;5;86m"+line) {
+			t.Fatalf("logo row %d missing its foreground in %q", i+1, header)
+		}
 	}
 }
 
@@ -447,7 +459,7 @@ func TestAssistantMarkdownRendererUsesViewportWidth(t *testing.T) {
 		t.Fatalf("renderAssistantMessage() = %q, want URL order preserved", got)
 	}
 	for _, line := range strings.Split(got, "\n") {
-		if width := lipgloss.Width(line); width > app.width {
+		if width := style.Width(line); width > app.width {
 			t.Fatalf("rendered line width = %d, want <= %d: %q", width, app.width, line)
 		}
 	}
@@ -462,7 +474,7 @@ func TestWindowResizeMarksAssistantMarkdownDirty(t *testing.T) {
 		currentThinkIdx:     -1,
 	}
 
-	model, _ := app.Update(tea.WindowSizeMsg{Width: 72, Height: 24})
+	model, _ := app.Update(mothxui.WindowSizeMsg{Width: 72, Height: 24})
 	updated := model.(*App)
 
 	if updated.mdRenderer == nil {
@@ -520,7 +532,7 @@ func TestAssistantMarkdownRenderedLinesStayWithinViewport(t *testing.T) {
 		t.Fatalf("rendered markdown missing code content: %q", rendered)
 	}
 	for _, line := range strings.Split(rendered, "\n") {
-		if width := lipgloss.Width(line); width > app.width {
+		if width := style.Width(line); width > app.width {
 			t.Fatalf("rendered line width = %d, want <= %d: %q", width, app.width, line)
 		}
 	}
@@ -548,7 +560,7 @@ func TestAssistantCommonMarkdownUsesRenderer(t *testing.T) {
 		}
 	}
 	for _, line := range strings.Split(app.liveContent, "\n") {
-		if width := lipgloss.Width(line); width > app.width {
+		if width := style.Width(line); width > app.width {
 			t.Fatalf("rendered line width = %d, want <= %d: %q", width, app.width, line)
 		}
 	}
@@ -591,7 +603,7 @@ func TestAssistantMarkdownTableDoesNotOffsetFirstTableLine(t *testing.T) {
 		if strings.Contains(line, "Assistant:") {
 			t.Fatalf("assistant prefix leaked onto table line: %q\nall:\n%s", line, plain)
 		}
-		if width := lipgloss.Width(line); width > app.width {
+		if width := style.Width(line); width > app.width {
 			t.Fatalf("table line width = %d, want <= %d: %q", width, app.width, line)
 		}
 	}
@@ -655,9 +667,9 @@ func TestAssistantMarkdownPreservesFilenameOrder(t *testing.T) {
 					t.Fatalf("rendered output lost CLAUDE.md order:\nraw: %q\nrendered: %q\nflattened: %q", tt.raw, plain, flattened)
 				}
 				for _, line := range strings.Split(app.renderAssistantMessage(0), "\n") {
-					// Allow +2 tolerance for xansi.Wrap breakpoint behavior
+					// Allow +2 tolerance for ansi.Wrap breakpoint behavior
 					// where lines can slightly exceed target width when breaking at natural boundaries like /
-					if lineWidth := lipgloss.Width(line); lineWidth > app.width+2 {
+					if lineWidth := style.Width(line); lineWidth > app.width+2 {
 						t.Fatalf("rendered line width = %d, want <= %d: %q", lineWidth, app.width+2, line)
 					}
 				}
@@ -763,7 +775,7 @@ func TestAssistantRendersAGENTSMarkdownFixture(t *testing.T) {
 		t.Fatalf("rendered AGENTS.md has %d consecutive blank lines", maxBlank)
 	}
 	for _, line := range strings.Split(rendered, "\n") {
-		if width := lipgloss.Width(line); width > app.width {
+		if width := style.Width(line); width > app.width {
 			t.Fatalf("rendered AGENTS.md line width = %d, want <= %d: %q", width, app.width, line)
 		}
 	}
@@ -857,7 +869,7 @@ func TestThinkMessageWrapsAndPreservesContent(t *testing.T) {
 		}
 	}
 	for _, line := range strings.Split(rendered, "\n") {
-		if width := lipgloss.Width(line); width > a.width {
+		if width := style.Width(line); width > a.width {
 			t.Fatalf("think line width = %d, want <= %d: %q", width, a.width, line)
 		}
 	}
@@ -890,7 +902,7 @@ func TestThinkMessageUsesPlainMixedCJKASCIIWrapping(t *testing.T) {
 				t.Fatalf("rendered think message interleaved CJK and ASCII token:\nplain: %q\nflattened: %q", plain, flattened)
 			}
 			for _, line := range strings.Split(rendered, "\n") {
-				if lineWidth := lipgloss.Width(line); lineWidth > a.width {
+				if lineWidth := style.Width(line); lineWidth > a.width {
 					t.Fatalf("think line width = %d, want <= %d: %q", lineWidth, a.width, line)
 				}
 			}
@@ -938,11 +950,11 @@ func TestCursorRedrawWithWideTranscript(t *testing.T) {
 	app.height = 20
 	app.liveContent = strings.Repeat("界", app.width)
 	app.input = app.input.SetWidth(app.width).SetValue("第一行\n第二行")
-	for _, key := range []tea.KeyType{tea.KeyLeft, tea.KeyUp, tea.KeyRight, tea.KeyDown} {
-		app.Update(tea.KeyMsg{Type: key})
+	for _, key := range []mothxui.KeyType{mothxui.KeyLeft, mothxui.KeyUp, mothxui.KeyRight, mothxui.KeyDown} {
+		app.Update(mothxui.KeyMsg{Type: key})
 		frame := stripANSI(app.View())
 		for _, line := range strings.Split(frame, "\n") {
-			if lipgloss.Width(line) > app.width {
+			if style.Width(line) > app.width {
 				t.Fatalf("after %v, line exceeds terminal width: %q", key, line)
 			}
 		}
@@ -970,7 +982,7 @@ func TestViewDoesNotForceOuterHeight(t *testing.T) {
 	}, "\n")}
 	app.updateViewportContent()
 
-	if got := lipgloss.Height(app.View()); got <= app.height {
+	if got := style.Height(app.View()); got <= app.height {
 		t.Fatalf("View() height = %d, want > %d so terminal scrollback can own transcript history", got, app.height)
 	}
 }
@@ -999,9 +1011,9 @@ func TestMouseWheelDoesNotScrollTranscript(t *testing.T) {
 
 	before := app.liveContent
 
-	app.Update(tea.MouseMsg{
-		Action: tea.MouseActionPress,
-		Button: tea.MouseButtonWheelUp,
+	app.Update(mothxui.MouseMsg{
+		Action: mothxui.MouseActionPress,
+		Button: mothxui.MouseButtonWheelUp,
 	})
 
 	if after := app.liveContent; after != before {
@@ -1192,16 +1204,6 @@ func TestRenderFooterCacheContent(t *testing.T) {
 // TestCacheHighlightThreshold verifies the ≥50% rule that gates statusStyle
 // in renderFooter. At exactly 49% the cache string must not be highlighted;
 // at exactly 50% it must be.
-//
-// Because lipgloss omits ANSI codes when there is no TTY, we verify the
-// decision by checking whether the raw footer embeds statusStyle.Render()
-// output for the specific cache string. statusStyle.Render(x) == x when the
-// renderer is in Ascii mode, but the branch taken in renderFooter differs:
-// the ≥50% branch always passes through statusStyle.Render(), the <50%
-// branch uses the plain string directly. We therefore compare the two raw
-// footers: they should differ iff ANSI codes are emitted, and must be
-// identical only in purely Ascii rendering environments — in which case the
-// test degrades gracefully to a content-only assertion.
 func TestCacheHighlightThreshold(t *testing.T) {
 	below := &App{totalInputTokens: 1000, totalCacheRead: 490} // 49%
 	at := &App{totalInputTokens: 1000, totalCacheRead: 500}    // 50%
@@ -1222,25 +1224,17 @@ func TestCacheHighlightThreshold(t *testing.T) {
 		t.Errorf("above-threshold footer = %q, want 'Cache: 75%%'", stripANSI(footerAbove))
 	}
 
-	// When the renderer does produce ANSI codes (e.g. in a real terminal or
-	// when the test is run with COLORTERM set), the highlighted footers must
-	// contain the statusStyle-rendered string, and the un-highlighted one must
-	// not contain it.
 	styledAt := statusStyle.Render("Cache: 50%")
 	styledAbove := statusStyle.Render("Cache: 75%")
 	styledBelow := statusStyle.Render("Cache: 49%")
-
-	if styledAt != "Cache: 50%" {
-		// ANSI codes are being emitted; verify correct highlighting.
-		if !strings.Contains(footerAt, styledAt) {
-			t.Errorf("at-threshold (50%%) footer should apply statusStyle; raw = %q", footerAt)
-		}
-		if !strings.Contains(footerAbove, styledAbove) {
-			t.Errorf("above-threshold (75%%) footer should apply statusStyle; raw = %q", footerAbove)
-		}
-		if strings.Contains(footerBelow, styledBelow) {
-			t.Errorf("below-threshold (49%%) footer must NOT apply statusStyle; raw = %q", footerBelow)
-		}
+	if !strings.Contains(footerAt, styledAt) {
+		t.Errorf("at-threshold (50%%) footer should apply statusStyle; raw = %q", footerAt)
+	}
+	if !strings.Contains(footerAbove, styledAbove) {
+		t.Errorf("above-threshold (75%%) footer should apply statusStyle; raw = %q", footerAbove)
+	}
+	if strings.Contains(footerBelow, styledBelow) {
+		t.Errorf("below-threshold (49%%) footer must NOT apply statusStyle; raw = %q", footerBelow)
 	}
 }
 
@@ -1272,11 +1266,11 @@ func TestRenderFooterTruncatesRightColumnOnNarrowWidth(t *testing.T) {
 		totalCacheRead:   800,
 	}
 	footer := a.renderBuiltinFooter()
-	if h := lipgloss.Height(footer); h != 2 {
+	if h := style.Height(footer); h != 2 {
 		t.Fatalf("footer height = %d, want 2 (right column must not wrap): %q", h, stripANSI(footer))
 	}
 	for i, line := range strings.Split(footer, "\n") {
-		if w := lipgloss.Width(line); w > a.width {
+		if w := style.Width(line); w > a.width {
 			t.Fatalf("footer line %d width = %d, want <= %d: %q", i, w, a.width, line)
 		}
 	}
@@ -1395,14 +1389,12 @@ func TestHandleAgentEventCommitsStreamBeforeError(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 
 	a.handleAgentEvent(agent.Event{Type: agent.EventTurnStart})
 	a.handleAgentEvent(agent.Event{Type: agent.EventTextDelta, TextDelta: "partial response"})
 	a.handleAgentEvent(agent.Event{Type: agent.EventError, Error: assertErr("provider failed")})
 
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	if len(a.printQueue) != 2 {
 		t.Fatalf("print queue len = %d, want partial response and error: %#v", len(a.printQueue), a.printQueue)
 	}
@@ -1468,8 +1460,8 @@ func TestRenderApprovalDialogShowsBashChoicesAndWrapsLongCommand(t *testing.T) {
 		}
 	}
 	for _, line := range strings.Split(plain, "\n") {
-		if lipgloss.Width(line) > 70 {
-			t.Fatalf("approval dialog line too wide (%d): %q\nfull dialog:\n%s", lipgloss.Width(line), line, plain)
+		if style.Width(line) > 70 {
+			t.Fatalf("approval dialog line too wide (%d): %q\nfull dialog:\n%s", style.Width(line), line, plain)
 		}
 	}
 }
@@ -1486,7 +1478,7 @@ func TestApprovalPrefixSelectionPersistsProjectAllowRule(t *testing.T) {
 	}
 	a.approvalCursor = 3
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 
 	if a.waitingForApproval {
 		t.Fatal("waitingForApproval = true, want false")
@@ -1545,8 +1537,8 @@ func TestAbortClearsQueuedInput(t *testing.T) {
 		inputQueue: make([]InputEvent, 0, 4),
 	}
 
-	a.queueInput(teaKeyMsgForTest("a"))
-	a.queueInput(teaKeyMsgForTest("b"))
+	a.queueInput(keyMsgForTest("a"))
+	a.queueInput(keyMsgForTest("b"))
 	if got := len(a.inputQueue); got != 2 {
 		t.Fatalf("len(inputQueue) before abort = %d, want 2", got)
 	}
@@ -1561,16 +1553,22 @@ func TestAbortClearsQueuedInput(t *testing.T) {
 	}
 }
 
+func (a *App) inputQueueIdle() bool {
+	a.inputQueueMu.Lock()
+	defer a.inputQueueMu.Unlock()
+	return a.inputQueueWaitLocked(time.Now()) <= 0
+}
+
 func TestQueueInputStartsInputTickOnDemand(t *testing.T) {
 	a := &App{
 		inputQueue: make([]InputEvent, 0, 4),
 		inputDelay: time.Hour,
 	}
 
-	if cmd := a.queueInput(teaKeyMsgForTest("a")); cmd == nil {
+	if cmd := a.queueInput(keyMsgForTest("a")); cmd == nil {
 		t.Fatal("first queued input did not start input queue tick")
 	}
-	if cmd := a.queueInput(teaKeyMsgForTest("b")); cmd != nil {
+	if cmd := a.queueInput(keyMsgForTest("b")); cmd != nil {
 		t.Fatal("second queued input started a duplicate input queue tick")
 	}
 	if !a.inputQueueTickActive {
@@ -1586,9 +1584,9 @@ func TestInputQueueTickContinuesUntilQueueIsIdle(t *testing.T) {
 		inputQueue: make([]InputEvent, 0, 4),
 		inputDelay: time.Hour,
 	}
-	_ = a.queueInput(teaKeyMsgForTest("a"))
+	_ = a.queueInput(specialKeyMsgForTest(mothxui.KeyEnter))
 
-	_, cmd := a.Update(inputQueueTickMsg(time.Now()))
+	_, cmd := a.Update(inputQueueTickMsg{id: a.inputQueueTickID, at: time.Now()})
 	if cmd == nil {
 		t.Fatal("non-idle input queue tick did not schedule the next tick")
 	}
@@ -1607,7 +1605,7 @@ func TestInputQueueTickStopsWhenQueueIsEmpty(t *testing.T) {
 		inputDelay:           time.Hour,
 	}
 
-	_, cmd := a.Update(inputQueueTickMsg(time.Now()))
+	_, cmd := a.Update(inputQueueTickMsg{id: a.inputQueueTickID, at: time.Now()})
 	if cmd != nil {
 		t.Fatal("empty input queue tick scheduled another tick")
 	}
@@ -1619,12 +1617,12 @@ func TestInputQueueTickStopsWhenQueueIsEmpty(t *testing.T) {
 func TestInputQueueTickStopsAfterIdleFlush(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
-	_ = a.queueInput(teaKeyMsgForTest("a"))
+	_ = a.queueInput(keyMsgForTest("a"))
 	a.inputQueueMu.Lock()
 	a.lastInputTime = time.Now().Add(-2 * a.inputDelay)
 	a.inputQueueMu.Unlock()
 
-	_, cmd := a.Update(inputQueueTickMsg(time.Now()))
+	_, cmd := a.Update(inputQueueTickMsg{id: a.inputQueueTickID, at: time.Now()})
 	if cmd != nil {
 		t.Fatal("idle input queue flush scheduled another tick")
 	}
@@ -1720,9 +1718,9 @@ func TestESMCommandPreservesObjectiveTextAndRegistersTools(t *testing.T) {
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
 	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.program = tea.NewProgram(a)
-	streams := make(chan tea.Msg, 16)
-	a.sendHook = func(msg tea.Msg) { streams <- msg }
+	a.program = mothxui.NewProgram(a)
+	streams := make(chan mothxui.Msg, 16)
+	a.sendHook = func(msg mothxui.Msg) { streams <- msg }
 
 	a.handleCommand("/esm build   the thing: 你好")
 	// The continuation is admitted through the shared coordinator, not returned
@@ -1759,9 +1757,9 @@ func TestESMResumeAdmitsContinuationThroughCoordinator(t *testing.T) {
 	mockProvider := provider.NewMockProvider("mock", []*provider.Model{{ID: "mock-model", Name: "Mock Model"}}, nil)
 	a := NewApp(mockProvider, mockProvider.Models()[0], settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.program = tea.NewProgram(a)
-	streams := make(chan tea.Msg, 16)
-	a.sendHook = func(msg tea.Msg) { streams <- msg }
+	a.program = mothxui.NewProgram(a)
+	streams := make(chan mothxui.Msg, 16)
+	a.sendHook = func(msg mothxui.Msg) { streams <- msg }
 
 	a.handleCommand("/esm keep going")
 	waitForAgentStreamStartMsg(t, streams)
@@ -1878,9 +1876,9 @@ func TestESMSubAgentWorkerCandidateRequiresAuditPass(t *testing.T) {
 	mgr := agent.NewAgentManager(factory)
 	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, mgr, nil, nil)
 
-	a.program = tea.NewProgram(a)
-	streams := make(chan tea.Msg, 16)
-	a.sendHook = func(msg tea.Msg) { streams <- msg }
+	a.program = mothxui.NewProgram(a)
+	streams := make(chan mothxui.Msg, 16)
+	a.sendHook = func(msg mothxui.Msg) { streams <- msg }
 
 	a.handleCommand("/esm ship the real thing")
 	start := waitForAgentStreamStartMsg(t, streams)
@@ -1947,9 +1945,9 @@ func TestESMSubAgentPassWithoutInspectionIsRejected(t *testing.T) {
 	mgr := agent.NewAgentManager(factory)
 	a := NewApp(p, model, settings, sess, tools.NewRegistry(tmp, nil), "", "", "", nil, "agent", false, mgr, nil, nil)
 
-	a.program = tea.NewProgram(a)
-	streams := make(chan tea.Msg, 16)
-	a.sendHook = func(msg tea.Msg) { streams <- msg }
+	a.program = mothxui.NewProgram(a)
+	streams := make(chan mothxui.Msg, 16)
+	a.sendHook = func(msg mothxui.Msg) { streams <- msg }
 
 	a.handleCommand("/esm ship the real thing")
 	start := waitForAgentStreamStartMsg(t, streams)
@@ -2150,9 +2148,9 @@ func TestCompactCommandRunsThroughSubmissionCoordinator(t *testing.T) {
 	registry := tools.NewRegistry(t.TempDir(), nil)
 	app := NewApp(mockProvider, model, settings, sess, registry, "", "", "", nil, "agent", false, nil, nil, nil)
 	app.cwd = workDir
-	app.program = tea.NewProgram(app)
-	streams := make(chan tea.Msg, 16)
-	app.sendHook = func(msg tea.Msg) { streams <- msg }
+	app.program = mothxui.NewProgram(app)
+	streams := make(chan mothxui.Msg, 16)
+	app.sendHook = func(msg mothxui.Msg) { streams <- msg }
 	app.agent = agent.New(agent.Config{
 		Provider: mockProvider,
 		Model:    model,
@@ -2237,7 +2235,7 @@ func TestHelpCommandRendersCommandOutputWithoutProgram(t *testing.T) {
 	}
 	idx := len(a.messages) - 1
 	if a.printedMessageIdx[idx] {
-		t.Fatal("/help output was marked printed without a Bubble Tea program")
+		t.Fatal("/help output was marked printed without a MothX UI program")
 	}
 	if plain := stripANSI(a.messages[idx]); !strings.Contains(plain, "Commands:") {
 		t.Fatalf("/help output = %q, want command list", plain)
@@ -2301,12 +2299,12 @@ type assertErr string
 
 func (e assertErr) Error() string { return string(e) }
 
-func teaKeyMsgForTest(s string) tea.KeyMsg {
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+func keyMsgForTest(s string) mothxui.KeyMsg {
+	return mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune(s)}
 }
 
-func teaSpecialKeyMsgForTest(key tea.KeyType) tea.KeyMsg {
-	return tea.KeyMsg{Type: key}
+func specialKeyMsgForTest(key mothxui.KeyType) mothxui.KeyMsg {
+	return mothxui.KeyMsg{Type: key}
 }
 
 func withSplitPasteCoalescing(t *testing.T, enabled bool) {
@@ -2334,18 +2332,18 @@ func TestInputHomeEndKeysReachTextInput(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("abc")
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyHome))
+	a.Update(specialKeyMsgForTest(mothxui.KeyHome))
 	a.flushInputQueue()
-	a.Update(teaKeyMsgForTest("X"))
+	a.Update(keyMsgForTest("X"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "Xabc" {
 		t.Fatalf("value after home insert = %q, want Xabc", got)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnd))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnd))
 	a.flushInputQueue()
-	a.Update(teaKeyMsgForTest("Z"))
+	a.Update(keyMsgForTest("Z"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "XabcZ" {
@@ -2383,14 +2381,14 @@ func TestInputHistoryNavigationFlushesQueuedDraft(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.recordInputHistory("previous")
 
-	a.Update(teaKeyMsgForTest("draft"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyUp))
+	a.Update(keyMsgForTest("draft"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyUp))
 
 	if got := a.input.Value(); got != "previous" {
 		t.Fatalf("up value = %q, want previous", got)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyDown))
+	a.Update(specialKeyMsgForTest(mothxui.KeyDown))
 	if got := a.input.Value(); got != "draft" {
 		t.Fatalf("down value = %q, want queued draft restored", got)
 	}
@@ -2399,11 +2397,11 @@ func TestInputHistoryNavigationFlushesQueuedDraft(t *testing.T) {
 func TestInputAltEnterAndCtrlJInsertNewlines(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("one"))
-	a.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
-	a.Update(teaKeyMsgForTest("two"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlJ))
-	a.Update(teaKeyMsgForTest("three"))
+	a.Update(keyMsgForTest("one"))
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyEnter, Alt: true})
+	a.Update(keyMsgForTest("two"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyCtrlJ))
+	a.Update(keyMsgForTest("three"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "one\ntwo\nthree" {
@@ -2414,7 +2412,7 @@ func TestInputAltEnterAndCtrlJInsertNewlines(t *testing.T) {
 func TestInputSmallMultilinePastePreservesNewlines(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("one\ntwo"), Paste: true})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("one\ntwo"), Paste: true})
 
 	if got := a.input.Value(); got != "one\ntwo" {
 		t.Fatalf("pasted input = %q, want newlines preserved", got)
@@ -2425,9 +2423,9 @@ func TestInputSplitMultilinePastePreservesNewlines(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("one"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("two"))
+	a.Update(keyMsgForTest("one"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("two"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "one\ntwo" {
@@ -2442,18 +2440,18 @@ func TestInputSplitPasteCoalescesAfterFirstLineFlush(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("one"))
+	a.Update(keyMsgForTest("one"))
 	a.flushInputQueue()
 	if got := a.input.Value(); got != "one" {
 		t.Fatalf("input after first line flush = %q, want one", got)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	if got := a.input.Value(); got != "one" {
 		t.Fatalf("input after deferred enter = %q, want one", got)
 	}
 
-	a.Update(teaKeyMsgForTest("two"))
+	a.Update(keyMsgForTest("two"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "one\ntwo" {
@@ -2468,9 +2466,9 @@ func TestInputDeferredEnterSubmitsWhenPasteDoesNotContinue(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("/clear"))
+	a.Update(keyMsgForTest("/clear"))
 	a.flushInputQueue()
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "" {
@@ -2484,9 +2482,9 @@ func TestInputDeferredEnterSubmitsWhenPasteDoesNotContinue(t *testing.T) {
 func TestInputSplitPasteCtrlJPreservesNewline(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("one"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlJ))
-	a.Update(teaKeyMsgForTest("two"))
+	a.Update(keyMsgForTest("one"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyCtrlJ))
+	a.Update(keyMsgForTest("two"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "one\ntwo" {
@@ -2501,17 +2499,17 @@ func TestInputSplitLargePasteCreatesMarker(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("one"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("two"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("three"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("four"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("five"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("six"))
+	a.Update(keyMsgForTest("one"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("two"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("three"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("four"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("five"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("six"))
 	a.flushInputQueue()
 
 	const wantPaste = "one\ntwo\nthree\nfour\nfive\nsix"
@@ -2531,8 +2529,8 @@ func TestInputSplitPasteWaitsPastNormalIdleWindow(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
-	a.Update(teaKeyMsgForTest("one"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(keyMsgForTest("one"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	a.inputQueueMu.Lock()
 	a.lastInputTime = time.Now().Add(-2 * a.inputDelay)
 	a.inputQueueMu.Unlock()
@@ -2550,9 +2548,9 @@ func TestInputDelayedTwentyTwoLineSplitPasteCreatesMarker(t *testing.T) {
 	lines := make([]string, 22)
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line-%02d", i+1)
-		a.Update(teaKeyMsgForTest(lines[i]))
+		a.Update(keyMsgForTest(lines[i]))
 		if i < len(lines)-1 {
-			a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+			a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 		}
 		a.inputQueueMu.Lock()
 		a.lastInputTime = time.Now().Add(-2 * a.inputDelay)
@@ -2588,9 +2586,9 @@ func TestInputLoneDeferredEnterKeepsNormalIdleWindow(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
-	a.Update(teaKeyMsgForTest("one"))
+	a.Update(keyMsgForTest("one"))
 	a.flushInputQueue()
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	a.inputQueueMu.Lock()
 	a.lastInputTime = time.Now().Add(-2 * a.inputDelay)
 	a.inputQueueMu.Unlock()
@@ -2608,10 +2606,10 @@ func TestInputDeferredEnterWithFollowingTextKeepsPasteWindow(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.inputDelay = time.Millisecond
 
-	a.Update(teaKeyMsgForTest("one"))
+	a.Update(keyMsgForTest("one"))
 	a.flushInputQueue()
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("two"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("two"))
 	a.inputQueueMu.Lock()
 	a.lastInputTime = time.Now().Add(-2 * a.inputDelay)
 	a.inputQueueMu.Unlock()
@@ -2635,7 +2633,7 @@ func TestInputEnterThenTypingSubmitsInsteadOfPasting(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("hello"))
+	a.Update(keyMsgForTest("hello"))
 	a.flushInputQueue()
 	if got := a.input.Value(); got != "hello" {
 		t.Fatalf("input after typing = %q, want hello", got)
@@ -2647,8 +2645,8 @@ func TestInputEnterThenTypingSubmitsInsteadOfPasting(t *testing.T) {
 	// shows the previous input again on an extra line.
 	time.Sleep(splitPasteBurstGap + 10*time.Millisecond)
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("ello"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("ello"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "ello" {
@@ -2659,29 +2657,22 @@ func TestInputEnterThenTypingSubmitsInsteadOfPasting(t *testing.T) {
 	}
 }
 
-// A transcript line wider than the terminal must be hard-wrapped before it is
-// queued for Bubble Tea's unmanaged print path: Bubble Tea only erases the rest
-// of a printed row for lines narrower than the terminal, so an unwrapped line
-// wraps in the terminal and leaves the tail of its last physical row showing
-// stale content from the previously rendered frame (the input box's own wrapped
-// line), which reads as the submitted input being printed twice.
+// Committed blocks leave a spare cell so terminal autowrap cannot add a row.
 func TestPrintMessageOnceWrapsLinesToTerminalWidth(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.width = 20
 
 	const body = "0123456789abcdefghijklmnopqrstuvwxyz"
 	a.addMessage(body)
 
-	a.printMu.Lock()
 	queued := append([]string(nil), a.printQueue...)
-	a.printMu.Unlock()
 
 	if len(queued) != 1 {
 		t.Fatalf("print queue len = %d, want 1: %#v", len(queued), queued)
 	}
 	for _, line := range strings.Split(queued[0], "\n") {
-		if w := lipgloss.Width(line); w > a.width {
+		if w := style.Width(line); w > a.width {
 			t.Fatalf("printed line width = %d, want <= %d: %q", w, a.width, line)
 		}
 	}
@@ -2694,16 +2685,16 @@ func TestInputStalledUpdateLoopDoesNotSwallowEnter(t *testing.T) {
 	withSplitPasteCoalescing(t, true)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("hello"))
+	a.Update(keyMsgForTest("hello"))
 	a.flushInputQueue()
 
 	// The update loop stalls while the Enter and the next keystrokes pile up, so
 	// they are processed back-to-back and look like a paste burst. A late input
 	// queue tick marks the batch timing as unreliable, so Enter must still
 	// submit instead of turning the following text into a pasted newline.
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
-	a.Update(teaKeyMsgForTest("ello"))
-	a.Update(inputQueueTickMsg(time.Now().Add(-time.Second)))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
+	a.Update(keyMsgForTest("ello"))
+	a.Update(inputQueueTickMsg{id: a.inputQueueTickID, at: time.Now().Add(-time.Second)})
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "ello" {
@@ -2726,19 +2717,19 @@ func TestInputLoneDeferredEnterSubmitsWithinNormalIdleWindow(t *testing.T) {
 	settings.DefaultThinkingLevel = "off"
 	a := NewApp(&historyInjectMockProvider{}, &provider.Model{ID: "mock-model", Name: "Mock"}, settings, sess, tools.NewRegistry(workDir, nil), "", "", "", nil, "agent", false, nil, nil, nil)
 
-	// Press Enter immediately after typing and drive the real Bubble Tea
+	// Press Enter immediately after typing and drive the real MothX UI
 	// command loop. Before the lone-Enter fix this needed ~8 queue ticks
 	// (~130ms) because the deferred Enter kept the extended paste window.
-	queue := []tea.Cmd{}
-	appendCmd := func(cmd tea.Cmd) {
+	queue := []mothxui.Cmd{}
+	appendCmd := func(cmd mothxui.Cmd) {
 		if cmd != nil {
 			queue = append(queue, cmd)
 		}
 	}
-	_, cmd := a.Update(teaKeyMsgForTest("hello"))
+	_, cmd := a.Update(keyMsgForTest("hello"))
 	a.flushInputQueue()
 	appendCmd(cmd)
-	_, cmd = a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	_, cmd = a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	appendCmd(cmd)
 	ticks := 0
 	submitted := false
@@ -2746,7 +2737,7 @@ func TestInputLoneDeferredEnterSubmitsWithinNormalIdleWindow(t *testing.T) {
 		cmd := queue[0]
 		queue = queue[1:]
 		switch msg := cmd().(type) {
-		case tea.BatchMsg:
+		case mothxui.BatchMsg:
 			queue = append(queue, msg...)
 		case inputQueueTickMsg:
 			ticks++
@@ -2800,9 +2791,9 @@ Browser: enabled
 
 	lines := strings.Split(logPaste, "\n")
 	for i, line := range lines {
-		a.Update(teaKeyMsgForTest(line))
+		a.Update(keyMsgForTest(line))
 		if i < len(lines)-1 {
-			a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+			a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 		}
 	}
 	a.flushInputQueue()
@@ -2821,8 +2812,8 @@ Browser: enabled
 func TestInputQueuedTextEnterSubmits(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("/clear"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(keyMsgForTest("/clear"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "" {
@@ -2837,8 +2828,8 @@ func TestInputSplitPasteCoalescingDisabledEnterSubmits(t *testing.T) {
 	withSplitPasteCoalescing(t, false)
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 
-	a.Update(teaKeyMsgForTest("/clear"))
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(keyMsgForTest("/clear"))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "" {
@@ -2854,7 +2845,7 @@ func TestInputUpDownMovesWithinMultilineBeforeHistory(t *testing.T) {
 	a.recordInputHistory("previous")
 	a.input.SetValue("one\ntwo")
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyUp))
+	a.Update(specialKeyMsgForTest(mothxui.KeyUp))
 	if got := a.input.Value(); got != "one\ntwo" {
 		t.Fatalf("up inside multiline changed value = %q", got)
 	}
@@ -2862,12 +2853,12 @@ func TestInputUpDownMovesWithinMultilineBeforeHistory(t *testing.T) {
 		t.Fatalf("cursor line after first up = %d, want 0", line)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyUp))
+	a.Update(specialKeyMsgForTest(mothxui.KeyUp))
 	if got := a.input.Value(); got != "previous" {
 		t.Fatalf("up at first line value = %q, want history entry", got)
 	}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyDown))
+	a.Update(specialKeyMsgForTest(mothxui.KeyDown))
 	if got := a.input.Value(); got != "one\ntwo" {
 		t.Fatalf("down while browsing value = %q, want draft restored", got)
 	}
@@ -2880,7 +2871,7 @@ func TestEscAbortClearsApprovalState(t *testing.T) {
 	a.pendingApprovalID = "approval-1"
 	a.approvalQueue = []pendingApproval{{approvalID: "approval-2", toolName: "bash"}}
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	if a.waitingForApproval {
 		t.Fatal("waitingForApproval = true, want false")
@@ -3000,7 +2991,7 @@ func TestQueuedApprovalShowsNextDetailsInLiveView(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 
 	a.handleAgentEvent(agent.Event{
 		Type:         agent.EventToolApprovalRequest,
@@ -3024,7 +3015,7 @@ func TestQueuedApprovalShowsNextDetailsInLiveView(t *testing.T) {
 	}
 
 	a.input.SetValue("y")
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 
 	nextLive := stripANSI(a.renderLiveTranscriptContent())
 	if !strings.Contains(nextLive, "Approval required: bash") || !strings.Contains(nextLive, "echo second") {
@@ -3081,7 +3072,7 @@ func TestAlwaysAllowApprovesQueuedMatchingBashApprovals(t *testing.T) {
 	}
 	a.approvalCursor = 2
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 
 	if got, want := a.pendingApprovalID, "approval-3"; got != want {
 		t.Fatalf("pendingApprovalID = %q, want next non-matching approval %q", got, want)
@@ -3273,7 +3264,7 @@ func TestToolExecutionStartAndEndPrintToTUIScrollback(t *testing.T) {
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
 	a.handleAgentEvent(agent.Event{
@@ -3289,8 +3280,6 @@ func TestToolExecutionStartAndEndPrintToTUIScrollback(t *testing.T) {
 		ToolResult: "hello",
 	})
 
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	if got := len(a.printQueue); got != 1 {
 		t.Fatalf("print queue len = %d, want only completed result: %#v", got, a.printQueue)
 	}
@@ -3302,7 +3291,7 @@ func TestToolExecutionStartAndEndPrintToTUIScrollback(t *testing.T) {
 func TestToolCallExecutionEventsPrintOnce(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
 	a.compactMode = false
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
 	a.handleAgentEvent(agent.Event{
@@ -3329,8 +3318,6 @@ func TestToolCallExecutionEventsPrintOnce(t *testing.T) {
 		ToolResult: "hello",
 	})
 
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	if got := len(a.printQueue); got != 1 {
 		t.Fatalf("print queue len = %d, want one completed result: %#v", got, a.printQueue)
 	}
@@ -3343,7 +3330,7 @@ func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
 	a.handleAgentEvent(agent.Event{
@@ -3355,12 +3342,9 @@ func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 	if len(a.toolResults) != 1 || a.toolResults[0].status != toolResultStatusRunning {
 		t.Fatalf("toolResults = %#v, want one running entry", a.toolResults)
 	}
-	a.printMu.Lock()
 	if got := len(a.printQueue); got != 0 {
-		a.printMu.Unlock()
 		t.Fatalf("running event was printed in compact mode: %d entries", got)
 	}
-	a.printMu.Unlock()
 
 	a.handleAgentEvent(agent.Event{
 		Type:       agent.EventToolExecutionEnd,
@@ -3375,8 +3359,6 @@ func TestCompactToolExecutionCoalescesRunningAndResult(t *testing.T) {
 	if got := stripANSI(a.renderMessageAt(a.toolResults[0].msgIndex)); !strings.Contains(got, "hello") {
 		t.Fatalf("compact tool result = %q, want final summary", got)
 	}
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	if got := len(a.printQueue); got != 1 {
 		t.Fatalf("print queue len = %d, want one completed tool line: %#v", got, a.printQueue)
 	}
@@ -3424,7 +3406,7 @@ func TestCompactEventDisplayFiltersRoutineEvents(t *testing.T) {
 
 func TestCompactEventDisplayKeepsThinkingVisible(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	thinking := "investigate first " + strings.Repeat("reasoning detail ", 80) + "investigate last"
 	a.handleAgentEvent(agent.Event{Type: agent.EventThinkDelta, ThinkDelta: thinking})
 
@@ -3438,22 +3420,16 @@ func TestCompactEventDisplayKeepsThinkingVisible(t *testing.T) {
 
 	a.handleAgentEvent(agent.Event{Type: agent.EventTurnEnd})
 
-	a.printMu.Lock()
 	if got := len(a.printQueue); got != 1 {
-		a.printMu.Unlock()
 		t.Fatalf("compact thinking print queue len = %d, want 1: %#v", got, a.printQueue)
 	}
 	printed := stripANSI(a.printQueue[0])
 	normalizedPrinted := strings.Join(strings.Fields(printed), " ")
 	if !strings.Contains(normalizedPrinted, "investigate first") || !strings.Contains(normalizedPrinted, "investigate last") {
-		a.printMu.Unlock()
 		t.Fatalf("compact thinking print = %q, want full content", printed)
 	}
-	a.printMu.Unlock()
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlG))
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
+	a.Update(specialKeyMsgForTest(mothxui.KeyCtrlG))
 	if got := len(a.printQueue); got != 2 {
 		t.Fatalf("full mode queue len = %d, want thinking plus mode status: %#v", got, a.printQueue)
 	}
@@ -3464,13 +3440,11 @@ func TestCompactEventDisplayKeepsThinkingVisible(t *testing.T) {
 
 func TestSwitchingToFullEventDisplayReplaysFilteredEvents(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.handleAgentEvent(agent.Event{Type: agent.EventStatus, StatusMessage: "working"})
 	a.handleAgentEvent(agent.Event{Type: agent.EventHostedItem, HostedItem: &provider.HostedItem{Type: "search", Status: "in_progress"}})
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlG))
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
+	a.Update(specialKeyMsgForTest(mothxui.KeyCtrlG))
 	joined := stripANSI(strings.Join(a.printQueue, "\n"))
 	if !strings.Contains(joined, "working") || !strings.Contains(joined, "in_progress") {
 		t.Fatalf("full mode did not replay filtered events: %q", joined)
@@ -3481,7 +3455,7 @@ func TestSwitchingToFullEventDisplayKeepsRunningToolOutOfScrollback(t *testing.T
 	settings := config.DefaultSettings()
 	settings.TUILang = "en"
 	a := NewApp(nil, &provider.Model{Name: "test"}, settings, nil, nil, "", "", "", nil, "yolo", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 	a.messages = []string{"assistant start"}
 
 	a.handleAgentEvent(agent.Event{
@@ -3495,14 +3469,11 @@ func TestSwitchingToFullEventDisplayKeepsRunningToolOutOfScrollback(t *testing.T
 	a.printedMessageIdx = map[int]bool{0: true}
 	// Compact is the default. Switching to full while the command is active
 	// must leave it in the managed viewport, not terminal scrollback.
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyCtrlG))
-	a.printMu.Lock()
+	a.Update(specialKeyMsgForTest(mothxui.KeyCtrlG))
 	queued := strings.Join(a.printQueue, "\n")
 	if strings.Contains(stripANSI(queued), "(running)") {
-		a.printMu.Unlock()
 		t.Fatalf("running tool was printed during compact->full switch: %#v", a.printQueue)
 	}
-	a.printMu.Unlock()
 	if live := stripANSI(a.renderLiveTranscriptContent()); !strings.Contains(live, "echo switch (running)") {
 		t.Fatalf("full live transcript missing running tool: %q", live)
 	}
@@ -3513,8 +3484,6 @@ func TestSwitchingToFullEventDisplayKeepsRunningToolOutOfScrollback(t *testing.T
 		ToolName:   "bash",
 		ToolResult: "switch done",
 	})
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	joined := stripANSI(strings.Join(a.printQueue, "\n"))
 	if strings.Contains(joined, "(running)") {
 		t.Fatalf("completed print retained running row: %#v", a.printQueue)
@@ -3542,7 +3511,7 @@ func TestTabPreservesModeAndInput(t *testing.T) {
 	for _, input := range []string{"", "draft"} {
 		a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 		a.input = a.input.SetValue(input)
-		a.Update(tea.KeyMsg{Type: tea.KeyTab})
+		a.Update(mothxui.KeyMsg{Type: mothxui.KeyTab})
 		if a.mode != "agent" || a.input.Value() != input {
 			t.Fatalf("Tab on %q: mode = %q, input = %q", input, a.mode, a.input.Value())
 		}
@@ -3603,7 +3572,7 @@ func TestToolModalHeightFitsTerminalWithoutCroppingTop(t *testing.T) {
 		t.Fatal("openLatestToolModal = false, want true")
 	}
 	view := a.View()
-	if got := lipgloss.Height(view); got != a.height {
+	if got := style.Height(view); got != a.height {
 		t.Fatalf("View() height = %d, want %d", got, a.height)
 	}
 	if plain := stripANSI(view); !strings.Contains(plain, "Agent details") {
@@ -3632,8 +3601,8 @@ func TestToolModalLongSubAgentLogDoesNotCropTop(t *testing.T) {
 	}
 	a.switchToolModalTarget(1)
 	modal := a.renderToolModal()
-	availableHeight := a.height - lipgloss.Height(a.renderFooter())
-	if got := lipgloss.Height(modal); got != availableHeight {
+	availableHeight := a.height - style.Height(a.renderFooter())
+	if got := style.Height(modal); got != availableHeight {
 		t.Fatalf("modal height = %d, want available height %d", got, availableHeight)
 	}
 	view := stripANSI(a.View())
@@ -3665,7 +3634,7 @@ func TestRuneInputTabDoesNotCycleMode(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("prefix ")
 
-	a.Update(teaKeyMsgForTest("tab"))
+	a.Update(keyMsgForTest("tab"))
 	a.flushInputQueue()
 
 	if got := a.mode; got != "agent" {
@@ -3680,7 +3649,7 @@ func TestRuneInputEscDoesNotAbortOrClearInput(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input.SetValue("prefix ")
 
-	a.Update(teaKeyMsgForTest("esc"))
+	a.Update(keyMsgForTest("esc"))
 	a.flushInputQueue()
 
 	if got := a.input.Value(); got != "prefix esc" {
@@ -3706,8 +3675,9 @@ func TestInitWithProgramDoesNotBlock(t *testing.T) {
 		nil,
 	)
 	a.SetInitialMessage("hello")
-	p := tea.NewProgram(a)
+	p := mothxui.NewProgram(a, mothxui.WithInput(nil), mothxui.WithOutput(io.Discard))
 	a.SetProgram(p)
+	t.Cleanup(a.Shutdown)
 
 	done := make(chan struct{})
 	go func() {
@@ -3735,15 +3705,13 @@ func TestInitAutoOpenAuthDialog(t *testing.T) {
 
 func TestPrintMessageOnceQueuesMoreThanInitialBuffer(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 
 	const count = 300
 	for i := 0; i < count; i++ {
 		a.addMessage(fmt.Sprintf("line %03d", i))
 	}
 
-	a.printMu.Lock()
-	defer a.printMu.Unlock()
 	if got := len(a.printQueue); got != count {
 		t.Fatalf("print queue len = %d, want %d", got, count)
 	}
@@ -3762,7 +3730,7 @@ func TestPrintMessageOnceQueuesMoreThanInitialBuffer(t *testing.T) {
 
 func TestProgramBackedTranscriptDoesNotMaintainFullLiveContent(t *testing.T) {
 	a := NewApp(nil, &provider.Model{Name: "test"}, config.DefaultSettings(), nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
-	a.program = tea.NewProgram(a)
+	a.program = mothxui.NewProgram(a)
 
 	for i := 0; i < 20; i++ {
 		a.addMessage(fmt.Sprintf("line %03d", i))
@@ -4225,7 +4193,7 @@ func TestTabPreservesManagedAgent(t *testing.T) {
 	}
 
 	before := app.agent
-	app.Update(tea.KeyMsg{Type: tea.KeyTab})
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyTab})
 
 	if app.agent != before || app.mode != "agent" {
 		t.Fatal("Tab changed the active agent or mode")
@@ -4649,7 +4617,7 @@ func TestESMObjectiveCanBeCreatedAndEditedDuringActiveRun(t *testing.T) {
 // projection. System executions (compaction, ESM continuations) are admitted
 // through the shared SubmissionCoordinator instead of returning an immediate
 // command, so tests drive the hand-off through the App send hook.
-func waitForAgentStreamStartMsg(t *testing.T, msgs <-chan tea.Msg) agentStreamStartMsg {
+func waitForAgentStreamStartMsg(t *testing.T, msgs <-chan mothxui.Msg) agentStreamStartMsg {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {

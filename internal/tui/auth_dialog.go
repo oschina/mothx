@@ -7,13 +7,13 @@ import (
 	"strings"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/editor"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
-	"github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -103,9 +103,9 @@ const (
 	authMaxPreviewVisibleLines = 18
 )
 
-var authDialogStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(lipgloss.Color("63")).
+var authDialogStyle = style.NewStyle().
+	Border(style.RoundedBorder()).
+	BorderForeground(style.Color("63")).
 	Padding(1, 2)
 
 func (a *App) openAuthDialog() {
@@ -178,16 +178,16 @@ func (a *App) newAuthInput(placeholder string) editor.Model {
 	return editor.New(max(20, a.width-8)).SetPlaceholder(placeholder).SetMaxLines(1).Focus()
 }
 
-func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleAuthKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.auth.Open {
 		return false, nil
 	}
 
 	switch msg.Type {
-	case tea.KeyCtrlC:
+	case mothxui.KeyCtrlC:
 		a.closeAuthDialog()
 		return true, nil
-	case tea.KeyEsc:
+	case mothxui.KeyEsc:
 		if a.auth.View == authViewExistingProvider && a.auth.Search != "" {
 			a.auth.Search = ""
 			a.auth.Cursor = 0
@@ -206,11 +206,11 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 
 	if a.authInputActive() {
 		switch msg.Type {
-		case tea.KeyEnter:
+		case mothxui.KeyEnter:
 			a.submitAuthInput()
 			return true, nil
 		default:
-			var cmd tea.Cmd
+			var cmd mothxui.Cmd
 			a.authInput, cmd = a.authInput.Update(msg)
 			a.scheduleRender()
 			return true, cmd
@@ -218,7 +218,7 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 	}
 
 	switch msg.Type {
-	case tea.KeyBackspace:
+	case mothxui.KeyBackspace:
 		if a.auth.View == authViewExistingProvider && a.auth.Search != "" {
 			r := []rune(a.auth.Search)
 			a.auth.Search = string(r[:len(r)-1])
@@ -258,7 +258,7 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			a.scheduleRender()
 			return true, nil
 		}
-	case tea.KeyDelete:
+	case mothxui.KeyDelete:
 		if a.auth.View == authViewModelList && !a.authInputActive() && a.deleteSelectedAuthModel() {
 			a.scheduleRender()
 			return true, nil
@@ -267,7 +267,7 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			a.scheduleRender()
 			return true, nil
 		}
-	case tea.KeyRunes:
+	case mothxui.KeyRunes:
 		if a.auth.View == authViewExistingProvider && len(msg.Runes) > 0 {
 			a.auth.Search += string(msg.Runes)
 			a.auth.Cursor = 0
@@ -280,13 +280,13 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			a.scheduleRender()
 			return true, nil
 		}
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.moveAuthCursor(-1)
 		return true, nil
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.moveAuthCursor(1)
 		return true, nil
-	case tea.KeySpace:
+	case mothxui.KeySpace:
 		// In compat view (non-input mode), Space toggles the tri-state field
 		if a.auth.View == authViewModelCompat && a.auth.ParamFieldKey == "tristate" {
 			a.toggleModelTriState(a.auth.ParamField)
@@ -294,7 +294,7 @@ func (a *App) handleAuthKey(msg tea.KeyMsg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		fallthrough
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		return true, a.selectAuthOption()
 	}
 	return true, nil
@@ -336,7 +336,7 @@ func (a *App) moveAuthCursor(delta int) {
 	a.scheduleRender()
 }
 
-func (a *App) selectAuthOption() tea.Cmd {
+func (a *App) selectAuthOption() mothxui.Cmd {
 	opts := a.authOptions()
 	if len(opts) == 0 || a.auth.Cursor < 0 || a.auth.Cursor >= len(opts) {
 		return nil

@@ -10,14 +10,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/session"
 )
 
-// tuiRun adapts the Bubble Tea stream to the shared execution lifecycle. It
+// tuiRun adapts the MothX UI stream to the shared execution lifecycle. It
 // intentionally does not own rendering or event translation.
 type tuiRun struct {
 	execution   *agentruntime.ExecutionRuntime
@@ -402,7 +403,7 @@ func (r *tuiRun) finish(state agentruntime.RunState) {
 	}
 }
 
-func (r *tuiRun) completionCommand() tea.Cmd {
+func (r *tuiRun) completionCommand() mothxui.Cmd {
 	if r == nil || r.submission == nil {
 		return nil
 	}
@@ -410,7 +411,7 @@ func (r *tuiRun) completionCommand() tea.Cmd {
 		return nil
 	}
 	completion := r.submission.Completed
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		result, ok := <-completion
 		if !ok {
 			return submissionCompletedMsg{completion: agentruntime.ExecutionCompletion{

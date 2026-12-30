@@ -43,7 +43,7 @@ mothx/
 │   ├── stats/                   # 用量统计仪表盘与查询
 │   ├── systeminit/              # AGENTS.md 生成
 │   ├── tools/                   # 内置工具实现
-│   ├── tui/                     # Bubble Tea 终端 UI
+│   ├── tui/                     # 终端界面（MothX UI）
 │   └── workflow/                # JavaScript workflow 运行时
 ├── example/                     # 公共 SDK 示例
 └── docs/                        # 双语文档、生成索引与站点
@@ -456,7 +456,7 @@ A2A Master 模式通过 `--enable-a2a-master` 启用，加载 `a2a-list.json`
 
 ### 11. TUI 系统
 
-基于 Bubble Tea 的终端用户界面。
+终端界面使用 MothX UI（`github.com/startvibecoding/mothx-ui`）处理输入事件、渲染、样式、命令补全和计时。主回答与 `/btw` 各自使用独立的流式 Markdown 渲染器。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -480,7 +480,7 @@ A2A Master 模式通过 `--enable-a2a-master` 启用，加载 `a2a-list.json`
 关键 TUI 行为：
 
 - 已完成消息会打印到终端原生 scrollback，由终端负责历史滚动和文本选择。
-- Bubble Tea 管理的视图聚焦实时流式内容、多行输入、Footer 状态、Loading 状态和当前计划/todo 上下文。
+- MothX UI 将流式内容、多行输入、页脚状态、加载提示和当前任务限制在终端高度内。长回答在完成时一次性写入终端历史。
 - 输入 editor 支持多行 prompt 编写：`Enter` 提交，`Alt+Enter` / `Ctrl+J` 插入换行，`Up` / `Down` 会先在输入内移动，位于边界时才浏览历史。
 - TUI 默认使用简洁事件视图：每个工具调用只保留一行摘要，隐藏例行生命周期事件，工具完成后原位替换运行中的条目。`Ctrl+G` 切换完整事件视图；`Ctrl+O` 打开最新工具/详情 Modal，查看原始参数、输出、diff 和活动时间线。
 - 多 Agent 模式下，当存在多个 Agent 时会显示 Agent Tab Bar 及其状态。

@@ -1,4 +1,4 @@
-package renderutil
+package renderutil_test
 
 import (
 	"fmt"
@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/renderutil"
 )
 
 var sgrRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -16,12 +17,12 @@ func stripSGR(s string) string {
 }
 
 func stripANSI(s string) string {
-	return xansi.Strip(s)
+	return ansi.Strip(s)
 }
 
 func TestWrapANSIPreservesEscapeSequences(t *testing.T) {
 	input := "\x1b[31mabcdefghij\x1b[0m"
-	got := WrapANSI(input, 4)
+	got := renderutil.WrapANSI(input, 4)
 	plain := strings.ReplaceAll(stripSGR(got), "\n", "")
 	if plain != "abcdefghij" {
 		t.Fatalf("wrapped visible text = %q, want %q\nraw: %q", plain, "abcdefghij", got)
@@ -30,20 +31,20 @@ func TestWrapANSIPreservesEscapeSequences(t *testing.T) {
 		t.Fatalf("ANSI escape sequence was split into visible text: %q", got)
 	}
 	for _, line := range strings.Split(got, "\n") {
-		if width := VisibleWidth(line); width > 4 {
+		if width := renderutil.VisibleWidth(line); width > 4 {
 			t.Fatalf("line width = %d, want <= 4: %q", width, line)
 		}
 	}
 }
 
 func TestWrapANSIPreservesStyledVisibleText(t *testing.T) {
-	got := WrapANSI("\x1b[31mred green blue\x1b[0m", 5)
+	got := renderutil.WrapANSI("\x1b[31mred green blue\x1b[0m", 5)
 	lines := strings.Split(got, "\n")
 	if len(lines) < 2 {
 		t.Fatalf("expected wrapped output, got %q", got)
 	}
 	for _, line := range lines {
-		if width := VisibleWidth(line); width > 5 {
+		if width := renderutil.VisibleWidth(line); width > 5 {
 			t.Fatalf("line width = %d, want <= 5: %q\nall: %q", width, line, got)
 		}
 	}
@@ -55,13 +56,13 @@ func TestWrapANSIPreservesStyledVisibleText(t *testing.T) {
 func TestWrapANSIPreservesOSC8HyperlinkVisibleText(t *testing.T) {
 	open := "\x1b]8;;https://example.com\x1b\\"
 	close := "\x1b]8;;\x1b\\"
-	got := WrapANSI(open+"abcdefghijkl"+close, 4)
+	got := renderutil.WrapANSI(open+"abcdefghijkl"+close, 4)
 	lines := strings.Split(got, "\n")
 	if len(lines) < 2 {
 		t.Fatalf("expected wrapped hyperlink output, got %q", got)
 	}
 	for _, line := range lines {
-		if width := VisibleWidth(line); width > 4 {
+		if width := renderutil.VisibleWidth(line); width > 4 {
 			t.Fatalf("line width = %d, want <= 4: %q\nall: %q", width, line, got)
 		}
 	}
@@ -72,9 +73,9 @@ func TestWrapANSIPreservesOSC8HyperlinkVisibleText(t *testing.T) {
 }
 
 func TestWrapANSIHandlesCJKWidth(t *testing.T) {
-	got := WrapANSI("修复终端渲染宽度", 6)
+	got := renderutil.WrapANSI("修复终端渲染宽度", 6)
 	for _, line := range strings.Split(got, "\n") {
-		if width := VisibleWidth(line); width > 6 {
+		if width := renderutil.VisibleWidth(line); width > 6 {
 			t.Fatalf("line width = %d, want <= 6: %q", width, line)
 		}
 	}
@@ -91,7 +92,7 @@ func TestWrapPlainTextPreservesMixedCJKASCIIOrder(t *testing.T) {
 	for _, input := range tests {
 		for _, width := range []int{7, 10, 13, 16, 20} {
 			t.Run(fmt.Sprintf("%s/%d", input, width), func(t *testing.T) {
-				got := WrapPlainText(input, width)
+				got := renderutil.WrapPlainText(input, width)
 				flattened := strings.Join(strings.Fields(got), "")
 				want := strings.Join(strings.Fields(input), "")
 				if flattened != want {
@@ -101,7 +102,7 @@ func TestWrapPlainTextPreservesMixedCJKASCIIOrder(t *testing.T) {
 					t.Fatalf("wrapped text interleaved CJK and ASCII token: %q\nraw: %q", flattened, got)
 				}
 				for _, line := range strings.Split(got, "\n") {
-					if lineWidth := VisibleWidth(line); lineWidth > width {
+					if lineWidth := renderutil.VisibleWidth(line); lineWidth > width {
 						t.Fatalf("line width = %d, want <= %d: %q\nraw: %q", lineWidth, width, line, got)
 					}
 				}
@@ -112,13 +113,13 @@ func TestWrapPlainTextPreservesMixedCJKASCIIOrder(t *testing.T) {
 
 func TestWrapANSIDropsOversizedTrailingWhitespace(t *testing.T) {
 	input := "\x1b[38;5;252m用户读取要求 AGENTS.md 文件\x1b[0m" + strings.Repeat(" ", 1000)
-	got := WrapANSI(input, 20)
+	got := renderutil.WrapANSI(input, 20)
 	lines := strings.Split(got, "\n")
 	for i, line := range lines {
-		if isANSIBlankLine(line) {
+		if ansi.IsBlank(line) {
 			t.Fatalf("line %d is visually blank after wrapping trailing padding:\n%q", i+1, got)
 		}
-		if width := VisibleWidth(line); width > 20 {
+		if width := renderutil.VisibleWidth(line); width > 20 {
 			t.Fatalf("line %d width = %d, want <= 20: %q", i+1, width, line)
 		}
 	}
@@ -129,10 +130,10 @@ func TestWrapANSIDropsOversizedTrailingWhitespace(t *testing.T) {
 }
 
 func TestWrapANSIBreaksPathTokensAtSlashBoundary(t *testing.T) {
-	got := WrapANSI("\x1b[31minternal/agent/\x1b[0m", 9)
+	got := renderutil.WrapANSI("\x1b[31minternal/agent/\x1b[0m", 9)
 	plainLines := strings.Split(stripANSI(got), "\n")
 	for _, line := range strings.Split(got, "\n") {
-		if width := VisibleWidth(line); width > 9 {
+		if width := renderutil.VisibleWidth(line); width > 9 {
 			t.Fatalf("line width = %d, want <= 9: %q\nraw: %q", width, line, got)
 		}
 	}
@@ -142,13 +143,13 @@ func TestWrapANSIBreaksPathTokensAtSlashBoundary(t *testing.T) {
 }
 
 func TestLooksLikeMarkdownKeepsPlainURLOnTextPath(t *testing.T) {
-	if LooksLikeMarkdown("see https://example.com/path/for/details") {
+	if renderutil.LooksLikeMarkdown("see https://example.com/path/for/details") {
 		t.Fatal("plain URL prose should not force Markdown rendering")
 	}
-	if !LooksLikeMarkdown("# Summary\n\n- item") {
+	if !renderutil.LooksLikeMarkdown("# Summary\n\n- item") {
 		t.Fatal("heading and list should use Markdown rendering")
 	}
-	if !LooksLikeMarkdown("use `code` here") {
+	if !renderutil.LooksLikeMarkdown("use `code` here") {
 		t.Fatal("inline code should use Markdown rendering")
 	}
 }
@@ -164,17 +165,17 @@ func TestMarkdownStyleWrapWidthIsBounded(t *testing.T) {
 		{contentWidth: 300, want: 160},
 	}
 	for _, tt := range tests {
-		if got := MarkdownStyleWrapWidth(tt.contentWidth); got != tt.want {
-			t.Fatalf("MarkdownStyleWrapWidth(%d) = %d, want %d", tt.contentWidth, got, tt.want)
+		if got := renderutil.MarkdownStyleWrapWidth(tt.contentWidth); got != tt.want {
+			t.Fatalf("renderutil.MarkdownStyleWrapWidth(%d) = %d, want %d", tt.contentWidth, got, tt.want)
 		}
 	}
 }
 
 func TestTrimANSIBlankLinesRemovesStyledEmptyEdges(t *testing.T) {
 	input := "\x1b[38;5;252m\x1b[0m\n  \x1b[31mcontent\x1b[0m\n\x1b[38;5;252m   \x1b[0m"
-	got := TrimANSIBlankLines(input)
+	got := renderutil.TrimANSIBlankLines(input)
 	want := "  \x1b[31mcontent\x1b[0m"
 	if got != want {
-		t.Fatalf("TrimANSIBlankLines() = %q, want %q", got, want)
+		t.Fatalf("renderutil.TrimANSIBlankLines() = %q, want %q", got, want)
 	}
 }

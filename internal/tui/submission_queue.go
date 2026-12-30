@@ -7,7 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/provider"
@@ -184,9 +184,9 @@ func (a *App) watchSubmission(sub *tuiSubmission) {
 	a.notifyAsync(tuiSubmissionCompletedMsg{submission: sub, completion: completion})
 }
 
-// notifyAsync is the adapter's single hand-off to the Bubble Tea loop. Tests can
+// notifyAsync is the adapter's single hand-off to the UI loop. Tests can
 // install sendHook instead of running a real Program.
-func (a *App) notifyAsync(msg tea.Msg) {
+func (a *App) notifyAsync(msg mothxui.Msg) {
 	if a == nil || msg == nil {
 		return
 	}
@@ -199,7 +199,7 @@ func (a *App) notifyAsync(msg tea.Msg) {
 	}
 }
 
-func (a *App) handleSubmissionCompleted(msg tuiSubmissionCompletedMsg) tea.Cmd {
+func (a *App) handleSubmissionCompleted(msg tuiSubmissionCompletedMsg) mothxui.Cmd {
 	if a == nil || msg.submission == nil {
 		return nil
 	}

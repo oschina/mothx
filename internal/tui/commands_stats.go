@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	"github.com/oschina/mothx/internal/stats"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -33,7 +33,7 @@ type statsOverlayLoadedMsg struct {
 	err   error
 }
 
-func (a *App) handleStatsCommand(parts []string) tea.Cmd {
+func (a *App) handleStatsCommand(parts []string) mothxui.Cmd {
 	if len(parts) < 2 {
 		a.addCommandStatus(commandUsage(a.translator, "/stats server|stop-server|tui"))
 		return nil
@@ -51,13 +51,13 @@ func (a *App) handleStatsCommand(parts []string) tea.Cmd {
 	}
 }
 
-func (a *App) startStatsServer() tea.Cmd {
+func (a *App) startStatsServer() mothxui.Cmd {
 	if a.statsServer != nil {
 		a.addCommandStatus(a.translator.Text(i18n.MsgStatsServerAlreadyRunning, a.statsServerURL))
 		return nil
 	}
 	a.addCommandStatus(a.translator.Text(i18n.MsgStatsStarting))
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		db, err := stats.OpenDefault()
 		if err != nil {
 			return statsServerStartFailedMsg{err: err}
@@ -77,31 +77,31 @@ func (a *App) startStatsServer() tea.Cmd {
 	}
 }
 
-func (a *App) stopStatsServer() tea.Cmd {
+func (a *App) stopStatsServer() mothxui.Cmd {
 	if a.statsServer == nil {
 		a.addCommandStatus(a.translator.Text(i18n.MsgStatsNotRunning))
 		return nil
 	}
 	server := a.statsServer
 	a.addCommandStatus(a.translator.Text(i18n.MsgStatsStopping))
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		return statsServerStoppedMsg{err: server.Shutdown(ctx), requested: true}
 	}
 }
 
-func (a *App) serveStatsServer(server *stats.Server, listener net.Listener) tea.Cmd {
-	return func() tea.Msg {
+func (a *App) serveStatsServer(server *stats.Server, listener net.Listener) mothxui.Cmd {
+	return func() mothxui.Msg {
 		return statsServerStoppedMsg{err: server.Serve(listener)}
 	}
 }
 
-func (a *App) openStatsOverlay() tea.Cmd {
+func (a *App) openStatsOverlay() mothxui.Cmd {
 	a.statsOverlayOpen = true
 	a.statsOverlayScroll = 0
 	a.statsOverlayLines = []string{a.translator.Text(i18n.MsgStatsLoading)}
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		db, err := stats.OpenDefault()
 		if err != nil {
 			return statsOverlayLoadedMsg{err: err}
@@ -112,7 +112,7 @@ func (a *App) openStatsOverlay() tea.Cmd {
 	}
 }
 
-func (a *App) handleStatsServerStarted(msg statsServerStartedMsg) tea.Cmd {
+func (a *App) handleStatsServerStarted(msg statsServerStartedMsg) mothxui.Cmd {
 	a.statsServer = msg.server
 	a.statsServerDB = msg.db
 	a.statsServerURL = msg.url
@@ -175,7 +175,7 @@ func (a *App) renderStatsOverlay() string {
 	}
 	footerHeight := 0
 	if a.height > 0 {
-		footerHeight = lipgloss.Height(a.renderFooter())
+		footerHeight = style.Height(a.renderFooter())
 	}
 	height := a.height - footerHeight - 5
 	if height < 3 {
@@ -201,7 +201,7 @@ func (a *App) renderStatsOverlay() string {
 		visible = " "
 	}
 	title := statusStyle.Render(a.translator.Text(i18n.MsgStatsFooter))
-	divider := strings.Repeat("─", minInt(innerWidth, lipgloss.Width(title)))
+	divider := strings.Repeat("─", minInt(innerWidth, style.Width(title)))
 	content := title + "\n" + divider + "\n" + visible
 	return toolModalStyle.Width(width).Height(height + 3).Render(content)
 }

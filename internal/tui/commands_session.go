@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/platform"
@@ -32,7 +33,7 @@ type sessionsDialogState struct {
 }
 
 // sessionsDialogLoadedMsg carries the result of a session list load performed
-// off the Bubble Tea update loop. seq fences stale results after a close or a
+// off the UI update loop. seq fences stale results after a close or a
 // newer open.
 type sessionsDialogLoadedMsg struct {
 	seq       uint64
@@ -42,9 +43,9 @@ type sessionsDialogLoadedMsg struct {
 	err       error
 }
 
-var sessionsDialogStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(lipgloss.Color("63")).
+var sessionsDialogStyle = style.NewStyle().
+	Border(style.RoundedBorder()).
+	BorderForeground(style.Color("63")).
 	Padding(1, 2)
 
 func (a *App) getSessionDir() string {
@@ -78,7 +79,7 @@ func (a *App) getCurrentSessionID() string {
 }
 
 // handleSessionsCommand handles the /sessions command and its subcommands.
-func (a *App) handleSessionsCommand(parts []string) tea.Cmd {
+func (a *App) handleSessionsCommand(parts []string) mothxui.Cmd {
 	if len(parts) == 1 {
 		return a.openSessionsDialog()
 	}
@@ -154,7 +155,7 @@ func (a *App) sessionsCwd() string {
 	return "."
 }
 
-func (a *App) openSessionsDialog() tea.Cmd {
+func (a *App) openSessionsDialog() mothxui.Cmd {
 	if a.isThinking || a.preparingSession || a.hasPendingSubmissions() {
 		a.addCommandError(a.translator.Text(i18n.MsgSessionsCannotSwitchRunning))
 		return nil
@@ -171,7 +172,7 @@ func (a *App) openSessionsDialog() tea.Cmd {
 	a.input = a.input.Blur()
 	a.scheduleRender()
 
-	return func() tea.Msg {
+	return func() mothxui.Msg {
 		details, err := session.ListForDirDetailed(cwd, sessionDir)
 		return sessionsDialogLoadedMsg{
 			seq:       seq,
@@ -340,24 +341,24 @@ func (a *App) deleteSelectedSessionDialog() {
 	a.scheduleRender()
 }
 
-func (a *App) handleSessionsKey(msg tea.KeyMsg) (bool, tea.Cmd) {
+func (a *App) handleSessionsKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 	if !a.sessionsDialog.Open {
 		return false, nil
 	}
 	switch msg.Type {
-	case tea.KeyCtrlC, tea.KeyEsc:
+	case mothxui.KeyCtrlC, mothxui.KeyEsc:
 		a.closeSessionsDialog()
 		return true, nil
-	case tea.KeyUp:
+	case mothxui.KeyUp:
 		a.moveSessionsCursor(-1)
 		return true, nil
-	case tea.KeyDown:
+	case mothxui.KeyDown:
 		a.moveSessionsCursor(1)
 		return true, nil
-	case tea.KeyEnter:
+	case mothxui.KeyEnter:
 		a.confirmSessionsDialog()
 		return true, nil
-	case tea.KeyRunes:
+	case mothxui.KeyRunes:
 		switch strings.ToLower(string(msg.Runes)) {
 		case "q":
 			a.closeSessionsDialog()
@@ -583,8 +584,8 @@ func (a *App) renderSessionsDialog() string {
 	var lines []string
 	lines = append(lines, a.translator.Text(i18n.MsgSessionsTitle))
 	path := a.sessionsDialog.Cwd
-	if xansi.StringWidth(path) > width-4 {
-		path = xansi.Truncate(path, width-4, "…")
+	if ansi.StringWidth(path) > width-4 {
+		path = ansi.Truncate(path, width-4, "…")
 	}
 	lines = append(lines, statusStyle.Render(path), "")
 
@@ -605,10 +606,10 @@ func (a *App) renderSessionsDialog() string {
 		for i := start; i < end; i++ {
 			d := a.sessionsDialog.Items[i]
 			cursor := "  "
-			style := lipgloss.NewStyle()
+			rowStyle := style.NewStyle()
 			if i == a.sessionsDialog.Cursor {
 				cursor = "› "
-				style = style.Foreground(lipgloss.Color("86")).Bold(true)
+				rowStyle = rowStyle.Foreground(style.Color("86")).Bold(true)
 			}
 			marker := "  "
 			if d.ID == currentID {
@@ -623,10 +624,10 @@ func (a *App) renderSessionsDialog() string {
 				badge = "  " + badge
 			}
 			line := fmt.Sprintf("%s%s%s  %d msgs  %s%s%s", cursor, marker, d.ID, d.MessageCount, formatAgeWithTranslator(a.translator, d.ModTime), badge, preview)
-			if xansi.StringWidth(line) > width-4 {
-				line = xansi.Truncate(line, width-4, "…")
+			if ansi.StringWidth(line) > width-4 {
+				line = ansi.Truncate(line, width-4, "…")
 			}
-			lines = append(lines, style.Render(line))
+			lines = append(lines, rowStyle.Render(line))
 		}
 		if len(a.sessionsDialog.Items) > limit {
 			lines = append(lines, "", statusStyle.Render(a.translator.Text(i18n.MsgSessionsShowingRange, start+1, end, len(a.sessionsDialog.Items))))

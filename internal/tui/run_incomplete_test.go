@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/config"
@@ -120,7 +121,7 @@ func TestIncompleteRunTerminalizesAndAcceptsNextInput(t *testing.T) {
 		app.Update(second)
 		// Abort the follow-up run so the test does not leave an active provider
 		// loop behind.
-		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		app.Update(mothxui.KeyMsg{Type: mothxui.KeyEsc})
 		app.waitForRunFinalization(10 * time.Second)
 		app.retireEventStream()
 	case <-time.After(15 * time.Second):

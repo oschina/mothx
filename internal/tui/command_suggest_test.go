@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestEndlessCommandUpdatesCachedAgent(t *testing.T) {
@@ -56,6 +56,35 @@ func TestCommandSuggestionsForBareSlash(t *testing.T) {
 	}
 }
 
+func TestCommandSuggestionsRecoverAfterBackspace(t *testing.T) {
+	a := newInterruptTestApp(t)
+	a.Update(mothxui.WindowSizeMsg{Width: 60, Height: 15})
+	a.input = a.input.SetValue("/")
+	a.updateCommandSuggestions()
+	all := a.suggest.View()
+	for _, seq := range []string{"mo", "\x7f\x7f", "au\t"} {
+		msgs, _ := mothxui.ParseInput([]byte(seq))
+		for _, msg := range msgs {
+			a.Update(msg)
+		}
+		a.flushInputQueue()
+		switch seq {
+		case "mo":
+			if item, ok := a.suggest.Selected(); !ok || item.Value != "/mode " {
+				t.Fatalf("/mo selection = %q", item.Value)
+			}
+		case "\x7f\x7f":
+			if all == "" || a.suggest.View() != all {
+				t.Fatal("backspace did not restore command list")
+			}
+		case "au\t":
+			if got := a.input.Value(); got != "/auth" {
+				t.Fatalf("Tab completed %q, want /auth", got)
+			}
+		}
+	}
+}
+
 func TestCommandSuggestionsHiddenAfterSpace(t *testing.T) {
 	a := NewApp(nil, nil, nil, nil, nil, "", "", "", nil, "agent", false, nil, nil, nil)
 	a.input = a.input.SetValue("/mode ")
@@ -95,7 +124,7 @@ func TestEnterSubmitsExactCommandSuggestion(t *testing.T) {
 		t.Fatal("expected command suggestions to be visible")
 	}
 
-	a.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if got := a.input.Value(); got != "" {
 		t.Fatalf("input = %q, want empty after submit", got)
@@ -116,8 +145,8 @@ func TestCommandSuggestionEnterFlushesQueuedInputBeforeApplying(t *testing.T) {
 		t.Fatal("expected command suggestions to be visible before queued input")
 	}
 
-	a.queueInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("de ")})
-	a.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	a.queueInput(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune("de ")})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyEnter})
 
 	if got := a.input.Value(); got != "" {
 		t.Fatalf("input = %q, want command to execute after queued input flush", got)
@@ -162,7 +191,7 @@ func TestTabCompletesCommandArgumentInsteadOfCyclingMode(t *testing.T) {
 	a.input = a.input.SetValue("/mode ")
 	a.updateCommandSuggestions()
 
-	a.Update(tea.KeyMsg{Type: tea.KeyTab})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyTab})
 
 	if got := a.mode; got != "agent" {
 		t.Fatalf("mode = %q, want agent", got)
@@ -177,7 +206,7 @@ func TestTabInSlashCommandWithoutArgumentSuggestionDoesNotCycleMode(t *testing.T
 	a.input = a.input.SetValue("/skill ")
 	a.updateCommandSuggestions()
 
-	a.Update(tea.KeyMsg{Type: tea.KeyTab})
+	a.Update(mothxui.KeyMsg{Type: mothxui.KeyTab})
 
 	if got := a.mode; got != "agent" {
 		t.Fatalf("mode = %q, want agent", got)

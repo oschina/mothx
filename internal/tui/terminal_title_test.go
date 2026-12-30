@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 func TestTerminalTitleLifecycle(t *testing.T) {
@@ -13,7 +11,7 @@ func TestTerminalTitleLifecycle(t *testing.T) {
 	a := &App{session: newFooterSession(t), title: terminalTitle{out: &output}}
 	check := func(want string) {
 		t.Helper()
-		if got := output.String(); got != ansi.SetWindowTitle(want) {
+		if got := output.String(); got != "\x1b]2;"+want+"\x07" {
 			t.Fatalf("title output = %q, want title %q", got, want)
 		}
 		output.Reset()

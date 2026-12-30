@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -124,7 +124,7 @@ func TestInterruptedGroupCommitsAsTreeBlock(t *testing.T) {
 	startRunningTool(a, "tool-1", "bash", map[string]any{"command": "sleep 100"})
 	startRunningTool(a, "tool-2", "read", map[string]any{"path": "/tmp/file.go"})
 
-	a.Update(teaSpecialKeyMsgForTest(tea.KeyEsc))
+	a.Update(specialKeyMsgForTest(mothxui.KeyEsc))
 
 	printed := queuedPrints(a)
 	if got := strings.Count(printed, "Done: 2 tools"); got != 1 {

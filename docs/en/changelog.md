@@ -8,6 +8,14 @@
 
 - Automatic session titles for providers without native title generation now start when the first user message is admitted, alongside the Run, and appear as soon as the title is persisted. TUI redraws when ready and WebUI publishes `title_updated` immediately instead of waiting for the Run to finish. Provider-native inline titles are unchanged.
 
+- Fixed the MothX logo on the TUI startup screen. All five rows now share the same teal color as the information panel border.
+
+- Fixed a jump at the end of a streamed reply that left only the input box visible. The final lines now stay above the prompt as you continue typing.
+
+- Continuous typing, Backspace and cursor movement now update the prompt while you hold a key. The terminal redraws fewer rows during editing and reuses the visible part of long replies between updates.
+
+- The terminal interface now uses MothX UI. Long replies enter scrollback once, typed text stays ahead of a subsequent paste, and pasting `y` or `n` in bracketed paste mode leaves approval requests pending.
+
 - Updated MothX Native to MyGo `v1.0.0-beta.18`. Dragging files over the composer highlights the drop target. Hover over a clipped attachment name, artifact name, or tool title to see the full text. Chat Markdown now underlines links and adds space inside inline code backgrounds.
 
 - Updated the JavaScript workflow engine `goja` to `bc4beeab621b`. This fixes array operations when callbacks modify the array and adds a regular expression nesting limit through `regexp2` v2.19.0.

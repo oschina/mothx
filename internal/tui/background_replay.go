@@ -4,7 +4,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
+
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -87,8 +88,8 @@ func isTerminalBackgroundRun(status string) bool {
 	}
 }
 
-func (a *App) backgroundRunPoll() tea.Cmd {
-	return tea.Tick(backgroundRunPollInterval, func(t time.Time) tea.Msg {
+func (a *App) backgroundRunPoll() mothxui.Cmd {
+	return a.tick(backgroundRunPollInterval, func(t time.Time) mothxui.Msg {
 		return backgroundRunPollMsg(t)
 	})
 }

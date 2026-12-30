@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/startvibecoding/mothx-ui"
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/agentruntime"
@@ -70,8 +70,8 @@ func TestApprovalReviewDoesNotCaptureInputKeys(t *testing.T) {
 	app.handleAgentEvent(approvalRequestEvent("approval-1", "call-1"))
 	app.input.SetValue("draft")
 
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
-	app.Update(teaSpecialKeyMsgForTest(tea.KeyEnter))
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'y'}})
+	app.Update(specialKeyMsgForTest(mothxui.KeyEnter))
 
 	if app.waitingForApproval || app.currentApproval.approvalID != "" {
 		t.Fatal("typing or Enter opened the manual approval prompt")
@@ -89,7 +89,7 @@ func TestApprovalReviewTakeoverKeyPreservesDraft(t *testing.T) {
 	app.handleAgentEvent(approvalRequestEvent("approval-1", "call-1"))
 	app.input.SetValue("draft")
 
-	app.Update(teaSpecialKeyMsgForTest(tea.KeyF2))
+	app.Update(specialKeyMsgForTest(mothxui.KeyF2))
 
 	if app.input.Value() != "draft" {
 		t.Fatalf("draft = %q, want it preserved across F2", app.input.Value())
@@ -105,16 +105,35 @@ func TestApprovalReviewTakeoverKeyPreservesDraft(t *testing.T) {
 	}
 }
 
+func TestApprovalTakeoverIgnoresBracketedPaste(t *testing.T) {
+	app := newBackgroundReviewApp(t, true)
+	app.handleAgentEvent(approvalRequestEvent("approval-1", "call-1"))
+	msgs, rest := mothxui.ParseInput([]byte("\x1bOQ\x1b[200~y\r\x1b[201~\x1b[200~n\x1b[201~"))
+	if len(rest) != 0 || len(msgs) != 3 {
+		t.Fatal("expected F2 and two bracketed pastes")
+	}
+	for _, msg := range msgs {
+		app.Update(msg)
+		if !app.waitingForApproval || len(app.run.decisions.Pending()) != 1 {
+			t.Fatal("only an explicit decision key may resolve the approval")
+		}
+	}
+	app.Update(keyMsgForTest("n"))
+	if app.waitingForApproval || len(app.run.decisions.Pending()) != 0 {
+		t.Fatal("typed n did not deny the request")
+	}
+}
+
 func TestApprovalReviewTakeoverDenyPreservesDraft(t *testing.T) {
 	app := newBackgroundReviewApp(t, true)
 	app.handleAgentEvent(approvalRequestEvent("approval-1", "call-1"))
 	app.input.SetValue("draft")
 
-	app.Update(teaSpecialKeyMsgForTest(tea.KeyF2))
+	app.Update(specialKeyMsgForTest(mothxui.KeyF2))
 	if !app.waitingForApproval {
 		t.Fatal("F2 takeover did not open the manual prompt")
 	}
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	app.Update(mothxui.KeyMsg{Type: mothxui.KeyRunes, Runes: []rune{'n'}})
 
 	if app.input.Value() != "draft" {
 		t.Fatalf("draft = %q, want it preserved after denying", app.input.Value())

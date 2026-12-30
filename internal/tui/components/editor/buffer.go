@@ -3,8 +3,9 @@ package editor
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui/ansi"
 )
 
 // buffer is a Unicode-aware multi-line text buffer.
@@ -70,26 +71,20 @@ func (b *buffer) RuneCount() int {
 
 // InsertRune inserts a single rune at the cursor position.
 func (b *buffer) InsertRune(r rune) {
-	b.clampCursor()
-	line := b.lines[b.cursorLine]
-	runes := []rune(line)
-	if b.cursorCol > len(runes) {
-		b.cursorCol = len(runes)
-	}
-	runes = append(runes[:b.cursorCol], append([]rune{r}, runes[b.cursorCol:]...)...)
-	b.lines[b.cursorLine] = string(runes)
-	b.cursorCol++
-	b.preferredCol = b.cursorCol
+	b.insertText(string(r))
 }
 
 // InsertString inserts a string at the cursor position, handling newlines.
 func (b *buffer) InsertString(s string) {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
-	if !strings.Contains(s, "\n") {
-		for _, r := range s {
-			b.InsertRune(r)
-		}
+	b.insertText(s)
+}
+
+// Splice a whole key or paste event in one edit. Rebuilding the line for
+// every rune makes pasting a long single line quadratic.
+func (b *buffer) insertText(s string) {
+	if s == "" {
 		return
 	}
 
@@ -103,6 +98,12 @@ func (b *buffer) InsertString(s string) {
 
 	before := string(runes[:col])
 	after := string(runes[col:])
+	if !strings.Contains(s, "\n") {
+		b.lines[b.cursorLine] = before + s + after
+		b.cursorCol = col + utf8.RuneCountInString(s)
+		b.preferredCol = b.cursorCol
+		return
+	}
 
 	parts := strings.Split(s, "\n")
 	newLines := make([]string, 0, len(parts)+1)
@@ -425,7 +426,7 @@ func (b *buffer) clampCursor() {
 
 // displayWidth returns the display width of a string in terminal cells.
 func displayWidth(s string) int {
-	return xansi.StringWidth(s)
+	return ansi.StringWidth(s)
 }
 
 // cursorDisplayCol returns the display column of the cursor (in terminal cells).

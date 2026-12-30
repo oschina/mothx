@@ -3,7 +3,8 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/tools"
 )
 
@@ -61,13 +62,13 @@ func renderStickyTodoList(plan *tools.TaskPlan, width int, maxVisible int) strin
 
 	content := strings.Join(lines, "\n")
 
-	style := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("240")).
+	rowStyle := style.NewStyle().
+		Border(style.RoundedBorder()).
+		BorderForeground(style.Color("240")).
 		Padding(0, 1).
 		Width(width)
 
-	return style.Render(content)
+	return rowStyle.Render(content)
 }
 
 // itoa converts int to string without importing strconv.

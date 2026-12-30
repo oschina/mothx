@@ -21,6 +21,8 @@ func (a *App) resetTranscriptState() {
 	a.assistantBuilders = make(map[int]*strings.Builder)
 	a.assistantRendered = make(map[int]string)
 	a.assistantDirty = make(map[int]bool)
+	a.mdRenderer = nil
+	a.configureMarkdownRenderer()
 	a.thinkRaw = make(map[int]string)
 	a.thinkBuilders = make(map[int]*strings.Builder)
 	a.printedMessageIdx = make(map[int]bool)
@@ -28,6 +30,8 @@ func (a *App) resetTranscriptState() {
 	a.agentActivityOrder = nil
 	a.currentAssistantIdx = -1
 	a.currentThinkIdx = -1
+	a.liveAssistant = liveStreamFrame{}
+	a.liveThinking = liveStreamFrame{}
 	a.currentApprovalIdx = -1
 	a.closeToolModal()
 	a.closeESMPanel()
@@ -39,8 +43,15 @@ func (a *App) clearQueuedInput() {
 	// canceled through the coordinator; their watchers release any unbound input
 	// resources and collapse the projection rows.
 	a.cancelPendingSubmissions()
+	a.discardInputEvents()
+}
+
+func (a *App) discardInputEvents() {
 	a.inputQueueMu.Lock()
 	a.inputQueue = a.inputQueue[:0]
+	a.inputQueueTickActive = false
+	a.inputQueueTickLate = 0
 	a.lastInputTime = time.Time{}
+	a.lastInputEventTime = time.Time{}
 	a.inputQueueMu.Unlock()
 }

@@ -1,13 +1,9 @@
-//go:build !windows && !darwin
+//go:build !windows
 
 package main
 
-import tea "github.com/charmbracelet/bubbletea"
+const terminalInputDevice = "/dev/tty"
 
 func initConsole() error {
 	return nil
-}
-
-func teaProgramOptions() []tea.ProgramOption {
-	return []tea.ProgramOption{tea.WithInputTTY(), tea.WithReportFocus()}
 }

@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/startvibecoding/mothx-ui/style"
+
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -55,8 +56,8 @@ func TestTruncateDisplayWidth(t *testing.T) {
 			}
 			// Result must fit within maxWidth unless maxWidth is smaller than the
 			// suffix itself, in which case returning the suffix is acceptable.
-			if tc.maxWidth >= lipgloss.Width("...") && lipgloss.Width(got) > tc.maxWidth {
-				t.Fatalf("result %q width %d exceeds max %d", got, lipgloss.Width(got), tc.maxWidth)
+			if tc.maxWidth >= style.Width("...") && style.Width(got) > tc.maxWidth {
+				t.Fatalf("result %q width %d exceeds max %d", got, style.Width(got), tc.maxWidth)
 			}
 		})
 	}
@@ -68,17 +69,17 @@ func TestTruncateDisplayWidth(t *testing.T) {
 func TestToolModalDividerMatchesDisplayWidth(t *testing.T) {
 	title := "展开记录  lines 1-3/3  PgUp/PgDn Up/Down Esc"
 	width := 80
-	dividerLen := minInt(width-2, lipgloss.Width(title))
+	dividerLen := minInt(width-2, style.Width(title))
 	divider := strings.Repeat("─", dividerLen)
-	if lipgloss.Width(divider) != dividerLen {
-		t.Fatalf("divider width %d != %d", lipgloss.Width(divider), dividerLen)
+	if style.Width(divider) != dividerLen {
+		t.Fatalf("divider width %d != %d", style.Width(divider), dividerLen)
 	}
-	if lipgloss.Width(divider) > lipgloss.Width(title) {
-		t.Fatalf("divider %d wider than title %d", lipgloss.Width(divider), lipgloss.Width(title))
+	if style.Width(divider) > style.Width(title) {
+		t.Fatalf("divider %d wider than title %d", style.Width(divider), style.Width(title))
 	}
 	// Sanity: the byte-length-based version would over-count under CJK.
-	if len(title) <= lipgloss.Width(title) {
-		t.Fatalf("expected title byte length %d > display width %d for CJK input", len(title), lipgloss.Width(title))
+	if len(title) <= style.Width(title) {
+		t.Fatalf("expected title byte length %d > display width %d for CJK input", len(title), style.Width(title))
 	}
 }
 

@@ -10,11 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/bubbles/stopwatch"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
-	"github.com/startvibecoding/GoStreamingMarkdown/gsm"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/editor"
+	"github.com/startvibecoding/mothx-ui/renderutil"
+	"github.com/startvibecoding/mothx-ui/style"
+	"github.com/startvibecoding/mothx-ui/suggest"
+	"github.com/startvibecoding/mothx-ui/timer"
 
 	agentpkg "github.com/oschina/mothx/agent"
 	"github.com/oschina/mothx/internal/agent"
@@ -31,72 +33,71 @@ import (
 	"github.com/oschina/mothx/internal/skills"
 	"github.com/oschina/mothx/internal/stats"
 	"github.com/oschina/mothx/internal/tools"
-	"github.com/oschina/mothx/internal/tui/components/editor"
-	"github.com/oschina/mothx/internal/tui/components/suggest"
+	composer "github.com/oschina/mothx/internal/tui/components/editor"
 	"github.com/oschina/mothx/internal/tui/i18n"
 	"github.com/oschina/mothx/internal/ua"
 )
 
 var (
-	userStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("86")).
+	userStyle = style.NewStyle().
+			Foreground(style.Color("86")).
 			Bold(true)
 
-	assistantStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("15"))
+	assistantStyle = style.NewStyle().
+			Foreground(style.Color("15"))
 
-	toolStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("243")).
+	toolStyle = style.NewStyle().
+			Foreground(style.Color("243")).
 			Italic(true)
 
-	toolModalStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("63")).
+	toolModalStyle = style.NewStyle().
+			Border(style.RoundedBorder()).
+			BorderForeground(style.Color("63")).
 			Padding(0, 1)
 
-	errorStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("196")).
+	errorStyle = style.NewStyle().
+			Foreground(style.Color("196")).
 			Bold(true)
 
-	statusStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240"))
+	statusStyle = style.NewStyle().
+			Foreground(style.Color("240"))
 
-	thinkStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240")).
+	thinkStyle = style.NewStyle().
+			Foreground(style.Color("240")).
 			Italic(true)
 
 	// queuedPromptStyle renders the live "N queued" indicator shown while a run
 	// owns the session; the item style keeps previews dimmer than the header.
-	queuedPromptStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("214")).
+	queuedPromptStyle = style.NewStyle().
+				Foreground(style.Color("214")).
 				Italic(true)
 
-	queuedPromptItemStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("245"))
+	queuedPromptItemStyle = style.NewStyle().
+				Foreground(style.Color("245"))
 
-	footerStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240")).
+	footerStyle = style.NewStyle().
+			Foreground(style.Color("240")).
 			BorderTop(true).
-			BorderForeground(lipgloss.Color("240"))
+			BorderForeground(style.Color("240"))
 
-	footerSepStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("237"))
+	footerSepStyle = style.NewStyle().
+			Foreground(style.Color("237"))
 
-	footerTextStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240"))
+	footerTextStyle = style.NewStyle().
+			Foreground(style.Color("240"))
 
-	pasteMarkerStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("214")).
+	pasteMarkerStyle = style.NewStyle().
+				Foreground(style.Color("214")).
 				Bold(true)
 
-	warningStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("214")).
+	warningStyle = style.NewStyle().
+			Foreground(style.Color("214")).
 			Bold(true)
 )
 
 // InputEvent represents a queued input event
 type InputEvent struct {
-	msg     tea.Msg
+	msg     mothxui.Msg
 	arrived time.Time
 }
 
@@ -184,7 +185,7 @@ type App struct {
 	runtime             *agentruntime.SessionRuntime
 	run                 *tuiRun
 	// runFinalizeWG tracks stop+finish projections that were moved off the
-	// Bubble Tea update loop for aborts/resets. Quit waits for them so a run
+	// UI update loop for aborts/resets. Quit waits for them so a run
 	// terminal write cannot be lost during teardown.
 	runFinalizeWG sync.WaitGroup
 	registry      *tools.Registry
@@ -209,12 +210,13 @@ type App struct {
 	activeSkills     map[string]bool // active skill names (Runtime projection or pre-session draft)
 
 	// UI Components
-	input      editor.Model
+	// The composer navigates wrapped rows before falling back to history.
+	input      composer.Model
 	authInput  editor.Model
 	envInput   editor.Model
 	modelInput editor.Model
 	suggest    suggest.Model
-	timer      stopwatch.Model
+	timer      timer.Model
 
 	// State
 	messages            []string
@@ -234,7 +236,7 @@ type App struct {
 	toolGroupSeq       int          // monotonic id source for parallel tool-call groups
 	isThinking         bool
 	// preparingSession marks the first submission of a session whose creation is
-	// running off the Bubble Tea update loop. The live view stays in the waiting
+	// running off the UI update loop. The live view stays in the waiting
 	// state and later submissions queue locally until the Runtime can admit them.
 	preparingSession bool
 	sessionPrepSeq   uint64
@@ -250,16 +252,16 @@ type App struct {
 	// the next item, and only this projection decides how the waiting rows render.
 	pendingSubmissions []*tuiSubmission
 	// sendHook lets headless tests receive asynchronous submission projections
-	// without a running Bubble Tea Program. Production leaves it unset and uses
+	// without a running MothX UI Program. Production leaves it unset and uses
 	// program.Send through notifyAsync.
-	sendHook func(tea.Msg)
+	sendHook func(mothxui.Msg)
 	// runTerminalHandled marks that the current run's canonical terminal event
 	// (EventRunFinished) was processed, so legacy EventDone/EventError that
 	// follow it are not handled twice.
 	runTerminalHandled bool
 	agent              *agent.Agent
 	eventCh            <-chan agent.Event
-	// mailboxWakeProjection marks the single Bubble Tea update that is
+	// mailboxWakeProjection marks the single UI update that is
 	// rendering a Runtime-owned automatic continuation. Its terminal facts are
 	// already persisted by the Runtime, so the adapter must not write a second
 	// terminal transition or subscribe the projection to the foreground stream.
@@ -286,6 +288,7 @@ type App struct {
 	inputQueue           []InputEvent
 	inputQueueMu         sync.Mutex
 	inputQueueTickActive bool
+	inputQueueTickID     uint64
 	lastInputTime        time.Time
 	// lastInputEventTime is the arrival of the most recent input event. Unlike
 	// lastInputTime it survives a flush, so a deferred Enter can still tell
@@ -296,22 +299,18 @@ type App struct {
 	// piled up, so their arrival times are processing times instead of terminal
 	// times and can no longer separate a paste burst from typing.
 	inputQueueTickLate time.Duration
-	inputBatchSize     int
 	inputDelay         time.Duration
 
-	// Completed transcript blocks are printed above the live Bubble Tea view so
-	// the terminal owns scrollback, mouse scrolling, and text selection.
+	// The UI loop owns these blocks until they enter terminal scrollback.
 	liveContent string
-	printMu     sync.Mutex
-	printCond   *sync.Cond
 	printQueue  []string
-	printOnce   sync.Once
-	printStop   bool
 	printDone   chan struct{}
 	// shutdownTimedOut marks an abnormal shutdown: a finalization write may
 	// still be in flight, so the main process must not close databases or spawn
 	// a reload child on top of it.
 	shutdownTimedOut bool
+	shuttingDown     bool
+	shutdownComplete bool
 
 	// Initial message to display
 	initialMessage string
@@ -402,7 +401,7 @@ type App struct {
 	// renderer, and cache the wrapped output so View does not re-wrap every frame.
 	btwAnswerBuilder *strings.Builder
 	btwThinkBuilder  *strings.Builder
-	btwRenderer      *gsm.Stream
+	btwRenderer      *renderutil.MarkdownRenderer
 	btwRendered      string // cached rendered+wrapped answer body
 	btwRenderWidth   int    // width the cache was built for
 	btwAnswerDirty   bool   // answer changed since last render
@@ -512,19 +511,21 @@ type App struct {
 	// Current streaming message indices (-1 = none)
 	currentAssistantIdx int
 	currentThinkIdx     int
+	liveAssistant       liveStreamFrame
+	liveThinking        liveStreamFrame
 	printedMessageIdx   map[int]bool
 	thinkRaw            map[int]string // message index -> raw thinking content
 
 	// Markdown rendering for assistant messages
-	mdRenderer        *gsm.Stream
+	mdRenderer        *renderutil.MarkdownRenderer
 	assistantRaw      map[int]string // message index -> raw markdown content
 	assistantBuilders map[int]*strings.Builder
-	assistantRendered map[int]string // message index -> gsm-rendered content
+	assistantRendered map[int]string // message index -> styled and wrapped content
 	assistantDirty    map[int]bool   // message index -> needs re-render
 	thinkBuilders     map[int]*strings.Builder
 
-	// Bubble Tea program used to marshal deferred renders back onto the UI goroutine.
-	program *tea.Program
+	// MothX UI program used to marshal deferred renders back onto the UI goroutine.
+	program *mothxui.Program
 
 	// External TUI-only status line state.
 	statusLineOutput       string
@@ -624,7 +625,7 @@ func NewAppWithWorkflowsAndAllow(p provider.Provider, model *provider.Model, set
 	}
 	now := time.Now()
 	translator := i18n.New(i18n.Resolve(configured, now, time.Local))
-	input := editor.New(80).SetPlaceholder(translator.Text(i18n.MsgInputPlaceholder)).SetMaxLines(5)
+	input := composer.New(80).SetPlaceholder(translator.Text(i18n.MsgInputPlaceholder)).SetMaxLines(5)
 
 	// Determine initial mode: use provided mode, fall back to settings default
 	mode := initialMode
@@ -685,13 +686,12 @@ func NewAppWithWorkflowsAndAllow(p provider.Provider, model *provider.Model, set
 		input:               input,
 		authInput:           editor.New(80).SetPlaceholder("").SetMaxLines(3),
 		suggest:             suggest.New(80).SetItems(commandSuggestionItems(translator)),
-		timer:               stopwatch.NewWithInterval(time.Second),
+		timer:               timer.NewWithInterval(time.Second),
 		printQueue:          make([]string, 0, 256),
 		pastes:              make(map[int]string),
 		fileOpener:          systemFileOpener{},
 		inputQueue:          make([]InputEvent, 0, 100),
-		inputBatchSize:      10,
-		inputDelay:          16 * time.Millisecond, // ~60fps
+		inputDelay:          16 * time.Millisecond, // quiet window for an ambiguous Enter
 		renderInterval:      16 * time.Millisecond, // ~60fps
 		currentAssistantIdx: -1,
 		currentThinkIdx:     -1,
@@ -729,65 +729,45 @@ func (a *App) SetAutoOpenAuthDialog(v bool) {
 	a.autoOpenAuthDialog = v
 }
 
-// SetProgram stores the Bubble Tea program used for deferred UI updates.
-func (a *App) SetProgram(p *tea.Program) {
+// SetProgram stores the MothX UI program used for deferred UI updates.
+func (a *App) SetProgram(p *mothxui.Program) {
 	a.program = p
 	a.enableMailboxWake()
-	if a.printCond == nil {
-		a.printCond = sync.NewCond(&a.printMu)
-	}
-	a.printOnce.Do(func() {
-		a.printDone = make(chan struct{})
-		done := a.printDone
-		go func() {
-			defer close(done)
-			for {
-				a.printMu.Lock()
-				for len(a.printQueue) == 0 && !a.printStop {
-					a.printCond.Wait()
-				}
-				if a.printStop && len(a.printQueue) == 0 {
-					a.printMu.Unlock()
-					return
-				}
-				line := a.printQueue[0]
-				a.printQueue[0] = ""
-				a.printQueue = a.printQueue[1:]
-				program := a.program
-				a.printMu.Unlock()
-
-				if program != nil {
-					// Print directly to native terminal scrollback; do not route
-					// completed transcript output back through the update loop.
-					program.Println(line)
-				}
-			}
-		}()
-	})
+	a.printDone = make(chan struct{})
 }
 
-// stopPrintLoop asks the deferred print goroutine to drain and exit, then
-// waits for it (bounded) so quit/reload cannot outlive in-flight transcript
-// writes. Any already-queued transcript lines are still flushed before the
-// goroutine returns. Note that printMessageOnce calls made after the pump exits
-// are queued but never printed (and their index is still marked done), so only
-// quit/reload paths may stop the loop. A stuck print operation must never hang
-// shutdown: after the timeout the caller proceeds, and must not start a new
-// process sharing the terminal.
-func (a *App) stopPrintLoop() {
-	a.printMu.Lock()
-	a.printStop = true
-	done := a.printDone
-	if a.printCond != nil {
-		a.printCond.Broadcast()
-	}
-	a.printMu.Unlock()
-	if done == nil {
+var _ mothxui.ScrollbackModel = (*App)(nil)
+
+// DrainScrollback lets MothX UI commit completed blocks and the replacement
+// view in one write. The renderer calls it on the UI loop before View.
+func (a *App) DrainScrollback() string {
+	text := strings.Join(a.printQueue, "\n")
+	clear(a.printQueue)
+	a.printQueue = a.printQueue[:0]
+	return text
+}
+
+// After Run the last frame has been flushed, including on EOF and signals.
+// Bound the final terminal write so a blocked output cannot hang shutdown.
+func (a *App) drainFinalScrollback() {
+	if a.printDone == nil {
 		return
 	}
+	done := a.printDone
+	if len(a.printQueue) == 0 {
+		close(done)
+		return
+	}
+	text := a.DrainScrollback()
+	program := a.program
+	go func() {
+		defer close(done)
+		program.Println(text)
+	}()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
+		a.shutdownTimedOut = true
 	}
 }
 
@@ -894,10 +874,28 @@ func (a *App) computeContextUsage() *ctxpkg.ContextUsage {
 	return &usage
 }
 
-// Init implements tea.Model.
-func (a *App) Init() tea.Cmd {
+// SetWindowSize also lays out the header and history before MothX UI delivers
+// its first WindowSizeMsg. Some terminals cannot report their size at startup.
+func (a *App) SetWindowSize(width, height int) {
+	if width <= 0 || height <= 0 {
+		width, height = 80, 24
+	}
+	oldWidth := a.width
+	a.width, a.height, a.ready = width, height, true
+	a.input = a.input.SetWidth(width)
+	a.authInput = a.authInput.SetWidth(width - 8)
+	a.suggest = a.suggest.SetWidth(width - 2)
+	if oldWidth != width {
+		a.configureMarkdownRenderer()
+		a.markAssistantRenderedDirty()
+		a.invalidateToolModalCache()
+	}
+}
+
+// Init implements mothxui.Model.
+func (a *App) Init() mothxui.Cmd {
 	a.title = newTerminalTitle()
-	var cmds []tea.Cmd
+	var cmds []mothxui.Cmd
 
 	// Render header as first message (use width 80 as default before WindowSizeMsg)
 	headerW := a.width
@@ -946,7 +944,7 @@ func (a *App) Init() tea.Cmd {
 		cmds = append(cmds, cmd)
 	}
 
-	return tea.Batch(cmds...)
+	return mothxui.Batch(cmds...)
 }
 
 func currentWorkingDir(sess *session.Manager) string {
@@ -978,15 +976,26 @@ func (a *App) isAgentActive() bool {
 	return a.isThinking || a.preparingSession || a.waitingForApproval
 }
 
-// processInputQueue returns a command that processes queued input events
-func (a *App) processInputQueue() tea.Cmd {
-	return tea.Tick(a.inputDelay, func(t time.Time) tea.Msg {
-		return inputQueueTickMsg(t)
+func (a *App) tick(delay time.Duration, fn func(time.Time) mothxui.Msg) mothxui.Cmd {
+	if a.program == nil {
+		return mothxui.Tick(delay, fn)
+	}
+	return mothxui.TickContext(a.program.Context(), delay, fn)
+}
+
+func (a *App) processInputQueue(delay time.Duration) mothxui.Cmd {
+	a.inputQueueTickID++
+	id := a.inputQueueTickID
+	return a.tick(delay, func(t time.Time) mothxui.Msg {
+		return inputQueueTickMsg{id: id, at: t}
 	})
 }
 
 // inputQueueTickMsg is sent when the input queue should be processed
-type inputQueueTickMsg time.Time
+type inputQueueTickMsg struct {
+	id uint64
+	at time.Time
+}
 
 // spinnerTickMsg is sent to update the spinner animation
 type spinnerTickMsg time.Time
@@ -996,6 +1005,7 @@ var spinnerChars = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 
 const spinnerInterval = 100 * time.Millisecond
 const mouseWheelScrollLines = 3
+const editBatchWindow = 4 * time.Millisecond
 const splitPasteIdleDelay = 120 * time.Millisecond
 
 // splitPasteBurstGap bounds the gap between two events of one pasted burst. A
@@ -1011,38 +1021,28 @@ var splitPasteCoalescingEnabled = func() bool {
 }
 
 // tickSpinner returns a command that updates the spinner
-func (a *App) tickSpinner() tea.Cmd {
+func (a *App) tickSpinner() mothxui.Cmd {
 	if a.spinnerLoopActive {
 		return nil
 	}
 	a.spinnerLoopActive = true
-	return tea.Tick(spinnerInterval, func(t time.Time) tea.Msg {
+	return a.tick(spinnerInterval, func(t time.Time) mothxui.Msg {
 		return spinnerTickMsg(t)
 	})
 }
 
-// Update implements tea.Model.
-func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+// Update implements mothxui.Model.
+func (a *App) Update(msg mothxui.Msg) (mothxui.Model, mothxui.Cmd) {
+	if a.shuttingDown {
+		return a, nil
+	}
 	defer a.refreshTerminalTitle()
-	var cmds []tea.Cmd
+	var cmds []mothxui.Cmd
 
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		oldWidth := a.width
+	case mothxui.WindowSizeMsg:
 		oldSkillHubPageSize := a.skillHubPageSize()
-		a.width = msg.Width
-		a.height = msg.Height
-		a.ready = true
-
-		a.input = a.input.SetWidth(msg.Width)
-		a.authInput = a.authInput.SetWidth(msg.Width - 8)
-		a.suggest = a.suggest.SetWidth(msg.Width - 2)
-		if oldWidth != a.width {
-			a.configureMarkdownRenderer()
-			a.markAssistantRenderedDirty()
-			a.invalidateToolModalCache()
-		}
-
+		a.SetWindowSize(msg.Width, msg.Height)
 		a.updateViewportContent()
 		if a.skillHubOpen && oldSkillHubPageSize != a.skillHubPageSize() {
 			a.resetSkillHubPaging()
@@ -1059,28 +1059,26 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			a.requestStatusLineRefresh(true)
 		}
-		return a, tea.Batch(cmds...)
+		return a, mothxui.Batch(cmds...)
 
 	case inputQueueTickMsg:
-		// Process queued input events after a short quiet period so
-		// terminals that split paste into key events can be coalesced.
 		a.inputQueueMu.Lock()
-		if late := time.Since(time.Time(msg)); late > a.inputQueueTickLate {
+		// Tab, Esc or a paste can finish a batch before its timer fires.
+		if !a.inputQueueTickActive || msg.id != a.inputQueueTickID {
+			a.inputQueueMu.Unlock()
+			return a, nil
+		}
+		now := time.Now()
+		if late := now.Sub(msg.at); late > a.inputQueueTickLate {
 			a.inputQueueTickLate = late
 		}
-		a.inputQueueMu.Unlock()
-		if a.inputQueueIdle() {
-			cmd := a.flushInputQueue()
-			cmds = append(cmds, cmd)
-			if a.stopInputQueueTickIfEmpty() {
-				return a, tea.Batch(cmds...)
-			}
-			cmds = append(cmds, a.processInputQueue())
-			return a, tea.Batch(cmds...)
+		if wait := a.inputQueueWaitLocked(now); wait > 0 {
+			cmd := a.processInputQueue(wait)
+			a.inputQueueMu.Unlock()
+			return a, cmd
 		}
-		// Schedule next tick
-		cmds = append(cmds, a.processInputQueue())
-		return a, tea.Batch(cmds...)
+		a.inputQueueMu.Unlock()
+		return a, a.flushInputQueue()
 
 	case spinnerTickMsg:
 		// Update timed UI affordances while the agent is active or user input is pending.
@@ -1089,26 +1087,26 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.spinnerIndex = (a.spinnerIndex + 1) % len(spinnerChars)
 			cmds = append(cmds, a.tickSpinner())
 		}
-		return a, tea.Batch(cmds...)
+		return a, mothxui.Batch(cmds...)
 
 	case backgroundRunPollMsg:
 		a.pollBackgroundRuns()
 		if len(a.backgroundRuns) > 0 {
 			cmds = append(cmds, a.backgroundRunPoll())
 		}
-		return a, tea.Batch(cmds...)
+		return a, mothxui.Batch(cmds...)
 
-	case stopwatch.TickMsg, stopwatch.StartStopMsg, stopwatch.ResetMsg:
-		var timerCmd tea.Cmd
+	case timer.TickMsg, timer.StartStopMsg, timer.ResetMsg:
+		var timerCmd mothxui.Cmd
 		a.timer, timerCmd = a.timer.Update(msg)
 		if timerCmd != nil {
 			cmds = append(cmds, timerCmd)
 		}
-		return a, tea.Batch(cmds...)
+		return a, mothxui.Batch(cmds...)
 
 	case renderRequestMsg:
 		// Trailing throttled renders land here so the status line refresh runs
-		// on the tea loop instead of scheduleRender's timer goroutine.
+		// on the UI loop instead of scheduleRender's timer goroutine.
 		a.requestStatusLineRefresh(false)
 		a.updateViewportContent()
 		return a, nil
@@ -1168,10 +1166,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 
-	case tea.MouseMsg:
+	case mothxui.MouseMsg:
 		return a, a.handleMouse(msg)
 
-	case tea.KeyMsg:
+	case mothxui.KeyMsg:
 		if handled, cmd := a.handleApprovalReviewTakeoverKey(msg); handled {
 			return a, cmd
 		}
@@ -1204,30 +1202,28 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if a.esmPanelOpen {
 			switch {
-			case msg.Type == tea.KeyCtrlC:
-				a.finalizeForShutdown()
-				a.stopPrintLoop()
-				return a, tea.Quit
-			case msg.Type == tea.KeyEsc || msg.Type == tea.KeyCtrlE || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+			case msg.Type == mothxui.KeyCtrlC:
+				return a, a.quit()
+			case msg.Type == mothxui.KeyEsc || msg.Type == mothxui.KeyCtrlE || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 				a.closeESMPanel()
 				a.scheduleRender()
 				return a, nil
-			case msg.Type == tea.KeyUp:
+			case msg.Type == mothxui.KeyUp:
 				a.scrollESMPanel(-1)
 				return a, nil
-			case msg.Type == tea.KeyDown:
+			case msg.Type == mothxui.KeyDown:
 				a.scrollESMPanel(1)
 				return a, nil
-			case msg.Type == tea.KeyPgUp:
+			case msg.Type == mothxui.KeyPgUp:
 				a.scrollESMPanel(-a.esmPanelPageSize())
 				return a, nil
-			case msg.Type == tea.KeyPgDown:
+			case msg.Type == mothxui.KeyPgDown:
 				a.scrollESMPanel(a.esmPanelPageSize())
 				return a, nil
-			case msg.Type == tea.KeyHome:
+			case msg.Type == mothxui.KeyHome:
 				a.esmPanelScroll = 0
 				return a, nil
-			case msg.Type == tea.KeyEnd:
+			case msg.Type == mothxui.KeyEnd:
 				a.esmPanelScroll = a.maxESMPanelOffset()
 				return a, nil
 			}
@@ -1235,20 +1231,20 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if a.btwOpen {
 			switch {
-			case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+			case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 				a.closeBtw()
 				a.scheduleRender()
 				return a, nil
-			case msg.Type == tea.KeyUp:
+			case msg.Type == mothxui.KeyUp:
 				a.scrollBtw(-1)
 				return a, nil
-			case msg.Type == tea.KeyDown:
+			case msg.Type == mothxui.KeyDown:
 				a.scrollBtw(1)
 				return a, nil
-			case msg.Type == tea.KeyPgUp:
+			case msg.Type == mothxui.KeyPgUp:
 				a.scrollBtw(-10)
 				return a, nil
-			case msg.Type == tea.KeyPgDown:
+			case msg.Type == mothxui.KeyPgDown:
 				a.scrollBtw(10)
 				return a, nil
 			}
@@ -1256,20 +1252,20 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if a.statsOverlayOpen {
 			switch {
-			case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+			case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 				a.closeStatsOverlay()
 				a.scheduleRender()
 				return a, nil
-			case msg.Type == tea.KeyUp:
+			case msg.Type == mothxui.KeyUp:
 				a.scrollStatsOverlay(-1)
 				return a, nil
-			case msg.Type == tea.KeyDown:
+			case msg.Type == mothxui.KeyDown:
 				a.scrollStatsOverlay(1)
 				return a, nil
-			case msg.Type == tea.KeyPgUp:
+			case msg.Type == mothxui.KeyPgUp:
 				a.scrollStatsOverlay(-10)
 				return a, nil
-			case msg.Type == tea.KeyPgDown:
+			case msg.Type == mothxui.KeyPgDown:
 				a.scrollStatsOverlay(10)
 				return a, nil
 			}
@@ -1277,32 +1273,32 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if a.toolModalOpen {
 			switch {
-			case msg.Type == tea.KeyEsc || msg.Type == tea.KeyCtrlO || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+			case msg.Type == mothxui.KeyEsc || msg.Type == mothxui.KeyCtrlO || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 				a.closeToolModal()
 				return a, nil
-			case msg.Type == tea.KeyUp:
+			case msg.Type == mothxui.KeyUp:
 				a.scrollToolModal(-1)
 				return a, nil
-			case msg.Type == tea.KeyDown:
+			case msg.Type == mothxui.KeyDown:
 				a.scrollToolModal(1)
 				return a, nil
-			case msg.Type == tea.KeyLeft:
+			case msg.Type == mothxui.KeyLeft:
 				a.switchToolModalTarget(-1)
 				return a, nil
-			case msg.Type == tea.KeyRight:
+			case msg.Type == mothxui.KeyRight:
 				a.switchToolModalTarget(1)
 				return a, nil
-			case msg.Type == tea.KeyPgUp:
+			case msg.Type == mothxui.KeyPgUp:
 				a.scrollToolModal(-a.toolModalPageSize())
 				return a, nil
-			case msg.Type == tea.KeyPgDown:
+			case msg.Type == mothxui.KeyPgDown:
 				a.scrollToolModal(a.toolModalPageSize())
 				return a, nil
-			case msg.Type == tea.KeyHome:
+			case msg.Type == mothxui.KeyHome:
 				a.toolModalOffset = 0
 				a.toolModalPinnedBottom = false
 				return a, nil
-			case msg.Type == tea.KeyEnd:
+			case msg.Type == mothxui.KeyEnd:
 				a.toolModalOffset = a.maxToolModalOffset()
 				a.toolModalPinnedBottom = true
 				return a, nil
@@ -1312,22 +1308,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Special keys are processed immediately; regular text input is batched.
 		switch msg.Type {
-		case tea.KeyCtrlC:
-			a.finalizeForShutdown()
-			a.stopPrintLoop()
-			return a, tea.Quit
-		case tea.KeyEsc:
+		case mothxui.KeyCtrlC:
+			return a, a.quit()
+		case mothxui.KeyEsc:
 			if a.preparingSession {
 				return a, a.cancelSessionPreparation()
 			}
 			if a.isThinking || a.waitingForApproval || a.waitingForQuestion || a.hasPendingSubmissions() {
 				return a, a.abortPendingRequest("user pressed Esc")
 			} else {
+				a.discardInputEvents()
 				a.input.Reset()
+				a.updateCommandSuggestions()
 				a.resetInputHistoryNavigation()
 			}
 			return a, nil
-		case tea.KeyEnter:
+		case mothxui.KeyEnter:
 			if msg.Alt {
 				flushCmd := a.flushInputQueue()
 				a.input, _ = a.input.Update(msg)
@@ -1342,12 +1338,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			flushCmd := a.flushInputQueue()
 			submitCmd := a.handleInputSubmit()
-			return a, tea.Batch(flushCmd, submitCmd)
-		case tea.KeyTab:
+			return a, mothxui.Batch(flushCmd, submitCmd)
+		case mothxui.KeyTab:
 			flushCmd := a.flushInputQueue()
 			a.handleCommandSuggestionKey(msg)
 			return a, flushCmd
-		case tea.KeyUp:
+		case mothxui.KeyUp:
 			flushCmd := a.flushInputQueue()
 			if a.handleCommandSuggestionKey(msg) {
 				return a, flushCmd
@@ -1368,7 +1364,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.scheduleRender()
 				return a, flushCmd
 			}
-		case tea.KeyDown:
+		case mothxui.KeyDown:
 			flushCmd := a.flushInputQueue()
 			if a.handleCommandSuggestionKey(msg) {
 				return a, flushCmd
@@ -1387,19 +1383,19 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.scheduleRender()
 				return a, flushCmd
 			}
-		case tea.KeyCtrlO:
+		case mothxui.KeyCtrlO:
 			if a.openLatestToolModal() {
 				return a, nil
 			}
 			a.addMessage(statusStyle.Render(a.translator.Text(i18n.MsgNoConversationDetails)))
 			return a, nil
-		case tea.KeyCtrlE:
+		case mothxui.KeyCtrlE:
 			a.openESMPanel()
 			a.scheduleRender()
 			return a, nil
-		case tea.KeyCtrlR:
+		case mothxui.KeyCtrlR:
 			return a, a.previewLastPastedImage()
-		case tea.KeyCtrlG:
+		case mothxui.KeyCtrlG:
 			a.compactMode = !a.compactMode
 			if !a.compactMode {
 				a.printUnrenderedTranscript()
@@ -1411,17 +1407,21 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			a.updateViewportContent()
 			return a, nil
-		case tea.KeyCtrlP:
+		case mothxui.KeyCtrlP:
 			a.addCommandStatus(a.translator.Text(i18n.MsgMultiAgentConfigured))
 			return a, nil
 		}
 
 		// Check for paste (multi-line input in a single key event)
-		if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
+		if msg.Type == mothxui.KeyRunes && len(msg.Runes) > 0 {
 			input := string(msg.Runes)
 			if msg.Paste || strings.Contains(input, "\n") {
+				// The parser can deliver preceding typed characters and the paste
+				// in one read. Insert them in terminal order.
+				cmd := a.flushInputQueue()
 				a.handlePaste(input)
-				return a, nil
+				a.updateCommandSuggestions()
+				return a, cmd
 			}
 		}
 
@@ -1470,7 +1470,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// prompts staged during the bootstrap now queue behind it instead of
 			// racing it or remaining stranded in the TUI-local queue.
 			a.flushSessionPreparedPrompts()
-			return a, tea.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
+			return a, mothxui.Batch(a.tickSpinner(), a.timer.Reset(), a.timer.Start())
 		}
 		a.pendingInputResources = firstResources
 		return a, a.launchPromptRun(msg.input, false)
@@ -1512,11 +1512,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !msg.compacting && msg.input != "" {
 			a.addMessage(userStyle.Render(a.translator.Text(i18n.MsgYouPrefix)) + msg.input)
 		}
-		cmds := []tea.Cmd{a.listenAgentEvents(), a.tickSpinner(), a.timer.Reset(), a.timer.Start()}
+		cmds := []mothxui.Cmd{a.listenAgentEvents(), a.tickSpinner(), a.timer.Reset(), a.timer.Start()}
 		if msg.titleCmd != nil {
 			cmds = append(cmds, msg.titleCmd)
 		}
-		return a, tea.Batch(cmds...)
+		return a, mothxui.Batch(cmds...)
 
 	case queuedPromptStartMsg:
 		return a, a.startNextQueuedPrompt()
@@ -1659,22 +1659,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.stopReason != "" {
 			a.addMessage(statusStyle.Render(a.translator.Text(i18n.MsgSessionEndedPrefix)) + msg.stopReason)
 		}
-		return a, tea.Batch(a.timer.Stop(), a.completionCommandForRun(completedRun))
+		return a, mothxui.Batch(a.timer.Stop(), a.completionCommandForRun(completedRun))
 	}
 
 	// Update components
-	var inputCmd tea.Cmd
+	var inputCmd mothxui.Cmd
 	a.input, inputCmd = a.input.Update(msg)
 
 	if inputCmd != nil {
 		cmds = append(cmds, inputCmd)
 	}
 
-	return a, tea.Batch(cmds...)
+	return a, mothxui.Batch(cmds...)
 }
 
 // queueInput adds an input event to the queue and starts the queue tick on demand.
-func (a *App) queueInput(msg tea.Msg) tea.Cmd {
+func (a *App) queueInput(msg mothxui.Msg) mothxui.Cmd {
 	a.inputQueueMu.Lock()
 	defer a.inputQueueMu.Unlock()
 
@@ -1689,7 +1689,7 @@ func (a *App) queueInput(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	a.inputQueueTickActive = true
-	return a.processInputQueue()
+	return a.processInputQueue(a.inputQueueWaitLocked(now))
 }
 
 func (a *App) hasQueuedInput() bool {
@@ -1715,36 +1715,32 @@ func (a *App) shouldQueueEnterForSplitPaste() bool {
 	return !a.lastInputEventTime.IsZero() && time.Since(a.lastInputEventTime) <= splitPasteBurstGap
 }
 
-func (a *App) stopInputQueueTickIfEmpty() bool {
-	a.inputQueueMu.Lock()
-	defer a.inputQueueMu.Unlock()
-	if len(a.inputQueue) > 0 {
-		return false
-	}
-	a.inputQueueTickActive = false
-	return true
-}
-
-func (a *App) inputQueueIdle() bool {
-	a.inputQueueMu.Lock()
-	defer a.inputQueueMu.Unlock()
+// Ordinary edits have a fixed deadline from the first key, even under key
+// repeat. Only a possible split paste needs a quiet period after the last key.
+func (a *App) inputQueueWaitLocked(now time.Time) time.Duration {
 	if len(a.inputQueue) == 0 || a.lastInputTime.IsZero() {
-		return true
+		return 0
 	}
-
-	delay := a.inputDelay
-	if splitPasteCoalescingEnabled() && queuedInputNeedsPasteWindow(a.inputQueue) && delay < splitPasteIdleDelay {
-		delay = splitPasteIdleDelay
+	if splitPasteCoalescingEnabled() {
+		if queuedInputNeedsPasteWindow(a.inputQueue) {
+			return max(a.inputDelay, splitPasteIdleDelay) - now.Sub(a.lastInputTime)
+		}
+		for _, event := range a.inputQueue {
+			if key, ok := event.msg.(mothxui.KeyMsg); ok && key.Type == mothxui.KeyEnter {
+				return a.inputDelay - now.Sub(a.lastInputTime)
+			}
+		}
 	}
-	return time.Since(a.lastInputTime) >= delay
+	return min(a.inputDelay-now.Sub(a.lastInputTime), editBatchWindow-now.Sub(a.inputQueue[0].arrived))
 }
 
 // flushInputQueue processes all queued input events
-func (a *App) flushInputQueue() tea.Cmd {
+func (a *App) flushInputQueue() mothxui.Cmd {
 	a.inputQueueMu.Lock()
 	events := make([]InputEvent, len(a.inputQueue))
 	copy(events, a.inputQueue)
 	a.inputQueue = a.inputQueue[:0]
+	a.inputQueueTickActive = false
 	a.lastInputTime = time.Time{}
 	if len(events) > 0 {
 		a.lastInputEventTime = events[len(events)-1].arrived
@@ -1769,18 +1765,18 @@ func (a *App) flushInputQueue() tea.Cmd {
 	}
 
 	// Process events in batch
-	var cmds []tea.Cmd
+	var cmds []mothxui.Cmd
 	for _, event := range events {
 		// Update input component
-		if keyMsg, ok := event.msg.(tea.KeyMsg); ok {
-			if keyMsg.Type == tea.KeyEnter && !keyMsg.Alt {
+		if keyMsg, ok := event.msg.(mothxui.KeyMsg); ok {
+			if keyMsg.Type == mothxui.KeyEnter && !keyMsg.Alt {
 				a.updateCommandSuggestions()
 				if cmd := a.handleInputSubmit(); cmd != nil {
 					cmds = append(cmds, cmd)
 				}
 				continue
 			}
-			var cmd tea.Cmd
+			var cmd mothxui.Cmd
 			a.input, cmd = a.input.Update(keyMsg)
 			if cmd != nil {
 				cmds = append(cmds, cmd)
@@ -1793,7 +1789,7 @@ func (a *App) flushInputQueue() tea.Cmd {
 	a.scheduleRender()
 
 	if len(cmds) > 0 {
-		return tea.Batch(cmds...)
+		return mothxui.Batch(cmds...)
 	}
 	return nil
 }
@@ -1812,12 +1808,12 @@ func coalescedSplitPaste(events []InputEvent) (string, bool) {
 	textAfterEnter := false
 
 	for _, event := range events {
-		msg, ok := event.msg.(tea.KeyMsg)
+		msg, ok := event.msg.(mothxui.KeyMsg)
 		if !ok {
 			return "", false
 		}
 		switch msg.Type {
-		case tea.KeyRunes:
+		case mothxui.KeyRunes:
 			text := string(msg.Runes)
 			if text == "" {
 				continue
@@ -1833,13 +1829,13 @@ func coalescedSplitPaste(events []InputEvent) (string, bool) {
 				textAfterEnter = true
 			}
 			b.WriteString(text)
-		case tea.KeySpace:
+		case mothxui.KeySpace:
 			if sawEnter {
 				textAfterEnter = true
 			}
 			b.WriteRune(' ')
-		case tea.KeyEnter, tea.KeyCtrlJ:
-			if msg.Type == tea.KeyEnter && msg.Alt {
+		case mothxui.KeyEnter, mothxui.KeyCtrlJ:
+			if msg.Type == mothxui.KeyEnter && msg.Alt {
 				return "", false
 			}
 			enterCount++
@@ -1880,17 +1876,17 @@ func queuedInputNeedsPasteWindow(events []InputEvent) bool {
 	hasEnter := false
 	hasText := false
 	for _, event := range events {
-		msg, ok := event.msg.(tea.KeyMsg)
+		msg, ok := event.msg.(mothxui.KeyMsg)
 		if !ok {
 			continue
 		}
 		switch msg.Type {
-		case tea.KeyEnter, tea.KeyCtrlJ:
-			if msg.Type == tea.KeyEnter && msg.Alt {
+		case mothxui.KeyEnter, mothxui.KeyCtrlJ:
+			if msg.Type == mothxui.KeyEnter && msg.Alt {
 				continue
 			}
 			hasEnter = true
-		case tea.KeyRunes:
+		case mothxui.KeyRunes:
 			text := string(msg.Runes)
 			if strings.ContainsAny(text, "\r\n") {
 				return true
@@ -1898,7 +1894,7 @@ func queuedInputNeedsPasteWindow(events []InputEvent) bool {
 			if text != "" {
 				hasText = true
 			}
-		case tea.KeySpace:
+		case mothxui.KeySpace:
 			hasText = true
 		}
 	}
@@ -1912,6 +1908,11 @@ func queuedInputNeedsPasteWindow(events []InputEvent) bool {
 // If called inside the throttle window, a delayed render is scheduled
 // so the pending update is not lost.
 func (a *App) scheduleRender() {
+	// MothX UI already coalesces View calls. Only the external status line
+	// needs a trailing refresh when a program owns the live view.
+	if a.program != nil && !a.statusLineEnabled() {
+		return
+	}
 	a.renderMu.Lock()
 	defer a.renderMu.Unlock()
 
@@ -1932,7 +1933,7 @@ func (a *App) scheduleRender() {
 					// The status line footer is only refreshed when an actual render
 					// is emitted, so event-dense bursts coalesce into a single
 					// request instead of re-arming the external status command on
-					// every scheduleRender call. The refresh itself runs on the tea
+					// every scheduleRender call. The refresh itself runs on the UI
 					// loop via renderRequestMsg; this timer goroutine must never
 					// touch statusLine* state directly.
 					if a.program != nil {
@@ -1951,7 +1952,7 @@ func (a *App) scheduleRender() {
 	a.updateViewportContent()
 }
 
-// View implements tea.Model.
+// View implements mothxui.Model.
 func (a *App) View() string {
 	if !a.ready {
 		return "\n  " + a.translator.Text(i18n.MsgLoading) + "\n"
@@ -1959,22 +1960,22 @@ func (a *App) View() string {
 
 	footer := a.renderFooter()
 	if !a.waitingForApproval && a.toolModalOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderToolModalWithFooter(footer), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderToolModalWithFooter(footer), footer))
 	}
 	if !a.waitingForApproval && a.btwOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderBtwOverlay(), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderBtwOverlay(), footer))
 	}
 	if !a.waitingForApproval && a.statsOverlayOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderStatsOverlay(), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderStatsOverlay(), footer))
 	}
 	if !a.waitingForApproval && a.skillHubOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderSkillHub(), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderSkillHub(), footer))
 	}
 	if !a.waitingForApproval && a.skillMgrOpen {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderSkillMgr(), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderSkillMgr(), footer))
 	}
 	if !a.waitingForApproval && a.mcpMgr.Open {
-		return a.renderFixedHeight(lipgloss.JoinVertical(lipgloss.Left, a.renderMCPMgr(), footer))
+		return a.renderFixedHeight(style.JoinVertical(style.Left, a.renderMCPMgr(), footer))
 	}
 	if !a.waitingForApproval && a.esmPanelOpen {
 		panelFooter := footer
@@ -1983,7 +1984,7 @@ func (a *App) View() string {
 		}
 		panel := a.renderESMPanel()
 		if panelFooter != "" {
-			panel = lipgloss.JoinVertical(lipgloss.Left, panel, panelFooter)
+			panel = style.JoinVertical(style.Left, panel, panelFooter)
 		}
 		return a.renderFixedHeight(panel)
 	}
@@ -2035,8 +2036,8 @@ func (a *App) View() string {
 	} else if a.auth.Open {
 		parts = append(parts, a.renderAuthDialog())
 	} else {
-		inputGap := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("236")).
+		inputGap := style.NewStyle().
+			Foreground(style.Color("236")).
 			Render(strings.Repeat("▄", a.width))
 		parts = append(parts, inputGap)
 		parts = append(parts, a.input.View())
@@ -2056,14 +2057,38 @@ func (a *App) View() string {
 	frame := strings.Join(parts, "\n")
 	if a.width > 0 {
 		lines := strings.Split(frame, "\n")
+		changed := false
 		for index, line := range lines {
-			if xansi.StringWidth(line) > a.width {
-				lines[index] = xansi.Hardwrap(line, a.width, true)
+			if ansi.StringWidth(line) > a.width {
+				lines[index] = ansi.Hardwrap(line, a.width, true)
+				changed = true
 			}
 		}
-		frame = strings.Join(lines, "\n")
+		if changed {
+			frame = strings.Join(lines, "\n")
+		}
+	}
+	// MothX UI sends overflowing rows to native scrollback. The transcript
+	// pump already commits each block in full on completion, so keep even
+	// very long drafts and streaming replies entirely in the live area.
+	if a.program != nil {
+		return lastRows(frame, a.height)
 	}
 	return frame
+}
+
+func lastRows(frame string, height int) string {
+	if height <= 0 {
+		return frame
+	}
+	end := len(frame)
+	for range height {
+		end = strings.LastIndexByte(frame[:end], '\n')
+		if end < 0 {
+			return frame
+		}
+	}
+	return frame[end+1:]
 }
 
 // retireEventStream detaches the UI from the current run's event stream and
@@ -2082,6 +2107,34 @@ func (a *App) retireEventStream() {
 		for range ch {
 		}
 	}()
+}
+
+func (a *App) quit() mothxui.Cmd {
+	a.prepareShutdown()
+	return mothxui.Quit
+}
+
+// Shutdown runs after Program.Run has flushed its last frame. EOF and
+// external interrupts bypass Update and also need session finalization.
+func (a *App) Shutdown() {
+	if a.shutdownComplete {
+		return
+	}
+	a.shutdownComplete = true
+	a.prepareShutdown()
+	a.drainFinalScrollback()
+}
+
+func (a *App) prepareShutdown() {
+	if a.shuttingDown {
+		return
+	}
+	a.shuttingDown = true
+	a.invalidateStatusLineRequests()
+	a.finalizeForShutdown()
+	if a.reloadRequested {
+		a.addCommandStatus(a.translator.Text(i18n.MsgReloading))
+	}
 }
 
 // finalizeForShutdown terminalizes in-flight work before the process exits. The
@@ -2129,7 +2182,7 @@ func (a *App) ShutdownTimedOut() bool {
 	return a.shutdownTimedOut
 }
 
-func (a *App) abortPendingRequest(reason string) tea.Cmd {
+func (a *App) abortPendingRequest(reason string) mothxui.Cmd {
 	completedRun := a.run
 	a.pendingAbortReason = reason
 	a.abortActiveESMAgent()
@@ -2164,10 +2217,10 @@ func (a *App) abortPendingRequest(reason string) tea.Cmd {
 	a.addMessage(statusStyle.Render(a.translator.Text(i18n.MsgAborted)))
 	// Prompts queued while the aborted run was active must still run: nothing else
 	// restarts the queue because the aborted run's terminal event is retired.
-	return tea.Batch(a.timer.Stop(), a.completionCommandForRun(completedRun))
+	return mothxui.Batch(a.timer.Stop(), a.completionCommandForRun(completedRun))
 }
 
-func (a *App) completionCommandForRun(run *tuiRun) tea.Cmd {
+func (a *App) completionCommandForRun(run *tuiRun) mothxui.Cmd {
 	if run != nil && run.submission != nil {
 		if cmd := run.completionCommand(); cmd != nil {
 			return cmd
@@ -2178,22 +2231,21 @@ func (a *App) completionCommandForRun(run *tuiRun) tea.Cmd {
 	return a.scheduleNextQueuedPrompt()
 }
 
-// handlePaste handles large pastes by creating markers
-func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
+func (a *App) handleMouse(msg mothxui.MouseMsg) mothxui.Cmd {
 	if a.esmPanelOpen {
 		switch {
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelUp:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelUp:
 			a.scrollESMPanel(-mouseWheelScrollLines)
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelDown:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelDown:
 			a.scrollESMPanel(mouseWheelScrollLines)
 		}
 		return nil
 	}
 	if a.statsOverlayOpen {
 		switch {
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelUp:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelUp:
 			a.scrollStatsOverlay(-mouseWheelScrollLines)
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelDown:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelDown:
 			a.scrollStatsOverlay(mouseWheelScrollLines)
 		}
 		return nil
@@ -2209,9 +2261,9 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	if a.toolModalOpen {
 		switch {
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelUp:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelUp:
 			a.scrollToolModal(-mouseWheelScrollLines)
-		case msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonWheelDown:
+		case msg.Action == mothxui.MouseActionPress && msg.Button == mothxui.MouseButtonWheelDown:
 			a.scrollToolModal(mouseWheelScrollLines)
 		}
 		return nil
@@ -2221,6 +2273,7 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 }
 
 func (a *App) markAssistantRenderedDirty() {
+	a.liveAssistant = liveStreamFrame{}
 	if a.assistantDirty == nil {
 		a.assistantDirty = make(map[int]bool)
 	}
@@ -2239,7 +2292,7 @@ type agentStreamStartMsg struct {
 	compacting bool
 	// titleCmd starts the best-effort independent title request captured at
 	// admission; nil for paths that did not receive a first user message.
-	titleCmd tea.Cmd
+	titleCmd mothxui.Cmd
 }
 type renderRequestMsg struct{}
 

@@ -3,9 +3,9 @@ package vscroll
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/style"
 )
 
 // mouseWheelScrollLines is the number of lines scrolled per mouse wheel event
@@ -19,7 +19,7 @@ type Model struct {
 	height       int
 	offset       int
 	followBottom bool
-	style        lipgloss.Style
+	style        style.Style
 }
 
 // New creates a new Model with the given viewport dimensions.
@@ -87,9 +87,9 @@ func (m Model) ItemCount() int {
 }
 
 // Update handles keyboard and mouse messages for scrolling.
-func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+func (m Model) Update(msg mothxui.Msg) (Model, mothxui.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case mothxui.KeyMsg:
 		switch msg.String() {
 		case "pgup":
 			m.followBottom = false
@@ -116,16 +116,16 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		case "end":
 			m = m.GotoBottom()
 		}
-	case tea.MouseMsg:
-		if msg.Action != tea.MouseActionPress {
+	case mothxui.MouseMsg:
+		if msg.Action != mothxui.MouseActionPress {
 			break
 		}
 		switch msg.Button {
-		case tea.MouseButtonWheelUp:
+		case mothxui.MouseButtonWheelUp:
 			m.followBottom = false
 			m.offset -= mouseWheelScrollLines
 			m.clampOffset()
-		case tea.MouseButtonWheelDown:
+		case mothxui.MouseButtonWheelDown:
 			m.offset += mouseWheelScrollLines
 			if m.AtBottom() {
 				m.followBottom = true
@@ -179,9 +179,9 @@ func (m Model) View() string {
 	return m.style.Render(b.String())
 }
 
-// SetStyle returns a new Model with the given lipgloss style applied.
-func (m Model) SetStyle(style lipgloss.Style) Model {
-	m.style = style
+// SetStyle returns a new Model with the given style applied.
+func (m Model) SetStyle(s style.Style) Model {
+	m.style = s
 	return m
 }
 
@@ -205,9 +205,9 @@ func (m Model) displayLines() []string {
 
 // fitLine truncates or pads a line to exactly m.width display columns.
 func (m Model) fitLine(line string) string {
-	w := xansi.StringWidth(line)
+	w := ansi.StringWidth(line)
 	if w > m.width {
-		return xansi.Truncate(line, m.width, "")
+		return ansi.Truncate(line, m.width, "")
 	}
 	if w < m.width {
 		return line + strings.Repeat(" ", m.width-w)

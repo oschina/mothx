@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/startvibecoding/mothx-ui"
+	"github.com/startvibecoding/mothx-ui/ansi"
+	"github.com/startvibecoding/mothx-ui/style"
 
 	browserfeature "github.com/oschina/mothx/internal/browser"
 	"github.com/oschina/mothx/internal/tui/i18n"
@@ -80,32 +80,30 @@ func (a *App) closeSkillMgr() {
 	a.skillMgrMessage = ""
 }
 
-func (a *App) handleSkillMgrKey(msg tea.KeyMsg) tea.Cmd {
+func (a *App) handleSkillMgrKey(msg mothxui.KeyMsg) mothxui.Cmd {
 	if !a.skillMgrOpen {
 		return nil
 	}
 	switch {
-	case msg.Type == tea.KeyCtrlC:
-		a.finalizeForShutdown()
-		a.stopPrintLoop()
-		return tea.Quit
-	case msg.Type == tea.KeyEsc || (msg.Type == tea.KeyRunes && string(msg.Runes) == "q"):
+	case msg.Type == mothxui.KeyCtrlC:
+		return a.quit()
+	case msg.Type == mothxui.KeyEsc || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "q"):
 		a.closeSkillMgr()
 		return nil
-	case msg.Type == tea.KeyUp || (msg.Type == tea.KeyRunes && string(msg.Runes) == "k"):
+	case msg.Type == mothxui.KeyUp || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "k"):
 		if a.skillMgrCursor > 0 {
 			a.skillMgrCursor--
 		}
 		return nil
-	case msg.Type == tea.KeyDown || (msg.Type == tea.KeyRunes && string(msg.Runes) == "j"):
+	case msg.Type == mothxui.KeyDown || (msg.Type == mothxui.KeyRunes && string(msg.Runes) == "j"):
 		if a.skillMgrCursor < len(a.skillMgrItems)-1 {
 			a.skillMgrCursor++
 		}
 		return nil
-	case msg.Type == tea.KeySpace:
+	case msg.Type == mothxui.KeySpace:
 		a.toggleSkillMgrCurrent()
 		return nil
-	case msg.Type == tea.KeyEnter:
+	case msg.Type == mothxui.KeyEnter:
 		a.applySkillMgrSelection()
 		return nil
 	}
@@ -203,14 +201,14 @@ func (a *App) renderSkillMgr() string {
 	if width < 30 {
 		width = 30
 	}
-	height := a.height - lipgloss.Height(a.renderFooter()) - 5
+	height := a.height - style.Height(a.renderFooter()) - 5
 	if height < 5 {
 		height = 5
 	}
 	hint := "↑↓/jk:move  space:toggle  enter:apply  esc:close"
-	header := []string{"Skill Manager", xansi.Truncate(hint, width, "..."), strings.Repeat("-", width)}
+	header := []string{"Skill Manager", ansi.Truncate(hint, width, "..."), strings.Repeat("-", width)}
 	if a.skillMgrMessage != "" {
-		header = append(header, xansi.Truncate(a.skillMgrMessage, width, "..."))
+		header = append(header, ansi.Truncate(a.skillMgrMessage, width, "..."))
 	}
 	activeCount := 0
 	for _, s := range a.skillMgrItems {
@@ -246,7 +244,7 @@ func (a *App) renderSkillMgr() string {
 			lock = " (builtin)"
 		}
 		label := fmt.Sprintf("%s %s %s (%s)%s: %s", cursor, check, s.Name, s.Source, lock, s.Description)
-		lines = append(lines, xansi.Truncate(label, width, "..."))
+		lines = append(lines, ansi.Truncate(label, width, "..."))
 	}
 	lines = append(lines, footerLines...)
 	if len(lines) > height {

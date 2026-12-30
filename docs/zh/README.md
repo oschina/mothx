@@ -150,7 +150,7 @@ mothx/
 │   ├── sandbox/           # bwrap 沙箱实现
 │   ├── session/           # SQLite 会话存储
 │   ├── skills/            # 技能系统
-│   ├── tui/               # 终端 UI（Bubble Tea + Lipgloss）
+│   ├── tui/               # 终端 UI（MothX UI）
 │   ├── serve/             # 统一 OpenAI API、Web UI 和消息通道
 │   ├── a2a/               # A2A 协议服务器和 Master 模式
 │   └── acp/               # ACP / MCP 集成

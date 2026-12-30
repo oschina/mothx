@@ -201,7 +201,7 @@ func (a *App) setStatusLineRefresh(parts []string) {
 	a.invalidateStatusLineRequests()
 	a.statusLineIntervalInit = false
 	if a.statusLineEnabled() && refresh > 0 && a.program != nil {
-		a.program.Send(statusLineTickMsg(time.Now()))
+		go a.program.Send(statusLineTickMsg(time.Now()))
 	}
 	a.scheduleRender()
 	if refresh == 0 {
