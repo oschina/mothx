@@ -24,7 +24,7 @@ func TestOAuthMoarkWizard(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("MOTHX_DIR", t.TempDir())
 	t.Setenv("MOARK_API_KEY", "fallback")
-	if err := config.WritePrivateFileAtomic(config.GlobalSettingsPath(), []byte(`{"providers":{"moark":{"apiKey":"old","extra":123}},"other":true}`)); err != nil {
+	if err := config.WritePrivateFileAtomic(config.GlobalSettingsPath(), []byte(`{"providers":{"moark":{"vendor":"gitee","apiKey":"old","extra":123}},"other":true}`)); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := config.LoadSettings()
@@ -38,7 +38,10 @@ func TestOAuthMoarkWizard(t *testing.T) {
 	if a.authOptions()[0].Value != "oauth" {
 		t.Fatal("missing browser login")
 	}
-	reg, _ := provider.ProviderOAuth("moark")
+	reg, err := provider.LoginRegistration(a.auth.ProviderID, config.ResolveProviderConfig(a.auth.ProviderID, a.settings))
+	if err != nil {
+		t.Fatal(err)
+	}
 	reg.RedirectURI = "http://127.0.0.1:0/callback"
 	type expectedRequest struct{ challenge, redirect string }
 	expected := make(chan expectedRequest, 1)
@@ -171,6 +174,9 @@ func TestOAuthMoarkWizard(t *testing.T) {
 	data, err := os.ReadFile(config.GlobalSettingsPath())
 	if err != nil || strings.Contains(string(data), "inference-key") || strings.Contains(string(data), "management-grant") || !strings.Contains(string(data), "extra") || !strings.Contains(string(data), "other") {
 		t.Fatal("unsafe settings patch")
+	}
+	if a.settings.Providers["moark"].APIKey != "" {
+		t.Fatal("browser login did not replace the manual key")
 	}
 	ref := a.settings.Providers["moark"].CredentialRef
 	if b, err := auth.Describe(ref); err != nil || b.Namespace != "team" || !b.Organization || b.KeyID != 4 {

@@ -3,6 +3,8 @@ package provider
 import (
 	"net/url"
 	"testing"
+
+	"github.com/oschina/mothx/internal/config"
 )
 
 func TestMoarkOAuthRegistration(t *testing.T) {
@@ -31,9 +33,36 @@ func TestMoarkOAuthRegistration(t *testing.T) {
 	if u.Query().Encode() != want.Encode() {
 		t.Fatal("unexpected Moark authorization parameters")
 	}
-	for _, id := range []string{"openai", "api.moark.com", "custom"} {
+	for _, id := range []string{"openai", "gitee", "api.moark.com", "custom"} {
 		if _, ok := ProviderOAuth(id); ok {
 			t.Errorf("unexpected browser login for %s", id)
 		}
+	}
+}
+
+func TestMoarkOAuthLegacyVendor(t *testing.T) {
+	pc := config.DefaultProviderConfig("moark")
+	pc.Vendor = "gitee"
+	pc.APIKey = "manual"
+	if _, err := LoginRegistration("moark", pc); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*config.ProviderConfig)
+	}{
+		{"endpoint", func(p *config.ProviderConfig) { p.BaseURL = "https://ai.gitee.com/v1" }},
+		{"protocol", func(p *config.ProviderConfig) { p.API = "openai-responses" }},
+		{"proxy", func(p *config.ProviderConfig) { p.HTTPProxy = "http://127.0.0.1:8080" }},
+		{"vendor", func(p *config.ProviderConfig) { p.Vendor = "custom" }},
+		{"headers", func(p *config.ProviderConfig) { p.Headers = map[string]string{"Authorization": "custom"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := *pc
+			tc.edit(&changed)
+			if _, err := LoginRegistration("moark", &changed); err == nil {
+				t.Fatal("accepted custom login configuration")
+			}
+		})
 	}
 }

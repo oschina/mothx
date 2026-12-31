@@ -26,8 +26,14 @@ func ProviderOAuth(providerID string) (OAuthRegistration, bool) {
 func LoginRegistration(id string, pc *config.ProviderConfig) (OAuthRegistration, error) {
 	reg, ok := ProviderOAuth(id)
 	preset := config.DefaultProviderConfig(id)
-	if !ok || preset == nil || pc == nil || pc.API != preset.API || strings.TrimSuffix(pc.BaseURL, "/") != preset.BaseURL || pc.HTTPProxy != "" || (pc.Vendor != "" && pc.Vendor != preset.Vendor) {
+	if !ok || preset == nil || pc == nil || pc.API != preset.API ||
+		strings.TrimSuffix(pc.BaseURL, "/") != preset.BaseURL || pc.HTTPProxy != "" {
 		return OAuthRegistration{}, errors.New("browser login requires the official provider endpoint and protocol without a custom proxy")
+	}
+	// Earlier Moark presets saved the shared Gitee adapter name with the API key.
+	legacyMoark := id == "moark" && pc.Vendor == "gitee"
+	if pc.Vendor != "" && pc.Vendor != preset.Vendor && !legacyMoark {
+		return OAuthRegistration{}, errors.New("browser login conflicts with a custom vendor")
 	}
 	for h := range pc.Headers {
 		switch strings.ToLower(strings.TrimSpace(h)) {
