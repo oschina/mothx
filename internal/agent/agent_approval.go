@@ -28,6 +28,8 @@ var (
 // contents, full conversation history, or raw tool arguments beyond the operation
 // needed to judge scope.
 type ApprovalReviewRequest struct {
+	MCPOverview   string                                   `json:"-"`
+	MCPParameters string                                   `json:"-"`
 	Shell         ShellAnalysis                            `json:"-"`
 	ShellDialect  string                                   `json:"-"`
 	Tool          string                                   `json:"tool"`
@@ -133,6 +135,48 @@ func approvalReviewOperation(tool string, args map[string]any) string {
 		return sanitizeReviewOperation(tool+" "+summary, 1536)
 	}
 	return ""
+}
+
+// Keep the snapshot comparable for post-review validation. Never forward
+// schema examples, defaults, arbitrary annotations or connection settings.
+func mcpReviewEvidence(target tools.Tool) (string, string) {
+	info := map[string]any{"description": sanitizeReviewText(target.Description(), 512)}
+	if source, ok := target.(interface {
+		MCPReviewMetadata() (string, string, *bool, *bool)
+	}); ok {
+		server, name, readOnly, destructive := source.MCPReviewMetadata()
+		info["server"] = sanitizeReviewText(server, 128)
+		info["tool"] = sanitizeReviewText(name, 128)
+		if readOnly != nil {
+			info["readOnlyHint"] = *readOnly
+		}
+		if destructive != nil {
+			info["destructiveHint"] = *destructive
+		}
+	}
+	overview, _ := json.Marshal(info)
+	var schema struct{ Properties map[string]json.RawMessage }
+	raw := target.Parameters()
+	if len(raw) > 64<<10 || json.Unmarshal(raw, &schema) != nil || schema.Properties == nil {
+		return string(overview), ""
+	}
+	names := slices.Sorted(maps.Keys(schema.Properties))
+	types := make(map[string]string)
+	for _, name := range names[:min(32, len(names))] {
+		var property struct{ Type string }
+		if json.Unmarshal(schema.Properties[name], &property) != nil {
+			continue
+		}
+		switch property.Type {
+		case "boolean", "integer", "number", "object", "array", "string", "null":
+			types[sanitizeReviewText(name, 64)] = property.Type
+		}
+	}
+	parameters, _ := json.Marshal(map[string]any{
+		"parameterTypes": types,
+		"partial":        len(types) != len(names),
+	})
+	return string(overview), string(parameters)
 }
 
 // externalToolRequiresApproval treats MCP calls without reliable capability
@@ -418,6 +462,11 @@ func (a *Agent) ApprovalReviewInputContext(callCtx context.Context, id, tool str
 		return nil, nil, nil, ApprovalReviewRequest{}, false
 	}
 	request := ApprovalReviewRequest{Tool: tool, Operation: operation, Intent: intent, PriorTask: priorTask, PolicyDigest: a.ApprovalPolicyDigest()}
+	if strings.HasPrefix(tool, "mcp_") && a.registry != nil {
+		if target, ok := a.registry.Get(tool); ok {
+			request.MCPOverview, request.MCPParameters = mcpReviewEvidence(target)
+		}
+	}
 	if tool == tools.ContainerTestName {
 		callID, _ := args["toolCallId"].(string)
 		a.mu.RLock()

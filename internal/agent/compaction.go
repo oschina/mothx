@@ -71,20 +71,27 @@ func prepareSubmission(turn *loopTurn, model *provider.Model) {
 }
 
 func (cfg *AgentLoopConfig) RequireSingleSubmission(name, inspection string) {
-	cfg.MaxIterations = 2
+	corrected := false
+	cfg.MaxIterations = 10
 	cfg.ToolExecutionMode = "sequential"
 	cfg.CompactionSettings = ctxpkg.CompactionSettings{Enabled: false}
 	cfg.isolated = &isolatedTurnPolicy{
 		prompt: cfg.ExtraContext,
 		prepare: func(turn *loopTurn) []provider.Message {
 			prepareSubmission(turn, cfg.Model)
-			if turn.index > 0 {
+			if turn.remaining == 1 {
 				turn.tools = slices.DeleteFunc(slices.Clone(turn.tools), func(def provider.ToolDefinition) bool { return def.Name != name })
 			}
 			return nil
 		},
 		validate: func(turn loopTurn, calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
-			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || !(calls[0].Name == name || turn.index == 0 && calls[0].Name == inspection) {
+			// A text-only answer has no effects. Correct it within the same
+			// budget, without replaying submitted or truncated calls.
+			if !corrected && !hosted && len(calls) == 0 && !isOutputTruncationReason(stopReason) && turn.remaining > 1 {
+				corrected = true
+				return &turnRejection{feedback: "No assessment received. Call exactly one available private tool. Finish with " + name + "."}
+			}
+			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || !(calls[0].Name == name || turn.remaining > 1 && calls[0].Name == inspection) {
 				return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("expected one available private tool call")}
 			}
 			return nil

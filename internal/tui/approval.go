@@ -461,7 +461,10 @@ func approvalReviewReasonID(reasonCode string) i18n.MessageID {
 }
 
 func approvalReviewStatusText(tr i18n.Translator, approved bool, reasonCode string) string {
-	if strings.TrimSpace(reasonCode) == "manual_takeover" {
+	switch strings.TrimSpace(reasonCode) {
+	case "review_failed", "review_timeout", "review_unavailable":
+		return tr.Text(approvalReviewReasonID(reasonCode))
+	case "manual_takeover":
 		return tr.Text(i18n.MsgApprovalReviewReasonManualTakeover)
 	}
 	reason := tr.Text(approvalReviewReasonID(reasonCode))

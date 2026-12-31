@@ -253,6 +253,10 @@ type mcpResponse struct {
 }
 
 type mcpToolInfo struct {
+	Annotations struct {
+		ReadOnly    *bool `json:"readOnlyHint,omitempty"`
+		Destructive *bool `json:"destructiveHint,omitempty"`
+	} `json:"annotations,omitempty"`
 	Name         string          `json:"name"`
 	Description  string          `json:"description,omitempty"`
 	InputSchema  json.RawMessage `json:"inputSchema,omitempty"`
@@ -1570,6 +1574,11 @@ func newMCPTool(client *Client, info mcpToolInfo, existing map[string]struct{}) 
 		info:   info,
 		name:   name,
 	}
+}
+
+// MCPReviewMetadata exposes only cached discovery data for the bound tool.
+func (t *mcpTool) MCPReviewMetadata() (server, name string, readOnly, destructive *bool) {
+	return t.client.name, t.info.Name, t.info.Annotations.ReadOnly, t.info.Annotations.Destructive
 }
 
 func (t *mcpTool) Name() string {

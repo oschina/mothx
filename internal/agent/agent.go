@@ -1669,7 +1669,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	runCtx = sandbox.ContextWithRunTasks(runCtx, a.config.RunID)
-	runCtx = withShellDenials(runCtx)
+	runCtx = withApprovalBlocks(runCtx)
 	plan := a.planning(a.GetMessages(), false)
 	if plan.Confirmed && !submitted {
 		plan = PlanningTurn{ReadOnly: true, Prompt: "\n\nA replay cannot confirm execution. Ask for fresh confirmation."}
@@ -1827,7 +1827,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			if len(steeringMessages) > 0 {
 				a.mu.Lock()
 				for _, msg := range steeringMessages {
-					resetShellDenials(runCtx, msg)
+					resetApprovalBlocks(runCtx, msg)
 					a.appendReviewIntent(msg)
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
@@ -2582,7 +2582,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			steeringMessages := a.config.GetSteeringMessages()
 			if len(steeringMessages) > 0 {
 				for _, msg := range steeringMessages {
-					resetShellDenials(runCtx, msg)
+					resetApprovalBlocks(runCtx, msg)
 					a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 					a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 					a.mu.Lock()
@@ -2665,7 +2665,7 @@ func (a *Agent) injectFollowUpMessages(ctx context.Context, ch chan<- Event) boo
 		return false
 	}
 	for _, msg := range messages {
-		resetShellDenials(ctx, msg)
+		resetApprovalBlocks(ctx, msg)
 		a.sendEvent(ch, Event{Type: EventMessageStart, Message: msg})
 		a.sendEvent(ch, Event{Type: EventMessageEnd, Message: msg})
 		a.mu.Lock()
@@ -3218,7 +3218,23 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 			request = maps.Clone(request)
 			request["approvalOnce"] = true
 		}
-		approved, feedback := a.requestApproval(ctx, ch, tc.ID, tc.Name, request)
+		approvalCtx := ctx
+		var failed atomic.Bool
+		var blocks *sync.Map
+		var key mcpFingerprint
+		if strings.HasPrefix(tc.Name, "mcp_") && a.AIReviewEnabled() {
+			approvalCtx = context.WithValue(ctx, mcpBlockKey{}, &failed)
+			key = mcpFingerprint{tc.Name, policyDigest, tools.ExternalArgsHash(request)}
+			if policyDigest != "" && key.argsHash != "" {
+				blocks, _ = ctx.Value(approvalBlocksKey{}).(*sync.Map)
+			}
+			if blocks != nil {
+				if _, repeated := blocks.Load(key); repeated {
+					return stopBeforeExecution(nil, "Review of this identical MCP call already failed. Nothing ran. Continue independent work and report the blocked step. Do not retry unchanged.")
+				}
+			}
+		}
+		approved, feedback := a.requestApproval(approvalCtx, ch, tc.ID, tc.Name, request)
 		if approved && serviceApprovalPlan != nil && (!maps.Equal(request, serviceApprovalPlan.request()) || !serviceApprovalPlan.valid(ctx, a, params)) {
 			reason := "bound service request changed or cancelled"
 			a.sendEvent(ch, Event{Type: EventToolExecutionEnd, ToolCallID: tc.ID, ToolName: tc.Name, ToolResult: reason, ToolError: fmt.Errorf("%s", reason)})
@@ -3230,7 +3246,10 @@ func (a *Agent) executeSingleToolCallWithRecovery(ctx context.Context, tc provid
 		if !approved {
 			block := shell.blocked("authorization_missing", "omit_unauthorized_effect")
 			message := "Tool execution denied by reviewer"
-			if block != nil && (block.Reason == "review_invalid" || block.Reason == "review_timeout") {
+			if failed.Load() && blocks != nil {
+				blocks.Store(key, struct{}{})
+			}
+			if failed.Load() || block != nil && (block.Reason == "review_invalid" || block.Reason == "review_timeout") {
 				message = "Approval review did not complete"
 			}
 			return stopBeforeExecution(block, message+feedback)

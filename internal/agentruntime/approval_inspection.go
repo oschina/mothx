@@ -23,15 +23,36 @@ type reviewInspectionTool struct {
 
 func (*reviewInspectionTool) Name() string { return reviewInspectionName }
 func (*reviewInspectionTool) Description() string {
-	return "Once, inspect local metadata for the proposed targets and simple literal shell operands. No file contents, directory listings, shell execution or network. Unknown means unavailable, not absent."
+	return "Inspect cached MCP metadata ({} for identity and hints, view=parameters for input types), or local metadata for the proposed targets and simple literal shell operands. No file contents, directory listings, shell execution or network. Unknown means unavailable, not absent."
 }
 func (*reviewInspectionTool) PromptSnippet() string      { return "Inspect proposed targets" }
 func (*reviewInspectionTool) PromptGuidelines() []string { return nil }
-func (*reviewInspectionTool) Parameters() json.RawMessage {
+func (tool *reviewInspectionTool) Parameters() json.RawMessage {
+	if strings.HasPrefix(tool.request.Tool, "mcp_") {
+		return json.RawMessage(`{"type":"object","properties":{"view":{"type":"string","enum":["overview","parameters"]}},"additionalProperties":false}`)
+	}
 	return json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
 }
 
 func (tool *reviewInspectionTool) Execute(ctx context.Context, params map[string]any) (tools.ToolResult, error) {
+	if err := ctx.Err(); err != nil {
+		return tools.ToolResult{}, err
+	}
+	if strings.HasPrefix(tool.request.Tool, "mcp_") {
+		evidence := tool.request.MCPOverview
+		if len(params) != 0 {
+			if len(params) != 1 || (params["view"] != "parameters" && params["view"] != "overview") {
+				return tools.ToolResult{}, fmt.Errorf("invalid MCP inspection view")
+			}
+			if params["view"] == "parameters" {
+				evidence = tool.request.MCPParameters
+			}
+		}
+		if evidence == "" {
+			evidence = "Metadata unavailable"
+		}
+		return tools.NewTextToolResult(evidence), nil
+	}
 	if len(params) != 0 {
 		return tools.ToolResult{}, fmt.Errorf("inspection takes no arguments")
 	}

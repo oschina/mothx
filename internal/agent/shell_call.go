@@ -66,7 +66,9 @@ type ShellAnalysis interface {
 type ShellAnalyzer func(source, dialect string) ShellAnalysis
 
 type shellCallKey struct{}
-type deniedShellKey struct{}
+type approvalBlocksKey struct{}
+type mcpBlockKey struct{}
+type mcpFingerprint struct{ tool, policy, argsHash string }
 type shellFingerprint struct {
 	interpreter               tools.ShellInterpreter
 	policy, argsHash, workDir string
@@ -74,13 +76,13 @@ type shellFingerprint struct {
 
 // Limit duplicate denials to the current intent. A new run or user message
 // always goes through normal policy and approval again.
-func withShellDenials(ctx context.Context) context.Context {
-	return context.WithValue(ctx, deniedShellKey{}, new(sync.Map))
+func withApprovalBlocks(ctx context.Context) context.Context {
+	return context.WithValue(ctx, approvalBlocksKey{}, new(sync.Map))
 }
 
-func resetShellDenials(ctx context.Context, msg provider.Message) {
+func resetApprovalBlocks(ctx context.Context, msg provider.Message) {
 	if msg.Role == "user" && !msg.SystemInjected {
-		if denied, ok := ctx.Value(deniedShellKey{}).(*sync.Map); ok {
+		if denied, ok := ctx.Value(approvalBlocksKey{}).(*sync.Map); ok {
 			denied.Clear()
 		}
 	}
@@ -114,7 +116,7 @@ func (a *Agent) prepareShell(ctx context.Context, args map[string]any) (context.
 		analysis: a.config.AnalyzeShell(source, interpreter.Dialect),
 	}
 	if call.policy != "" && call.argsHash != "" {
-		call.denials, _ = ctx.Value(deniedShellKey{}).(*sync.Map)
+		call.denials, _ = ctx.Value(approvalBlocksKey{}).(*sync.Map)
 		call.fingerprint = shellFingerprint{interpreter, call.policy, call.argsHash, a.registry.GetWorkDir()}
 	}
 	return context.WithValue(ctx, shellCallKey{}, call), call
@@ -184,12 +186,17 @@ func RecordedExecutionBlock(message provider.Message) *ExecutionBlock {
 }
 
 // The DecisionService invokes this receiver only after a denial is committed.
-func (a *Agent) ShellBlockReceiver(ctx context.Context, id string) func(ExecutionBlock) {
+func (a *Agent) ApprovalBlockReceiver(ctx context.Context, id string) func(ExecutionBlock) {
 	a.approvalMu.Lock()
 	if pending := a.pendingApprovals[id]; pending.ctx != nil {
 		ctx = pending.ctx
 	}
 	a.approvalMu.Unlock()
+	if failed, ok := ctx.Value(mcpBlockKey{}).(*atomic.Bool); ok {
+		return func(block ExecutionBlock) {
+			failed.Store(block.Reason == "review_invalid" || block.Reason == "review_timeout")
+		}
+	}
 	call := shellFromContext(ctx)
 	if call == nil {
 		return nil

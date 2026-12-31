@@ -19,9 +19,9 @@ func TestApprovalReviewStatusTextLocalizesDecisionAndReason(t *testing.T) {
 		{"unsafe_effect", false, "AI denied: the action may cause harm", "AI 已拒绝：操作可能造成损害"},
 		{"unclear_scope", false, "AI denied: the scope is unclear", "AI 已拒绝：操作范围不明确"},
 		{"insufficient_context", false, "AI denied: not enough information to confirm approval", "AI 已拒绝：信息不足，无法确认授权"},
-		{"review_failed", false, "AI denied: review could not be completed", "AI 已拒绝：代审未能完成"},
-		{"review_timeout", false, "AI denied: review timed out", "AI 已拒绝：代审超时"},
-		{"review_unavailable", false, "AI denied: review unavailable", "AI 已拒绝：代审不可用"},
+		{"review_failed", false, "AI review failed. Action skipped. Press F2 during the next review to take over.", "AI 代审未能完成，本次操作未执行。下次可按 F2 接管审批"},
+		{"review_timeout", false, "AI review timed out. Action skipped.", "AI 代审超时，本次操作未执行"},
+		{"review_unavailable", false, "AI review unavailable. Action skipped.", "AI 代审不可用，本次操作未执行"},
 		{"manual_takeover", false, "handed over to manual review", "已转为人工接管"},
 		{"raw_command rm -rf /", false, "AI denied: reason unavailable", "AI 已拒绝：原因不可用"},
 	}

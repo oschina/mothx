@@ -447,26 +447,26 @@ func TestNeedsApproval_BlacklistOverridesWhitelist(t *testing.T) {
 func TestShellDenialScope(t *testing.T) {
 	a := newApprovalTestAgent(t, "agent", config.ApprovalSettings{})
 	a.config.AnalyzeShell = func(string, string) ShellAnalysis { return nil }
-	run := withShellDenials(t.Context())
+	run := withApprovalBlocks(t.Context())
 	args := map[string]any{"command": "npm publish"}
 	ctx, first := a.prepareShell(run, args)
-	a.ShellBlockReceiver(ctx, "a")(ExecutionBlock{Reason: "review_timeout"})
+	a.ApprovalBlockReceiver(ctx, "a")(ExecutionBlock{Reason: "review_timeout"})
 	ctx, next := a.prepareShell(run, args)
 	if first.repeatedDenial() || next.repeatedDenial() {
 		t.Fatal("timeout treated as authorization decision")
 	}
-	a.ShellBlockReceiver(ctx, "b")(ExecutionBlock{Reason: "authorization_missing"})
+	a.ApprovalBlockReceiver(ctx, "b")(ExecutionBlock{Reason: "authorization_missing"})
 	_, duplicate := a.prepareShell(run, args)
 	_, independent := a.prepareShell(run, map[string]any{"command": "npm test"})
-	_, later := a.prepareShell(withShellDenials(run), args)
+	_, later := a.prepareShell(withApprovalBlocks(run), args)
 	if !duplicate.repeatedDenial() || independent.repeatedDenial() || later.repeatedDenial() || duplicate.block.Load() != nil {
 		t.Fatal("denial escaped its scope or was replayed")
 	}
-	resetShellDenials(run, provider.NewSystemInjectedUserMessage("member finished"))
+	resetApprovalBlocks(run, provider.NewSystemInjectedUserMessage("member finished"))
 	if !duplicate.repeatedDenial() {
 		t.Fatal("injected context cleared denial")
 	}
-	resetShellDenials(run, provider.NewUserMessage("updated request"))
+	resetApprovalBlocks(run, provider.NewUserMessage("updated request"))
 	if duplicate.repeatedDenial() {
 		t.Fatal("denial survived new user intent")
 	}

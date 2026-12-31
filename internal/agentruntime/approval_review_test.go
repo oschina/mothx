@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
+	"github.com/oschina/mothx/internal/tools"
 )
 
 type reviewTestSandbox struct{}
@@ -980,12 +982,15 @@ func TestApprovalReviewPrivateInspection(t *testing.T) {
 	}{
 		{"inspect then submit", inspection, verdict, 2, "allow"},
 		{"no arbitrary paths", makeCall(reviewInspectionName, `{"path":"/etc"}`), verdict, 1, ""},
-		{"no second inspection", inspection, inspection, 2, ""},
+		{"second inspection", inspection, inspection, 3, "allow"},
 		{"no ordinary tools", inspection, makeCall("read", `{"path":"result"}`), 2, ""},
-		{"no decision", inspection, nil, 2, ""},
+		{"no decision", inspection, nil, 3, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{test.first, test.second}}
+			if test.calls == 3 && test.want == "allow" {
+				mock.responses = append(mock.responses, verdict)
+			}
 			opts := AgentBuildOptions{Provider: mock, Model: mock.models[0], Settings: config.DefaultSettings()}
 			lead, err := shared.BuildAgent(opts)
 			if err != nil {
@@ -996,10 +1001,10 @@ func TestApprovalReviewPrivateInspection(t *testing.T) {
 			if result.Verdict != test.want || mock.callCount() != test.calls || len(manager.GetMessages()) != before {
 				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
 			}
-			if test.calls == 2 {
+			if test.calls >= 2 {
 				final := mock.request(1)
 				messages, _ := json.Marshal(final.Messages)
-				if len(final.Tools) != 1 || final.Tools[0].Name != reviewToolName || !strings.Contains(string(messages), "regular file (12 bytes)") || strings.Contains(string(messages), "private-body") {
+				if len(final.Tools) != 2 || final.Tools[0].Name != reviewToolName || final.Tools[1].Name != reviewInspectionName || !strings.Contains(string(messages), "regular file (12 bytes)") || strings.Contains(string(messages), "private-body") {
 					t.Fatalf("invalid inspection evidence: tools=%v messages=%s", final.Tools, messages)
 				}
 			}
@@ -1039,7 +1044,11 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{events}}
 			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "git status", Intent: "inspect changes"}
 			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, nil, request, approvalReviewScope("bash"))
-			if result.Verdict != test.want || mock.callCount() != 1 || len(manager.GetMessages()) != before {
+			wantCalls := 1
+			if test.name == "text" || test.name == "no call" {
+				wantCalls = 2
+			}
+			if result.Verdict != test.want || mock.callCount() != wantCalls || len(manager.GetMessages()) != before {
 				t.Fatalf("verdict=%q calls=%d messages=%d", result.Verdict, mock.callCount(), len(manager.GetMessages()))
 			}
 			if test.want == "allow" {
@@ -1146,5 +1155,126 @@ func TestSandboxMixedShellBlockedBeforeLaunch(t *testing.T) {
 	}
 	if starts != 1 || ends != 1 || len(backend.started) != 0 {
 		t.Fatal(starts, ends, len(backend.started))
+	}
+}
+
+type reviewMCPTool struct {
+	testRegistryTool
+	calls int
+}
+
+func (*reviewMCPTool) Name() string        { return "mcp_demo_issues" }
+func (*reviewMCPTool) Description() string { return "List issues password=hidden" }
+func (*reviewMCPTool) MCPReviewMetadata() (string, string, *bool, *bool) {
+	readOnly := true
+	return "demo", "issues", &readOnly, nil
+}
+func (*reviewMCPTool) Parameters() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"project":{"type":"string","default":"private-default"},"filter":{"oneOf":[]}}}`)
+}
+func (tool *reviewMCPTool) Execute(context.Context, map[string]any) (tools.ToolResult, error) {
+	tool.calls++
+	return tools.NewTextToolResult("issues"), nil
+}
+
+func TestApprovalReviewMCP(t *testing.T) {
+	call := func(id, name, args string) []provider.StreamEvent {
+		return []provider.StreamEvent{
+			{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: id, Name: name, Arguments: json.RawMessage(args)}}, {Type: provider.StreamDone, StopReason: "toolUse"},
+		}
+	}
+	submit := call("submit", reviewToolName, `{"risk":"low","authorization":"high","restriction":"none","summary":"Requested issue lookup"}`)
+	text := []provider.StreamEvent{{Type: provider.StreamStart}, {Type: provider.StreamTextDelta, TextDelta: "allow"}, {Type: provider.StreamDone, StopReason: "stop"}}
+	for _, success := range []bool{true, false} {
+		runtime, _ := nativeTitleRuntime(t)
+		target := &reviewMCPTool{}
+		runtime.Registry.Register(target)
+		service := &DecisionService{}
+		runtime.SetDecisions(service)
+		args := `{"project":"demo"}`
+		responses := [][]provider.StreamEvent{call("first", target.Name(), args), text}
+		if success {
+			responses = append(responses, call("overview", reviewInspectionName, "{}"), call("schema", reviewInspectionName, `{"view":"parameters"}`), submit)
+		} else {
+			responses = append(responses, text, call("retry", target.Name(), args))
+		}
+		responses = append(responses, text)
+		mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test", MaxTokens: 4096}}, responses: responses}
+		lead, err := runtime.BuildAgent(AgentBuildOptions{ID: "lead", Provider: mock, Model: mock.models[0], Mode: ModeAgent, Settings: config.DefaultSettings(), ThinkingLevel: provider.ThinkingHigh})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reviews := 0
+		for event := range lead.Run(t.Context(), "我允许使用 MCP 查询 demo 项目的 issue") {
+			if event.Type != agent.EventToolApprovalRequest {
+				continue
+			}
+			reviews++
+			if reviews > 1 {
+				t.Fatal("identical call repeated failed review")
+			}
+			id := event.ApprovalID
+			if err := service.Register(DecisionRequest{ID: id, Kind: DecisionApproval, RunID: "run"}.WithApprovalTarget(event.ToolCallID, event.ApprovalTool, event.ApprovalArgs, time.Time{})); err != nil {
+				t.Fatal(err)
+			}
+			review := runtime.PrepareApprovalReview(lead, id, event.ApprovalTool, event.ApprovalArgs)
+			if review == nil {
+				t.Fatal("review unavailable")
+			}
+			result := review()
+			approved, decided := result.Decision()
+			if !decided || approved != success || !success && result.ReasonCode != "review_failed" || target.calls != 0 {
+				t.Fatalf("result=%+v calls=%d", result, target.calls)
+			}
+			value := "deny_once"
+			if approved {
+				value = "approve_once"
+			}
+			if _, err := service.Resolve(DecisionResolution{ID: id, Kind: DecisionApproval, Value: value, Review: result.Audit}); err != nil {
+				t.Fatal(err)
+			}
+			lead.HandleApprovalResponse(id, approved)
+		}
+		if reviews != 1 || mock.callCount() != len(responses) {
+			t.Fatalf("reviews=%d calls=%d", reviews, mock.callCount())
+		}
+		last := mock.request(4)
+		data, _ := json.Marshal(last.Messages)
+		if success {
+			for _, rule := range []string{
+				"Allow routine work by default",
+				"Permission to use MCP covers routine calls within the task",
+				"Inspect only when a missing fact could change the decision",
+				"Omit issue unless it identifies an actual blocker",
+			} {
+				if !strings.Contains(mock.request(1).SystemPrompt, rule) {
+					t.Errorf("MCP review prompt missing %q", rule)
+				}
+			}
+			if target.calls != 1 || last.MaxTokens != 4096 || last.ThinkingLevel != provider.ThinkingHigh {
+				t.Fatalf("invalid evidence or generation settings, tokens=%d thinking=%s executions=%d", last.MaxTokens, last.ThinkingLevel, target.calls)
+			}
+			if !strings.Contains(string(data), "readOnlyHint") || !strings.Contains(string(data), "parameterTypes") || !strings.Contains(string(data), "partial") || strings.Contains(string(data), "private-default") || strings.Contains(string(data), "hidden") {
+				t.Fatal("missing or unsafe MCP review evidence")
+			}
+		} else if target.calls != 0 || !strings.Contains(string(data), "Approval review did not complete") || !strings.Contains(string(data), "identical MCP call") {
+			t.Fatal("failed review did not stop duplicate")
+		}
+	}
+}
+
+func TestApprovalReviewTurnLimit(t *testing.T) {
+	runtime, _ := nativeTitleRuntime(t)
+	mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "test", MaxTokensSet: true, MaxTokens: 0}}}
+	for i := range 11 {
+		mock.responses = append(mock.responses, []provider.StreamEvent{{Type: provider.StreamStart}, {Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: fmt.Sprint(i), Name: reviewInspectionName, Arguments: json.RawMessage("{}")}}, {Type: provider.StreamDone, StopReason: "toolUse"}})
+	}
+	result := runtime.runApprovalReview(t.Context(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, nil, agent.ApprovalReviewRequest{Tool: "mcp_demo_issues"}, "tool_once")
+	if result.Audit != nil || mock.callCount() != 10 {
+		t.Fatalf("review exceeded budget or granted approval: %d", mock.callCount())
+	}
+	last := mock.request(9)
+	if len(last.Tools) != 1 || last.Tools[0].Name != reviewToolName || last.MaxTokens != 0 {
+		t.Fatal("last turn must be submission only and respect explicit zero")
 	}
 }

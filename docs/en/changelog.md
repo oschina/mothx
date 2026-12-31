@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI review inherits the active output budget and reasoning level and can take up to 10 turns. Reviewers can check cached MCP tool descriptions and parameter types. An identical MCP call skips repeat review after a failed or timed-out review within the same task until new user input. The TUI explains how to take over.
+
 - Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.6.
 
 - Fixed extra blank lines between short branches in TUI Bash command trees when a long command wraps.
