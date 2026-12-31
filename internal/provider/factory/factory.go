@@ -9,6 +9,7 @@ import (
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
 	"github.com/oschina/mothx/internal/provider/anthropic"
+	"github.com/oschina/mothx/internal/provider/auth"
 	"github.com/oschina/mothx/internal/provider/google"
 	"github.com/oschina/mothx/internal/provider/openai"
 )
@@ -84,12 +85,25 @@ func CreateWithOptions(settings *config.Settings, providerName, modelID string, 
 	}
 
 	pc := config.ResolveProviderConfig(providerName, settings)
-	apiKey := settings.ResolveKey(providerName)
+	var apiKey string
+	if pc.CredentialRef != "" {
+		reg, err := provider.LoginRegistration(providerName, pc)
+		if err != nil {
+			return nil, nil, err
+		}
+		apiKey, err = auth.Resolve(providerName, reg.ClientID, pc.CredentialRef)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		apiKey = settings.ResolveKey(providerName)
+	}
 	resolved := provider.ResolveAdapterConfig(pc)
 	models := modelsForAPI(providerName, resolved.API, pc.Models)
 	httpOpts := provider.HTTPClientOptions{
-		ProxyURL:    pc.HTTPProxy,
-		ForceHTTP11: pc.ForceHTTP11,
+		ProxyURL:         pc.HTTPProxy,
+		DisableRedirects: pc.CredentialRef != "",
+		ForceHTTP11:      pc.ForceHTTP11,
 	}
 
 	var p provider.Provider

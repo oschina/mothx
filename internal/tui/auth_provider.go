@@ -38,6 +38,7 @@ var providerGroups = []providerGroupInfo{
 func (a *App) authProviderGroupOptions() []authOption {
 	pe := &a.auth.Provider
 	opts := make([]authOption, 0, len(providerGroups)+2)
+	opts = append(opts, a.oauthActions()...)
 	// API Type at top level (select, not text input)
 	apiDesc := pe.API
 	if apiDesc == "" {
@@ -360,6 +361,7 @@ func (a *App) authProviderSubmitInput() error {
 	switch a.auth.ParamField {
 	case "apiKey":
 		pe.APIKey = value
+		pe.CredentialRef = ""
 	case "vendor":
 		pe.Vendor = value
 	case "api":

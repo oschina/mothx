@@ -248,6 +248,8 @@ func authScrollMarker(actual, total, start, end int) string {
 
 func (a *App) authTitle(v authView) string {
 	switch v {
+	case authViewOAuth:
+		return a.oauthTitle()
 	case authViewMain:
 		return a.translator.Text(i18n.MsgAuthTitleConnectProvider)
 	case authViewExistingProvider:

@@ -1627,6 +1627,10 @@ func (a *App) Update(msg mothxui.Msg) (mothxui.Model, mothxui.Cmd) {
 		a.scheduleRender()
 		return a, nil
 
+	case oauthMsg:
+		cmd := a.handleOAuth(msg)
+		a.scheduleRender()
+		return a, cmd
 	case onlineModelsLoadedMsg:
 		a.handleOnlineModelsLoaded(msg)
 		a.scheduleRender()
@@ -2161,6 +2165,7 @@ func (a *App) prepareShutdown() {
 		return
 	}
 	a.shuttingDown = true
+	a.cancelOAuth()
 	a.invalidateStatusLineRequests()
 	a.finalizeForShutdown()
 	if a.reloadRequested {

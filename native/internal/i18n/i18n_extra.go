@@ -3,6 +3,22 @@ package i18n
 // nativeEnglishExtra backfills Native-only Chinese strings that do not come
 // from the shared Desktop dictionary.
 var nativeEnglishExtra = map[string]string{
+	"浏览器登录（OAuth）":        "Sign in with browser (OAuth)",
+	"切换空间或密钥":             "Switch space or key",
+	"断开本机连接":              "Disconnect on this device",
+	"断开后，Moark 上的密钥仍然有效。": "The remote key stays active on Moark.",
+	"确认断开":                "Confirm disconnect",
+	"请在浏览器中完成授权。":         "Complete sign-in in your browser.",
+	"打开授权页面":              "Open authorization page",
+	"选择空间":                "Select space",
+	"个人空间":                "Personal",
+	"组织空间":                "Organization",
+	"使用密钥":                "Use key",
+	"创建并连接 · 全部资源 · 90 天": "Create and connect · All resources · 90 days",
+	"请先保存供应商修改。":          "Save provider edits first.",
+	"连接会替换全局凭据，模型调用可能消耗该空间的付费额度。": "Replaces the global credential. Model usage may incur charges in this space.",
+	"正在处理…": "Working…",
+
 	"开启主 Agent 无限轮数":  "Enable unlimited main agent iterations",
 	"提交中…":            "Submitting…",
 	"接管中…":            "Taking over…",

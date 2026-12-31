@@ -379,6 +379,10 @@ func (p *Panel) editorColumn(h host.Base, pal kit.Palette) {
 			})
 			return
 		}
+		if p.oauth != nil {
+			p.oauthControls(h, pal)
+			return
+		}
 		p.editorHeader(h, pal)
 
 		kit.IntTabs(&p.EditorTab, i18n.T("连接"), i18n.T("模型"), i18n.T("高级"))
@@ -389,6 +393,7 @@ func (p *Panel) editorColumn(h host.Base, pal kit.Palette) {
 		case providerEditorAdvanced:
 			p.advancedTab(pal)
 		default:
+			p.oauthControls(h, pal)
 			p.connectionTab(pal)
 		}
 	})

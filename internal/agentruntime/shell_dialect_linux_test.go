@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,6 +110,23 @@ func testInstalledShellDialects(t *testing.T, server, resident string) {
 				{"chain", "echo first && echo second", "first\nsecond", "0"},
 				{"short", "cat missing-file && echo skipped", "(no output)", "1"},
 				{"redirect", "echo saved > '测试 结果.log'", "(no output)", "0"},
+			}
+			if tc.binary == "bash" && server == "" {
+				if _, err := exec.LookPath("python3"); err == nil {
+					outside := filepath.Join(t.TempDir(), "outside.txt")
+					command := fmt.Sprintf("python3 - <<'PY'\n"+
+						"from pathlib import Path\n"+
+						"p = Path('edited.txt')\n"+
+						"p.write_text('edited')\n"+
+						"try:\n    Path(%q).write_text('outside')\n"+
+						"except OSError:\n    print(p.read_text())\nPY", outside)
+					samples = append(samples, sample{"python-edit", command, "edited", "0"})
+					t.Cleanup(func() {
+						if _, err := os.Stat(outside); !os.IsNotExist(err) {
+							t.Errorf("sandbox allowed external write or stat failed: %v", err)
+						}
+					})
+				}
 			}
 			if tc.dialect == "powershell" {
 				samples = append(samples,

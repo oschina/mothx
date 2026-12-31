@@ -115,8 +115,9 @@ func (e *startupError) Unwrap() error {
 }
 
 type server struct {
-	mu  sync.Mutex
-	wmu sync.Mutex
+	providerOAuth providerfactory.OAuthFlow
+	mu            sync.Mutex
+	wmu           sync.Mutex
 
 	// catalogMu guards the configuration plane (settings, p, providerName,
 	// m, providers, providerStartup) which the read loop writes and the
@@ -1253,6 +1254,7 @@ func Run(opts RunOptions) (runErr error) {
 	stopDatabaseWatch := session.WatchDatabaseRebuilds(nil)
 	defer stopDatabaseWatch()
 	defer srv.shutdownAllSessionRuntimes()
+	defer srv.providerOAuth.Close()
 	// Defers run LIFO: stop the management-plane cron scheduler before the
 	// session runtimes so in-flight job runs are cancelled first.
 	defer srv.stopManageCron()
@@ -2223,6 +2225,7 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"manageChannels",
 				"manageProviders",
 				"manageProviderConfig",
+				"manageProviderOAuth",
 				"manageSkills",
 				"manageMcp",
 				"manageCron",

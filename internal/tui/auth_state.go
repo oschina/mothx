@@ -11,6 +11,7 @@ import (
 // providerEditState holds editable fields for a ProviderConfig.
 // It mirrors config.ProviderConfig but adds UI-specific metadata.
 type providerEditState struct {
+	CredentialRef       string
 	APIKey              string
 	BaseURL             string
 	API                 string
@@ -99,6 +100,7 @@ func providerEditStateFrom(pc *config.ProviderConfig) providerEditState {
 		return providerEditState{API: "openai-chat"}
 	}
 	pe := providerEditState{
+		CredentialRef:       pc.CredentialRef,
 		APIKey:              pc.APIKey,
 		BaseURL:             pc.BaseURL,
 		API:                 pc.API,
@@ -206,6 +208,7 @@ func modelEditStateFromMC(mc *config.ModelConfig) *modelEditState {
 
 func (pe *providerEditState) toConfig() config.ProviderConfig {
 	pc := config.ProviderConfig{
+		CredentialRef:       pe.CredentialRef,
 		APIKey:              pe.APIKey,
 		BaseURL:             pe.BaseURL,
 		API:                 pe.API,

@@ -108,6 +108,21 @@ const server = createServer(async (req, res) => {
     }
     return json(res, 200, config);
   }
+  if (url.pathname === '/api/provider/oauth') {
+    const { action, choice } = JSON.parse(await body(req));
+    const send = (stage, extra = {}) => json(res, 200, { stage, attempt: 'test', ...extra });
+    if (action === 'status') return send(state.linked ? 'linked' : 'idle', { account: 'tester', space: 'team' });
+    if (action === 'begin') return send('browser', { url: 'about:blank' });
+    if (action === 'poll') return send('spaces', { choices: [{ id: 'p', label: 'tester' }, { id: 'o', label: 'team' }] });
+    if (action === 'space' && choice === 'o') return send('keys', { space: 'team', newKey: 'MothX-demo', choices: [{ id: 'k', label: 'existing' }] });
+    if (action === 'select' && choice === 'k') return send('ready');
+    if (action === 'finish' || action === 'disconnect') {
+      state.linked = action === 'finish';
+      return send('done');
+    }
+    if (action === 'cancel') return send('idle');
+    return json(res, 400, { error: 'unexpected OAuth action' });
+  }
   if (url.pathname === '/api/settings') {
     if (req.method === 'PUT') {
       state.settingsPutCount += 1;
@@ -462,6 +477,22 @@ try {
   } finally {
     await cdp.call('Emulation.clearDeviceMetricsOverride');
   }
+  state.settings.providers = { moark: { api: 'openai-chat', baseUrl: 'https://api.moark.com/v1' } };
+  await evaluate(cdp, 'window.location.reload()');
+  const pressOAuth = async (label) => {
+    const button = `Array.from(document.querySelectorAll('.oauth-actions button, .oauth-dialog button')).find(el => el.textContent.includes(${JSON.stringify(label)}) && !el.disabled)`;
+    await waitFor(cdp, `Boolean(${button})`);
+    await evaluate(cdp, `(${button}).click()`);
+  };
+  await pressOAuth('浏览器登录');
+  await pressOAuth('组织 · team');
+  await pressOAuth('使用此密钥');
+  await waitFor(cdp, `document.body.innerText.includes('tester / team')`);
+  assert.equal(state.linked, true);
+  await pressOAuth('断开本机连接');
+  await pressOAuth('确认');
+  await waitFor(cdp, `document.body.innerText.includes('浏览器登录')`);
+  assert.equal(state.linked, false);
 } finally {
   if (cdp) {
     cdp.socket.close();

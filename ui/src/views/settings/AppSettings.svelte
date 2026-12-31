@@ -637,6 +637,7 @@
 
   function providerProbePayload(provider) {
     return {
+      providerId: provider.id,
       api: provider.api,
       baseUrl: provider.baseUrl,
       apiKey: provider.apiKey,
@@ -1249,6 +1250,7 @@
           {#if currentProvider}
             <ProviderEditorDetail
               provider={currentProvider}
+              hasEdits={() => Object.keys(buildConfigForSave()).length > 0}
               {modelTestStates}
               inheritedModels={currentProviderInherited}
               {loadingDiscoveredModels}
@@ -1285,6 +1287,7 @@
           {#if currentProvider}
             <ProviderEditorDetail
               provider={currentProvider}
+              hasEdits={() => Object.keys(buildConfigForSave()).length > 0}
               {modelTestStates}
               inheritedModels={currentProviderInherited}
               {loadingDiscoveredModels}

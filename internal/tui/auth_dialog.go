@@ -21,6 +21,7 @@ type authView int
 
 const (
 	authViewMain authView = iota
+	authViewOAuth
 	authViewExistingProvider
 	authViewCustomID
 	authViewDefault
@@ -69,8 +70,10 @@ type authOption struct {
 }
 
 type authDialogState struct {
-	Open bool
-	View authView
+	Open         bool
+	OAuth        *oauthDialog
+	bindingLabel string
+	View         authView
 
 	Cursor int
 	Stack  []authView
@@ -109,6 +112,7 @@ var authDialogStyle = style.NewStyle().
 	Padding(1, 2)
 
 func (a *App) openAuthDialog() {
+	a.cancelOAuth()
 	a.auth = authDialogState{Open: true, View: authViewMain, SetDefault: true}
 	a.bumpAuthFetchGeneration()
 	a.authInput = a.newAuthInput("")
@@ -117,6 +121,7 @@ func (a *App) openAuthDialog() {
 }
 
 func (a *App) closeAuthDialog() {
+	a.cancelOAuth()
 	a.bumpAuthFetchGeneration()
 	a.auth = authDialogState{}
 	a.input = a.input.Focus()
@@ -188,6 +193,10 @@ func (a *App) handleAuthKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 		a.closeAuthDialog()
 		return true, nil
 	case mothxui.KeyEsc:
+		if a.auth.View == authViewOAuth {
+			a.backOAuth()
+			return true, nil
+		}
 		if a.auth.View == authViewExistingProvider && a.auth.Search != "" {
 			a.auth.Search = ""
 			a.auth.Cursor = 0
@@ -361,8 +370,14 @@ func (a *App) selectAuthOption() mothxui.Cmd {
 		a.initAuthForProvider(opt.Value)
 		a.pushAuthView(authViewProviderGroupList)
 		return nil
+	case authViewOAuth:
+		return a.selectOAuth(opt.Value)
 	case authViewProviderGroupList:
 		switch opt.Value {
+		case "oauth":
+			return a.startOAuth()
+		case "disconnect":
+			return a.startDisconnect()
 		case "models":
 			a.pushAuthView(authViewModelList)
 		case "api":
@@ -598,6 +613,8 @@ func (a *App) authOptions() []authOption {
 		}
 		opts = append(opts, authOption{Title: a.translator.Text(i18n.MsgAuthBack), Description: a.translator.Text(i18n.MsgAuthBackDescription), Value: "back"})
 		return opts
+	case authViewOAuth:
+		return a.oauthOptions()
 	case authViewProviderGroupList:
 		return a.authProviderGroupOptions()
 	case authViewProviderCredentials:
@@ -777,6 +794,7 @@ func (a *App) buildAuthSettingsFrom(base *config.Settings) (*config.Settings, st
 	pc.HTTPProxy = a.auth.Provider.HTTPProxy
 	pc.ForceHTTP11 = a.auth.Provider.ForceHTTP11
 	pc.APIKey = a.auth.Provider.APIKey
+	pc.CredentialRef = a.auth.Provider.CredentialRef
 	pc.Vendor = a.auth.Provider.Vendor
 	pc.Headers = config.CloneStringMap(a.auth.Provider.Headers)
 	pc.ThinkingFormat = a.auth.Provider.ThinkingFormat
@@ -852,12 +870,17 @@ func (a *App) saveAuthProvider() {
 	nextGlobal, modelID := a.buildAuthSettingsFrom(globalSparse)
 	runtimeSettings := *a.settings
 	runtimePatched, _ := a.buildAuthSettingsFrom(&runtimeSettings)
-	p, m, err := providerfactory.Create(runtimePatched, a.auth.ProviderID, modelID)
+	_, _, err = providerfactory.Create(runtimePatched, a.auth.ProviderID, modelID)
 	if err != nil {
 		a.auth.Error = a.translator.Text(i18n.MsgAuthProviderValidationFailed, err)
 		return
 	}
-	if err := config.SaveGlobalSettings(nextGlobal); err != nil {
+	updates := map[string]any{"providers": config.SettingsSectionPatch{a.auth.ProviderID: nextGlobal.Providers[a.auth.ProviderID]}}
+	if a.auth.SetDefault {
+		updates["defaultProvider"] = nextGlobal.DefaultProvider
+		updates["defaultModel"] = nextGlobal.DefaultModel
+	}
+	if err := config.SaveGlobalSettingsPatch(updates); err != nil {
 		a.auth.Error = a.translator.Text(i18n.MsgAuthSaveFailed, err)
 		return
 	}
@@ -866,11 +889,15 @@ func (a *App) saveAuthProvider() {
 		a.auth.Error = a.translator.Text(i18n.MsgAuthReloadFailed, err)
 		return
 	}
-	p, m, err = providerfactory.Create(effective, a.auth.ProviderID, modelID)
+	p, m, err := providerfactory.Create(effective, a.auth.ProviderID, modelID)
 	if err != nil {
 		a.auth.Error = a.translator.Text(i18n.MsgAuthEffectiveValidationFailed, err)
 		return
 	}
+	a.activateAuthProvider(effective, p, m)
+}
+
+func (a *App) activateAuthProvider(effective *config.Settings, p provider.Provider, m *provider.Model) {
 	a.settings = effective
 	a.provider = p
 	a.providerName = a.auth.ProviderID

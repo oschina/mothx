@@ -195,12 +195,16 @@ func TestACPStdioProcessManageSettingsProvidersAndSecrets(t *testing.T) {
 			features[name] = true
 		}
 	}
-	for _, want := range []string{"manageSettings", "manageApplicationSettings", "manageProviders", "manageProviderConfig", "manageSkills", "manageMcp", "manageCron", "manageStats", "manageMemory", "manageSkillHub", "manageSkillHubCatalog", "manageExperts"} {
+	for _, want := range []string{"manageSettings", "manageApplicationSettings", "manageProviders", "manageProviderConfig", "manageProviderOAuth", "manageSkills", "manageMcp", "manageCron", "manageStats", "manageMemory", "manageSkillHub", "manageSkillHubCatalog", "manageExperts"} {
 		if !features[want] {
 			t.Fatalf("initialize features = %#v, want %q", rawFeatures, want)
 		}
 	}
 
+	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 901, "method": "mothx/manage/providers/oauth", "params": map[string]any{"provider": "moark", "action": "status"}})
+	if status := process.result(t, 901); status["stage"] != "idle" {
+		t.Fatal("unexpected OAuth status")
+	}
 	// settings/get masks every configured key.
 	process.send(t, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "mothx/manage/settings/get", "params": map[string]any{}})
 	view := process.result(t, 2)

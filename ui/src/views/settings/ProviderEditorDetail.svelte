@@ -1,4 +1,5 @@
 <script>
+  import ProviderOAuth from './ProviderOAuth.svelte';
   import { Input } from '@ui-sdk/svelte/input';
   import { Button } from '@ui-sdk/svelte/button';
   import SettingsField from './SettingsField.svelte';
@@ -8,6 +9,7 @@
   import { ChevronDown, Plus, Trash2 } from '@lucide/svelte';
 
   export let provider;
+  export let hasEdits;
   export let modelTestStates = {};
   export let inheritedModels = [];
   export let loadingDiscoveredModels = false;
@@ -56,6 +58,9 @@
     <SettingsField label={$t('settings.app.providerBaseURL')} className="full">
       <Input bind:value={provider.baseUrl} />
     </SettingsField>
+    {#if provider.id === 'moark'}
+      <ProviderOAuth {hasEdits} />
+    {/if}
     <SettingsField label={$t('settings.app.providerAPIKey')} className="full">
       <Input type="password" autocomplete="off" bind:value={provider.apiKey} />
     </SettingsField>

@@ -245,6 +245,7 @@ type CapabilitySet struct {
 }
 
 type Panel struct {
+	oauth *oauthDialog
 	State
 }
 
@@ -629,6 +630,7 @@ func (p *Panel) beginOperation(h host.Base) (seq, startReloadSeq int64) {
 
 // releaseOperations clears the busy flags of every asynchronous action.
 func (p *Panel) releaseOperations() {
+	p.cancelOAuth()
 	p.Saving = false
 	p.Deleting = false
 	p.Testing = false
@@ -640,6 +642,7 @@ func (p *Panel) releaseOperations() {
 // Invalidate drops transient state and makes every in-flight
 // provider response stale. Loaded is reset so re-entering the tab reloads.
 func (p *Panel) Invalidate() {
+	p.cancelOAuth()
 	atomic.AddInt64(&p.Seq, 1)
 	p.Loaded = false
 	p.Loading = false
@@ -895,6 +898,7 @@ func (p *Panel) SelectDraft(id string, invalidate bool) {
 		// Re-clicking the row being edited must not throw the draft away.
 		return
 	}
+	p.cancelOAuth()
 	if p.ActiveID != "" && p.ActiveID != config.ID {
 		p.cacheActiveDraft()
 	}
@@ -931,6 +935,7 @@ func (p *Panel) SelectDraft(id string, invalidate bool) {
 }
 
 func (p *Panel) StartNewDraft() {
+	p.cancelOAuth()
 	if p.Catalog == nil {
 		return
 	}
@@ -1308,6 +1313,9 @@ func (p *Panel) DiscoverModels(h host.Base) {
 		"apiKey":      strings.TrimSpace(p.Secret.APIKey),
 		"httpProxy":   strings.TrimSpace(p.Draft.HTTPProxy),
 		"forceHTTP11": p.Draft.ForceHTTP11,
+	}
+	if p.Draft.MaskedKey == "OAuth" && p.Draft.ID == p.OriginalID {
+		params["providerId"] = p.OriginalID
 	}
 	existing := make(map[string]bool)
 	for _, model := range p.Draft.Models {

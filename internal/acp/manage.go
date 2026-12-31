@@ -92,6 +92,18 @@ func (s *server) handleManageRequest(req rpcRequest) {
 		s.handleManageChannelsGet(req)
 	case "mothx/manage/channels/patch":
 		s.handleManageChannelsPatch(req)
+	case "mothx/manage/providers/oauth":
+		var in providerfactory.OAuthRequest
+		if json.Unmarshal(req.Params, &in) != nil {
+			s.writeResponse(req.ID, nil, acpStructuredRPCError(-32602, "invalid_params", "invalid OAuth request", nil))
+			return
+		}
+		view, err := s.providerOAuth.Handle(in, func(*config.Settings) error { s.refreshProviderCatalog(); return nil })
+		if err != nil {
+			s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "provider_oauth_failed", err.Error(), nil))
+			return
+		}
+		s.writeResponse(req.ID, view, nil)
 	case "mothx/manage/providers/list":
 		s.handleManageProvidersList(req)
 	case "mothx/manage/providers/save":
@@ -250,6 +262,10 @@ func manageMaskSecret(value string) string {
 // manageMaskedKey projects one provider's masked key, or nil when no usable
 // key is configured.
 func manageMaskedKey(settings *config.Settings, providerName string) *string {
+	if pc := settings.GetProviderConfig(providerName); pc != nil && pc.CredentialRef != "" {
+		masked := "OAuth"
+		return &masked
+	}
 	resolved := settings.ResolveKey(providerName)
 	if !manageSecretUsable(resolved) {
 		return nil
@@ -480,6 +496,7 @@ func manageProviderConfigs(settings *config.Settings) ([]manageProviderConfigVie
 		// object used by the provider factory.
 		projected := *resolved
 		projected.APIKey = ""
+		projected.CredentialRef = ""
 		// Headers and response metadata can contain credentials too. They are
 		// intentionally outside this Desktop-facing editor until they receive a
 		// dedicated redacted management contract; omitting them also keeps an
@@ -774,6 +791,9 @@ func (s *server) handleManageSettingsPatch(req rpcRequest) {
 				if err != nil {
 					return err
 				}
+				if target == "apiKey" {
+					delete(entryRaw, "credentialRef")
+				}
 				entryRaw[target] = encoded
 				encodedEntry, err := json.Marshal(entryRaw)
 				if err != nil {
@@ -1010,6 +1030,7 @@ func (s *server) handleManageProvidersSave(req rpcRequest) {
 			if err != nil {
 				return err
 			}
+			delete(entry, "credentialRef")
 			entry["apiKey"] = encoded
 		}
 		encoded, err := json.Marshal(entry)
@@ -1111,6 +1132,7 @@ func (s *server) handleManageProvidersDelete(req rpcRequest) {
 }
 
 type manageProviderDiscoverRequest struct {
+	ProviderID  string            `json:"providerId"`
 	API         string            `json:"api"`
 	BaseURL     string            `json:"baseUrl"`
 	APIKey      string            `json:"apiKey"`
@@ -1137,7 +1159,8 @@ func (s *server) handleManageProvidersDiscover(req rpcRequest) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	models, err := provider.DiscoverModels(ctx, provider.DiscoverModelsOptions{
-		API: in.API, BaseURL: in.BaseURL, APIKey: in.APIKey, HTTPProxy: in.HTTPProxy,
+		ProviderID: in.ProviderID,
+		API:        in.API, BaseURL: in.BaseURL, APIKey: in.APIKey, HTTPProxy: in.HTTPProxy,
 		ForceHTTP11: in.ForceHTTP11, Headers: in.Headers, BlockUnsafeTargets: true,
 	})
 	if err != nil {

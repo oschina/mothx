@@ -12,8 +12,9 @@ import (
 
 // HTTPClientOptions controls provider HTTP transport behavior.
 type HTTPClientOptions struct {
-	ProxyURL    string
-	ForceHTTP11 bool
+	DisableRedirects bool
+	ProxyURL         string
+	ForceHTTP11      bool
 }
 
 // NewHTTPClient returns a provider HTTP client. Empty proxyURL preserves the
@@ -40,7 +41,7 @@ func NewHTTPClientWithOptions(timeout time.Duration, opts HTTPClientOptions) (*h
 		}
 		transport.Proxy = http.ProxyURL(u)
 	}
-	return &http.Client{Timeout: timeout, Transport: transport}, nil
+	return opts.client(transport, timeout), nil
 }
 
 // Stream transport timeouts. These bound only the phases before the response
@@ -83,7 +84,15 @@ func NewStreamHTTPClientWithOptions(opts HTTPClientOptions) (*http.Client, error
 		KeepAlive: 30 * time.Second,
 	}).DialContext
 	transport.ResponseHeaderTimeout = streamResponseHeaderTimeout
-	return &http.Client{Transport: transport}, nil
+	return opts.client(transport, 0), nil
+}
+
+func (opts HTTPClientOptions) client(transport http.RoundTripper, timeout time.Duration) *http.Client {
+	c := &http.Client{Transport: transport, Timeout: timeout}
+	if opts.DisableRedirects {
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	return c
 }
 
 // ApplyHeaders applies configured custom headers after provider defaults.

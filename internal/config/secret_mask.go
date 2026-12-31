@@ -81,6 +81,7 @@ func MaskedSettingsForAPI(settings *Settings) *Settings {
 			}
 			cp := *provider
 			cp.APIKey = MaskSecret(cp.APIKey)
+			cp.CredentialRef = ""
 			cp.Headers = maskHeaderMap(cp.Headers)
 			if cp.Responses.Metadata != nil {
 				cp.Responses.Metadata = maskHeaderMap(cp.Responses.Metadata)
@@ -112,11 +113,15 @@ func MergeMaskedSettingsSecrets(existing, incoming *Settings) {
 		if provider == nil {
 			continue
 		}
+		provider.CredentialRef = ""
 		old := existing.Providers[name]
 		if old == nil {
 			continue
 		}
 		provider.APIKey = RestoreMaskedSecret(provider.APIKey, old.APIKey)
+		if provider.APIKey == "" {
+			provider.CredentialRef = old.CredentialRef
+		}
 		if len(provider.Headers) > 0 && len(old.Headers) > 0 {
 			for key, value := range provider.Headers {
 				if oldValue, ok := old.Headers[key]; ok && sensitiveHeaderName(key) {

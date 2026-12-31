@@ -5,11 +5,12 @@ import (
 
 	"github.com/oschina/mothx/internal/agent"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/sandbox"
 )
 
 func TestClassifyBashCommandHighRiskVariants(t *testing.T) {
 	for _, command := range []string{
-		"rm -rf /",
+		"rm -rf /", "env rm --force file", "rm -f file", "trap 'rm -f file' EXIT",
 		"/bin/rm -fr /",
 		"echo ok;rm -R /tmp/data",
 		"sh -c 'rm -rf /'",
@@ -156,6 +157,34 @@ func TestUnattendedSourcesApplyHardCommandGuard(t *testing.T) {
 		policy := PolicyForSource(source, ModeYolo)
 		if decision := policy.EvaluateToolCall("bash", map[string]any{"command": "rm -rf /"}); decision.Block {
 			t.Errorf("interactive source %q unexpectedly blocked", source)
+		}
+	}
+}
+
+func TestSandboxLiteralScripts(t *testing.T) {
+	backend := inspectionSandbox{protected: true}
+	for _, cmd := range []string{
+		"python -c 'print(1)'", "node -e 'console.log(1)'",
+		"python3 - <<'PY'\nfrom pathlib import Path\np = Path('demo.txt')\np.write_text(p.read_text().replace('a','b'))\nPY",
+		"python3 <<PY\nprint(1)\nPY", "cat <<'EOF'\nhello\nEOF",
+	} {
+		if d := sandboxBashApproval(cmd, backend, nil); d.Required || !d.Decided {
+			t.Errorf("routine %q: %+v", cmd, d)
+		}
+		if d := sandboxBashApproval(cmd, sandbox.NewNoneSandbox(), nil); !d.Required {
+			t.Errorf("unisolated %q: %+v", cmd, d)
+		}
+		if d := sandboxBashApproval(cmd, backend, []string{cmd[:3]}); !d.Required || !d.HardRisk {
+			t.Errorf("blacklisted %q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{
+		"python3 -c 'import requests'", "node -e 'fetch(url)'", "python3 -c \"$code\"", "python3 -c 'print(1)' && git push",
+		"python3 <<'PY'\np.unlink()\nPY", "python3 <<PY\n$code\nPY", "bash <<'SH'\nrm file\nSH", "python3 <<PY\n$(pwd)\nPY",
+		"trap 'rm file' EXIT", "python3 -c 'print(1)' > $OUT",
+	} {
+		if d := sandboxBashApproval(cmd, backend, nil); !d.Required || !d.HardRisk {
+			t.Errorf("risk %q: %+v", cmd, d)
 		}
 	}
 }

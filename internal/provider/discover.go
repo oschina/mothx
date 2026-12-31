@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider/auth"
 )
 
 // defaultDiscoverTimeout bounds a single model-discovery request.
@@ -36,6 +37,7 @@ type DiscoveredModel struct {
 
 // DiscoverModelsOptions describes how to reach a provider /models endpoint.
 type DiscoverModelsOptions struct {
+	ProviderID  string
 	API         string
 	BaseURL     string
 	APIKey      string // literal key or a ${ENV_VAR} reference
@@ -233,7 +235,20 @@ func DiscoverModels(ctx context.Context, opts DiscoverModelsOptions) ([]Discover
 	if opts.BlockUnsafeTargets {
 		attachProbeDialGuard(client)
 	}
-	return FetchDiscoveredModels(ctx, client, endpoint, opts.API, ResolveSecretRef(opts.APIKey), opts.Headers)
+	ref, err := ProbeLogin(opts.ProviderID, &config.ProviderConfig{API: opts.API, BaseURL: opts.BaseURL, APIKey: opts.APIKey, HTTPProxy: opts.HTTPProxy, Headers: opts.Headers})
+	if err != nil {
+		return nil, err
+	}
+	key := ResolveSecretRef(opts.APIKey)
+	if ref != "" {
+		reg, _ := ProviderOAuth(opts.ProviderID)
+		key, err = auth.Resolve(opts.ProviderID, reg.ClientID, ref)
+		if err != nil {
+			return nil, err
+		}
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	return FetchDiscoveredModels(ctx, client, endpoint, opts.API, key, opts.Headers)
 }
 
 // ParseDiscoveredModels normalizes a /models response body from the common

@@ -152,6 +152,7 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 }
 
 type ProviderConfig struct {
+	CredentialRef  string            `json:"credentialRef,omitempty"`
 	Vendor         string            `json:"vendor,omitempty"`    // Explicit vendor adapter (Decision 12/13)
 	APIKey         string            `json:"apiKey,omitempty"`    // API key or env/shell reference
 	BaseURL        string            `json:"baseUrl,omitempty"`   // API base URL
@@ -349,6 +350,12 @@ func (pc *ProviderConfig) UnmarshalJSON(data []byte) error {
 	}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
+	}
+	// Each settings layer selects at most one authentication source.
+	if _, ok := raw["apiKey"]; ok {
+		aux.CredentialRef = ""
+	} else if _, ok := raw["credentialRef"]; ok {
+		aux.APIKey = ""
 	}
 	*pc = ProviderConfig(aux)
 	pc.fieldSet = cloneFieldSet(pc.fieldSet)
@@ -2077,6 +2084,9 @@ func SaveProjectSettings(s *Settings) error {
 }
 
 func (s *Settings) ResolveKey(providerName string) string {
+	if pc := s.Providers[providerName]; pc != nil && pc.CredentialRef != "" {
+		return ""
+	}
 	// 1. Use apiKey from provider config (supports ${VAR} env references)
 	if pc, ok := s.Providers[providerName]; ok && pc != nil && pc.APIKey != "" {
 		return resolveKeyValue(pc.APIKey)
@@ -2598,6 +2608,11 @@ func mergeProviderConfig(base, overlay *ProviderConfig) *ProviderConfig {
 	result := cloneProviderConfig(base)
 	if configFieldWasSet(overlay.fieldSet, "apiKey") || (overlay.fieldSet == nil && overlay.APIKey != "") {
 		result.APIKey = overlay.APIKey
+		result.CredentialRef = ""
+	}
+	if overlay.CredentialRef != "" {
+		result.CredentialRef = overlay.CredentialRef
+		result.APIKey = ""
 	}
 	if configFieldWasSet(overlay.fieldSet, "baseUrl") || (overlay.fieldSet == nil && overlay.BaseURL != "") {
 		result.BaseURL = overlay.BaseURL

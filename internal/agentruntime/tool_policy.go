@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -22,8 +23,9 @@ type shellWord struct {
 }
 
 type shellRedirect struct {
-	word   shellWord
-	output bool
+	word    shellWord
+	output  bool
+	hereDoc *string
 }
 
 type shellSegment struct {
@@ -355,7 +357,9 @@ func commandHighRisk(words []shellWord) bool {
 	base := commandBase(fields[0])
 	switch {
 	case base == "rm":
-		return segmentHasFlag(fields, 1, 'r', "--recursive") || segmentHasFlag(fields, 1, 'R', "--recursive")
+		return segmentHasFlag(fields, 1, 'f', "--force") || segmentHasFlag(fields, 1, 'r', "--recursive") || segmentHasFlag(fields, 1, 'R', "--recursive")
+	case base == "trap":
+		return len(fields) > 1 && fields[1] != "-l" && fields[1] != "-p"
 	case base == "dd", base == "shred", strings.HasPrefix(base, "mkfs"):
 		return true
 	case base == "chmod":
@@ -382,6 +386,33 @@ func commandHighRisk(words []shellWord) bool {
 		return slices.Contains(fields[1:], "-delete")
 	}
 	return false
+}
+
+// Review signals for literal scripts running with host networking. Filesystem
+// access is still enforced by the sandbox, independently of this heuristic.
+var scriptReviewSignal = regexp.MustCompile(`(?i)\b(?:` +
+	`subprocess|shutil|ctypes|socket|requests|urllib|https?|httpx|aiohttp|ftplib|smtplib|paramiko|boto3|child_process|net|tls|dns|fetch|axios|websocket|send|upload|post|put|` +
+	`delete|unlink|unlinkSync|remove|rmtree|rmdir|rmdirSync|rm|rmSync|rename|renameSync|chmod|chown|kill|system|popen|spawn|spawnSync|exec\w*|eval|compile|__\w+__|getattr|globals|builtins|importlib|environ|getenv|process|dotenv|credentials|ssh|git|sudo|curl|wget)\b`)
+
+func (seg shellSegment) routineScript() bool {
+	words := seg.normalized
+	if !seg.known || len(words) == 0 || seg.piped || seg.xargs || hasDynamicWord(words) {
+		return false
+	}
+	base := commandBase(words[0].text)
+	python := base == "python" || base == "python3"
+	if len(seg.redirects) == 1 && seg.redirects[0].hereDoc != nil {
+		if len(words) == 1 && base == "cat" {
+			return true
+		}
+		stdin := len(words) == 1 || len(words) == 2 && words[1].text == "-"
+		return stdin && (python || base == "node") && !scriptReviewSignal.MatchString(*seg.redirects[0].hereDoc)
+	}
+	if len(words) != 3 || len(seg.redirects) != 0 {
+		return false
+	}
+	inline := python && words[1].text == "-c" || base == "node" && (words[1].text == "-e" || words[1].text == "--eval")
+	return inline && !scriptReviewSignal.MatchString(words[2].text)
 }
 
 func sandboxBashApproval(command string, backend sandbox.Sandbox, blacklist []string) agent.BashDecision {
@@ -447,7 +478,7 @@ func (a *shellAnalysis) Approval(backend sandbox.Sandbox, blacklist []string) ag
 			continue
 		}
 		base := commandBase(words[0].text)
-		if commandHighRisk(words) || segment.piped && isShellExecutable(base) {
+		if commandHighRisk(words) && !(isolated && segment.routineScript()) || segment.piped && isShellExecutable(base) {
 			required = true
 			hardRisk = true
 		}

@@ -28,6 +28,7 @@ import (
 	"github.com/oschina/mothx/internal/messaging"
 	"github.com/oschina/mothx/internal/messaging/feishu"
 	"github.com/oschina/mothx/internal/messaging/wechat"
+	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	channels "github.com/oschina/mothx/internal/serve/channels"
 	openaiapi "github.com/oschina/mothx/internal/serve/openaiapi"
 	"github.com/oschina/mothx/internal/session"
@@ -60,6 +61,7 @@ type RunOptions struct {
 	Shutdown <-chan struct{}
 }
 type channelRuntime struct {
+	providerOAuth providerfactory.OAuthFlow
 	settingsMu    sync.Mutex
 	mu            sync.RWMutex
 	cronMu        sync.Mutex
@@ -963,6 +965,7 @@ func (rt *channelRuntime) publishChannelStatus() {
 }
 
 func (rt *channelRuntime) stop() {
+	rt.providerOAuth.Close()
 	rt.stopCronScheduler()
 	rt.knowledgeMu.Lock()
 	knowledgeService := rt.knowledgeService
@@ -1012,6 +1015,7 @@ func (rt *channelRuntime) routes(configPath string) func(*openaiapi.Server, *htt
 		mux.HandleFunc("/api/projects/", rt.handleProjectByID)
 		mux.HandleFunc("/api/stats/", rt.handleStats(srv.SessionDir()))
 		mux.HandleFunc("/api/settings", rt.handleSettings(srv))
+		mux.HandleFunc("/api/provider/oauth", rt.handleProviderOAuth(srv))
 		mux.HandleFunc("/api/mcp", rt.handleMCPConfig(sessions))
 		mux.HandleFunc("/api/env", rt.handleEnv)
 		mux.HandleFunc("/api/memory", rt.handleMemory)

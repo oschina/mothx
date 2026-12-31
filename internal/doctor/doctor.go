@@ -299,7 +299,7 @@ func ValidateProvider(settings *config.Settings, providerName, modelID string) [
 		return []Check{{ID: "provider.default", Status: StatusError, Title: "Default provider", Detail: name + ": missing base URL", Fix: "Set " + name + ".baseUrl"}}
 	}
 	apiKey := strings.TrimSpace(settings.ResolveKey(name))
-	if apiKey == "" || strings.HasPrefix(apiKey, "${") || strings.HasPrefix(apiKey, "!") {
+	if pc.CredentialRef == "" && (apiKey == "" || strings.HasPrefix(apiKey, "${") || strings.HasPrefix(apiKey, "!")) {
 		return []Check{{ID: "provider.default", Status: StatusError, Title: "Default provider", Detail: name + ": missing API key", Fix: "Set " + name + ".apiKey or " + apiKeyEnv(name, pc)}}
 	}
 

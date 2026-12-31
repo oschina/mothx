@@ -109,6 +109,10 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 				op := strings.TrimLeft(redirect.Operator, "0123456789")
 				switch op {
 				case ">", ">>", ">|", "<", "&>", "&>>", ">&", "<&":
+				case "<<", "<<-":
+					if redirect.HereDoc == nil || redirect.HereDoc.Dynamic || redirect.Target.Dynamic || (redirect.Operator != op && redirect.Operator != "0"+op) {
+						seg.review = true
+					}
 				default:
 					seg.review = true
 				}
@@ -122,7 +126,12 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 					seg.inputID = ""
 					seg.step.InputID = ""
 				}
-				seg.redirects = append(seg.redirects, shellRedirect{word: target, output: op != "<" && op != "<&"})
+				redir := shellRedirect{word: target, output: op != "<" && op != "<&" && redirect.HereDoc == nil}
+				if redirect.HereDoc != nil {
+					redir.hereDoc = &redirect.HereDoc.Raw
+					result.needsIsolation = true
+				}
+				seg.redirects = append(seg.redirects, redir)
 			}
 			policyWords := seg.words
 			if element == psExpression {
@@ -148,6 +157,12 @@ func analyzeShell(source, dialect string) *shellAnalysis {
 					if unresolvedID == "" {
 						unresolvedID = seg.id
 					}
+				}
+			}
+			for _, redirect := range seg.redirects {
+				if redirect.hereDoc != nil && !seg.routineScript() {
+					seg.review = true
+					break
 				}
 			}
 			seg.effect = commandEffect(seg.normalized)

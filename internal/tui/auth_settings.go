@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/oschina/mothx/internal/config"
+	"github.com/oschina/mothx/internal/provider/auth"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -41,6 +42,12 @@ func (a *App) initAuthForProvider(providerID string) {
 	resolved := config.ResolveProviderConfig(providerID, a.settings)
 	a.auth.ProviderID = providerID
 	a.auth.Provider = providerEditStateFrom(resolved)
+	a.auth.bindingLabel = ""
+	if resolved.CredentialRef != "" {
+		if b, err := auth.Describe(resolved.CredentialRef); err == nil {
+			a.auth.bindingLabel = b.Account + " / " + b.Namespace
+		}
+	}
 
 	// Initialize models map from resolved config
 	a.auth.Models = map[string]*modelEditState{}

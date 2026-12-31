@@ -1368,6 +1368,16 @@ Tool names use `mcp_<server_name>_<tool_name>`. If a name already exists, MothX 
 
 MothX supports multiple ways to provide API keys, with flexible resolution logic.
 
+### Moark browser sign-in
+
+In WebUI or Native, open **Settings → Providers**, select `moark` and choose **Sign in with browser**. Switch to **All** if the list only shows configured providers. Open the authorization page on the computer running Serve. Native requires an ACP version with provider OAuth support.
+
+Run `/auth` in the TUI, select `moark` from existing providers and choose **Sign in with browser**. Authorize on the same computer running MothX. Select **Show sign-in link** if the browser did not open. The callback listens on `127.0.0.1:17872` for up to five minutes.
+
+Select your personal space or an enabled organization. Choose a key created by MothX in that space or confirm creation of a 90-day key covering all resources. Model usage may incur charges in the selected space. If creation times out, check the key list by name before trying again.
+
+The global `providers.moark.credentialRef` points to a local plaintext key file under `credentials/` in the configuration directory. Sign in again to switch spaces. Disconnecting removes the local binding and its file. The remote key stays active until it expires or you revoke it in Moark. Manual setup supports `apiKey` and `MOARK_API_KEY`.
+
 ### Key Resolution Order
 
 When MothX needs the API key for a provider, it checks in this order:

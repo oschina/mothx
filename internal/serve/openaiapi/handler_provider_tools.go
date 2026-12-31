@@ -17,6 +17,7 @@ import (
 // providerProbeRequest is deliberately separate from config.ProviderConfig so
 // WebUI drafts are never persisted as a side effect of probing them.
 type providerProbeRequest struct {
+	ProviderID  string            `json:"providerId"`
 	API         string            `json:"api"`
 	BaseURL     string            `json:"baseUrl"`
 	APIKey      string            `json:"apiKey"`
@@ -44,7 +45,8 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	// projection. The WebUI only decodes its draft HTTP payload and renders the
 	// returned drafts; it must not own a second endpoint/client/auth sequence.
 	models, err := provider.DiscoverModels(r.Context(), provider.DiscoverModelsOptions{
-		API: req.API, BaseURL: req.BaseURL, APIKey: req.APIKey, HTTPProxy: req.HTTPProxy,
+		ProviderID: req.ProviderID,
+		API:        req.API, BaseURL: req.BaseURL, APIKey: req.APIKey, HTTPProxy: req.HTTPProxy,
 		ForceHTTP11: req.ForceHTTP11, Headers: req.Headers, BlockUnsafeTargets: true,
 	})
 	if err != nil {
@@ -81,6 +83,20 @@ func (s *Server) handleProviderModelTest(w http.ResponseWriter, r *http.Request)
 			Models: []config.ModelConfig{{ID: req.Model, Name: req.Model, Input: []string{"text"}}},
 		}},
 	}
+	draft := settings.Providers[providerID]
+	if req.APIKey == "" && req.ProviderID != "" {
+		ref, err := provider.ProbeLogin(req.ProviderID, draft)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
+			return
+		}
+		if ref != "" {
+			providerID = req.ProviderID
+			draft.CredentialRef = ref
+			settings.DefaultProvider = providerID
+			settings.Providers = map[string]*config.ProviderConfig{providerID: draft}
+		}
+	}
 	p, _, err := providerfactory.Create(settings, providerID, req.Model)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("create provider: %v", err), "invalid_request_error")
@@ -95,7 +111,7 @@ func (s *Server) handleProviderModelTest(w http.ResponseWriter, r *http.Request)
 	for event := range events {
 		if event.Type == provider.StreamError {
 			message := "model request failed"
-			if event.Error != nil {
+			if event.Error != nil && draft.CredentialRef == "" {
 				message = event.Error.Error()
 			}
 			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": message})
