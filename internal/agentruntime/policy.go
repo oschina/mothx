@@ -22,6 +22,7 @@ const (
 	SourceWebUI   RuntimeSource = "webui"
 	SourceWeChat  RuntimeSource = "wechat"
 	SourceFeishu  RuntimeSource = "feishu"
+	SourceQQ      RuntimeSource = "qq"
 	SourceACP     RuntimeSource = "acp"
 	SourceCLI     RuntimeSource = "cli"
 	SourceCron    RuntimeSource = "cron"
@@ -76,6 +77,8 @@ func SourceFromChannelType(channelType string) RuntimeSource {
 	switch strings.ToLower(strings.TrimSpace(channelType)) {
 	case string(SourceWeChat):
 		return SourceWeChat
+	case string(SourceQQ):
+		return SourceQQ
 	case string(SourceFeishu):
 		return SourceFeishu
 	default:
@@ -93,7 +96,7 @@ func SourceFromSessionHeader(header *session.Header) RuntimeSource {
 
 // HasForcedMode reports whether a source has a non-overridable execution mode.
 func (p Policy) HasForcedMode() bool {
-	return p.Source == SourceWeChat || p.Source == SourceFeishu
+	return p.Source == SourceWeChat || p.Source == SourceFeishu || p.Source == SourceQQ
 }
 
 // WaitsForMembers reports whether a source keeps a conversational lead's run

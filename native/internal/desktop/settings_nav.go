@@ -68,7 +68,7 @@ func settingsCategories() []settingsCategory {
 		{
 			ID: "integrations", Label: "集成", Icon: iconGlobe,
 			Sections: []settingsSection{
-				{ID: "channels", Label: "消息通道", Description: "微信、飞书等消息通道", Icon: iconGlobe, Feature: "manageChannels"},
+				{ID: "channels", Label: "消息通道", Description: "微信、飞书、QQ 消息通道", Icon: iconGlobe, Feature: "manageChannels"},
 				{ID: "mcp", Label: "MCP", Description: "MCP 服务器配置", Icon: iconGlobe, Feature: "manageMcp"},
 				{ID: "memory", Label: "记忆", Description: "全局记忆文本", Icon: iconBook, Feature: "manageMemory"},
 			},
@@ -1038,6 +1038,7 @@ func (a *nativeApp) appearanceLanguageButton(p palette, key, label, locale strin
 	b.OnClick(func() {
 		if CurrentLocale() != locale {
 			SetNativeLocale(locale)
+			a.refreshTrayMenu()
 			a.saveNativePreferences()
 
 		}

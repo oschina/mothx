@@ -8,11 +8,12 @@ import (
 	"github.com/oschina/mothx/native/internal/kit"
 )
 
-// View renders the Native equivalent of the Desktop
-// ChannelsPanel inside the Settings View. It is capability-gated by
-// manageChannels and only calls mothx/manage/channels/get and
-// mothx/manage/channels/patch. It never reads serve.json directly, starts a
-// channel, or logs in.
+// View renders the Native equivalent of the Desktop ChannelsPanel inside the
+// Settings View. Configuration is capability-gated by manageChannels and only
+// calls mothx/manage/channels/get and mothx/manage/channels/patch. Live runtime
+// and QR login controls are separately gated by manageChannelRuntime and only
+// run from explicit buttons; configuration reads and saves still never start a
+// channel or log in. The panel never reads serve.json directly.
 func (p *Panel) View(h Host, pal kit.Palette) {
 	if !p.Capable(h) {
 		kit.SettingsCard(pal, "消息通道", "当前运行时未公开消息通道管理能力。", func() {
@@ -43,12 +44,16 @@ func (p *Panel) View(h Host, pal kit.Palette) {
 		ui.Text(i18n.T("正在刷新消息通道…")).Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted))
 	}
 
-	ui.Text(i18n.T("这些设置仅保存到全局 serve.json，不会启动或登录任何渠道。")).
+	ui.Text(i18n.T("保存后点击「应用已保存配置」启用更改，也可以扫码连接微信或 QQ。")).
 		Style(s.FontSize(10.5), s.TextColor(pal.T.TextMuted), s.LineHeight(1.4))
+
+	if p.RuntimeCapable(h) {
+		p.RuntimeCard(h, pal)
+	}
 
 	busy := p.Loading || p.Saving != ""
 
-	kit.SettingsCard(pal, "Channel 制品", "控制 WeChat 和 Feishu 会话是否可发布并发送生成的制品。", func() {
+	kit.SettingsCard(pal, "Channel 制品", "控制 WeChat、Feishu 和 QQ 会话是否可发布并发送生成的制品。", func() {
 		ui.Column().Style(s.Gap(8)).Children(func() {
 			enabled := kit.BoolCheckbox(&p.Artifact, i18n.T("启用 Channel 制品发布")).Style(s.FontSize(11.5))
 			enabled.Disabled(busy)
@@ -76,6 +81,7 @@ func (p *Panel) View(h Host, pal kit.Palette) {
 			ui.Text(i18n.T("凭据只写入服务端，不会回显或保存在 Native 状态输出中。")).
 				Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted))
 			p.saveRow(h, pal, "wechat", "保存 WeChat 配置", busy)
+			p.loginControls(h, pal, LoginPlatformWechat)
 		})
 	})
 
@@ -108,6 +114,39 @@ func (p *Panel) View(h Host, pal kit.Palette) {
 			p.saveRow(h, pal, "feishu", "保存 Feishu 配置", busy)
 		})
 	})
+
+	if h.FeatureEnabled("manageQQChannel") {
+		kit.SettingsCard(pal, "QQ", "配置 QQ 应用 ID、App Secret 与工作目录。", func() {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				enabled := kit.BoolCheckbox(&p.QQEnabled, i18n.T("启用")).Style(s.FontSize(11.5))
+				enabled.Disabled(busy)
+				p.labeledInput(pal, "channels-qq-workdir", "工作目录",
+					"例如 /home/user/qq-workspace", &p.QQWorkDir, false, busy)
+				p.secretField(pal, "channels-qq-appid", "App ID",
+					p.QQAppIDConfigured, "App ID 已配置（留空保持）", "未配置 App ID",
+					"输入新的 App ID…", &p.QQAppID, busy || p.QQClearAppID)
+				clearAppID := kit.BoolCheckboxWith(&p.QQClearAppID, i18n.T("清除 App ID"), func() {
+					if p.QQClearAppID {
+						p.QQAppID = ""
+					}
+				}).Style(s.FontSize(11.5))
+				clearAppID.Disabled(busy)
+				p.secretField(pal, "channels-qq-appsecret", "App Secret",
+					p.QQAppSecretConfigured, "App Secret 已配置（留空保持）", "未配置 App Secret",
+					"输入新的 App Secret…", &p.QQAppSecret, busy || p.QQClearSecret)
+				clearSecret := kit.BoolCheckboxWith(&p.QQClearSecret, i18n.T("清除 App Secret"), func() {
+					if p.QQClearSecret {
+						p.QQAppSecret = ""
+					}
+				}).Style(s.FontSize(11.5))
+				clearSecret.Disabled(busy)
+				ui.Text(i18n.T("App ID 与 App Secret 只写入服务端，不会回显或保存在 Native 状态输出中。")).
+					Style(s.FontSize(9.5), s.TextColor(pal.T.TextMuted))
+				p.saveRow(h, pal, "qq", "保存 QQ 配置", busy)
+				p.loginControls(h, pal, LoginPlatformQQ)
+			})
+		})
+	}
 
 	if p.DeliveriesCapable(h) {
 		p.DeliveriesCard(h, pal)

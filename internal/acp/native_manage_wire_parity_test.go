@@ -46,6 +46,7 @@ func TestNativeManageResponseKeysMatchFixtures(t *testing.T) {
 	srv.providerName = "mock"
 	srv.cronAgentMgr = &agent.AgentManager{}
 	defer srv.stopManageCron()
+	defer srv.closeManagedChannels()
 
 	cases := []nativeManageWireCase{
 		{method: "mothx/manage/providers/list", params: map[string]any{}, file: "internal/feature/providers/model.go", typeName: "CatalogView"},
@@ -60,6 +61,8 @@ func TestNativeManageResponseKeysMatchFixtures(t *testing.T) {
 		{method: "mothx/manage/memory/get", params: map[string]any{}, file: "internal/feature/memory/model.go", typeName: "View"},
 		{method: "mothx/manage/cron/list", params: map[string]any{}, file: "internal/feature/cron/model.go", typeName: "ListView"},
 		{method: "mothx/manage/channels/get", params: map[string]any{}, file: "internal/feature/channels/model.go", typeName: "ConfigView"},
+		{method: "mothx/manage/channels/status", params: map[string]any{}, file: "internal/feature/channels/runtime.go", typeName: "RuntimeStatus"},
+		{method: "mothx/manage/channels/login", params: map[string]any{"platform": "qq", "action": "status"}, file: "internal/feature/channels/runtime.go", typeName: "LoginView"},
 		{method: "mothx/manage/serve/get", params: map[string]any{}, file: "internal/feature/serve/model.go", typeName: "ConfigView"},
 		{method: "mothx/manage/knowledge-bases/list", params: map[string]any{}, file: "internal/feature/knowledge/model.go", typeName: "ListView"},
 		{method: "mothx/manage/application/get", params: map[string]any{}, file: "internal/acp/types.go", typeName: "ApplicationSettingsView"},

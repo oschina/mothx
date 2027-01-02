@@ -732,6 +732,7 @@ func sortedKeys(m map[string]json.RawMessage) []string {
 type manageChannelsView struct {
 	Artifact bool                     `json:"artifact"`
 	Wechat   manageChannelsWechatView `json:"wechat"`
+	QQ       manageChannelsFeishuView `json:"qq"`
 	Feishu   manageChannelsFeishuView `json:"feishu"`
 }
 
@@ -754,6 +755,7 @@ var (
 		"artifact": true,
 		"wechat":   true,
 		"feishu":   true,
+		"qq":       true,
 	}
 
 	manageChannelsWechatFields = map[string]bool{
@@ -788,6 +790,12 @@ func manageChannelsConfigView(cfg *serve.Config) manageChannelsView {
 			WorkDir:             cfg.Channels.Feishu.WorkDir,
 			AppIDConfigured:     cfg.Channels.Feishu.AppID != "",
 			AppSecretConfigured: cfg.Channels.Feishu.AppSecret != "",
+		},
+		QQ: manageChannelsFeishuView{
+			Enabled:             cfg.Channels.QQ.Enabled,
+			WorkDir:             cfg.Channels.QQ.WorkDir,
+			AppIDConfigured:     cfg.Channels.QQ.AppID != "",
+			AppSecretConfigured: cfg.Channels.QQ.AppSecret != "",
 		},
 	}
 }
@@ -861,6 +869,8 @@ func (s *server) handleManageChannelsPatch(req rpcRequest) {
 			rpcErr = manageChannelsPatchWechat(cfg, fields)
 		case "feishu":
 			rpcErr = manageChannelsPatchFeishu(cfg, fields)
+		case "qq":
+			rpcErr = manageChannelsPatchQQ(cfg, fields)
 		}
 		if rpcErr != nil {
 			s.writeResponse(req.ID, nil, rpcErr)
@@ -983,6 +993,69 @@ func manageChannelsPatchFeishu(cfg *serve.Config, fields map[string]json.RawMess
 			}
 			if b {
 				cfg.Channels.Feishu.AppSecret = ""
+			}
+		}
+	}
+	return nil
+}
+
+func manageChannelsPatchQQ(cfg *serve.Config, fields map[string]json.RawMessage) *mcp.RPCError {
+	if _, hasSet := fields["appId"]; hasSet {
+		if _, hasClear := fields["clearAppId"]; hasClear {
+			return manageServeFieldInvalid("qq.appId", "appId and clearAppId cannot both be set")
+		}
+	}
+	if _, hasSet := fields["appSecret"]; hasSet {
+		if _, hasClear := fields["clearAppSecret"]; hasClear {
+			return manageServeFieldInvalid("qq.appSecret", "appSecret and clearAppSecret cannot both be set")
+		}
+	}
+	for _, field := range sortedKeys(fields) {
+		raw := fields[field]
+		if !manageChannelsFeishuFields[field] {
+			return manageServeFieldInvalid("qq."+field, "field is not allowed")
+		}
+		switch field {
+		case "enabled":
+			b, rpcErr := manageServeRequireBool(raw, "qq.enabled")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			cfg.Channels.QQ.Enabled = b
+			cfg.Features.QQ = b
+		case "workDir":
+			str, rpcErr := manageServeRequireString(raw, "qq.workDir")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			cfg.Channels.QQ.WorkDir = str
+		case "appId":
+			str, rpcErr := manageServeRequireString(raw, "qq.appId")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			cfg.Channels.QQ.AppID = str
+		case "appSecret":
+			str, rpcErr := manageServeRequireString(raw, "qq.appSecret")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			cfg.Channels.QQ.AppSecret = str
+		case "clearAppId":
+			b, rpcErr := manageServeRequireBool(raw, "qq.clearAppId")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			if b {
+				cfg.Channels.QQ.AppID = ""
+			}
+		case "clearAppSecret":
+			b, rpcErr := manageServeRequireBool(raw, "qq.clearAppSecret")
+			if rpcErr != nil {
+				return rpcErr
+			}
+			if b {
+				cfg.Channels.QQ.AppSecret = ""
 			}
 		}
 	}

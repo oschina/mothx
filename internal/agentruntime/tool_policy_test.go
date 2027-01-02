@@ -188,3 +188,47 @@ func TestSandboxLiteralScripts(t *testing.T) {
 		}
 	}
 }
+
+func TestQQPolicyUsesPersistedIdentity(t *testing.T) {
+	manager, err := CreateSession(CreateSessionOptions{
+		WorkDir: t.TempDir(), SessionDir: t.TempDir(), ChannelType: "qq", ChannelID: "user-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	runtime := &SessionRuntime{Source: SourceWebUI, EntrySource: SourceWebUI}
+	if err := runtime.BindSession(manager, SourceWebUI); err != nil {
+		t.Fatalf("BindSession: %v", err)
+	}
+	policy, err := runtime.resolvedExecutionPolicy(ModeAgent)
+	if err != nil {
+		t.Fatalf("resolvedExecutionPolicy: %v", err)
+	}
+	if policy.Source != SourceQQ || policy.ForcedMode() != ModeYolo {
+		t.Fatalf("resolved policy = %#v, want persisted qq/yolo", policy)
+	}
+
+	adapterCalled := false
+	hook := beforeToolCallForPolicy(policy, func(agent.BeforeToolCallContext) *agent.ToolCallBlockResult {
+		adapterCalled = true
+		return nil
+	})
+	blocked := hook(agent.BeforeToolCallContext{
+		ToolCall: provider.ToolCallBlock{Name: "bash"},
+		Args:     map[string]any{"command": "/bin/rm -fr /"},
+	})
+	if blocked == nil || !blocked.Block {
+		t.Fatalf("high-risk decision = %#v, want blocked", blocked)
+	}
+	if adapterCalled {
+		t.Fatal("adapter hook ran before non-overridable source policy")
+	}
+
+	allowed := hook(agent.BeforeToolCallContext{
+		ToolCall: provider.ToolCallBlock{Name: "bash"},
+		Args:     map[string]any{"command": "go test ./..."},
+	})
+	if allowed != nil || !adapterCalled {
+		t.Fatalf("low-risk decision = %#v adapterCalled=%v, want adapter pass-through", allowed, adapterCalled)
+	}
+}

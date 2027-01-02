@@ -1113,7 +1113,7 @@ type ToolCallPolicyDecision struct {
 // a human and therefore apply the hard guard.
 func (p ExecutionPolicy) RequiresHardCommandGuard() bool {
 	switch p.Source {
-	case SourceWeChat, SourceFeishu, SourceCron, SourceCLI, SourceUnknown:
+	case SourceWeChat, SourceFeishu, SourceQQ, SourceCron, SourceCLI, SourceUnknown:
 		return true
 	default:
 		return false

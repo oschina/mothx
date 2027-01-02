@@ -6,8 +6,13 @@ import (
 
 type channelsWechatView = channels.WechatView
 type channelsFeishuView = channels.FeishuView
+type channelsQQView = channels.QQView
 type channelsConfigView = channels.ConfigView
 type channelsPanelState = channels.State
+type channelsRuntimeStatus = channels.RuntimeStatus
+type channelsRuntimeChannel = channels.RuntimeChannel
+type channelsLoginView = channels.LoginView
+type channelsLoginState = channels.LoginState
 type deliveryFailureView = channels.DeliveryFailureView
 type deliveryListResult = channels.DeliveryListResult
 
@@ -21,6 +26,10 @@ func buildChannelsWechatRequest(panel *channels.State) (map[string]any, error) {
 
 func buildChannelsFeishuRequest(panel *channels.State) (map[string]any, error) {
 	return channels.BuildFeishuRequest(panel)
+}
+
+func buildChannelsQQRequest(panel *channels.State) (map[string]any, error) {
+	return channels.BuildQQRequest(panel)
 }
 
 func canRetryDelivery(failure channels.DeliveryFailureView) bool {
@@ -43,8 +52,20 @@ func (a *nativeApp) channelsCapable() bool {
 	return a.channels.Capable(a)
 }
 
+func (a *nativeApp) channelsRuntimeCapable() bool {
+	return a.channels.RuntimeCapable(a)
+}
+
 func (a *nativeApp) channelsPanelCurrent(seq, reloadSeq int64) bool {
 	return a.channels.Current(a, seq, reloadSeq)
+}
+
+func (a *nativeApp) channelsRuntimeCurrent(seq, reloadSeq int64) bool {
+	return a.channels.RuntimeCurrent(a, seq, reloadSeq)
+}
+
+func (a *nativeApp) channelsLoginCurrent(platform string, seq, reloadSeq int64) bool {
+	return a.channels.LoginCurrent(a, platform, seq, reloadSeq)
 }
 
 func (a *nativeApp) invalidateChannelsPanel() {
@@ -61,6 +82,30 @@ func (a *nativeApp) applyChannelsView(view *channels.ConfigView) {
 
 func (a *nativeApp) saveChannelsSection(section string) {
 	a.channels.SaveSection(a, section)
+}
+
+func (a *nativeApp) startChannelsRuntimeLoad() {
+	a.channels.StartRuntimeLoad(a)
+}
+
+func (a *nativeApp) runChannelsRuntimeAction(action string) {
+	a.channels.RunRuntimeAction(a, action)
+}
+
+func (a *nativeApp) startChannelLogin(platform string) {
+	a.channels.StartLogin(a, platform)
+}
+
+func (a *nativeApp) refreshChannelLogin(platform string) {
+	a.channels.RefreshLogin(a, platform)
+}
+
+func (a *nativeApp) cancelChannelLogin(platform string) {
+	a.channels.CancelLogin(a, platform)
+}
+
+func (a *nativeApp) runChannelLogin(platform, action string) {
+	a.channels.RunLogin(a, platform, action)
 }
 
 func (a *nativeApp) startChannelDeliveriesLoad() {

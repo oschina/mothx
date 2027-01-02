@@ -89,6 +89,8 @@ func (s *server) handleManageRequest(req rpcRequest) {
 		s.handleManageServeConfigGet(req)
 	case "mothx/manage/serve/patch":
 		s.handleManageServeConfigPatch(req)
+	case "mothx/manage/channels/status", "mothx/manage/channels/start", "mothx/manage/channels/stop", "mothx/manage/channels/apply", "mothx/manage/channels/login":
+		s.handleManageChannelRuntime(req)
 	case "mothx/manage/channels/get":
 		s.handleManageChannelsGet(req)
 	case "mothx/manage/channels/patch":

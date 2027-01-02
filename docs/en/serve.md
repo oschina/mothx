@@ -5,7 +5,7 @@
 - OpenAI-compatible `/v1/chat/completions` API
 - Durable OpenAI Responses background-run management for providers configured with `api: "openai-responses"` and `responses.background: true`
 - Web UI management panel (chat interface, session management, settings editor)
-- WeChat, Feishu, WebSocket messaging channels
+- WeChat, Feishu, QQ and WebSocket messaging channels
 - Cron scheduled tasks, Memory persistent memory, Hooks
 - Stats usage statistics dashboard
 - Multi-Agent sub-agent support
@@ -78,7 +78,7 @@ The project config overlays the global config.
 }
 ```
 
-Artifact publishing is disabled by default. Top-level `artifact` controls WebUI/API sessions; `channels.artifact` independently controls WeChat and Feishu sessions.
+Artifact publishing is disabled by default. Top-level `artifact` controls WebUI/API sessions; `channels.artifact` independently controls WeChat, Feishu and QQ sessions.
 
 ### Configuration Hot-Reload
 
@@ -200,6 +200,29 @@ The list shows user-authored tasks only. One Runtime-owned maintenance job (`mot
 
 - Supports appId/appSecret/workspace/allowedUsers configuration
 - Automatic message routing and session persistence
+
+### QQ Bot
+
+QQ supports private conversations and group messages that @mention the bot. Each conversation has its own persisted session. Incoming images, files, audio and video use shared attachment intake. Generated images, files and video can be delivered when `channels.artifact` is enabled, with a 20 MiB upload limit per file.
+
+Create a bot on the QQ Open Platform, then enter its AppID and AppSecret in Native under Settings → Channels → QQ, or merge the following section into `serve.json`. Keep the credential values in the private configuration file.
+
+```json
+{
+  "channels": {
+    "qq": {
+      "enabled": true,
+      "appId": "YOUR_APP_ID",
+      "appSecret": "YOUR_APP_SECRET",
+      "workDir": "/path/to/workspace"
+    }
+  }
+}
+```
+
+Run `mothx serve` to receive messages. Native also offers QR connection using the official connector protocol. The management endpoint `/api/channels/qq/login` supports POST to begin, GET to read the scan state and QR image, and DELETE to cancel. A completed scan saves credentials on the host and enables QQ. Gateway reconnection and durable reply delivery reuse the channel runtime. QQ-bound sessions use `yolo`, with the configured sandbox and channel command guards.
+
+QQ's reply permissions, quotas and reply windows apply to delivery. The bot needs the corresponding private-chat or group permissions. [QQ Bot official guide](https://bot.q.qq.com/wiki/agent-qqbot/)
 
 ### WebSocket event streams
 

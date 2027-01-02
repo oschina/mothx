@@ -158,3 +158,18 @@ func TestResolveUnattendedMode(t *testing.T) {
 		}
 	}
 }
+
+func TestQQBindingOverridesEntryMode(t *testing.T) {
+	for _, entry := range []RuntimeSource{SourceTUI, SourceCLI, SourceWebUI, SourceACP, SourceQQ} {
+		resolved, mode, err := ResolvePolicy(SourceResolutionInput{
+			Requested: entry,
+			Binding:   &session.Binding{ChannelType: "qq", ChannelID: "group:chat"},
+		}, ModeAgent, ModeOS, ModeAgent)
+		if err != nil || resolved.Source != SourceQQ || mode != ModeYolo {
+			t.Fatalf("entry %s resolved %s/%s, %v", entry, resolved.Source, mode, err)
+		}
+		if !PolicyForSource(resolved.Source, ModeAgent).RequiresHardCommandGuard() {
+			t.Fatalf("entry %s lost hard guards", entry)
+		}
+	}
+}

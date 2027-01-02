@@ -61,7 +61,9 @@ The Home view ports the Desktop presets (Office/Code/Create), their execution
 protocols, quick cards, custom logo, and background image with opacity, blur,
 fit, and position. The sidebar, empty state, and app icon use the MothX brand
 mark from `docs/assets/mothx.svg`. The embedded logo and app icon are PNG exports
-in `internal/icons/assets/mothx.png` and `resources/icon.png`.
+in `internal/icons/assets/mothx.png` and `resources/icon.png`: the logo is the
+transparent mark, while the app icon, the tray icon and the task-completion
+reminder icon are that mark on a white rounded tile.
 
 ## Run
 

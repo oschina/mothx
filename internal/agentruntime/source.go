@@ -105,7 +105,7 @@ func ResolveSourceFromSession(sessionDir, sessionID string, input SourceResoluti
 
 func isKnownRequestedSource(source RuntimeSource) bool {
 	switch source {
-	case SourceTUI, SourceWebUI, SourceWeChat, SourceFeishu, SourceACP, SourceCLI, SourceCron, SourceUnknown:
+	case SourceTUI, SourceWebUI, SourceWeChat, SourceFeishu, SourceQQ, SourceACP, SourceCLI, SourceCron, SourceUnknown:
 		return true
 	default:
 		return false

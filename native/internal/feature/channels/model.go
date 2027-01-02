@@ -1,6 +1,6 @@
 // Package channels owns the Native projections of ACP channel configuration
-// (mothx/manage/channels/*) and transport-level delivery failures
-// (mothx/manage/deliveries/*).
+// (mothx/manage/channels/*), live channel runtime/login management, and
+// transport-level delivery failures (mothx/manage/deliveries/*).
 package channels
 
 import (
@@ -15,12 +15,13 @@ import (
 // This file owns the Native projection of the ACP channels management contract
 // (mothx/manage/channels/get and mothx/manage/channels/patch). Channel settings
 // are a thin, secret-safe projection of the global serve.json; this panel only
-// reads and writes them through ACP and never touches serve.json or starts a
-// channel itself.
+// reads and writes them through ACP and never touches serve.json. Saving config
+// never starts or logs in a channel; explicit runtime and QR-login actions live
+// in runtime.go and are separately gated by manageChannelRuntime.
 //
 // Secrets are write-only. The server projects only "configured" booleans for
-// the WeChat credential and the Feishu app id/app secret, so the view types
-// below intentionally have no field for a stored secret. Native keeps the
+// the WeChat credential and the Feishu/QQ app id and app secret, so the view
+// types below intentionally have no field for a stored secret. Native keeps the
 // user's typed value only in the panel state long enough to submit it, then
 // clears it on every hydrated response.
 
@@ -44,11 +45,22 @@ type FeishuView struct {
 	AppSecretConfigured bool   `json:"appSecretConfigured"`
 }
 
+// QQView mirrors the QQ section of a channels get/patch response. It has the
+// same shape as FeishuView: only configured booleans are projected, never the
+// stored app id or app secret.
+type QQView struct {
+	Enabled             bool   `json:"enabled"`
+	WorkDir             string `json:"workDir"`
+	AppIDConfigured     bool   `json:"appIDConfigured"`
+	AppSecretConfigured bool   `json:"appSecretConfigured"`
+}
+
 // ConfigView mirrors the full mothx/manage/channels get/patch response.
 type ConfigView struct {
 	Artifact bool       `json:"artifact"`
 	Wechat   WechatView `json:"wechat"`
 	Feishu   FeishuView `json:"feishu"`
+	QQ       QQView     `json:"qq"`
 }
 
 type State struct {
@@ -74,10 +86,21 @@ type State struct {
 	FeishuClearAppID  bool
 	FeishuClearSecret bool
 
+	QQEnabled             bool
+	QQWorkDir             string
+	QQAppIDConfigured     bool
+	QQAppSecretConfigured bool
+	// QQAppID and QQAppSecret are write-only inputs, for the same reason as
+	// FeishuAppID and FeishuAppSecret.
+	QQAppID       string
+	QQAppSecret   string
+	QQClearAppID  bool
+	QQClearSecret bool
+
 	Loaded  bool
 	Loading bool
 	// Saving names the section currently being saved ("artifact", "wechat",
-	// or "feishu"); an empty value means no save is in flight.
+	// "feishu", or "qq"); an empty value means no save is in flight.
 	Saving        string
 	Err           string
 	Status        string
@@ -87,6 +110,21 @@ type State struct {
 	// in-flight get/patch response, which is how tab exits, settings close,
 	// and reconnects prevent stale state from landing.
 	Seq int64
+
+	// Live runtime and QR-login projections are owned by runtime.go. Config
+	// reads never start a channel; runtime actions are explicit and separately
+	// gated by manageChannelRuntime.
+	RuntimeLoaded         bool
+	RuntimeLoading        bool
+	RuntimeAction         string
+	RuntimeStatus         RuntimeStatus
+	RuntimeErr            string
+	RuntimeNotice         string
+	RuntimeSeq            int64
+	WechatLogin           LoginState
+	QQLogin               LoginState
+	pendingSectionRefresh string
+	SectionRefreshSeq     int64
 
 	// Delivery failures are a separate additive projection
 	// (mothx/manage/deliveries/*) shown on the same panel. They are never part
@@ -104,7 +142,11 @@ type Panel struct {
 }
 
 func NewPanel() Panel {
-	return Panel{State: State{WechatAutoTyping: true}}
+	return Panel{State: State{
+		WechatAutoTyping: true,
+		WechatLogin:      LoginState{Platform: LoginPlatformWechat},
+		QQLogin:          LoginState{Platform: LoginPlatformQQ},
+	}}
 }
 
 func (p *Panel) Capable(h host.Base) bool {
@@ -141,12 +183,25 @@ func (p *Panel) Invalidate() {
 	p.FeishuAppSecret = ""
 	p.FeishuClearAppID = false
 	p.FeishuClearSecret = false
+	p.QQEnabled = false
+	p.QQWorkDir = ""
+	p.QQAppIDConfigured = false
+	p.QQAppSecretConfigured = false
+	p.QQAppID = ""
+	p.QQAppSecret = ""
+	p.QQClearAppID = false
+	p.QQClearSecret = false
 	p.Loaded = false
 	p.Loading = false
 	p.Saving = ""
 	p.Err = ""
 	p.Status = ""
 	p.StatusIsError = false
+	atomic.AddInt64(&p.SectionRefreshSeq, 1)
+	p.pendingSectionRefresh = ""
+	p.resetRuntimeView()
+	p.resetLoginState(LoginPlatformWechat)
+	p.resetLoginState(LoginPlatformQQ)
 	atomic.AddInt64(&p.DeliveriesSeq, 1)
 	p.Deliveries = nil
 	p.DeliveriesLoaded = false
@@ -171,6 +226,7 @@ func (p *Panel) StartLoad(h Host) {
 	}
 	seq := atomic.AddInt64(&p.Seq, 1)
 	p.Loading = true
+	p.pendingSectionRefresh = ""
 	p.Err = ""
 	p.Status = ""
 	p.StatusIsError = false
@@ -198,15 +254,21 @@ func (p *Panel) load(h Host, seq, startReloadSeq int64) {
 		p.Loading = false
 		if err != nil {
 			p.Err = "读取消息通道失败：" + err.Error()
+			p.flushPendingSectionRefresh(h)
 			return
 		}
 		var view ConfigView
 		if err := json.Unmarshal(raw, &view); err != nil {
 			p.Err = "消息通道响应无效：" + err.Error()
+			p.flushPendingSectionRefresh(h)
 			return
 		}
 		p.ApplyView(&view)
 		p.StartDeliveriesLoad(h)
+		if p.RuntimeCapable(h) {
+			p.StartRuntimeLoad(h)
+		}
+		p.flushPendingSectionRefresh(h)
 	})
 }
 
@@ -221,6 +283,7 @@ func (p *Panel) ApplyView(view *ConfigView) {
 	p.applyArtifactView(view.Artifact)
 	p.applyWechatView(view.Wechat)
 	p.applyFeishuView(view.Feishu)
+	p.applyQQView(view.QQ)
 }
 
 // ApplyViewSection hydrates only the card a save just wrote. A full ApplyView
@@ -237,6 +300,8 @@ func (p *Panel) ApplyViewSection(view *ConfigView, section string) {
 		p.applyWechatView(view.Wechat)
 	case "feishu":
 		p.applyFeishuView(view.Feishu)
+	case "qq":
+		p.applyQQView(view.QQ)
 	default:
 		return
 	}
@@ -273,6 +338,17 @@ func (p *Panel) applyFeishuView(view FeishuView) {
 	p.FeishuAppSecret = ""
 	p.FeishuClearAppID = false
 	p.FeishuClearSecret = false
+}
+
+func (p *Panel) applyQQView(view QQView) {
+	p.QQEnabled = view.Enabled
+	p.QQWorkDir = view.WorkDir
+	p.QQAppIDConfigured = view.AppIDConfigured
+	p.QQAppSecretConfigured = view.AppSecretConfigured
+	p.QQAppID = ""
+	p.QQAppSecret = ""
+	p.QQClearAppID = false
+	p.QQClearSecret = false
 }
 
 // WorkDirValid mirrors the required-working-directory rule enforced by
@@ -338,6 +414,34 @@ func BuildFeishuRequest(panel *State) (map[string]any, error) {
 	return map[string]any{"patch": map[string]any{"feishu": feishu}}, nil
 }
 
+// BuildQQRequest projects the QQ card into a patch envelope. Empty write-only
+// inputs are omitted so a previously stored app id or secret is preserved; set
+// and clear fields are mutually exclusive for both credentials.
+func BuildQQRequest(panel *State) (map[string]any, error) {
+	if panel == nil {
+		return nil, i18n.LocalizedError("通道配置不存在")
+	}
+	workDir := strings.TrimSpace(panel.QQWorkDir)
+	if !WorkDirValid(workDir) {
+		return nil, i18n.LocalizedError("工作目录不能为空")
+	}
+	qq := map[string]any{
+		"enabled": panel.QQEnabled,
+		"workDir": workDir,
+	}
+	if panel.QQClearAppID {
+		qq["clearAppId"] = true
+	} else if appID := strings.TrimSpace(panel.QQAppID); appID != "" {
+		qq["appId"] = appID
+	}
+	if panel.QQClearSecret {
+		qq["clearAppSecret"] = true
+	} else if appSecret := strings.TrimSpace(panel.QQAppSecret); appSecret != "" {
+		qq["appSecret"] = appSecret
+	}
+	return map[string]any{"patch": map[string]any{"qq": qq}}, nil
+}
+
 // SaveSection submits one card's patch. Only one save is allowed at a
 // time so a second section cannot overwrite the first response's hydration.
 func (p *Panel) SaveSection(h Host, section string) {
@@ -365,6 +469,14 @@ func (p *Panel) SaveSection(h Host, section string) {
 	case "feishu":
 		request, err = BuildFeishuRequest(&p.State)
 		label = "Feishu 配置"
+	case "qq":
+		if !h.FeatureEnabled("manageQQChannel") {
+			p.Status = "当前运行时不支持 QQ 通道。"
+			p.StatusIsError = true
+			return
+		}
+		request, err = BuildQQRequest(&p.State)
+		label = "QQ 配置"
 	default:
 		return
 	}
@@ -396,17 +508,20 @@ func (p *Panel) SaveSection(h Host, section string) {
 			if err != nil {
 				p.Status = i18n.Tf("保存 %s失败：%s", i18n.T(label), err.Error())
 				p.StatusIsError = true
+				p.flushPendingSectionRefresh(h)
 				return
 			}
 			var view ConfigView
 			if err := json.Unmarshal(raw, &view); err != nil {
 				p.Status = "保存后消息通道响应无效：" + err.Error()
 				p.StatusIsError = true
+				p.flushPendingSectionRefresh(h)
 				return
 			}
 			p.ApplyViewSection(&view, section)
 			p.Status = "渠道配置已保存"
 			p.StatusIsError = false
+			p.flushPendingSectionRefresh(h)
 		})
 	}()
 }

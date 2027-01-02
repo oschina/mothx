@@ -813,6 +813,7 @@ func TestInputMediaContractAcrossEntryPoints(t *testing.T) {
 		{"webui-api", "api:chat-completions"},
 		{"acp", "acp"},
 		{"channel", "channel:wechat"},
+		{"qq", "channel:qq"},
 	}
 	type outcome struct {
 		kind      AttachmentKind

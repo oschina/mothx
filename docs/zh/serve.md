@@ -5,7 +5,7 @@
 - OpenAI 兼容 `/v1/chat/completions` API
 - 针对配置了 `api: "openai-responses"` 和 `responses.background: true` 的 provider，提供可持久恢复的 OpenAI Responses 后台运行管理
 - Web UI 管理面板（聊天界面、会话管理、设置编辑）
-- 微信、飞书、WebSocket 消息通道
+- 微信、飞书、QQ 和 WebSocket 消息通道
 - Cron 定时任务、Memory 持久记忆、Hooks 钩子
 - Stats 使用统计仪表盘
 - 多 Agent 子代理支持
@@ -78,7 +78,7 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 }
 ```
 
-制品发布默认关闭。顶层 `artifact` 控制 WebUI/API 会话，`channels.artifact` 独立控制微信与飞书会话。
+制品发布默认关闭。顶层 `artifact` 控制 WebUI/API 会话，`channels.artifact` 独立控制微信、飞书和 QQ 会话。
 
 ### 配置热重载
 
@@ -200,6 +200,29 @@ mothx serve init-config project  # 生成 .mothx/serve.json
 
 - 支持 appId/appSecret/workspace/allowedUsers 配置
 - 自动消息路由和会话持久化
+
+### QQ 机器人
+
+QQ 支持私聊和群内 @机器人的消息，每个对话有独立的持久化会话。收到的图片、文件、音频和视频进入共享附件处理流程。开启 `channels.artifact` 后可投递生成的图片、文件和视频，单文件上传上限为 20 MiB。
+
+在 QQ 开放平台创建机器人后，在 Native 的「设置 → 消息通道 → QQ」填写 AppID、AppSecret，或将以下内容合并到 `serve.json`。凭据保存在私有配置文件中。
+
+```json
+{
+  "channels": {
+    "qq": {
+      "enabled": true,
+      "appId": "YOUR_APP_ID",
+      "appSecret": "YOUR_APP_SECRET",
+      "workDir": "/path/to/workspace"
+    }
+  }
+}
+```
+
+运行 `mothx serve` 接收消息。Native 也支持通过官方连接协议扫码接入。管理接口 `/api/channels/qq/login` 使用 POST 开始扫码、GET 获取扫码状态和二维码、DELETE 取消。扫码成功后凭据在服务端保存并启用 QQ。网关重连和持久化回复投递复用渠道运行时。QQ 绑定会话使用 `yolo`，同时执行配置的沙箱和渠道命令限制。
+
+QQ 的回复权限、额度与回复时限适用于消息投递。机器人需要开通对应的私聊或群聊权限。[QQ 机器人官方指南](https://bot.q.qq.com/wiki/agent-qqbot/)
 
 ### WebSocket 事件流
 
