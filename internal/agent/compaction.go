@@ -219,8 +219,11 @@ func (a *Agent) runCheckpoint(ctx context.Context, messages []provider.Message, 
 		case EventError, EventRunFinished:
 			if event.Error != nil && runErr == nil {
 				runErr = event.Error
-				if adaptive && event.Type == EventError && event.StopReason == "max_iterations" {
-					runErr = ctxpkg.ErrReadingBudget
+				if event.Type == EventError && event.StopReason == "max_iterations" {
+					runErr = ctxpkg.ErrMissingCheckpoint
+					if adaptive {
+						runErr = ctxpkg.ErrReadingBudget
+					}
 				}
 			}
 			if event.Type == EventRunFinished {

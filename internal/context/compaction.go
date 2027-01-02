@@ -74,11 +74,15 @@ func compactionSummaryMaxTokens(settings CompactionSettings, model *provider.Mod
 	if maxTokens <= 0 || maxTokens > defaultMaxCompactionSummaryTokens {
 		maxTokens = defaultMaxCompactionSummaryTokens
 	}
-	if model != nil && model.MaxTokens > 0 && maxTokens > model.MaxTokens {
-		maxTokens = model.MaxTokens
-	}
 	if model != nil && model.ContextWindow > 0 {
 		maxTokens = min(maxTokens, max(1024, model.ContextWindow*3/100))
+	}
+	return capSummaryOutput(maxTokens, model)
+}
+
+func capSummaryOutput(maxTokens int, model *provider.Model) int {
+	if model != nil && model.MaxTokens > 0 {
+		return min(maxTokens, model.MaxTokens)
 	}
 	return maxTokens
 }
@@ -547,7 +551,9 @@ func generateSummaryInsertThenCompressWithOptions(
 
 	// Build compression instruction
 	var instruction string
-	if previousSummary != "" && options.Plan != nil {
+	if previousSummary != "" && (options.Plan != nil || options.Summarize != nil) {
+		// Keep the checkpoint in pageable history. The instruction must fit
+		// alongside every page, including during manual compaction.
 		messages = append([]provider.Message{provider.NewSystemInjectedUserMessage(previousSummary)}, messages...)
 		instruction = strings.Replace(template.UpdateInstruction, "<existing-summary>\n%s\n</existing-summary>", "The first checkpoint message above is the existing summary.", 1)
 	} else if previousSummary != "" {
@@ -745,7 +751,7 @@ func summarizeToolResultWithOptions(ctx context.Context, msg provider.Message, p
 		}
 		toolOutput := toolSummaryContent(msg)
 		prompt := fmt.Sprintf("%s\n\n<tool_result name=%q>\n%s\n</tool_result>\nSubmit the concise summary using submit_checkpoint exactly once.", fmt.Sprintf(largeToolResultCompressionInstruction, toolName), toolName, toolOutput)
-		return options.Summarize(ctx, []provider.Message{provider.NewUserMessage(prompt)}, 2048)
+		return options.Summarize(ctx, []provider.Message{provider.NewUserMessage(prompt)}, capSummaryOutput(2048, model))
 	}
 
 	const maxRateLimitRetries = 2
@@ -784,7 +790,7 @@ func summarizeToolResultOnceWithOptions(ctx context.Context, msg provider.Messag
 		Messages:      []provider.Message{provider.NewUserMessage(prompt)},
 		SystemPrompt:  systemPrompt,
 		ThinkingLevel: provider.NormalizeThinkingLevel(options.ThinkingLevel),
-		MaxTokens:     2048,
+		MaxTokens:     capSummaryOutput(2048, model),
 		Temperature:   options.Temperature,
 		TopP:          options.TopP,
 	}

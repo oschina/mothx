@@ -13,6 +13,11 @@ import (
 
 var ErrReadingBudget = errors.New("compaction reading budget exhausted")
 
+const (
+	pageBytesPerToken  = 6
+	pageOverheadTokens = 64
+)
+
 type readingEntry struct {
 	role, label, text string
 	shown             int
@@ -73,11 +78,23 @@ func textPrefix(text string, size int) string {
 }
 
 func pagePrefix(text string, tokens int) string {
-	part := textPrefix(text, 6*tokens)
+	part := textPrefix(text, pageBytesPerToken*tokens)
 	for EstimateTextTokens(part) > tokens {
 		part = textPrefix(part, len(part)/2)
 	}
 	return part
+}
+
+// EstimatePages accounts for both limits on a full read. Highly repetitive
+// text can reach the byte limit long before it fills the token budget.
+func (reader *CompactionReader) EstimatePages(totalTokens, pageTokens int) int {
+	bytes := 0
+	for _, entry := range reader.entries {
+		bytes += len(entry.text)
+	}
+	budget := max(1, pageTokens-pageOverheadTokens)
+	units := max(totalTokens, (bytes+pageBytesPerToken-1)/pageBytesPerToken)
+	return (units + budget - 1) / budget
 }
 
 func (reader *CompactionReader) Overview(tokens int) string {
@@ -131,7 +148,7 @@ func (reader *CompactionReader) Read(ctx context.Context, start, end, offset int
 			fmt.Fprintf(&page, "Continue start=%d offset=0", number)
 			break
 		}
-		limit := tokens - 64
+		limit := tokens - pageOverheadTokens
 		switch detail {
 		case "overview":
 			limit = min(limit, 48)

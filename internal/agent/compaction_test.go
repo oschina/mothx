@@ -211,7 +211,7 @@ func TestCompactionIsolatedSubmission(t *testing.T) {
 
 func compactLargeToolResult(t *testing.T, responses [][]provider.StreamEvent) (*summaryRecorder, string) {
 	t.Helper()
-	model := &provider.Model{ID: "test", ContextWindow: 100000}
+	model := &provider.Model{ID: "test", ContextWindow: 100000, MaxTokens: 1024, MaxTokensSet: true}
 	recorder := &summaryRecorder{MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil), responses: responses}
 	settings := ctxpkg.DefaultCompactionSettings()
 	settings.KeepRecentTokens = 1
@@ -233,15 +233,25 @@ func compactLargeToolResult(t *testing.T, responses [][]provider.StreamEvent) (*
 }
 
 func TestCompactionRetainsLargeToolResultAfterRejectedDigest(t *testing.T) {
-	responses := make([][]provider.StreamEvent, 11)
-	for i := range 10 {
-		responses[i] = []provider.StreamEvent{{Type: provider.StreamTextDelta, TextDelta: "rejected digest"}}
-	}
-	responses[10] = []provider.StreamEvent{checkpointSubmission("final checkpoint")}
-	recorder, output := compactLargeToolResult(t, responses)
-	last := recorder.calls[len(recorder.calls)-1].Messages
-	if len(last) != 4 || messageTextForTest(last[2]) != output || last[2].ToolCallID != "call" {
-		t.Fatal("final summary did not receive the original tool result")
+	for _, test := range []struct {
+		name  string
+		event provider.StreamEvent
+	}{
+		{"plain text", provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "rejected digest"}},
+		{"blank submission", checkpointSubmission(" ")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			responses := make([][]provider.StreamEvent, 11)
+			for i := range 10 {
+				responses[i] = []provider.StreamEvent{test.event}
+			}
+			responses[10] = []provider.StreamEvent{checkpointSubmission("final checkpoint")}
+			recorder, output := compactLargeToolResult(t, responses)
+			last := recorder.calls[len(recorder.calls)-1].Messages
+			if len(last) != 4 || messageTextForTest(last[2]) != output || last[2].ToolCallID != "call" {
+				t.Fatal("final summary did not receive the original tool result")
+			}
+		})
 	}
 }
 
@@ -253,6 +263,9 @@ func TestCompactionIsolatesLargeToolResult(t *testing.T) {
 		t.Fatalf("expected tool and history summaries, got %d requests", len(recorder.calls))
 	}
 	for _, params := range recorder.calls {
+		if params.MaxTokens != recorder.Models()[0].MaxTokens {
+			t.Fatalf("summary output budget = %d, want model limit", params.MaxTokens)
+		}
 		if len(params.Tools) != 1 || params.Tools[0].Name != checkpointToolName {
 			t.Fatal("unexpected tool exposure")
 		}

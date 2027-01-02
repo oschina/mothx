@@ -63,7 +63,7 @@ func newCheckpointReading(messages []provider.Message, model *provider.Model, ou
 	reading.noteLimit = min(4096, available/3)
 	reading.pageLimit = min(16384, available-reading.noteLimit)
 	total := ctxpkg.ModelAwareTokenEstimator{Model: model}.EstimateMessagesTokens(messages)
-	reads := (total + reading.pageLimit - 1) / reading.pageLimit
+	reads := reading.reader.EstimatePages(total, reading.pageLimit)
 	return reading, min(100, max(10, 2*reads+6)), nil
 }
 

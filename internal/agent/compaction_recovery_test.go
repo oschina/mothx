@@ -123,3 +123,41 @@ func TestCompactionAdaptiveStreamContinuation(t *testing.T) {
 		t.Fatal("expected a continuation retry event")
 	}
 }
+
+func TestCompactionPagesPreviousCheckpoint(t *testing.T) {
+	for _, forced := range []bool{false, true} {
+		p := newOverflowThenRecoverProvider(nil)
+		p.models[0].ContextWindow = 4096
+		settings := ctxpkg.DefaultCompactionSettings()
+		settings.KeepRecentTokens = 1
+		runner := New(Config{Provider: p, Model: p.models[0], CompactionSettings: settings}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+		runner.checkpointSummary = strings.Repeat(" earlier", 3700) + " end of checkpoint"
+		runner.LoadHistoryMessages([]provider.Message{
+			provider.NewSystemInjectedUserMessage(runner.checkpointSummary), provider.NewUserMessage("another turn"), provider.NewUserMessage("keep"),
+		})
+		var err error
+		if forced {
+			err = runner.CompactForced(context.Background(), nil)
+		} else {
+			err = runner.compact(context.Background(), nil, false, runner.autoCompactionPlan(true))
+		}
+		if err != nil || len(p.calls) < 2 || !strings.Contains(p.calls[len(p.calls)-1].Messages[1].Content, "end of checkpoint") {
+			t.Fatalf("forced=%v calls=%d err=%v, expected to read previous checkpoint through the last page", forced, len(p.calls), err)
+		}
+	}
+}
+
+func TestCompactionPagesByteLimitedUserMessage(t *testing.T) {
+	p := newOverflowThenRecoverProvider(nil)
+	p.models[0].ContextWindow = 8192
+	runner := New(Config{Provider: p, Model: p.models[0]}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	const tail = "末尾的补充要求"
+	body := strings.Repeat(".", 320000) + strings.Repeat(" value", 8500) + tail
+	runner.LoadHistoryMessages([]provider.Message{provider.NewUserMessage(body)})
+	if err := runner.CompactForced(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.calls) < 2 || len(p.calls) > 100 || !strings.Contains(p.calls[len(p.calls)-1].Messages[1].Content, tail) {
+		t.Fatalf("expected full user message within the reading budget, calls=%d", len(p.calls))
+	}
+}
