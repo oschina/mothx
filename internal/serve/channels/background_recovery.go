@@ -60,7 +60,7 @@ func (d *Dispatcher) reconcileCompletedBackgroundRun(sess *ChannelSession, progr
 	if len(pending) == 0 {
 		return
 	}
-	messages, err := session.ListSessionMessagesAfter(d.sessionDir, header.ID, 0, 500)
+	messages, err := session.ListSessionMessagesWithSeq(d.sessionDir, header.ID)
 	if err != nil {
 		return
 	}
@@ -105,7 +105,7 @@ func (d *Dispatcher) reconcileCompletedBackgroundRun(sess *ChannelSession, progr
 
 func isChannelRunSource(source string) bool {
 	switch strings.ToLower(strings.TrimSpace(source)) {
-	case string(agentruntime.SourceWeChat), string(agentruntime.SourceFeishu), "channel:wechat", "channel:feishu":
+	case string(agentruntime.SourceWeChat), string(agentruntime.SourceFeishu), string(agentruntime.SourceQQ), "channel:qq", "channel:wechat", "channel:feishu":
 		return true
 	default:
 		return strings.HasPrefix(strings.ToLower(strings.TrimSpace(source)), "channel:")

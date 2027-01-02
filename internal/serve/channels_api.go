@@ -21,7 +21,11 @@ import (
 	"golang.org/x/net/html"
 )
 
-type wechatLoginSession struct {
+type channelLoginSession struct {
+	ready     chan struct{}
+	readyOnce sync.Once
+	done      chan struct{}
+	qrDataURL string
 	mu        sync.Mutex
 	cancel    context.CancelFunc
 	state     string
@@ -50,10 +54,11 @@ type wechatLoginQRResponse struct {
 	ContentType string `json:"contentType"`
 }
 
-func newWechatLoginSession() (*wechatLoginSession, context.Context) {
+func newWechatLoginSession() (*channelLoginSession, context.Context) {
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now().UTC()
-	return &wechatLoginSession{
+	return &channelLoginSession{
+		ready:     make(chan struct{}),
 		cancel:    cancel,
 		state:     "starting",
 		startedAt: now,
@@ -61,7 +66,7 @@ func newWechatLoginSession() (*wechatLoginSession, context.Context) {
 	}, ctx
 }
 
-func (s *wechatLoginSession) update(state string, fn func()) {
+func (s *channelLoginSession) update(state string, fn func()) {
 	if s == nil {
 		return
 	}
@@ -74,9 +79,12 @@ func (s *wechatLoginSession) update(state string, fn func()) {
 		fn()
 	}
 	s.updatedAt = time.Now().UTC()
+	if s.state != "starting" && s.ready != nil {
+		s.readyOnce.Do(func() { close(s.ready) })
+	}
 }
 
-func (s *wechatLoginSession) snapshot(enabled bool) wechatLoginStatus {
+func (s *channelLoginSession) snapshot(enabled bool) wechatLoginStatus {
 	if s == nil {
 		return wechatLoginStatus{State: "idle", Enabled: enabled}
 	}
@@ -103,7 +111,7 @@ func (s *wechatLoginSession) snapshot(enabled bool) wechatLoginStatus {
 	return out
 }
 
-func (s *wechatLoginSession) active() bool {
+func (s *channelLoginSession) active() bool {
 	if s == nil {
 		return false
 	}
@@ -117,7 +125,7 @@ func (s *wechatLoginSession) active() bool {
 	}
 }
 
-func (s *wechatLoginSession) cancelLogin() {
+func (s *channelLoginSession) cancelLogin() {
 	if s == nil {
 		return
 	}
@@ -136,17 +144,15 @@ func (rt *channelRuntime) handleWechatLogin(configPath string) http.HandlerFunc 
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "channel runtime unavailable"})
 				return
 			}
-			if current := rt.currentWechatLogin(); current != nil && current.active() {
-				current.cancelLogin()
+			if _, err := rt.channelLogin(r.Context(), configPath, "wechat", "start"); err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+				return
 			}
-			sess, ctx := newWechatLoginSession()
-			rt.setWechatLogin(sess)
-			credPath := rt.wechatCredPath()
-			go rt.runWechatLogin(ctx, sess, configPath, credPath)
-			writeJSON(w, http.StatusAccepted, sess.snapshot(cfg.Channels.Wechat.Enabled))
+			writeJSON(w, http.StatusAccepted, rt.wechatLoginSnapshot())
 		case http.MethodDelete:
-			if current := rt.currentWechatLogin(); current != nil {
-				current.cancelLogin()
+			if _, err := rt.channelLogin(r.Context(), configPath, "wechat", "cancel"); err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+				return
 			}
 			writeJSON(w, http.StatusOK, rt.wechatLoginSnapshot())
 		default:
@@ -473,7 +479,7 @@ func (rt *channelRuntime) wechatLoginSnapshot() wechatLoginStatus {
 	return wechatLoginStatus{State: "idle", Enabled: enabled}
 }
 
-func (rt *channelRuntime) runWechatLogin(ctx context.Context, sess *wechatLoginSession, configPath, credPath string) {
+func (rt *channelRuntime) runWechatLogin(ctx context.Context, sess *channelLoginSession, configPath, credPath string) {
 	client := wechat.NewClient()
 	creds, err := wechat.Login(ctx, client, wechat.LoginOptions{
 		BaseURL:  wechat.DefaultBaseURL,
@@ -482,6 +488,7 @@ func (rt *channelRuntime) runWechatLogin(ctx context.Context, sess *wechatLoginS
 		OnQRURL: func(url string) {
 			sess.update("pending", func() {
 				sess.qrURL = url
+				sess.qrDataURL = ""
 				sess.err = ""
 			})
 		},
@@ -508,6 +515,10 @@ func (rt *channelRuntime) runWechatLogin(ctx context.Context, sess *wechatLoginS
 		})
 		return
 	}
+	if ctx.Err() != nil {
+		sess.update("cancelled", nil)
+		return
+	}
 	if err := rt.enableWechatAfterLogin(configPath, credPath); err != nil {
 		sess.update("error", func() {
 			sess.userID = creds.UserID
@@ -531,18 +542,36 @@ func (rt *channelRuntime) enableWechatAfterLogin(configPath, credPath string) er
 	if state != nil {
 		path = state.WritablePath
 	}
-	configuredCredPath := cfg.Channels.Wechat.CredPath
-	if configuredCredPath == "" && credPath != defaultWechatCredPath() {
-		configuredCredPath = credPath
+	patch := map[string]any{"enabled": true, "credPath": credPath}
+	if credPath == defaultWechatCredPath() {
+		patch["credPath"] = ""
 	}
-	body, err := json.Marshal(map[string]any{
-		"enabled": true, "credPath": configuredCredPath, "workDir": cfg.Channels.Wechat.WorkDir,
-		"autoTyping": cfg.Channels.Wechat.AutoTyping,
-	})
+	body, err := json.Marshal(patch)
 	if err != nil {
 		return err
 	}
-	result, err := state.UpdateChannel("wechat", body, rt.applyConfigUpdate)
+	result, err := state.UpdateChannel("wechat", body, func(next *Config) error {
+		// A confirmed QR login can change the account at the same path.
+		// Serialize the replacement with normal channel configuration edits.
+		if !platformTransportChanged(rt.configSnapshot(), next, "wechat") {
+			if creds, err := wechat.LoadCredentials(credPath); err != nil {
+				return err
+			} else if creds == nil {
+				// A concurrent logout has already removed this login.
+				rt.platformMu.Lock()
+				previous := rt.platforms.Replace("wechat", nil)
+				rt.platformMu.Unlock()
+				if previous != nil {
+					return previous.Stop()
+				}
+				return nil
+			}
+			if err := rt.restartPlatform("wechat", next); err != nil {
+				return err
+			}
+		}
+		return rt.applyConfigUpdate(next)
+	})
 	if err == nil {
 		rt.publishManagementEvent("channel_config_changed", map[string]any{
 			"platform": "wechat", "layer": result.Layer, "path": result.Path,
@@ -567,7 +596,7 @@ func (rt *channelRuntime) syncPlatformRuntime(previous, next *Config) error {
 	if rt == nil {
 		return nil
 	}
-	for _, name := range []string{"wechat", "feishu"} {
+	for _, name := range []string{"wechat", "feishu", "qq"} {
 		if platformTransportChanged(previous, next, name) {
 			if err := rt.restartPlatform(name, next); err != nil {
 				return err

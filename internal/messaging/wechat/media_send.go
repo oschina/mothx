@@ -129,13 +129,16 @@ func (b *Bot) ExecuteDurableDelivery(ctx context.Context, request messaging.Dura
 		if strings.TrimSpace(request.Caption) == "" {
 			return messaging.DurableDeliveryResult{Status: "failed", FailureCode: "delivery_caption_missing"}, nil
 		}
-		clientID := StableClientID(request.Operation.IdempotencyKey)
-		message := BuildTextMessageWithClientID(creds.UserID, request.Intent.TargetID,
-			wechatReplyContext(request.Intent.TransportContext), request.Caption, clientID)
-		if err := b.client.SendMessage(ctx, creds.BaseURL, creds.Token, message); err != nil {
-			return messaging.DurableDeliveryResult{Status: wechatSendFailureStatus(err), ProviderMessageID: clientID, FailureCode: wechatErrorCode(err)}, nil
+		operationID := request.Operation.IdempotencyKey
+		if operationID == "" {
+			operationID = request.Operation.ID
 		}
-		return messaging.DurableDeliveryResult{Status: "delivered", ProviderMessageID: clientID}, nil
+		reply := b.newReplySession(request.Intent.TargetID, wechatReplyContext(request.Intent.TransportContext))
+		var transport struct{ ReplyBudget int }
+		if err := json.Unmarshal(request.Intent.TransportContext, &transport); err == nil && transport.ReplyBudget > 0 && transport.ReplyBudget < reply.remaining {
+			reply.remaining = transport.ReplyBudget
+		}
+		return reply.sendDurableText(ctx, request.Caption, operationID, request.Operation.ProviderState, request.Checkpoint, ""), nil
 
 	case "upload_artifact":
 		kind := request.ArtifactKind

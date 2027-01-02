@@ -646,8 +646,8 @@ func TestHandleChannels_ReturnsStableEntries(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&statuses); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(statuses) != 2 {
-		t.Fatalf("status count = %d, want 2", len(statuses))
+	if len(statuses) != 3 {
+		t.Fatalf("status count = %d, want 3", len(statuses))
 	}
 	if statuses[0] != (channelStatus{Name: "wechat", Enabled: true, Connected: false}) {
 		t.Fatalf("wechat status = %#v", statuses[0])
@@ -1011,7 +1011,7 @@ func TestHandleStatus_ReturnsRuntimeSummary(t *testing.T) {
 	if got.Sessions != 2 {
 		t.Fatalf("sessions = %d, want 2", got.Sessions)
 	}
-	if len(got.Channels) != 2 || !got.Channels[0].Enabled {
+	if len(got.Channels) != 3 || !got.Channels[0].Enabled {
 		t.Fatalf("channels = %#v", got.Channels)
 	}
 }

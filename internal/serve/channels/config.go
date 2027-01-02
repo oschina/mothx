@@ -22,6 +22,7 @@ type Config struct {
 	A2AMaster       bool           `json:"a2a_master,omitempty"`
 	Sandbox         bool           `json:"sandbox,omitempty"`
 	Wechat          WechatConfig   `json:"wechat"`
+	QQ              QQConfig       `json:"qq"`
 	Feishu          FeishuConfig   `json:"feishu"`
 	Cron            CronConfig     `json:"cron"`
 	Memory          MemoryConfig   `json:"memory"`
@@ -41,6 +42,14 @@ type WechatConfig struct {
 
 // FeishuConfig defines Feishu (Lark) platform settings.
 type FeishuConfig struct {
+	Enabled   bool   `json:"enabled"`
+	AppID     string `json:"app_id"`
+	AppSecret string `json:"app_secret"`
+	WorkDir   string `json:"work_dir"`
+}
+
+// QQConfig defines QQ Bot application settings.
+type QQConfig struct {
 	Enabled   bool   `json:"enabled"`
 	AppID     string `json:"app_id"`
 	AppSecret string `json:"app_secret"`
@@ -166,6 +175,10 @@ func (c *Config) GetPlatformWorkDir(platform string) string {
 	case "wechat":
 		if c.Wechat.WorkDir != "" {
 			return c.Wechat.WorkDir
+		}
+	case "qq":
+		if c.QQ.WorkDir != "" {
+			return c.QQ.WorkDir
 		}
 	case "feishu":
 		if c.Feishu.WorkDir != "" {

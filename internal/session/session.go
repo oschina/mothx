@@ -673,7 +673,7 @@ func validateBinding(channelType, channelID string) error {
 	if channelType == "local" && channelID != "" {
 		return fmt.Errorf("local session cannot have channel ID")
 	}
-	if channelType != "local" && channelType != "wechat" && channelType != "feishu" {
+	if channelType != "local" && channelType != "wechat" && channelType != "feishu" && channelType != "qq" {
 		return fmt.Errorf("unsupported channel type %q", channelType)
 	}
 	if channelType != "local" && channelID == "" {

@@ -21,19 +21,22 @@ func stableTurnEntryID(turnID, boundary string) string {
 // fenced SQLite Run/turn transaction. It returns handled=false for a legacy
 // session, so the established SQLite path remains unchanged there.
 func appendEventStoreRunTerminal(ctx context.Context, sessionDir string, run SessionRun, turnID, turnStatus, stopReason string, at time.Time) (bool, error) {
+	manager, err := OpenByIDExact(sessionDir, run.SessionID)
+	if err != nil {
+		return false, err
+	}
+	manager.mu.Lock()
+	eventStore, err := manager.resolveContentStoreLocked(ctx)
+	manager.mu.Unlock()
+	if err != nil || !eventStore {
+		return false, err
+	}
 	inspection, err := InspectEventStore(ctx, sessionDir, run.SessionID)
 	if err != nil {
 		return false, err
 	}
-	if len(inspection.Batches) == 0 && len(inspection.Intents) == 0 {
-		return false, nil
-	}
 	if inspection.State != EventStoreHealthy {
 		return false, fmt.Errorf("%w: cannot terminalize Run with EventStore state %s: %s", ErrEventStoreNotHealthy, inspection.State, inspection.Reason)
-	}
-	manager, err := OpenByIDExact(sessionDir, run.SessionID)
-	if err != nil {
-		return false, err
 	}
 	committedBatches, err := ReadCommittedEventBatches(ctx, sessionDir, run.SessionID)
 	if err != nil {

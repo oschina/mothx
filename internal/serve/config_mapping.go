@@ -223,6 +223,10 @@ func applyRawConfig(cfg *Config, raw *rawConfig) {
 			cfg.Features.Feishu = *raw.Features.Feishu
 			cfg.Channels.Feishu.Enabled = *raw.Features.Feishu
 		}
+		if raw.Features.QQ != nil {
+			cfg.Features.QQ = *raw.Features.QQ
+			cfg.Channels.QQ.Enabled = *raw.Features.QQ
+		}
 		if raw.Features.Cron != nil {
 			cfg.Features.Cron = *raw.Features.Cron
 			cfg.Cron.Enabled = *raw.Features.Cron
@@ -273,6 +277,20 @@ func applyRawChannels(cfg *ChannelConfig, raw *rawChannelConfig) {
 			cfg.Feishu.WorkDir = raw.Feishu.WorkDir
 		}
 	}
+	if raw.QQ != nil {
+		if raw.QQ.Enabled != nil {
+			cfg.QQ.Enabled = *raw.QQ.Enabled
+		}
+		if raw.QQ.AppID != "" {
+			cfg.QQ.AppID = raw.QQ.AppID
+		}
+		if raw.QQ.AppSecret != "" {
+			cfg.QQ.AppSecret = raw.QQ.AppSecret
+		}
+		if raw.QQ.WorkDir != "" {
+			cfg.QQ.WorkDir = raw.QQ.WorkDir
+		}
+	}
 }
 
 func (c *Config) MarshalJSON() ([]byte, error) {
@@ -282,6 +300,7 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 	wechatEnabled := c.Channels.Wechat.Enabled
 	wechatAutoTyping := c.Channels.Wechat.AutoTyping
 	feishuEnabled := c.Channels.Feishu.Enabled
+	qqEnabled := c.Channels.QQ.Enabled
 	authEnabled := c.API.Auth.Enabled
 	sandboxEnabled := c.API.Sandbox.Enabled
 	webUIEnabled := c.WebUI.Enabled
@@ -328,6 +347,7 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 	features.OpenAIAPI = &openAIAPIEnabled
 	features.Wechat = &wechatEnabled
 	features.Feishu = &feishuEnabled
+	features.QQ = &qqEnabled
 	features.MultiAgent = &multiAgentEnabled
 	features.Cron = &cronEnabled
 	features.Memory = &memoryEnabled
@@ -385,6 +405,12 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 				AppID:     c.Channels.Feishu.AppID,
 				AppSecret: c.Channels.Feishu.AppSecret,
 				WorkDir:   c.Channels.Feishu.WorkDir,
+			},
+			QQ: &rawFeishuConfig{
+				Enabled:   &qqEnabled,
+				AppID:     c.Channels.QQ.AppID,
+				AppSecret: c.Channels.QQ.AppSecret,
+				WorkDir:   c.Channels.QQ.WorkDir,
 			},
 		},
 	}

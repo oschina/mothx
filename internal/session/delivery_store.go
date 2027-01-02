@@ -241,6 +241,12 @@ func GetDeliveryPlan(ctx context.Context, sessionDir, intentID string) (*Deliver
 // epoch is incremented on every claim, so a delayed worker cannot overwrite a
 // later retry after its lease expires.
 func ClaimDeliveryOperation(ctx context.Context, sessionDir, operationID, owner string, now time.Time, lease time.Duration) (*DeliveryOperation, error) {
+	return ClaimScopedDeliveryOperation(ctx, sessionDir, operationID, owner, "", "", now, lease)
+}
+
+// ClaimScopedDeliveryOperation restricts claims to one platform. A non-empty
+// resumeTarget exclusively claims paused text for that recipient.
+func ClaimScopedDeliveryOperation(ctx context.Context, sessionDir, operationID, owner, platform, resumeTarget string, now time.Time, lease time.Duration) (*DeliveryOperation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -271,7 +277,7 @@ func ClaimDeliveryOperation(ctx context.Context, sessionDir, operationID, owner 
 		}
 		nowMillis := now.UnixMilli()
 		leaseMillis := claimedUntil.UnixMilli()
-		result, err := deliveryDAO.Claim(ctx, tx, operationID, owner, nowMillis, leaseMillis)
+		result, err := deliveryDAO.Claim(ctx, tx, operationID, owner, platform, resumeTarget, nowMillis, leaseMillis)
 		if err != nil {
 			return err
 		}
@@ -500,6 +506,10 @@ func RefreshDeliveryIntentStatus(ctx context.Context, sessionDir, intentID strin
 // due or whose previous worker lease has expired. It is intentionally a read;
 // callers must claim each row through ClaimDeliveryOperation before executing.
 func ListDueDeliveryOperations(ctx context.Context, sessionDir string, now time.Time) ([]DeliveryOperation, error) {
+	return ListDueDeliveryOperationsForPlatform(ctx, "", sessionDir, now)
+}
+
+func ListDueDeliveryOperationsForPlatform(ctx context.Context, platform, sessionDir string, now time.Time) ([]DeliveryOperation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -510,7 +520,7 @@ func ListDueDeliveryOperations(ctx context.Context, sessionDir string, now time.
 	if err != nil {
 		return nil, err
 	}
-	operationIDs, err := dao.NewDeliveryDAO(db.Bun()).DueIDs(ctx, now.UnixMilli())
+	operationIDs, err := dao.NewDeliveryDAO(db.Bun()).DueIDs(ctx, platform, now.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +535,21 @@ func ListDueDeliveryOperations(ctx context.Context, sessionDir string, now time.
 		}
 	}
 	return operations, nil
+}
+
+func WaitingDeliveryText(ctx context.Context, sessionDir, platform, targetID string) (*DeliveryOperation, error) {
+	db, err := OpenRootDB(sessionDir)
+	if err != nil {
+		return nil, err
+	}
+	id, err := dao.NewDeliveryDAO(db.Bun()).WaitingTextID(ctx, platform, targetID)
+	if err == dao.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetDeliveryOperation(ctx, sessionDir, id)
 }
 
 // GetDeliveryOperation loads one operation without exposing transport
@@ -582,7 +607,7 @@ func refreshDeliveryIntentStatusByIDTx(ctx context.Context, tx *dao.Tx, intentID
 
 func validDeliveryOperationStatus(status string) bool {
 	switch status {
-	case "pending", "uploading", "uploaded", "sending", "retry_wait", "delivered", "unsupported", "failed", "uncertain":
+	case "pending", "uploading", "uploaded", "sending", "retry_wait", "waiting_more", "delivered", "unsupported", "failed", "uncertain":
 		return true
 	default:
 		return false

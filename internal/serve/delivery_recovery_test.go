@@ -87,3 +87,34 @@ func TestDeliveryRecoveryRequestRejectsMissingPlan(t *testing.T) {
 		t.Fatalf("missing plan error = %v", err)
 	}
 }
+
+func TestDurableRecoveryRestrictsPlatform(t *testing.T) {
+	dir := t.TempDir()
+	mgr := session.New(t.TempDir(), dir)
+	if err := mgr.InitWithID("review-session"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	run := session.SessionRun{ID: "review-run", SessionID: mgr.GetHeader().ID, Status: "completed", StartedAt: now, UpdatedAt: now, FinishedAt: &now}
+	if err := session.CreateSessionRun(dir, run); err != nil {
+		t.Fatal(err)
+	}
+	plan := session.DeliveryPlan{
+		Intent:     session.DeliveryIntent{ID: "review-intent", SessionID: run.SessionID, RunID: run.ID, Platform: "feishu", TargetID: "chat", TransportContext: []byte(`{"caption":"review"}`), Status: "pending", CreatedAt: now, UpdatedAt: now},
+		Operations: []session.DeliveryOperation{{ID: "review-op", OperationKey: "caption", OperationKind: "send_text", Sequence: 1, IdempotencyKey: "review-op", PayloadDigest: "sha256:caption", Status: "pending", CreatedAt: now, UpdatedAt: now}},
+	}
+	if err := session.CreateDeliveryPlan(t.Context(), dir, plan); err != nil {
+		t.Fatal(err)
+	}
+	wechat := &recoveryPlatform{}
+	rt := &channelRuntime{sessionDir: dir, platforms: NewPlatformSupervisor()}
+	rt.platforms.Replace("wechat", wechat)
+	rt.reconcileDurableDeliveries(t.Context())
+	op, err := session.GetDeliveryOperation(t.Context(), dir, "review-op")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wechat.requests) != 0 || op.Status != "pending" || op.AttemptCount != 0 {
+		t.Errorf("Feishu disconnected, WeChat executor got %d Feishu deliveries, status=%s, attempts=%d", len(wechat.requests), op.Status, op.AttemptCount)
+	}
+}

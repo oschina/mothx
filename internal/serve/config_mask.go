@@ -37,6 +37,7 @@ func MaskServeConfigForAPI(cfg *Config) *Config {
 		out.API.Auth.Tokens[i] = maskedAuthToken(token)
 	}
 	out.Channels.Feishu.AppSecret = config.MaskSecret(out.Channels.Feishu.AppSecret)
+	out.Channels.QQ.AppSecret = config.MaskSecret(out.Channels.QQ.AppSecret)
 	return out
 }
 
@@ -61,11 +62,12 @@ func RestoreMaskedServeConfigSecrets(existing, incoming *Config) error {
 		}
 	}
 	incoming.Channels.Feishu.AppSecret = config.RestoreMaskedSecret(incoming.Channels.Feishu.AppSecret, existing.Channels.Feishu.AppSecret)
+	incoming.Channels.QQ.AppSecret = config.RestoreMaskedSecret(incoming.Channels.QQ.AppSecret, existing.Channels.QQ.AppSecret)
 	return nil
 }
 
 func maskChannelConfigured(platform string, configured map[string]any) map[string]any {
-	if platform != "feishu" || configured == nil {
+	if (platform != "feishu" && platform != "qq") || configured == nil {
 		return configured
 	}
 	out := make(map[string]any, len(configured))

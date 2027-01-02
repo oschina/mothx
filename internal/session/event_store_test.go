@@ -1340,6 +1340,51 @@ func TestEventStoreRunTerminalPersistsAssistantAndTurnBoundary(t *testing.T) {
 	}
 }
 
+func TestEmptyEventStoreRecoveredRunTerminalPersistsAssistant(t *testing.T) {
+	dir := t.TempDir()
+	manager := New(t.TempDir(), dir)
+	if err := manager.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.MigrateToEventStore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id := manager.GetHeader().ID
+	guard, err := AcquireExecutionAdmission(dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Release()
+	now := time.Now().UTC()
+	run := SessionRun{ID: "recovered-empty-run", SessionID: id, Status: "running", StartedAt: now, UpdatedAt: now}
+	if err := CreateSessionRun(dir, run); err != nil {
+		t.Fatal(err)
+	}
+	assistant := provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recovered answer"}})
+	assistant.Timestamp = now
+	run.Status, run.AssistantEntryID, run.AssistantMessage = "completed", RunAssistantEntryID(run.ID), &assistant
+	event := SessionRunEvent{SessionID: id, RunID: run.ID, EventType: "finished", Status: "completed", Timestamp: now}
+	for i := 0; i < 2; i++ {
+		if _, err := FinishSessionRunAndConversationTurn(dir, run, event, "legacy-missing-turn", "completed", "end_turn"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manager.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if messages := manager.GetMessages(); len(messages) != 1 || messages[0].Contents[0].Text != "recovered answer" {
+		t.Fatal("recovered assistant was not stored in the empty EventStore")
+	}
+	database, err := OpenRootDB(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy int
+	if err := database.Bun().QueryRow("SELECT COUNT(*) FROM entries WHERE session_id = ? AND type = 'message'", id).Scan(&legacy); err != nil || legacy != 0 {
+		t.Fatal("recovered assistant leaked into the legacy transcript")
+	}
+}
+
 func TestEventStoreRunAdmissionMovesUserEntryOutOfSQLite(t *testing.T) {
 	sessionDir := t.TempDir()
 	manager := New("/tmp/event-admission", sessionDir)

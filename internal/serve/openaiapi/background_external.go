@@ -159,8 +159,13 @@ func (s *Server) SubmitExternalResponsesBackground(req serviceruntime.Background
 		return "", fmt.Errorf("build Runtime user message: %w", err)
 	}
 	now := time.Now()
+	var channelTarget *agentruntime.ChannelDeliveryTarget
+	if idempotencyScope == "channel" && strings.TrimSpace(req.UserID) != "" && (req.Platform == "wechat" || req.Platform == "feishu" || req.Platform == "qq") {
+		channelTarget = &agentruntime.ChannelDeliveryTarget{Platform: req.Platform, TargetID: req.UserID, ReplyMessageID: req.ReplyMessageID, ReplyContext: req.ReplyContext, ReplyBudget: req.FinalReplyBudget}
+	}
 	requestSnapshot, snapshotErr := json.Marshal(map[string]any{
-		"platform": req.Platform, "model": req.ModelID, "mode": req.Mode, "input": req.Input,
+		"channelDelivery": channelTarget,
+		"platform":        req.Platform, "model": req.ModelID, "mode": req.Mode, "input": req.Input,
 		"systemPrompt": req.SystemPrompt, "maxTokens": req.MaxTokens,
 	})
 	if snapshotErr != nil {
@@ -246,7 +251,7 @@ func (s *Server) SubmitExternalResponsesBackground(req serviceruntime.Background
 		s.pool.Unpin(sess)
 	}
 	var onComplete func(string, []provider.Attachment, error)
-	if req.Progress != nil {
+	if req.Progress != nil && channelTarget == nil {
 		onComplete = func(response string, attachments []provider.Attachment, runErr error) {
 			if runErr != nil {
 				req.Progress("Responses background run failed: " + safeAgentErrorMessage(runErr))

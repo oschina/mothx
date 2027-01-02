@@ -11,13 +11,16 @@ import (
 // BackgroundRequest is an external message handed to the serve-owned durable
 // Responses coordinator. It is independent of a concrete UI or channel.
 type BackgroundRequest struct {
-	Context   context.Context
-	SessionID string
-	WorkDir   string
-	Platform  string
-	UserID    string
-	ModelID   string
-	Mode      string
+	Context          context.Context
+	SessionID        string
+	WorkDir          string
+	Platform         string
+	UserID           string
+	ReplyMessageID   string
+	ReplyContext     string
+	FinalReplyBudget int
+	ModelID          string
+	Mode             string
 	// RunID and Input are Runtime-owned identity/content. Callers must accept
 	// any attachment streams through their SessionRuntime before submitting.
 	RunID string

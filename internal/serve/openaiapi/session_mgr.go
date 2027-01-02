@@ -1423,7 +1423,7 @@ func activeSessionInfoFromDetail(detail session.SessionDetail) ActiveSessionInfo
 		ChannelType:     detail.ChannelType,
 		ChannelID:       detail.ChannelID,
 		ChannelLabel:    channelLabel(detail.ChannelType, detail.ChannelID),
-		Bound:           detail.ChannelType == "wechat" || detail.ChannelType == "feishu",
+		Bound:           detail.ChannelType == "wechat" || detail.ChannelType == "feishu" || detail.ChannelType == "qq",
 		ParentSessionID: detail.ParentSession, ForkBoundarySeq: detail.ForkBoundarySeq, SeedLength: detail.SeedLength, ForkKind: detail.ForkKind,
 	}
 	if item.ChannelType == "" {
@@ -2981,6 +2981,8 @@ func channelLabel(channelType, channelID string) string {
 		return "WeChat"
 	case "feishu":
 		return "Feishu"
+	case "qq":
+		return "QQ"
 	default:
 		return "Local"
 	}

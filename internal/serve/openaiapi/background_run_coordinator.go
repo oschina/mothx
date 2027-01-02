@@ -78,16 +78,25 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 	}()
 
 	durableLifecycle := sess.isDurableRun(runID)
+	terminal := agentruntime.RunEvent{SessionID: sess.ID, RunID: runID, Source: runSource, Model: model.ID, Mode: mode}
+	var terminalResult *agentruntime.RunEvent
+	if durableLifecycle {
+		terminalResult = &terminal
+	}
 	defer func() {
 		if execution := sess.executionRuntime(); durableLifecycle && execution != nil {
-			if err := execution.FinishDurableWithRetry(context.Background(), runID, webUIRunState(terminalStatus, ""), "", agentruntime.RunEvent{
-				SessionID: sess.ID, RunID: runID, EventType: runEventTypeForStatus(terminalStatus),
-				Source: runSource, Status: terminalStatus, Model: model.ID, Mode: mode, Timestamp: time.Now(),
-			}); err != nil {
+			if err := s.stageFailedChannelDelivery(sess, runID, terminalStatus); err != nil {
+				_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", runSource, model.ID, mode, map[string]any{"error": err.Error()})
+			}
+			terminal.EventType, terminal.Status, terminal.Timestamp = runEventTypeForStatus(terminalStatus), terminalStatus, time.Now()
+			if err := execution.FinishDurableWithRetry(context.Background(), runID, webUIRunState(terminalStatus, ""), "", terminal); err != nil {
+				terminalStatus = "failed"
 				// Cancellation may have terminalized the durable row concurrently.
 				if _, active := execution.Active(); active {
 					_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", runSource, model.ID, mode, map[string]any{"error": err.Error()})
 				}
+			} else {
+				_ = sess.Manager.Reload()
 			}
 		}
 		s.FinalizeRun(sess, runID, terminalStatus, "")
@@ -298,7 +307,7 @@ func (s *Server) executeResponsesBackgroundRunWithConfig(sess *APISession, durab
 				run = next
 				continue
 			}
-			terminalStatus = s.finalizeResponsesBackgroundResult(sess, runID, model.ID, mode, run, transcript, nil)
+			terminalStatus = s.finalizeResponsesBackgroundResult(sess, runID, model.ID, mode, run, transcript, terminalResult)
 			return
 		}
 		timer := time.NewTimer(responsesBackgroundPollInterval)
@@ -792,14 +801,21 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 	localRun, responseRun, model := target.Run, &target.Response, target.model
 	terminalStatus := "failed"
 	terminal := agentruntime.RunEvent{SessionID: sess.ID, RunID: localRun.ID, Source: localRun.Source, Model: localRun.Model, Mode: localRun.Mode}
+	var terminalResult *agentruntime.RunEvent
+	if sess.isDurableRun(localRun.ID) && target.ConversationTurnID != "" {
+		terminalResult = &terminal
+	}
 	defer func() {
 		if execution := sess.executionRuntime(); execution != nil && sess.isDurableRun(localRun.ID) {
+			if err := s.stageFailedChannelDelivery(sess, localRun.ID, terminalStatus); err != nil {
+				_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", localRun.Source, localRun.Model, localRun.Mode, map[string]any{"error": err.Error()})
+			}
 			terminal.EventType, terminal.Status, terminal.Timestamp = runEventTypeForStatus(terminalStatus), terminalStatus, time.Now()
 			if err := execution.FinishDurableWithRetry(context.Background(), localRun.ID, webUIRunState(terminalStatus, ""), "", terminal); err != nil {
 				if _, active := execution.Active(); active {
 					_ = s.recordSessionRunEvent(sess, localRun.ID, "failed", "failed", "responses_background", model.ID, localRun.Mode, map[string]any{"error": err.Error()})
 				}
-			} else if target.PollOnly {
+			} else {
 				_ = sess.Manager.Reload()
 			}
 		}
@@ -924,7 +940,7 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 		}
 		if isTerminalResponsesRunState(refreshed.State) {
 			if target.PollOnly {
-				terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, &terminal)
+				terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, terminalResult)
 				return
 			}
 			if strings.EqualFold(strings.TrimSpace(refreshed.State), "expired") && !replayAttempted {
@@ -980,7 +996,7 @@ func (s *Server) monitorRecoveredResponsesBackgroundRun(sess *APISession, durabl
 				responseRun = next
 				continue
 			}
-			terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, nil)
+			terminalStatus = s.finalizeResponsesBackgroundResult(sess, localRun.ID, model.ID, localRun.Mode, refreshed, false, terminalResult)
 			return
 		}
 		timer := time.NewTimer(responsesBackgroundPollInterval)
@@ -1031,7 +1047,30 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 		return "failed"
 	}
 	localRun, _ := agentruntime.GetDurableRun(context.Background(), s.settings.GetSessionDir(), runID)
-	channelRun := localRun != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(localRun.Source)), "channel:")
+	target, err := agentruntime.ReadChannelDeliveryTarget(context.Background(), s.settings.GetSessionDir(), runID)
+	if err != nil {
+		_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", "responses_background", modelID, mode, map[string]any{"error": err.Error()})
+		return "failed"
+	}
+	if target != nil && terminal != nil {
+		caption := text
+		if summary := serviceruntime.FormatAttachmentSummary(attachments); summary != "" {
+			caption = strings.TrimSpace(caption + "\n\n" + summary)
+		}
+		artifacts, planErr := s.channelRunArtifacts(sess, runID)
+		if planErr == nil {
+			var plan agentruntime.DeliveryPlan
+			plan, _, planErr = agentruntime.PlanChannelDelivery(sess.ID, runID, *target, caption, artifacts)
+			if planErr == nil && len(plan.Operations) > 0 {
+				planErr = sess.executionRuntime().SetDeliveryPlan(runID, plan)
+			}
+		}
+		if planErr != nil {
+			_ = s.recordSessionRunEvent(sess, runID, "failed", "failed", "responses_background", modelID, mode, map[string]any{"error": planErr.Error()})
+			return "failed"
+		}
+	}
+	channelRun := target == nil && localRun != nil && (localRun.SubmissionScope == "channel" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(localRun.Source)), "channel:"))
 	assistantEntryID := ""
 	if text != "" || len(attachments) > 0 {
 		contents := []provider.ContentBlock(nil)
@@ -1041,6 +1080,7 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 		message := provider.NewAssistantMessage(contents)
 		message.Attachments = append([]provider.Attachment(nil), attachments...)
 		if terminal != nil {
+			assistantEntryID = session.RunAssistantEntryID(runID)
 			terminal.AssistantMessage = message
 		} else {
 			assistantEntryID, err = sess.Manager.AppendMessage(message)
@@ -1108,6 +1148,41 @@ func (s *Server) finalizeResponsesBackgroundResult(sess *APISession, runID, mode
 		_ = s.recordSessionRunEvent(sess, runID, "finished", localStatus, eventSource, modelID, mode, eventData)
 	}
 	return localStatus
+}
+
+func (s *Server) stageFailedChannelDelivery(sess *APISession, runID, status string) error {
+	if IsSuccessfulRunStatus(status) || IsIncompleteRunStatus(status) {
+		return nil
+	}
+	target, err := agentruntime.ReadChannelDeliveryTarget(context.Background(), s.settings.GetSessionDir(), runID)
+	if err != nil || target == nil {
+		return err
+	}
+	text := "Responses background run ended with status " + status
+	plan, _, err := agentruntime.PlanChannelDelivery(sess.ID, runID, *target, text, nil)
+	if err != nil {
+		return err
+	}
+	return sess.executionRuntime().SetDeliveryPlan(runID, plan)
+}
+
+func (s *Server) channelRunArtifacts(sess *APISession, runID string) ([]agentruntime.SessionAttachment, error) {
+	records, err := session.ListGeneratedArtifacts(context.Background(), s.settings.GetSessionDir(), sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	var artifacts []agentruntime.SessionAttachment
+	for _, record := range records {
+		if record.RunID != runID {
+			continue
+		}
+		artifact, err := sess.Runtime.Attachments.Get(context.Background(), sess.ID, record.ID)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, artifact)
+	}
+	return artifacts, nil
 }
 
 func responsesBackgroundDetails(sessionDir, sessionID, localTurnID string) (*provider.Usage, []provider.Attachment, error) {

@@ -37,6 +37,7 @@ type Bot struct {
 
 	statusCallback func(connected bool)
 	ready          chan error
+	readyOnce      sync.Once
 }
 
 // BotOptions configures a Feishu Bot.
@@ -60,9 +61,23 @@ func NewBot(opts BotOptions) *Bot {
 func (b *Bot) Ready() <-chan error { return b.ready }
 
 func (b *Bot) signalReady(err error) {
-	select {
-	case b.ready <- err:
-	default:
+	b.readyOnce.Do(func() { b.ready <- err })
+}
+
+func (b *Bot) setConnected(connected bool) {
+	b.mu.Lock()
+	if b.connected == connected || (connected && b.cancel == nil) {
+		b.mu.Unlock()
+		return
+	}
+	b.connected = connected
+	cb := b.statusCallback
+	b.mu.Unlock()
+	if cb != nil {
+		cb(connected)
+	}
+	if connected {
+		b.signalReady(nil)
 	}
 }
 
@@ -102,19 +117,17 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 	// Create WebSocket client
 	wsClient := larkws.NewClient(b.appID, b.appSecret,
 		larkws.WithEventHandler(eventDispatcher),
+		larkws.WithOnReady(func() { b.setConnected(true) }),
+		larkws.WithOnReconnected(func() { b.setConnected(true) }),
+		larkws.WithOnReconnecting(func() { b.setConnected(false) }),
+		larkws.WithOnDisconnected(func() { b.setConnected(false) }),
 		larkws.WithLogLevel(larkcore.LogLevelInfo),
 	)
 
 	b.mu.Lock()
 	b.wsClient = wsClient
-	b.connected = true
-	cb := b.statusCallback
 	b.mu.Unlock()
-	if cb != nil {
-		cb(true)
-	}
-
-	log.Printf("[feishu] WebSocket long connection started")
+	defer cancel()
 
 	// A config reload can stop the bot while its startup goroutine is still
 	// being scheduled. Avoid entering the SDK with an already-cancelled
@@ -124,22 +137,18 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 		b.signalReady(ctx.Err())
 		return nil
 	}
-	b.signalReady(nil)
-
-	// Start blocks until connection drops or context cancelled
+	// The SDK may reconnect after an initial transient failure. Only its
+	// activated connection callback can signal successful startup.
 	err := wsClient.Start(ctx)
-
-	b.mu.Lock()
-	b.connected = false
-	cb = b.statusCallback
-	b.mu.Unlock()
-	if cb != nil {
-		cb(false)
-	}
-
+	b.setConnected(false)
 	if ctx.Err() != nil {
-		return nil // normal shutdown
+		b.signalReady(ctx.Err())
+		return nil
 	}
+	if err == nil {
+		err = fmt.Errorf("feishu: websocket stopped")
+	}
+	b.signalReady(err)
 	return err
 }
 
@@ -332,6 +341,11 @@ func (b *Bot) onMessage(ctx context.Context, event *larkim.P2MessageReceiveV1) e
 				log.Printf("[feishu] Progress send error: %v", err)
 			}
 		})
+		inbound.QueueNotice = func(text string) {
+			if err := b.SendMessage(context.Background(), chatID, text); err != nil {
+				log.Printf("[feishu] queue notice: %v", err)
+			}
+		}
 		inbound.ProgressFunc = func(text string) {
 			progressBuf.Add(text)
 		}
@@ -392,7 +406,6 @@ func (b *Bot) onMessage(ctx context.Context, event *larkim.P2MessageReceiveV1) e
 			if attachment.Prepare != nil {
 				if prepareErr := attachment.Prepare(context.Background()); prepareErr != nil {
 					log.Printf("[feishu] media delivery claim failed: %v", prepareErr)
-					completeOutboundAttachment(attachment, "failed", "", "delivery_claim_failed")
 					continue
 				}
 			}

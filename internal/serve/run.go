@@ -27,6 +27,7 @@ import (
 	"github.com/oschina/mothx/internal/memory"
 	"github.com/oschina/mothx/internal/messaging"
 	"github.com/oschina/mothx/internal/messaging/feishu"
+	"github.com/oschina/mothx/internal/messaging/qq"
 	"github.com/oschina/mothx/internal/messaging/wechat"
 	"github.com/oschina/mothx/internal/provider/auth"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
@@ -72,11 +73,16 @@ type channelRuntime struct {
 	version       string
 	dispatcher    *channels.Dispatcher
 	platforms     *PlatformSupervisor
-	wechatLogin   *wechatLoginSession
+	wechatLogin   *channelLoginSession
+	qqLogin       *channelLoginSession
+	loginMu       sync.Mutex
+	loginWG       sync.WaitGroup
+	stopped       bool
 	logHub        *logHub
 	cronStore     cron.CronStore
 	cronStorePath string
 	cronScheduler *cron.Scheduler
+	externalCron  bool
 	sessionDir    string
 	identityMux   *session.IdentityLocks
 	// knowledgeMu guards the cached Runtime knowledge-base service. The service
@@ -148,6 +154,7 @@ type featureStatus struct {
 	OpenAIAPI       bool   `json:"openaiAPI"`
 	Wechat          bool   `json:"wechat"`
 	Feishu          bool   `json:"feishu"`
+	QQ              bool   `json:"qq"`
 	MultiAgent      bool   `json:"multiAgent"`
 	WebSearch       bool   `json:"webSearch"`
 	Browser         bool   `json:"browser"`
@@ -272,6 +279,13 @@ func Run(opts RunOptions, version string) error {
 				opts.OnReady(api, rt.dispatcher)
 			}
 			api.SetRunCompleteObserver(func(sessionID, runID, status, errMsg string) {
+				if target, err := agentruntime.ReadChannelDeliveryTarget(context.Background(), rt.sessionDir, runID); err != nil {
+					log.Printf("[serve] inspect completed channel delivery: %v", err)
+					return
+				} else if target != nil {
+					rt.reconcileDurableDeliveries(context.Background())
+					return
+				}
 				response := ""
 				if openaiapi.IsSuccessfulRunStatus(status) {
 					if messages, err := api.GetSessionMessages(sessionID); err == nil {
@@ -419,11 +433,12 @@ func applyRuntimeFeatures(cfg *Config) {
 	cfg.API.EnableSubAgents = cfg.Features.MultiAgent
 	cfg.Channels.Wechat.Enabled = cfg.Features.Wechat
 	cfg.Channels.Feishu.Enabled = cfg.Features.Feishu
+	cfg.Channels.QQ.Enabled = cfg.Features.QQ
 	cfg.Cron.Enabled = cfg.Features.Cron
 	cfg.Memory.Enabled = cfg.Features.Memory
 }
 
-func startChannels(cfg *Config, settings *config.Settings, version string) (*channelRuntime, error) {
+func startChannels(cfg *Config, settings *config.Settings, version string, sharedCron ...*cron.Scheduler) (*channelRuntime, error) {
 	applyRuntimeFeatures(cfg)
 
 	hCfg := buildConfigFromServeConfig(cfg)
@@ -448,7 +463,14 @@ func startChannels(cfg *Config, settings *config.Settings, version string) (*cha
 		lifecycle.SetEventPublisher(rt.publishManagementEvent)
 		return lifecycle.Rotate(context.Background(), platform, userID, force)
 	})
-	rt.setupCronScheduler(hCfg)
+	if len(sharedCron) > 0 && sharedCron[0] != nil {
+		rt.cronScheduler = sharedCron[0]
+		rt.externalCron = true
+		rt.cronScheduler.SetCompletionObserver(rt.pushBoundSessionResult)
+		dispatcher.SetCronScheduler(rt.cronScheduler)
+	} else {
+		rt.setupCronScheduler(hCfg)
+	}
 	go rt.runDeliveryRecovery(deliveryCtx)
 	return rt, nil
 }
@@ -470,6 +492,7 @@ func buildConfigFromServeConfig(cfg *Config) *channels.Config {
 	hCfg.WorkDir = cfg.API.GetWorkDir()
 	hCfg.Wechat = cfg.Channels.Wechat
 	hCfg.Feishu = cfg.Channels.Feishu
+	hCfg.QQ = cfg.Channels.QQ
 	hCfg.Cron = cfg.Cron
 	hCfg.Memory = cfg.Memory
 	hCfg.Security = cfg.Security
@@ -527,7 +550,7 @@ func (rt *channelRuntime) setConfigState(state *ServeConfigState) {
 	rt.mu.Unlock()
 }
 
-func (rt *channelRuntime) currentWechatLogin() *wechatLoginSession {
+func (rt *channelRuntime) currentWechatLogin() *channelLoginSession {
 	if rt == nil {
 		return nil
 	}
@@ -536,7 +559,7 @@ func (rt *channelRuntime) currentWechatLogin() *wechatLoginSession {
 	return rt.wechatLogin
 }
 
-func (rt *channelRuntime) setWechatLogin(sess *wechatLoginSession) {
+func (rt *channelRuntime) setWechatLogin(sess *channelLoginSession) {
 	if rt == nil {
 		return
 	}
@@ -581,7 +604,7 @@ func (rt *channelRuntime) pushBoundSessionResult(sessionID, response string, run
 		log.Printf("[serve] find channel binding for session %s: %v", sessionID, err)
 		return
 	}
-	if binding == nil || (binding.ChannelType != "wechat" && binding.ChannelType != "feishu") {
+	if binding == nil || (binding.ChannelType != "wechat" && binding.ChannelType != "feishu" && binding.ChannelType != "qq") {
 		return
 	}
 	var platform messaging.Platform
@@ -689,7 +712,7 @@ func (rt *channelRuntime) applyConfigUpdate(next *Config) error {
 }
 
 func (rt *channelRuntime) syncCronRuntime() {
-	if rt == nil {
+	if rt == nil || rt.externalCron {
 		return
 	}
 	rt.cronMu.Lock()
@@ -740,7 +763,11 @@ func (rt *channelRuntime) stopCronScheduler() {
 
 func (rt *channelRuntime) stopCronSchedulerLocked() {
 	if rt.cronScheduler != nil {
-		rt.cronScheduler.Stop()
+		if rt.externalCron {
+			rt.cronScheduler.SetCompletionObserver(nil)
+		} else {
+			rt.cronScheduler.Stop()
+		}
 		rt.cronScheduler = nil
 	}
 	if rt.dispatcher != nil {
@@ -750,7 +777,7 @@ func (rt *channelRuntime) stopCronSchedulerLocked() {
 
 func (rt *channelRuntime) startPlatforms() {
 	cfg := rt.configSnapshot()
-	for _, name := range []string{"wechat", "feishu"} {
+	for _, name := range []string{"wechat", "feishu", "qq"} {
 		if err := rt.restartPlatform(name, cfg); err != nil {
 			log.Printf("[serve] %s startup unavailable: %v", name, err)
 		}
@@ -785,6 +812,18 @@ func (rt *channelRuntime) restartPlatform(name string, cfg *Config) error {
 			} else {
 				fmt.Fprintf(os.Stderr, "  WeChat: disabled\n")
 			}
+		case "qq":
+			if cfg.Channels.QQ.Enabled {
+				configured = true
+				if cfg.Channels.QQ.AppID == "" || cfg.Channels.QQ.AppSecret == "" {
+					candidateErr = fmt.Errorf("QQ requires AppID and AppSecret")
+				} else {
+					bot := qq.NewBot(qq.BotOptions{AppID: cfg.Channels.QQ.AppID, AppSecret: cfg.Channels.QQ.AppSecret})
+					bot.SetStatusCallback(func(bool) { rt.publishChannelStatus() })
+					next = bot
+				}
+			}
+
 		case "feishu":
 			if cfg.Channels.Feishu.Enabled {
 				configured = true
@@ -850,10 +889,16 @@ func (rt *channelRuntime) startPlatformCandidate(name string, candidate, previou
 		go rt.finishPlatform(candidate, done, previous)
 		return nil
 	}
+	// Bound replacement only. Initial startup retains SDK reconnect behavior.
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
 	select {
+	case <-timer.C:
+		_ = candidate.Stop()
+		return fmt.Errorf("%s startup handshake timed out", name)
 	case startupErr := <-ready.Ready():
 		if startupErr != nil {
-			<-done
+			_ = candidate.Stop()
 			rt.publishManagementEvent("channel_status_changed", map[string]any{
 				"platform": name, "state": "rollback", "error": startupErr.Error(),
 			})
@@ -870,6 +915,9 @@ func (rt *channelRuntime) startPlatformCandidate(name string, candidate, previou
 		go rt.finishPlatform(candidate, done, previous)
 		return nil
 	case startupErr := <-done:
+		if startupErr == nil {
+			return fmt.Errorf("%s stopped before readiness", name)
+		}
 		if startupErr != nil {
 			rt.publishManagementEvent("channel_status_changed", map[string]any{
 				"platform": name, "state": "rollback", "error": startupErr.Error(),
@@ -966,6 +1014,20 @@ func (rt *channelRuntime) publishChannelStatus() {
 }
 
 func (rt *channelRuntime) stop() {
+	rt.loginMu.Lock()
+	rt.stopped = true
+	rt.mu.RLock()
+	wechatLogin, qqLogin := rt.wechatLogin, rt.qqLogin
+	rt.mu.RUnlock()
+	if wechatLogin != nil {
+		wechatLogin.cancelLogin()
+	}
+	if qqLogin != nil {
+		qqLogin.cancelLogin()
+	}
+	rt.loginMu.Unlock()
+	rt.loginWG.Wait()
+
 	rt.providerOAuth.Close()
 	rt.stopCronScheduler()
 	rt.knowledgeMu.Lock()
@@ -981,10 +1043,10 @@ func (rt *channelRuntime) stop() {
 			<-rt.deliveryDone
 		}
 	}
-	_ = rt.platforms.StopAll()
 	if rt.dispatcher != nil {
 		rt.dispatcher.Close()
 	}
+	_ = rt.platforms.StopAll()
 	rt.publishManagementEvent("channel_status_changed", map[string]any{"state": "stopped"})
 	if rt.terminals != nil {
 		rt.terminals.Shutdown()
@@ -1027,6 +1089,7 @@ func (rt *channelRuntime) routes(configPath string) func(*openaiapi.Server, *htt
 		mux.HandleFunc("/api/session-bindings", rt.handleSessionBindings())
 		mux.HandleFunc("/api/channels/wechat/login/qr", rt.handleWechatLoginQR)
 		mux.HandleFunc("/api/channels/wechat/login", rt.handleWechatLogin(configPath))
+		mux.HandleFunc("/api/channels/qq/login", rt.handleQQLogin(configPath))
 		mux.Handle("/ws/runs", srv.RunWebSocketHandler())
 		mux.Handle("/ws/logs", rt.handleLogs(sessions))
 		mux.HandleFunc("/api/terminals", rt.handleTerminals(sessions))
@@ -1212,8 +1275,8 @@ func (rt *channelRuntime) handleChannelConfigPatch(fallbackPath string, srv *ope
 			return
 		}
 		platform := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/serve/config/channels/"), "/")
-		if platform != "wechat" && platform != "feishu" {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "channel must be wechat or feishu"})
+		if platform != "wechat" && platform != "feishu" && platform != "qq" {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "channel must be wechat, feishu or qq"})
 			return
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -1262,6 +1325,9 @@ func effectiveChannelConfig(cfg *Config, platform string) any {
 	if platform == "wechat" {
 		return cfg.Channels.Wechat
 	}
+	if platform == "qq" {
+		return cfg.Channels.QQ
+	}
 	return cfg.Channels.Feishu
 }
 
@@ -1273,6 +1339,9 @@ func platformTransportChanged(old, next *Config, platform string) bool {
 		return old.Channels.Wechat.Enabled != next.Channels.Wechat.Enabled ||
 			old.Channels.Wechat.CredPath != next.Channels.Wechat.CredPath ||
 			old.Channels.Wechat.AutoTyping != next.Channels.Wechat.AutoTyping
+	}
+	if platform == "qq" {
+		return old.Channels.QQ.Enabled != next.Channels.QQ.Enabled || old.Channels.QQ.AppID != next.Channels.QQ.AppID || old.Channels.QQ.AppSecret != next.Channels.QQ.AppSecret
 	}
 	return old.Channels.Feishu.Enabled != next.Channels.Feishu.Enabled ||
 		old.Channels.Feishu.AppID != next.Channels.Feishu.AppID ||
@@ -1334,6 +1403,7 @@ func featureStatusFromConfig(cfg *Config) featureStatus {
 		OpenAIAPI:       cfg.Features.OpenAIAPI,
 		Wechat:          cfg.Features.Wechat,
 		Feishu:          cfg.Features.Feishu,
+		QQ:              cfg.Features.QQ,
 		MultiAgent:      cfg.Features.MultiAgent,
 		WebSearch:       cfg.API.EnableWebSearch,
 		Browser:         cfg.API.EnableBrowser,
@@ -1353,8 +1423,8 @@ func (rt *channelRuntime) handleSessionToolCatalog() http.HandlerFunc {
 			return
 		}
 		platform := r.URL.Query().Get("platform")
-		if platform != "wechat" && platform != "feishu" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "platform must be wechat or feishu"})
+		if platform != "wechat" && platform != "feishu" && platform != "qq" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "platform must be wechat, feishu or qq"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"platform": platform, "tools": rt.dispatcher.ToolCatalog(platform)})
@@ -1725,7 +1795,7 @@ func (rt *channelRuntime) listPersistedSessions(dir, search string, limit, offse
 			ChannelType:     d.ChannelType,
 			ChannelID:       d.ChannelID,
 			ChannelLabel:    channelLabel(d.ChannelType, d.ChannelID),
-			Bound:           d.ChannelType == "wechat" || d.ChannelType == "feishu",
+			Bound:           d.ChannelType == "wechat" || d.ChannelType == "feishu" || d.ChannelType == "qq",
 			ParentSessionID: d.ParentSession, ForkBoundarySeq: d.ForkBoundarySeq, SeedLength: d.SeedLength, ForkKind: d.ForkKind,
 		}
 		if metadata, ok := metadataByID[item.ID]; ok {
@@ -2545,7 +2615,7 @@ func (rt *channelRuntime) channelToolsState(sessionID string) (*channelToolsResp
 		return nil, http.StatusInternalServerError, err
 	}
 	if binding == nil {
-		return nil, http.StatusConflict, fmt.Errorf("session is not bound to wechat or feishu")
+		return nil, http.StatusConflict, fmt.Errorf("session is not bound to wechat, feishu or qq")
 	}
 	states, generation, err := rt.dispatcher.SessionToolStates(sessionID, binding.ChannelType)
 	if err != nil {
@@ -2566,7 +2636,7 @@ func (rt *channelRuntime) replaceChannelTools(sessionID string, selections []cha
 		return nil, http.StatusInternalServerError, err
 	}
 	if binding == nil {
-		return nil, http.StatusConflict, fmt.Errorf("session is not bound to wechat or feishu")
+		return nil, http.StatusConflict, fmt.Errorf("session is not bound to wechat, feishu or qq")
 	}
 	catalog := rt.dispatcher.ToolCatalog(binding.ChannelType)
 	if len(selections) != len(catalog) {
@@ -2653,6 +2723,8 @@ func channelLabel(channelType, channelID string) string {
 		return "WeChat"
 	case "feishu":
 		return "Feishu"
+	case "qq":
+		return "QQ"
 	default:
 		return "Local"
 	}
@@ -2672,15 +2744,18 @@ func (rt *channelRuntime) channelStatuses() []channelStatus {
 		return []channelStatus{
 			{Name: "wechat", Enabled: false},
 			{Name: "feishu", Enabled: false},
+			{Name: "qq", Enabled: false},
 		}
 	}
 	statuses := []channelStatus{
 		{Name: "wechat", Enabled: cfg.Channels.Wechat.Enabled, Connected: false},
 		{Name: "feishu", Enabled: cfg.Channels.Feishu.Enabled, Connected: false},
+		{Name: "qq", Enabled: cfg.Channels.QQ.Enabled},
 	}
 	byName := map[string]int{
 		"wechat": 0,
 		"feishu": 1,
+		"qq":     2,
 	}
 	for _, p := range rt.platformSnapshot() {
 		if idx, ok := byName[p.Name()]; ok {

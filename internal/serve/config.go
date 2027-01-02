@@ -30,6 +30,7 @@ type FeatureConfig struct {
 	WebUI      bool `json:"webUI,omitempty"`
 	OpenAIAPI  bool `json:"openaiAPI,omitempty"`
 	Wechat     bool `json:"wechat,omitempty"`
+	QQ         bool `json:"qq,omitempty"`
 	Feishu     bool `json:"feishu,omitempty"`
 	MultiAgent bool `json:"multiAgent,omitempty"`
 	Cron       bool `json:"cron,omitempty"`
@@ -39,6 +40,7 @@ type FeatureConfig struct {
 type ChannelConfig struct {
 	Artifact bool                  `json:"artifact,omitempty"`
 	Wechat   channels.WechatConfig `json:"wechat"`
+	QQ       channels.QQConfig     `json:"qq"`
 	Feishu   channels.FeishuConfig `json:"feishu"`
 }
 
@@ -157,6 +159,7 @@ func normalize(cfg *Config) {
 	cfg.Features.WebUI = cfg.WebUI.Enabled
 	cfg.Features.Wechat = cfg.Channels.Wechat.Enabled
 	cfg.Features.Feishu = cfg.Channels.Feishu.Enabled
+	cfg.Features.QQ = cfg.Channels.QQ.Enabled
 	cfg.Features.MultiAgent = cfg.API.EnableSubAgents
 	cfg.Features.Cron = cfg.Cron.Enabled
 	cfg.Features.Memory = cfg.Memory.Enabled

@@ -219,7 +219,7 @@ func isPublicWebUIAssetRequest(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/", "/index.html", "/mothx-small.ico":
+	case "/", "/index.html", "/mothx-small.ico", "/mothx-small.png":
 		return true
 	default:
 		return strings.HasPrefix(r.URL.Path, "/assets/")

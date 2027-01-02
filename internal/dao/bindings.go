@@ -109,7 +109,7 @@ func (d *BindingDAO) ChannelToolGeneration(ctx context.Context, sessionID string
 func (d *BindingDAO) List(ctx context.Context) ([]BindingRecord, error) {
 	var records []BindingRecord
 	err := d.db.NewSelect().Table("sessions").Column("id", "channel_type", "channel_id").
-		Where("channel_type IN ('wechat', 'feishu') AND channel_id <> ''").
+		Where("channel_type IN ('wechat', 'feishu', 'qq') AND channel_id <> ''").
 		OrderExpr("channel_type, channel_id").Scan(ctx, &records)
 	return records, err
 }
@@ -127,7 +127,7 @@ func (d *BindingDAO) Find(ctx context.Context, channelType, channelID string) (*
 func (d *BindingDAO) FindBySession(ctx context.Context, sessionID string) (*BindingRecord, error) {
 	record := new(BindingRecord)
 	err := d.db.NewSelect().Table("sessions").Column("id", "channel_type", "channel_id").
-		Where("id = ? AND channel_type IN ('wechat', 'feishu') AND channel_id <> ''", sessionID).Limit(1).Scan(ctx, record)
+		Where("id = ? AND channel_type IN ('wechat', 'feishu', 'qq') AND channel_id <> ''", sessionID).Limit(1).Scan(ctx, record)
 	if err != nil {
 		return nil, err
 	}

@@ -726,6 +726,9 @@ func TestHandleDeliveryProjectsRuntimePublishedArtifact(t *testing.T) {
 		t.Fatalf("claim caption delivery: %v", err)
 	}
 	response.TextDelivery.Complete(context.Background(), "delivered", "om_feishu_caption", "")
+	if err := attachment.Prepare(context.Background()); err != nil {
+		t.Fatalf("claim legacy attachment projection: %v", err)
+	}
 	attachment.Complete(context.Background(), "delivered", "om_feishu_media", "")
 	var status string
 	if err := session.QueryRootDatabase(settings.SessionDir, func(db *dao.Database) error {
@@ -1766,5 +1769,289 @@ func TestBuildAgentPromptOmitsSubAgentSectionsWhenToolsAbsent(t *testing.T) {
 		if strings.Contains(sp, section) {
 			t.Errorf("system prompt contains %q although no sub-agent tools are registered", section)
 		}
+	}
+}
+
+func newDeliveryTestDispatcher(t *testing.T) *Dispatcher {
+	settings := config.DefaultSettings()
+	settings.SessionDir = t.TempDir()
+	cfg := DefaultConfig()
+	cfg.WorkDir = t.TempDir()
+	p := newRecordingChannelProvider()
+	p.models[0].ContextWindow = 32768
+	d := &Dispatcher{cfg: cfg, settings: settings, allow: &config.AllowConfig{}, sessionDir: settings.SessionDir, security: NewSecurity(cfg), hooksMgr: hooks.NewManager("", ""), provider: p, model: p.models[0], sessions: make(map[string]*ChannelSession), identityLocks: session.NewIdentityLocks()}
+	t.Cleanup(d.Close)
+	return d
+}
+
+func TestTextDeliveryCannotPrepareAfterRecovery(t *testing.T) {
+	d := newDeliveryTestDispatcher(t)
+	msg := messaging.InboundMessage{Platform: "wechat", ChatID: "chat", MessageID: "test", Text: "hello"}
+	response, err := d.HandleDelivery(t.Context(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := response.TextDelivery
+	if op == nil {
+		t.Fatal("missing text")
+	}
+	worker := agentruntime.NewDeliveryCoordinator(d.sessionDir, "test-recovery")
+	n, err := worker.ReconcileDue(t.Context(), time.Now(), func(context.Context, session.DeliveryOperation) (agentruntime.DeliveryResult, error) {
+		return agentruntime.DeliveryResult{Status: "delivered"}, nil
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("reconcile: n=%d err=%v", n, err)
+	}
+	if err = op.Prepare(t.Context()); err == nil {
+		t.Error("live Prepare succeeded after recovery delivered the same operation")
+	}
+}
+
+func TestChannelMoreUsesPersistedTextDelivery(t *testing.T) {
+	d := newDeliveryTestDispatcher(t)
+	response, err := d.HandleDelivery(t.Context(), messaging.InboundMessage{Platform: "wechat", ChatID: "chat", MessageID: "original", Text: "hello"})
+	if err != nil || response.TextDelivery == nil {
+		t.Fatalf("initial delivery: %v", err)
+	}
+	text := response.TextDelivery
+	if err := text.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := text.Prepare(t.Context()); !errors.Is(err, session.ErrDeliveryOperationBusy) {
+		t.Fatalf("second Prepare = %v", err)
+	}
+	state := []byte("{\"version\":1,\"next\":1,\"remaining\":0}")
+	if err := text.Checkpoint(t.Context(), state); err != nil {
+		t.Fatal(err)
+	}
+	text.Complete(t.Context(), "waiting_more", "first-chunk", "")
+	d.Close()
+	// Rebuild the adapter without sharing its in-memory claims or sessions.
+	restarted := newDeliveryTestDispatcher(t)
+	restarted.sessionDir = d.sessionDir
+	restarted.settings.SessionDir = d.sessionDir
+	continued, err := restarted.HandleDelivery(t.Context(), messaging.InboundMessage{Platform: "wechat", ChatID: "chat", MessageID: "more", ReplyContext: "next-context", Text: "/more"})
+	if err != nil || continued.TextDelivery == nil || continued.TextDelivery.ID != text.ID || continued.TextDelivery.Text != text.Text {
+		t.Fatalf("continuation did not project persisted text: %v", err)
+	}
+	if err := continued.TextDelivery.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(continued.TextDelivery.State(), state) {
+		t.Fatal("continuation lost its checkpoint")
+	}
+	continued.TextDelivery.Complete(t.Context(), "delivered", "last-chunk", "")
+	finished, err := session.GetDeliveryOperation(t.Context(), d.sessionDir, text.ID)
+	if err != nil || finished.Status != "delivered" {
+		t.Fatal("continuation did not commit completion")
+	}
+}
+
+func TestChannelRotationKeepsNewRouteWhenOldLeaseEnds(t *testing.T) {
+	d := newDeliveryTestDispatcher(t)
+	old, err := d.resolveSession("feishu", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := sessionKey("feishu", "chat")
+	lease, ok := d.acquireSessionLease(key, "feishu", "chat", old)
+	if !ok {
+		t.Fatal("acquire old route lease")
+	}
+	defer lease.release()
+	rotated, err := session.RotateBoundSession(d.sessionDir, "feishu", "chat", old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := d.resolveSession("feishu", "chat")
+	if err != nil || current.ID != rotated.GetHeader().ID {
+		t.Fatalf("resolve rotated route: %v", err)
+	}
+	lease.release()
+	if d.GetSession(key) != current {
+		t.Fatal("old lease release evicted the new route")
+	}
+}
+
+func TestChannelSessionReloadsExternalBinding(t *testing.T) {
+	d := newDeliveryTestDispatcher(t)
+	old, err := d.resolveSession("feishu", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := session.RotateBoundSession(d.sessionDir, "feishu", "chat", old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := messaging.InboundMessage{Platform: "feishu", ChatID: "chat", MessageID: "test", Text: "/status"}
+	status, err := d.HandleDelivery(t.Context(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(status.Text, next.GetHeader().ID) {
+		t.Errorf("status still refers to old session=%v", strings.Contains(status.Text, old.ID))
+	}
+	msg.Text = "hello"
+	for i := 0; i < 2; i++ {
+		_, err = d.HandleDelivery(t.Context(), msg)
+		if err != nil {
+			t.Errorf("ordinary message %d after external rotation: %v", i+1, err)
+		}
+	}
+}
+
+func TestRuntimeAdmissionSendsPeriodicNotices(t *testing.T) {
+	d := newDeliveryTestDispatcher(t)
+	sess, err := d.resolveSession("wechat", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := session.AcquireExecutionAdmission(d.sessionDir, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Release()
+	old := channelQueueNoticeEvery
+	channelQueueNoticeEvery = 5 * time.Millisecond
+	defer func() { channelQueueNoticeEvery = old }()
+	seen := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second*2)
+	defer cancel()
+	go func() {
+		release, err := d.awaitChannelAdmissionRuntime(ctx, sess.Runtime, sess.ID, func(string) {
+			select {
+			case seen <- struct{}{}:
+			default:
+			}
+		})
+		if release != nil {
+			release()
+		}
+		done <- err
+	}()
+	select {
+	case <-seen:
+	case err := <-done:
+		t.Fatalf("early completion: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		t.Error("no notices in 20 periods while waiting for admission")
+	}
+	holder.Release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackgroundDeliveryBeyondFirstHistoryPage(t *testing.T) {
+	sessionDir := t.TempDir()
+	mgr := session.New(t.TempDir(), sessionDir)
+	if err := mgr.Init(); err != nil {
+		t.Fatal(err)
+	}
+	history := make([]provider.Message, 500)
+	for index := range history {
+		history[index] = provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "prior response"}})
+	}
+	if _, err := mgr.AppendMessages(history); err != nil {
+		t.Fatal(err)
+	}
+	entryID, err := mgr.AppendMessage(provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "recovered"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sink := agentruntime.SessionRunEventSink{SessionDir: sessionDir}
+	for _, event := range []agentruntime.RunEvent{
+		{SessionID: mgr.GetHeader().ID, RunID: "run-1", EventType: "finished", Source: "channel:wechat", Status: "completed", Timestamp: now, Data: json.RawMessage(`{"channelDeliveryPending":true,"assistantEntryId":"` + entryID + `"}`)},
+	} {
+		if _, err := sink.Record(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &Dispatcher{sessionDir: sessionDir}
+	channel := &ChannelSession{Platform: "wechat", UserID: "user", Manager: mgr}
+	var deliveries []string
+	d.reconcileCompletedBackgroundRun(channel, func(text string) { deliveries = append(deliveries, text) })
+	if len(deliveries) != 1 || deliveries[0] != "recovered" {
+		t.Fatalf("deliveries = %#v", deliveries)
+	}
+	events, err := session.ListSessionRunEvents(sessionDir, mgr.GetHeader().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := agentruntime.ReplayDeliveries(events)
+	if len(pending) != 0 {
+		t.Fatalf("pending after reconciliation = %#v", pending)
+	}
+}
+
+func TestQQDeliveryMaterializesImageThroughSharedRuntime(t *testing.T) {
+	workDir := t.TempDir()
+	settings := config.DefaultSettings()
+	settings.SessionDir = t.TempDir()
+	cfg := DefaultConfig()
+	cfg.WorkDir = workDir
+	p := newRecordingChannelProvider()
+	p.models[0].Input = []string{"text", "image"}
+	p.models[0].ContextWindow = 32768
+	d := &Dispatcher{
+		cfg: cfg, settings: settings, allow: &config.AllowConfig{}, sessionDir: settings.SessionDir,
+		security: NewSecurity(cfg), hooksMgr: hooks.NewManager("", ""), provider: p, model: p.models[0],
+		sessions: make(map[string]*ChannelSession), identityLocks: session.NewIdentityLocks(),
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl8P6sAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := d.HandleDelivery(context.Background(), messaging.InboundMessage{
+		Platform: "qq", UserID: "sender", ChatID: "group:conversation", MessageID: "message-1", Text: "what is shown?",
+		Attachments: []messaging.PlatformAttachment{{
+			Reference: "qq:opaque-media-reference", Kind: messaging.AttachmentImage,
+			Open: func(context.Context) (messaging.AttachmentStream, error) {
+				return messaging.AttachmentStream{Reader: io.NopCloser(bytes.NewReader(png))}, nil
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("HandleDelivery: %v", err)
+	}
+	t.Cleanup(d.Close)
+	if response.TextDelivery == nil || response.TextDelivery.TargetID != "group:conversation" {
+		t.Fatal("QQ durable delivery target missing")
+	}
+	if response.Text != "ok" {
+		t.Fatalf("response text = %q, want ok", response.Text)
+	}
+	if len(p.calls) != 1 {
+		t.Fatalf("provider calls = %d, want 1", len(p.calls))
+	}
+	foundManifest := false
+	for _, message := range p.calls[0].Messages {
+		if strings.Contains(message.Content, ".mothx/tmp/inputs/") {
+			foundManifest = true
+		}
+		for _, content := range message.Contents {
+			if content.Image != nil {
+				t.Fatalf("channel image was sent directly to provider: %#v", p.calls[0].Messages)
+			}
+			if strings.Contains(content.Text, ".mothx/tmp/inputs/") {
+				foundManifest = true
+			}
+		}
+	}
+	if !foundManifest {
+		t.Fatalf("provider messages did not contain the Runtime path manifest: %#v", p.calls[0].Messages)
+	}
+	paths, err := filepath.Glob(filepath.Join(workDir, ".mothx", "tmp", "inputs", "*", "*.png"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("materialized image paths = %v, %v", paths, err)
+	}
+	stored, err := os.ReadFile(paths[0])
+	if err != nil || !bytes.Equal(stored, png) {
+		t.Fatalf("materialized image = %d bytes, %v", len(stored), err)
+	}
+	if strings.Contains(fmt.Sprintf("%#v", p.calls[0].Messages), "qq:opaque-media-reference") {
+		t.Fatalf("opaque platform reference leaked into provider message: %#v", p.calls[0].Messages)
 	}
 }

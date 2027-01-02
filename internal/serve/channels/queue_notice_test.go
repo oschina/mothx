@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oschina/mothx/internal/agentruntime"
 	"github.com/oschina/mothx/internal/session"
 )
 
@@ -35,14 +36,15 @@ func TestAwaitChannelAdmissionSendsQueueNoticesWhileWaiting(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		guard, err := d.awaitChannelAdmission(ctx, "queue-notice-session", func(text string) {
+		runtime := &agentruntime.SessionRuntime{Manager: mgr, ID: mgr.GetHeader().ID}
+		guard, err := d.awaitChannelAdmissionRuntime(ctx, runtime, "queue-notice-session", func(text string) {
 			select {
 			case notices <- text:
 			default:
 			}
 		})
 		if guard != nil {
-			guard.Release()
+			guard()
 		}
 		done <- err
 	}()

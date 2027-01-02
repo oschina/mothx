@@ -151,6 +151,7 @@ func TestBotStartReportsHealthyOnlyAfterSuccessfulPollAndPersistsCursor(t *testi
 	received := make(chan messaging.InboundMessage, 1)
 	go func() {
 		done <- bot.Start(ctx, func(_ context.Context, message messaging.InboundMessage) (messaging.MessageResponse, error) {
+			message.Accepted()
 			received <- message
 			return messaging.MessageResponse{}, nil
 		})

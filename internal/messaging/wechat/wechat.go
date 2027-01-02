@@ -29,7 +29,6 @@ type Bot struct {
 	cancelPoll     context.CancelFunc
 	contextTokens  sync.Map // map[userID]contextToken
 	pendingReplies sync.Map // map[userID]*pendingReplyState
-	cursor         string
 	statusCallback func(connected bool)
 	ready          chan error
 }
@@ -46,6 +45,7 @@ type pendingReplyState struct {
 }
 
 type replySession struct {
+	mu           sync.Mutex
 	bot          *Bot
 	userID       string
 	contextToken string
@@ -62,17 +62,23 @@ func (b *Bot) newReplySession(userID, contextToken string) *replySession {
 }
 
 func (s *replySession) Send(ctx context.Context, text string) error {
-	return s.send(ctx, text, "")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.send(ctx, text)
 }
 
 // SendWithClientID sends a caption using deterministic IDs derived from the
 // Runtime operation. Long captions still split into bounded provider messages,
 // with one stable child ID per chunk.
 func (s *replySession) SendWithClientID(ctx context.Context, text, operationID string) error {
-	return s.send(ctx, text, operationID)
+	result := s.sendDurableText(ctx, text, operationID, nil, nil, "")
+	if result.Status != "delivered" {
+		return fmt.Errorf("wechat text delivery: %s", result.Status)
+	}
+	return nil
 }
 
-func (s *replySession) send(ctx context.Context, text, operationID string) error {
+func (s *replySession) send(ctx context.Context, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
@@ -82,11 +88,7 @@ func (s *replySession) send(ctx context.Context, text, operationID string) error
 			s.queue(chunks[i:])
 			return nil
 		}
-		clientID := ""
-		if strings.TrimSpace(operationID) != "" {
-			clientID = StableClientID(fmt.Sprintf("%s:%d", operationID, i))
-		}
-		if err := s.bot.sendChunkWithClientID(ctx, s.userID, chunk, s.contextToken, s.remaining-1, clientID); err != nil {
+		if err := s.bot.sendChunk(ctx, s.userID, chunk, s.contextToken, s.remaining-1); err != nil {
 			return err
 		}
 		s.remaining--
@@ -95,11 +97,23 @@ func (s *replySession) send(ctx context.Context, text, operationID string) error
 }
 
 func (s *replySession) SendProgress(ctx context.Context, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	state := s.bot.pendingReply(s.userID)
 	state.mu.Lock()
 	state.lastProgress = text
 	state.mu.Unlock()
-	return s.Send(ctx, text)
+	for _, chunk := range chunkText(text, wechatMessageTextLimit-replyFooterLen(0)) {
+		if s.remaining <= 3 {
+			break
+		}
+		// A transport error can follow an accepted provider send.
+		s.remaining--
+		if err := s.bot.sendChunk(ctx, s.userID, chunk, s.contextToken, s.remaining); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func (s *replySession) queue(chunks []string) {
 	state := s.bot.pendingReply(s.userID)
@@ -248,7 +262,8 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 
 	b.mu.Lock()
 	b.creds = creds
-	b.cursor = creds.GetUpdatesBuf
+	cursor := creds.GetUpdatesBuf
+	acks := &cursorAcks{bot: b, creds: creds}
 	b.connected = false
 	b.stopped = false
 	pollCtx, cancel := context.WithCancel(ctx)
@@ -279,7 +294,6 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 
 		b.mu.Lock()
 		currentCreds := b.creds
-		cursor := b.cursor
 		b.mu.Unlock()
 		if currentCreds == nil {
 			return fmt.Errorf("wechat: receive loop lost credentials")
@@ -295,13 +309,16 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 			var apiErr *APIError
 			if errors.As(err, &apiErr) && apiErr.IsSessionExpired() {
 				log.Printf("[wechat] Session expired — re-login required")
-				if clearErr := ClearCredentials(b.credPath); clearErr != nil {
-					log.Printf("[wechat] clear stale credentials: %v", clearErr)
-				}
-				b.contextTokens = sync.Map{}
 				b.mu.Lock()
-				b.cursor = ""
+				cleared, clearErr := updateCurrentCredentials(b.credPath, *currentCreds, nil)
 				b.mu.Unlock()
+				if clearErr != nil {
+					return fmt.Errorf("clear stale wechat credentials: %w", clearErr)
+				}
+				if !cleared {
+					return nil // Already replaced by a newer login.
+				}
+				b.contextTokens.Clear()
 				// Try re-login
 				newCreds, loginErr := Login(pollCtx, b.client, LoginOptions{
 					CredPath: b.credPath,
@@ -316,7 +333,8 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 				}
 				b.mu.Lock()
 				b.creds = newCreds
-				b.cursor = newCreds.GetUpdatesBuf
+				cursor = newCreds.GetUpdatesBuf
+				acks = &cursorAcks{bot: b, creds: newCreds}
 				b.mu.Unlock()
 				if notifyErr := b.client.NotifyStart(pollCtx, newCreds.BaseURL, newCreds.Token); notifyErr != nil && pollCtx.Err() == nil {
 					log.Printf("[wechat] notify start after re-login failed: %v", notifyErr)
@@ -340,14 +358,19 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 		if timeout, ok := longPollTimeout(updates.LongPollingTimeoutMS); ok {
 			pollTimeout = timeout
 		}
-		if updates.GetUpdatesBuf != "" && updates.GetUpdatesBuf != cursor {
-			b.persistCursor(currentCreds, updates.GetUpdatesBuf)
+		next := updates.GetUpdatesBuf
+		if next == cursor {
+			next = ""
+		} else if next != "" {
+			cursor = next // Keep polling so /stop can arrive during a run.
 		}
+		batch := acks.begin(next, len(updates.Msgs))
 		retryDelay = time.Second
 
 		for _, rawMsg := range updates.Msgs {
 			var wire WireMessage
 			if err := json.Unmarshal(rawMsg, &wire); err != nil {
+				acks.accept(batch)
 				continue
 			}
 
@@ -356,12 +379,14 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 
 			// Only process user messages
 			if wire.MessageType != MessageTypeUser {
+				acks.accept(batch)
 				continue
 			}
 
 			text := extractText(wire.ItemList)
 			attachments := b.inboundAttachments(&wire)
 			if text == "" && len(attachments) == 0 {
+				acks.accept(batch)
 				continue
 			}
 			messageID := wireMessageID(&wire)
@@ -373,15 +398,18 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 				messageID = wireMessageIdentity(&wire)
 			}
 
+			acksForBatch := acks
 			msg := messaging.InboundMessage{
-				Platform:     "wechat",
-				ChatID:       wire.FromUserID,
-				UserID:       wire.FromUserID,
-				MessageID:    messageID,
-				Text:         text,
-				Timestamp:    time.UnixMilli(wire.CreateTimeMs),
-				ReplyContext: wire.ContextToken,
-				Attachments:  attachments,
+				Accepted:         sync.OnceFunc(func() { acksForBatch.accept(batch) }),
+				Platform:         "wechat",
+				FinalReplyBudget: 3,
+				ChatID:           wire.FromUserID,
+				UserID:           wire.FromUserID,
+				MessageID:        messageID,
+				Text:             text,
+				Timestamp:        time.UnixMilli(wire.CreateTimeMs),
+				ReplyContext:     wire.ContextToken,
+				Attachments:      attachments,
 			}
 
 			// Show typing indicator
@@ -393,12 +421,6 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 			go func(m messaging.InboundMessage, ct string) {
 				runCtx := context.WithoutCancel(pollCtx)
 				reply := b.newReplySession(m.UserID, ct)
-				if strings.TrimSpace(m.Text) == "/more" {
-					if err := b.sendMore(runCtx, m.UserID, ct); err != nil {
-						log.Printf("[wechat] More send error for %s: %v", m.UserID, err)
-					}
-					return
-				}
 
 				// Create progress buffer: max 7 progress lines per batch, reserve 3 for summary
 				progressBuf := messaging.NewProgressBuffer(7, func(text string) {
@@ -406,11 +428,17 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 						log.Printf("[wechat] Progress send error: %v", err)
 					}
 				})
-				m.ProgressFunc = func(text string) {
-					progressBuf.Add(text)
+				m.ProgressFunc = progressBuf.Add
+				m.QueueNotice = func(text string) {
+					if err := reply.SendProgress(runCtx, text); err != nil {
+						log.Printf("[wechat] queue notice: %v", err)
+					}
 				}
 
 				response, err := handler(runCtx, m)
+				if err == nil && strings.TrimSpace(m.Text) != "/more" {
+					m.Accepted()
+				}
 
 				// Flush remaining progress lines before final summary
 				progressBuf.Flush()
@@ -437,33 +465,48 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 								continue
 							}
 						}
-						sendText := reply.Send
-						if delivery.ID != "" {
-							deliveryID := delivery.ID
-							sendText = func(ctx context.Context, text string) error {
-								return reply.SendWithClientID(ctx, text, deliveryID)
+						if delivery.ID == "" {
+							if err := reply.Send(runCtx, text); err != nil {
+								log.Printf("[wechat] text send failed: %v", err)
 							}
+							continue
 						}
-						if sendErr := sendText(runCtx, text); sendErr != nil {
-							log.Printf("[wechat] Send error for %s: %v", m.UserID, sendErr)
-							if delivery.Complete != nil {
-								delivery.Complete(runCtx, wechatSendFailureStatus(sendErr), "", "send_text_failed")
-							}
-						} else {
-							log.Printf("[wechat] Message sent to %s successfully (len=%d)", m.UserID, len(text))
-							if delivery.Complete != nil {
-								delivery.Complete(runCtx, "delivered", "", "")
-							}
+						var state []byte
+						if delivery.State != nil {
+							state = delivery.State()
+						}
+						moreID := ""
+						if strings.TrimSpace(m.Text) == "/more" {
+							moreID = m.MessageID
+						}
+						result := reply.sendDurableText(runCtx, text, delivery.ID, state, delivery.Checkpoint, moreID)
+						if delivery.Complete != nil {
+							delivery.Complete(runCtx, result.Status, result.ProviderMessageID, result.FailureCode)
+						}
+						if result.Status != "delivered" {
+							textDeliveryBlocked = true
+							break
 						}
 					}
 				} else if response.Text != "" {
-					if sendErr := reply.Send(runCtx, response.Text); sendErr != nil {
+					sendText := reply.Send
+					if response.Pending {
+						sendText = reply.SendProgress
+					}
+					if sendErr := sendText(runCtx, response.Text); sendErr != nil {
 						log.Printf("[wechat] Send error for %s: %v", m.UserID, sendErr)
 					} else {
 						log.Printf("[wechat] Message sent to %s successfully (len=%d)", m.UserID, len(response.Text))
 					}
+				} else if strings.TrimSpace(m.Text) == "/more" {
+					if err := b.sendMore(runCtx, m.UserID, ct); err != nil {
+						log.Printf("[wechat] continuation send failed: %v", err)
+					}
 				} else {
 					log.Printf("[wechat] Empty response for %s, not sending", m.UserID)
+				}
+				if strings.TrimSpace(m.Text) == "/more" && err == nil {
+					m.Accepted()
 				}
 				if textDeliveryBlocked {
 					if b.autoTyping {
@@ -475,11 +518,6 @@ func (b *Bot) Start(ctx context.Context, handler messaging.MessageHandler) error
 					if attachment.Prepare != nil {
 						if prepareErr := attachment.Prepare(runCtx); prepareErr != nil {
 							log.Printf("[wechat] media delivery claim failed: %v", prepareErr)
-							if attachment.CompleteUpload != nil {
-								attachment.CompleteUpload(runCtx, "failed", "", "{}", "delivery_claim_failed")
-							} else if attachment.Complete != nil {
-								attachment.Complete(runCtx, "failed", "", "delivery_claim_failed")
-							}
 							continue
 						}
 					}
@@ -511,23 +549,6 @@ func longPollTimeout(milliseconds int64) (time.Duration, bool) {
 		return 0, false
 	}
 	return time.Duration(milliseconds) * time.Millisecond, true
-}
-
-func (b *Bot) persistCursor(creds *Credentials, cursor string) {
-	if b == nil || creds == nil || cursor == "" {
-		return
-	}
-	b.mu.Lock()
-	if b.creds != creds {
-		b.mu.Unlock()
-		return
-	}
-	b.cursor = cursor
-	creds.GetUpdatesBuf = cursor
-	b.mu.Unlock()
-	if err := SaveCredentials(creds, b.credPath); err != nil {
-		log.Printf("[wechat] save getupdates cursor: %v", err)
-	}
 }
 
 // SendMessage sends a text message to a user.

@@ -149,7 +149,7 @@ func UnbindSession(sessionDir, sessionID string) error {
 
 // TransferBinding atomically moves a channel identity from one session to another.
 func TransferBinding(sessionDir, channelType, channelID, fromSessionID, toSessionID string) error {
-	if channelType != "wechat" && channelType != "feishu" {
+	if channelType != "wechat" && channelType != "feishu" && channelType != "qq" {
 		return fmt.Errorf("unsupported channel type %q", channelType)
 	}
 	if channelID == "" || fromSessionID == "" || toSessionID == "" {

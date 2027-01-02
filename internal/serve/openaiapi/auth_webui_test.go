@@ -56,7 +56,7 @@ func TestAuthMiddlewareAllowsOnlyWebUIBootstrapAssetsWithoutCredentials(t *testi
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
-	for _, path := range []string{"/", "/index.html", "/assets/app.js", "/mothx-small.ico"} {
+	for _, path := range []string{"/", "/index.html", "/assets/app.js", "/mothx-small.ico", "/mothx-small.png"} {
 		t.Run(path, func(t *testing.T) {
 			resp := httptest.NewRecorder()
 			handler.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, path, nil))

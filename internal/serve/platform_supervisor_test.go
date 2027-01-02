@@ -2,6 +2,9 @@ package serve
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -9,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oschina/mothx/internal/messaging"
+	"github.com/oschina/mothx/internal/messaging/wechat"
 	channels "github.com/oschina/mothx/internal/serve/channels"
 )
 
@@ -218,5 +222,67 @@ func TestPlatformTransportFingerprintIsScopedToOnePlatform(t *testing.T) {
 	next.Channels.Wechat.WorkDir = filepath.Join(t.TempDir(), "work")
 	if platformTransportChanged(old, next, "wechat") {
 		t.Fatal("WeChat workDir-only change incorrectly requested transport restart")
+	}
+}
+
+func TestWechatReloginReplacesSamePathOwner(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "serve.json")
+	cfg := DefaultConfig()
+	cfg.Features.Wechat = true
+	cfg.Channels.Wechat.Enabled = true
+	cfg.Channels.Wechat.CredPath = filepath.Join(dir, "example.json")
+	rt := &channelRuntime{cfg: cfg, sessionDir: dir, platforms: NewPlatformSupervisor()}
+	previous := &supervisorTestPlatform{name: "wechat"}
+	rt.platforms.Replace("wechat", previous)
+	if err := rt.enableWechatAfterLogin(path, cfg.Channels.Wechat.CredPath); err != nil {
+		t.Fatal(err)
+	}
+	if rt.platforms.Get("wechat") == previous {
+		t.Errorf("confirmed login with same config kept the old instance; stopped=%v", previous.stopped)
+	}
+}
+
+func TestWechatReloginStartsReplacementWithSavedCredentials(t *testing.T) {
+	polling := make(chan struct{}, 1)
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/ilink/bot/getupdates" {
+			select {
+			case polling <- struct{}{}:
+			default:
+			}
+			select {
+			case <-req.Context().Done():
+			case <-release:
+			}
+			return
+		}
+		_, _ = io.WriteString(w, `{"ret":0}`)
+	}))
+	defer upstream.Close()
+	defer close(release)
+	dir := t.TempDir()
+	cfg := DefaultConfig()
+	cfg.Features.Wechat, cfg.Channels.Wechat.Enabled = true, true
+	cfg.Channels.Wechat.CredPath = filepath.Join(dir, "credentials.json")
+	if err := wechat.SaveCredentials(&wechat.Credentials{UserID: "replacement", BaseURL: upstream.URL}, cfg.Channels.Wechat.CredPath); err != nil {
+		t.Fatal(err)
+	}
+	rt := &channelRuntime{cfg: cfg, sessionDir: dir, platforms: NewPlatformSupervisor()}
+	previous := &supervisorTestPlatform{name: "wechat"}
+	rt.platforms.Replace("wechat", previous)
+	if err := rt.enableWechatAfterLogin(filepath.Join(dir, "serve.json"), cfg.Channels.Wechat.CredPath); err != nil {
+		t.Fatal(err)
+	}
+	current := rt.platforms.Get("wechat")
+	if current == nil || current == previous || previous.IsConnected() {
+		t.Fatal("confirmed login did not replace the receive loop")
+	}
+	defer current.Stop()
+	select {
+	case <-polling:
+	case <-time.After(2 * time.Second):
+		t.Fatal("replacement never polled using the saved login")
 	}
 }

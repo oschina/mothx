@@ -1,6 +1,7 @@
 package agentruntime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -8,6 +9,65 @@ import (
 
 	"github.com/oschina/mothx/internal/session"
 )
+
+func TestDeliveryCoordinatorScopesClaimsAndContinuation(t *testing.T) {
+	dir, sessionID := deliveryCoordinatorFixture(t)
+	now := time.Now().UTC()
+	plan := session.DeliveryPlan{
+		Intent:     session.DeliveryIntent{ID: "scoped-intent", SessionID: sessionID, RunID: "coord-run", Platform: "wechat", TargetID: "chat", Status: "pending", CreatedAt: now, UpdatedAt: now},
+		Operations: []session.DeliveryOperation{{ID: "scoped-op", OperationKey: "caption", OperationKind: "send_text", Sequence: 1, IdempotencyKey: "scoped-op", PayloadDigest: "sha256:caption", Status: "pending", CreatedAt: now, UpdatedAt: now}},
+	}
+	if err := session.CreateDeliveryPlan(t.Context(), dir, plan); err != nil {
+		t.Fatal(err)
+	}
+	first := NewDeliveryCoordinator(dir, "first")
+	first.Platform = "feishu"
+	if _, err := first.Claim(t.Context(), "scoped-op", now); !errors.Is(err, session.ErrDeliveryOperationBusy) {
+		t.Fatalf("wrong-platform claim = %v", err)
+	}
+	operation, err := session.GetDeliveryOperation(t.Context(), dir, "scoped-op")
+	if err != nil || operation.AttemptCount != 0 {
+		t.Fatal("wrong-platform claim consumed an attempt")
+	}
+	first.Platform = "wechat"
+	claimed, err := first.Claim(t.Context(), "scoped-op", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := []byte("{\"next\":3,\"remaining\":0}")
+	if err := first.Complete(t.Context(), claimed, DeliveryResult{Status: "waiting_more", ProviderState: state}); err != nil {
+		t.Fatal(err)
+	}
+	count, err := first.ReconcileDue(t.Context(), now.Add(time.Hour), func(context.Context, session.DeliveryOperation) (DeliveryResult, error) {
+		t.Error("automatic recovery executed a paused text")
+		return DeliveryResult{Status: "delivered"}, nil
+	})
+	if err != nil || count != 0 {
+		t.Fatalf("paused reconciliation = %d, %v", count, err)
+	}
+	second := NewDeliveryCoordinator(dir, "second")
+	second.Platform = "feishu"
+	if operation, _, err := second.ResumeText(t.Context(), "chat"); err != nil || operation != nil {
+		t.Fatal("another platform resumed paused text")
+	}
+	second.Platform = "wechat"
+	if operation, _, err := second.ResumeText(t.Context(), "someone-else"); err != nil || operation != nil {
+		t.Fatal("another recipient resumed paused text")
+	}
+	resumed, intent, err := second.ResumeText(t.Context(), "chat")
+	if err != nil || resumed == nil || intent.TargetID != "chat" || !bytes.Equal(resumed.ProviderState, state) {
+		t.Fatal("continuation lost the durable claim or checkpoint")
+	}
+	if _, _, err := first.ResumeText(t.Context(), "chat"); !errors.Is(err, session.ErrDeliveryOperationBusy) {
+		t.Fatalf("concurrent continuation = %v", err)
+	}
+	if err := first.Complete(t.Context(), claimed, DeliveryResult{Status: "delivered"}); !errors.Is(err, session.ErrDeliveryLeaseLost) {
+		t.Fatalf("stale completion = %v", err)
+	}
+	if err := second.Complete(t.Context(), resumed, DeliveryResult{Status: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestDeliveryCoordinatorReconcilesDueOperationAndBoundsRetries(t *testing.T) {
 	sessionDir, sessionID := deliveryCoordinatorFixture(t)

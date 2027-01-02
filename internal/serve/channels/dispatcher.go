@@ -377,12 +377,15 @@ func (l *ChannelSessionLease) promoteAfterRuntimeLock() bool {
 	}
 	l.d.mu.Unlock()
 
-	if (l.platform == "wechat" || l.platform == "feishu") && l.d.identityLocks != nil {
+	if (l.platform == "wechat" || l.platform == "feishu" || l.platform == "qq") && l.d.identityLocks != nil {
 		releaseIdentity := l.d.identityLocks.Lock(l.platform, l.userID)
 		bound, err := session.FindBinding(l.d.sessionDir, l.platform, l.userID)
 		releaseIdentity()
 		if err != nil || bound == nil || l.session.Manager == nil || l.session.Manager.GetHeader() == nil || bound.SessionID != l.session.Manager.GetHeader().ID {
 			l.d.mu.Lock()
+			if err == nil && l.d.sessions[l.key] == l.session {
+				l.d.invalidateSessionLocked(l.key, l.session)
+			}
 			l.releaseLocked()
 			l.d.mu.Unlock()
 			return false
@@ -422,7 +425,7 @@ func (l *ChannelSessionLease) releaseLocked() {
 		l.session.pendingEntrants--
 	}
 	l.released = true
-	if l.session.invalidated && l.session.pendingEntrants == 0 && l.session.activeRuns == 0 && l.d.sessions[l.key] == l.session {
+	if l.session.invalidated && l.session.pendingEntrants == 0 && l.session.activeRuns == 0 {
 		l.d.closeAndDeleteLocked(l.key, l.session)
 	}
 }
@@ -608,6 +611,9 @@ func shouldInvalidateSession(previous, next *Config, key string) bool {
 	}
 	if strings.HasPrefix(key, "channels/wechat/") {
 		return !reflect.DeepEqual(previous.Wechat, next.Wechat)
+	}
+	if strings.HasPrefix(key, "channels/qq/") {
+		return !reflect.DeepEqual(previous.QQ, next.QQ)
 	}
 	if strings.HasPrefix(key, "channels/feishu/") {
 		return !reflect.DeepEqual(previous.Feishu, next.Feishu)
@@ -1047,38 +1053,13 @@ func (d *Dispatcher) HandleMessage(ctx context.Context, msg messaging.InboundMes
 // notice can be tested without a real 30s wait.
 var channelQueueNoticeEvery = 30 * time.Second
 
-// awaitChannelAdmission waits for the session execution admission (Wait:true)
-// while periodically reminding the sender that their message is queued. The
-// ownership decision stays in the shared Runtime; the adapter only adds
-// progress so a long wait is visible instead of silent.
-func (d *Dispatcher) awaitChannelAdmission(ctx context.Context, sessionID string, progress func(string)) (*session.RuntimeLeaseGuard, error) {
-	done := make(chan struct{})
-	if progress != nil {
-		go func() {
-			ticker := time.NewTicker(channelQueueNoticeEvery)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-done:
-					return
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					progress("⏳ 仍在排队，等待上一条消息执行完成…")
-				}
-			}
-		}()
-	}
-	guard, err := agentruntime.AcquireExecutionAdmission(ctx, d.sessionDir, sessionID, agentruntime.ExecutionAdmissionOptions{Wait: true})
-	close(done)
-	return guard, err
-}
-
 func (d *Dispatcher) awaitChannelAdmissionRuntime(ctx context.Context, runtime *agentruntime.SessionRuntime, sessionID string, progress func(string)) (func(), error) {
 	done := make(chan struct{})
+	defer close(done)
 	if progress != nil {
+		interval := channelQueueNoticeEvery
 		go func() {
-			ticker := time.NewTicker(channelQueueNoticeEvery)
+			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for {
 				select {
@@ -1094,7 +1075,6 @@ func (d *Dispatcher) awaitChannelAdmissionRuntime(ctx context.Context, runtime *
 	}
 	if runtime == nil {
 		guard, err := agentruntime.AcquireExecutionAdmission(ctx, d.sessionDir, sessionID, agentruntime.ExecutionAdmissionOptions{Wait: true})
-		close(done)
 		if err != nil {
 			return nil, err
 		}
@@ -1107,7 +1087,6 @@ func (d *Dispatcher) awaitChannelAdmissionRuntime(ctx context.Context, runtime *
 		}
 		return guard.Release, nil
 	})
-	close(done)
 	if err != nil {
 		return nil, err
 	}
@@ -1128,7 +1107,16 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	// channels accept all users by default.
 	msg.UserID = channelRouteID(msg)
 
-	// Check if command
+	if msg.Platform == "wechat" && strings.TrimSpace(msg.Text) == "/more" {
+		controller := newChannelDeliveryController(d.sessionDir)
+		controller.coordinator.Platform = msg.Platform
+		operation, intent, err := controller.coordinator.ResumeText(ctx, msg.UserID)
+		if err != nil || operation == nil {
+			return messaging.MessageResponse{}, err
+		}
+		text := agentruntime.DeliveryOperationText(intent.TransportContext, operation.OperationKind)
+		return messaging.MessageResponse{TextDelivery: controller.textProjection(*operation, intent, text)}, nil
+	}
 	if strings.HasPrefix(msg.Text, "/") {
 		text, err := d.handleCommand(msg)
 		return messaging.MessageResponse{Text: text}, err
@@ -1138,6 +1126,10 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	var lease *ChannelSessionLease
 	var releaseRuntime func()
 	var leaseOK bool
+	notice := msg.QueueNotice
+	if notice == nil {
+		notice = msg.ProgressFunc
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		var err error
 		sess, err = d.resolveSession(msg.Platform, msg.UserID)
@@ -1155,10 +1147,10 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 		sess.runStateMu.Lock()
 		queuedBehind := sess.runID
 		sess.runStateMu.Unlock()
-		if queuedBehind != "" && msg.ProgressFunc != nil {
-			msg.ProgressFunc("⏳ 上一条消息仍在执行，本条消息将排队等待…")
+		if queuedBehind != "" && notice != nil {
+			notice("⏳ 上一条消息仍在执行，本条消息将排队等待…")
 		}
-		releaseAdmission, admissionErr := d.awaitChannelAdmissionRuntime(ctx, sess.Runtime, sess.Manager.GetHeader().ID, msg.ProgressFunc)
+		releaseAdmission, admissionErr := d.awaitChannelAdmissionRuntime(ctx, sess.Runtime, sess.Manager.GetHeader().ID, notice)
 		if admissionErr != nil {
 			lease.release()
 			return messaging.MessageResponse{}, fmt.Errorf("acquire channel execution admission: %w", admissionErr)
@@ -1199,7 +1191,7 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 		}
 		backgroundReq := BackgroundRequest{
 			Context: ctx, SessionID: sess.Manager.GetHeader().ID, WorkDir: sess.WorkDir,
-			Platform: msg.Platform, UserID: msg.UserID, IdempotencyKey: channelMessageIdempotencyKey(msg), IdempotencyScope: "channel", ModelID: func() string {
+			Platform: msg.Platform, UserID: msg.UserID, ReplyMessageID: msg.MessageID, ReplyContext: msg.ReplyContext, FinalReplyBudget: msg.FinalReplyBudget, IdempotencyKey: channelMessageIdempotencyKey(msg), IdempotencyScope: "channel", ModelID: func() string {
 				if runtime.model == nil {
 					return ""
 				}
@@ -1215,8 +1207,11 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 			d.notifyRunObserver(sess.Manager.GetHeader().ID)
 			return messaging.MessageResponse{}, err
 		}
+		if msg.Accepted != nil {
+			msg.Accepted()
+		}
 		d.notifyRunObserver(sess.Manager.GetHeader().ID)
-		return messaging.MessageResponse{Text: fmt.Sprintf("Responses background run queued: %s", runID)}, nil
+		return messaging.MessageResponse{Pending: true, Text: fmt.Sprintf("Responses background run queued: %s", runID)}, nil
 	}
 
 	sessionID := sess.Manager.GetHeader().ID
@@ -1262,6 +1257,10 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	} else if existing != nil {
 		// The original inbound event already has a canonical Run. A retry is
 		// acknowledged without sending a second channel response.
+		sess.Runtime.DiscardInput(ctx, input)
+		if msg.Accepted != nil {
+			msg.Accepted()
+		}
 		return messaging.MessageResponse{}, nil
 	}
 	sess.Execution.SetRunStore(agentruntime.RunStore{SessionDir: d.sessionDir})
@@ -1318,6 +1317,9 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 	})
 	if err != nil {
 		return messaging.MessageResponse{}, err
+	}
+	if msg.Accepted != nil {
+		msg.Accepted()
 	}
 	cancelRun := func() { sess.Execution.Cancel() }
 	sess.runStateMu.Lock()
@@ -1382,34 +1384,14 @@ func (d *Dispatcher) HandleDelivery(ctx context.Context, msg messaging.InboundMe
 		}
 		return messaging.MessageResponse{}, err
 	}
-	capability := channelDeliveryCapability(msg.Platform)
-	transportContext, _ := json.Marshal(map[string]string{
-		"replyMessageId": strings.TrimSpace(msg.MessageID), "replyContext": msg.ReplyContext,
-		// Captions are retained in the frozen Runtime projection so a process
-		// restart can replay a text operation without reconstructing provider
-		// content from adapter-local state. The value is still opaque to the
-		// provider and is never included in prompts.
-		"caption": result.Text,
-	})
-	plan, fallbackText, planErr := agentruntime.PlanDelivery(agentruntime.DeliveryPlanRequest{
-		SessionID: sessionID, RunID: runID, Platform: msg.Platform, TargetID: msg.ChatID,
-		ReplyMessageID: msg.MessageID, TransportContext: transportContext, Caption: result.Text,
-		Attachments: result.Artifacts, Capability: capability,
-	})
+	plan, fallbackText, planErr := agentruntime.PlanChannelDelivery(sessionID, runID, agentruntime.ChannelDeliveryTarget{
+		Platform: msg.Platform, TargetID: msg.UserID, ReplyMessageID: msg.MessageID, ReplyContext: msg.ReplyContext,
+	}, result.Text, result.Artifacts)
 	if planErr != nil {
 		if finishErr := finish(planErr, nil); finishErr != nil {
 			log.Printf("[channels] finish failed Run %s: %v", runID, finishErr)
 		}
 		return messaging.MessageResponse{}, planErr
-	}
-	if fallbackText != "" {
-		var frozen map[string]string
-		if err := json.Unmarshal(plan.Intent.TransportContext, &frozen); err == nil {
-			frozen["fallback"] = fallbackText
-			if encoded, marshalErr := json.Marshal(frozen); marshalErr == nil {
-				plan.Intent.TransportContext = encoded
-			}
-		}
 	}
 	var planPtr *agentruntime.DeliveryPlan
 	if len(plan.Operations) > 0 {
@@ -1467,6 +1449,7 @@ func (d *Dispatcher) projectDelivery(ctx context.Context, sess *ChannelSession, 
 		return response, nil
 	}
 	controller := newChannelDeliveryController(d.sessionDir)
+	controller.coordinator.Platform = plan.Intent.Platform
 	var textOperations []session.DeliveryOperation
 	for _, operation := range plan.Operations {
 		if operation.OperationKind == "send_text" || operation.OperationKind == "send_fallback_text" {
@@ -1524,27 +1507,24 @@ func (c *channelDeliveryController) claim(ctx context.Context, operationID strin
 	if strings.TrimSpace(operationID) == "" {
 		return nil, nil
 	}
-	c.mu.Lock()
-	if existing := c.claims[operationID]; existing != nil {
-		copy := *existing
-		c.mu.Unlock()
-		return &copy, nil
-	}
-	c.mu.Unlock()
 	claimed, err := c.coordinator.Claim(ctx, operationID, time.Now().UTC())
 	if err != nil {
-		if errors.Is(err, session.ErrDeliveryOperationBusy) {
-			current, getErr := session.GetDeliveryOperation(ctx, c.coordinator.SessionDir, operationID)
-			if getErr == nil && current != nil && (current.Status == "delivered" || current.Status == "unsupported") {
-				return current, nil
-			}
-		}
 		return nil, err
 	}
 	c.mu.Lock()
 	c.claims[operationID] = claimed
 	c.mu.Unlock()
 	return claimed, nil
+}
+
+func (c *channelDeliveryController) held(id string) *session.DeliveryOperation {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if existing := c.claims[id]; existing != nil {
+		copy := *existing
+		return &copy
+	}
+	return nil
 }
 
 func (c *channelDeliveryController) complete(ctx context.Context, operation *session.DeliveryOperation, status, providerMessageID, failureCode string) {
@@ -1573,6 +1553,11 @@ func (c *channelDeliveryController) progress(ctx context.Context, operation *ses
 	operation.ProviderAssetID = providerAssetID
 	operation.ProviderMessageID = providerMessageID
 	operation.ProviderState = json.RawMessage(providerState)
+	c.mu.Lock()
+	if current := c.claims[operation.ID]; current != nil && current.LeaseEpoch == operation.LeaseEpoch {
+		c.claims[operation.ID] = operation
+	}
+	c.mu.Unlock()
 }
 
 func (c *channelDeliveryController) textProjection(operation session.DeliveryOperation, intent agentruntime.DeliveryIntentPlan, text string) *messaging.OutboundText {
@@ -1580,20 +1565,52 @@ func (c *channelDeliveryController) textProjection(operation session.DeliveryOpe
 		ReplyContext string `json:"replyContext"`
 	}
 	_ = json.Unmarshal(intent.TransportContext, &transport)
+	var mu sync.Mutex
+	var claimed *session.DeliveryOperation
+	prepared := false
 	return &messaging.OutboundText{
 		ID: operation.ID, RunID: intent.RunID, TargetID: intent.TargetID,
 		ReplyMessageID: intent.ReplyMessageID, ReplyContext: transport.ReplyContext, Text: text,
 		Prepare: func(ctx context.Context) error {
-			_, err := c.claim(ctx, operation.ID)
+			mu.Lock()
+			defer mu.Unlock()
+			if prepared {
+				return session.ErrDeliveryOperationBusy
+			}
+			prepared = true
+			if operation.LeaseOwner == c.coordinator.Owner && operation.LeaseEpoch > 0 {
+				claimed = &operation // ResumeText already claimed this operation.
+				return nil
+			}
+			var err error
+			claimed, err = c.coordinator.Claim(ctx, operation.ID, time.Now().UTC())
 			return err
 		},
-		Complete: func(ctx context.Context, status, providerMessageID, failureCode string) {
-			claimed, err := c.claim(ctx, operation.ID)
-			if err != nil {
-				log.Printf("[channels] claim text operation %s: %v", operation.ID, err)
-				return
+		State: func() []byte {
+			mu.Lock()
+			defer mu.Unlock()
+			if claimed == nil {
+				return nil
 			}
+			return append([]byte(nil), claimed.ProviderState...)
+		},
+		Checkpoint: func(ctx context.Context, state []byte) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if claimed == nil {
+				return session.ErrDeliveryLeaseLost
+			}
+			if err := c.coordinator.Progress(ctx, claimed, agentruntime.DeliveryResult{Status: "sending", ProviderState: state}); err != nil {
+				return err
+			}
+			claimed.ProviderState = append([]byte(nil), state...)
+			return nil
+		},
+		Complete: func(ctx context.Context, status, providerMessageID, failureCode string) {
+			mu.Lock()
+			defer mu.Unlock()
 			c.complete(ctx, claimed, status, providerMessageID, failureCode)
+			claimed = nil
 		},
 	}
 }
@@ -1609,7 +1626,7 @@ func (c *channelDeliveryController) attachmentProjection(runtime *agentruntime.S
 		mu.Lock()
 		defer mu.Unlock()
 		if prepared {
-			return nil
+			return session.ErrDeliveryOperationBusy
 		}
 		if upload.ID != "" {
 			if _, err := c.claim(ctx, upload.ID); err != nil {
@@ -1626,12 +1643,12 @@ func (c *channelDeliveryController) attachmentProjection(runtime *agentruntime.S
 		ProviderAssetID: upload.ProviderAssetID, ProviderState: append(json.RawMessage(nil), upload.ProviderState...),
 		Prepare: prepare,
 		ProgressUpload: func(ctx context.Context, status, providerAssetID, providerState, failureCode string) {
-			if uploadClaim, err := c.claim(ctx, upload.ID); err == nil {
+			if uploadClaim := c.held(upload.ID); uploadClaim != nil {
 				c.progress(ctx, uploadClaim, status, providerAssetID, "", providerState, failureCode)
 			}
 		},
 		CompleteUpload: func(ctx context.Context, status, providerAssetID, providerState, failureCode string) {
-			if uploadClaim, err := c.claim(ctx, upload.ID); err == nil {
+			if uploadClaim := c.held(upload.ID); uploadClaim != nil {
 				uploadClaim.ProviderAssetID = providerAssetID
 				uploadClaim.ProviderState = json.RawMessage(providerState)
 				c.complete(ctx, uploadClaim, status, "", failureCode)
@@ -1642,7 +1659,7 @@ func (c *channelDeliveryController) attachmentProjection(runtime *agentruntime.S
 			return err
 		},
 		CompleteSend: func(ctx context.Context, status, providerMessageID, providerState, failureCode string) {
-			if sendClaim, err := c.claim(ctx, send.ID); err == nil {
+			if sendClaim := c.held(send.ID); sendClaim != nil {
 				sendClaim.ProviderState = json.RawMessage(providerState)
 				c.complete(ctx, sendClaim, status, providerMessageID, failureCode)
 			}
@@ -1652,25 +1669,18 @@ func (c *channelDeliveryController) attachmentProjection(runtime *agentruntime.S
 			return reader, err
 		},
 		Complete: func(ctx context.Context, status, providerMessageID, failureCode string) {
-			if uploadClaim, err := c.claim(ctx, upload.ID); err == nil {
-				c.complete(ctx, uploadClaim, status, "", failureCode)
+			uploadClaim := c.held(upload.ID)
+			if uploadClaim == nil {
+				uploadClaim, _ = c.claim(ctx, upload.ID)
 			}
-			if sendClaim, err := c.claim(ctx, send.ID); err == nil {
-				c.complete(ctx, sendClaim, status, providerMessageID, failureCode)
+			c.complete(ctx, uploadClaim, status, "", failureCode)
+			sendClaim := c.held(send.ID)
+			if sendClaim == nil {
+				sendClaim, _ = c.claim(ctx, send.ID)
 			}
+			c.complete(ctx, sendClaim, status, providerMessageID, failureCode)
 		},
 	}
-}
-
-func channelDeliveryCapability(platform string) agentruntime.DeliveryCapability {
-	capability := agentruntime.DeliveryCapability{Text: true}
-	if strings.EqualFold(strings.TrimSpace(platform), "wechat") {
-		capability.SendImage, capability.SendFile, capability.SendVideo = true, true, true
-	}
-	if strings.EqualFold(strings.TrimSpace(platform), "feishu") {
-		capability.SendImage, capability.SendFile = true, true
-	}
-	return capability
 }
 
 func channelRunState(runErr error) agentruntime.RunState {
@@ -1817,17 +1827,37 @@ func (d *Dispatcher) CancelChannelSessionRun(sessionID string) bool {
 	}
 }
 
+// A binding can rotate in another process without a local invalidation.
+func (d *Dispatcher) cachedRoute(platform, userID string) *ChannelSession {
+	key := sessionKey(platform, userID)
+	sess := d.GetSession(key)
+	if sess == nil || d.identityLocks == nil || (platform != "wechat" && platform != "feishu" && platform != "qq") {
+		return sess
+	}
+	bound, err := session.FindBinding(d.sessionDir, platform, userID)
+	if err != nil {
+		return nil
+	}
+	if bound != nil && bound.SessionID == sess.ID {
+		return sess
+	}
+	d.mu.Lock()
+	if d.sessions[key] == sess {
+		d.invalidateSessionLocked(key, sess)
+		if d.sessions[key] == sess {
+			delete(d.sessions, key)
+		}
+	}
+	d.mu.Unlock()
+	return nil
+}
+
 // resolveSession finds or creates the active session for a platform user.
 func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, error) {
 	key := sessionKey(platform, userID)
-
-	d.mu.RLock()
-	if sess, ok := d.sessions[key]; ok {
-		d.mu.RUnlock()
-		log.Printf("[channels] session reused: %s", key)
+	if sess := d.cachedRoute(platform, userID); sess != nil {
 		return sess, nil
 	}
-	d.mu.RUnlock()
 
 	log.Printf("[channels] session not found in cache, creating: %s", key)
 
@@ -1854,7 +1884,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 	var mgr *session.Manager
 	var bound *session.Binding
 	var err error
-	if platform == "wechat" || platform == "feishu" {
+	if platform == "wechat" || platform == "feishu" || platform == "qq" {
 		bound, err = session.FindBinding(d.sessionDir, platform, userID)
 		if err != nil {
 			return nil, fmt.Errorf("find channel binding: %w", err)
@@ -1873,7 +1903,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 		if err != nil {
 			return nil, fmt.Errorf("open bound session: %w", err)
 		}
-	} else if platform == "wechat" || platform == "feishu" {
+	} else if platform == "wechat" || platform == "feishu" || platform == "qq" {
 		mgr, err = agentruntime.CreateSession(agentruntime.CreateSessionOptions{
 			WorkDir: workDir, SessionDir: d.sessionDir, ChannelType: platform, ChannelID: userID,
 		})
@@ -1998,7 +2028,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 		log.Printf("[channels] connected %d MCP server(s) for %s/%s", len(mcpClients), platform, userID)
 	}
 
-	if platform == "wechat" || platform == "feishu" {
+	if platform == "wechat" || platform == "feishu" || platform == "qq" {
 		for _, item := range reg.All() {
 			if value, ok := enabled[item.Name()]; ok && !value {
 				reg.Remove(item.Name())
@@ -2092,7 +2122,7 @@ func (d *Dispatcher) resolveSession(platform, userID string) (*ChannelSession, e
 func (d *Dispatcher) RotateSession(platform, userID string, force bool) error {
 	key := sessionKey(platform, userID)
 	log.Printf("[channels] rotating session: %s (force=%v)", key, force)
-	if platform != "wechat" && platform != "feishu" {
+	if platform != "wechat" && platform != "feishu" && platform != "qq" {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		delete(d.sessions, key)
@@ -2280,7 +2310,9 @@ func (d *Dispatcher) closeAndDeleteLocked(key string, sess *ChannelSession) {
 			delete(d.agentSessions, agentID)
 		}
 	}
-	delete(d.sessions, key)
+	if d.sessions[key] == sess {
+		delete(d.sessions, key)
+	}
 }
 
 func (d *Dispatcher) evictInvalidated(key string, target *ChannelSession) {
@@ -3158,9 +3190,9 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 		return "✅ Session cleared.", nil
 	case "/stop":
 		sessionID := ""
-		if sess := d.GetSession(sessionKey(msg.Platform, msg.UserID)); sess != nil {
+		if sess := d.cachedRoute(msg.Platform, msg.UserID); sess != nil {
 			sessionID = sess.ID
-		} else if msg.Platform == "wechat" || msg.Platform == "feishu" {
+		} else if msg.Platform == "wechat" || msg.Platform == "feishu" || msg.Platform == "qq" {
 			if bound, err := session.FindBinding(d.sessionDir, msg.Platform, msg.UserID); err == nil && bound != nil {
 				sessionID = bound.SessionID
 			}
@@ -3189,11 +3221,11 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 			return "❌ Unable to confirm the current execution state.", nil
 		}
 	case "/status":
-		sess := d.GetSession(sessionKey(msg.Platform, msg.UserID))
+		sess := d.cachedRoute(msg.Platform, msg.UserID)
 		sessionID := ""
 		if sess != nil {
 			sessionID = sess.ID
-		} else if msg.Platform == "wechat" || msg.Platform == "feishu" {
+		} else if msg.Platform == "wechat" || msg.Platform == "feishu" || msg.Platform == "qq" {
 			if bound, err := session.FindBinding(d.sessionDir, msg.Platform, msg.UserID); err == nil && bound != nil {
 				sessionID = bound.SessionID
 			}
@@ -3274,7 +3306,7 @@ func (d *Dispatcher) handleCommand(msg messaging.InboundMessage) (string, error)
 		return sb.String(), nil
 	case "/mode":
 		if len(parts) < 2 {
-			sess := d.GetSession(sessionKey(msg.Platform, msg.UserID))
+			sess := d.cachedRoute(msg.Platform, msg.UserID)
 			if sess != nil {
 				return fmt.Sprintf("Current mode: %s", effectiveChannelMode(sess.Platform, sess.Mode)), nil
 			}
@@ -3394,7 +3426,7 @@ func sessionKey(platform, userID string) string {
 // Feishu API sends with receive_id_type=chat_id. WeChat currently uses the
 // same value for both fields, and other transports retain their user ID.
 func channelRouteID(msg messaging.InboundMessage) string {
-	if (msg.Platform == "feishu" || msg.Platform == "wechat") && msg.ChatID != "" {
+	if (msg.Platform == "feishu" || msg.Platform == "wechat" || msg.Platform == "qq") && msg.ChatID != "" {
 		return msg.ChatID
 	}
 	return msg.UserID

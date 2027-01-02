@@ -49,9 +49,9 @@ func (rt *channelRuntime) reconcileDurableDeliveries(ctx context.Context) {
 	if rt == nil || rt.platforms == nil || strings.TrimSpace(rt.sessionDir) == "" {
 		return
 	}
-	for _, name := range []string{"wechat", "feishu"} {
+	for _, name := range []string{"wechat", "feishu", "qq"} {
 		platform := rt.platforms.Get(name)
-		if platform == nil || !platform.IsConnected() {
+		if platform == nil || platform.Name() != name || !platform.IsConnected() {
 			continue
 		}
 		executor, ok := platform.(messaging.DurableDeliveryExecutor)
@@ -60,6 +60,7 @@ func (rt *channelRuntime) reconcileDurableDeliveries(ctx context.Context) {
 		}
 		rt.reopenFailedDeliveries(ctx, name)
 		coordinator := agentruntime.NewDeliveryCoordinator(rt.sessionDir, "serve-delivery-recovery-"+name)
+		coordinator.Platform = name
 		processed, err := coordinator.ReconcileDue(ctx, time.Now().UTC(), func(execCtx context.Context, operation session.DeliveryOperation) (agentruntime.DeliveryResult, error) {
 			request, projectionErr := rt.deliveryRecoveryRequest(execCtx, operation)
 			if projectionErr != nil {
@@ -69,6 +70,12 @@ func (rt *channelRuntime) reconcileDurableDeliveries(ctx context.Context) {
 					return agentruntime.DeliveryResult{Status: "failed", FailureCode: "delivery_projection_missing"}, nil
 				}
 				return agentruntime.DeliveryResult{}, projectionErr
+			}
+			if request.Intent.Platform != platform.Name() {
+				return agentruntime.DeliveryResult{Status: "failed", FailureCode: "delivery_platform_mismatch"}, nil
+			}
+			request.Checkpoint = func(ctx context.Context, state []byte) error {
+				return coordinator.Progress(ctx, &operation, agentruntime.DeliveryResult{Status: "sending", ProviderState: state})
 			}
 			result, executeErr := executor.ExecuteDurableDelivery(execCtx, request)
 			return agentruntime.DeliveryResult{

@@ -54,6 +54,7 @@ type rawFeaturesConfig struct {
 	WebUI      *bool `json:"webUI,omitempty"`
 	OpenAIAPI  *bool `json:"openaiAPI,omitempty"`
 	Wechat     *bool `json:"wechat,omitempty"`
+	QQ         *bool `json:"qq,omitempty"`
 	Feishu     *bool `json:"feishu,omitempty"`
 	MultiAgent *bool `json:"multiAgent,omitempty"`
 	Cron       *bool `json:"cron,omitempty"`
@@ -63,6 +64,7 @@ type rawFeaturesConfig struct {
 type rawChannelConfig struct {
 	Artifact *bool            `json:"artifact,omitempty"`
 	Wechat   *rawWechatConfig `json:"wechat,omitempty"`
+	QQ       *rawFeishuConfig `json:"qq,omitempty"`
 	Feishu   *rawFeishuConfig `json:"feishu,omitempty"`
 }
 

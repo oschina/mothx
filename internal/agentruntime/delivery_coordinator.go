@@ -48,6 +48,7 @@ func DeliveryFailureRetryable(failureCode string) bool {
 type DeliveryCoordinator struct {
 	SessionDir string
 	Owner      string
+	Platform   string // Restrict both listing and atomic claims to this transport.
 	Lease      time.Duration
 	// RetryWindow is the wall-clock budget for transient failures. Zero uses
 	// DefaultDeliveryRetryWindow.
@@ -68,7 +69,31 @@ func (c *DeliveryCoordinator) Claim(ctx context.Context, operationID string, now
 	if c == nil || strings.TrimSpace(c.SessionDir) == "" {
 		return nil, fmt.Errorf("delivery coordinator is not configured")
 	}
-	return session.ClaimDeliveryOperation(ctx, c.SessionDir, operationID, c.Owner, now, c.Lease)
+	return session.ClaimScopedDeliveryOperation(ctx, c.SessionDir, operationID, c.Owner, c.Platform, "", now, c.Lease)
+}
+
+// ResumeText claims a paused operation for an explicit continuation from the
+// original recipient. Automatic recovery must leave waiting_more untouched.
+func (c *DeliveryCoordinator) ResumeText(ctx context.Context, target string) (*session.DeliveryOperation, DeliveryIntentPlan, error) {
+	var intent DeliveryIntentPlan
+	if c == nil || c.Platform == "" || strings.TrimSpace(target) == "" {
+		return nil, intent, fmt.Errorf("delivery platform and target are required")
+	}
+	candidate, err := session.WaitingDeliveryText(ctx, c.SessionDir, c.Platform, target)
+	if err != nil || candidate == nil {
+		return nil, intent, err
+	}
+	plan, err := session.GetDeliveryPlan(ctx, c.SessionDir, candidate.IntentID)
+	if err != nil {
+		return nil, intent, err
+	}
+	if plan == nil || plan.Intent.Platform != c.Platform || plan.Intent.TargetID != target {
+		return nil, intent, session.ErrDeliveryOperationAbsent
+	}
+	i := plan.Intent
+	intent = DeliveryIntentPlan{ID: i.ID, SessionID: i.SessionID, RunID: i.RunID, Platform: i.Platform, TargetID: i.TargetID, ReplyMessageID: i.ReplyMessageID, TransportContext: i.TransportContext}
+	claim, err := session.ClaimScopedDeliveryOperation(ctx, c.SessionDir, candidate.ID, c.Owner, c.Platform, target, time.Now().UTC(), c.Lease)
+	return claim, intent, err
 }
 
 func (c *DeliveryCoordinator) Complete(ctx context.Context, operation *session.DeliveryOperation, result DeliveryResult) error {
@@ -107,7 +132,7 @@ func (c *DeliveryCoordinator) ReconcileDue(ctx context.Context, now time.Time, e
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	operations, err := session.ListDueDeliveryOperations(ctx, c.SessionDir, now)
+	operations, err := session.ListDueDeliveryOperationsForPlatform(ctx, c.Platform, c.SessionDir, now)
 	if err != nil {
 		return 0, err
 	}

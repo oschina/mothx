@@ -141,6 +141,7 @@ func parseChannelConfigPatch(platform string, body []byte) (map[string]any, erro
 	allowed := map[string]map[string]bool{
 		"wechat": {"enabled": true, "credPath": true, "workDir": true, "autoTyping": true},
 		"feishu": {"enabled": true, "appId": true, "appSecret": true, "workDir": true},
+		"qq":     {"enabled": true, "appId": true, "appSecret": true, "workDir": true},
 	}
 	fields, ok := allowed[platform]
 	if !ok {
@@ -187,6 +188,11 @@ func (s *ServeConfigState) UpdateChannel(platform string, body []byte, apply fun
 	if platform == "feishu" {
 		if value, ok := patch["appSecret"].(string); ok && s.Effective != nil {
 			patch["appSecret"] = config.RestoreMaskedSecret(value, s.Effective.Channels.Feishu.AppSecret)
+		}
+	}
+	if platform == "qq" {
+		if value, ok := patch["appSecret"].(string); ok && s.Effective != nil {
+			patch["appSecret"] = config.RestoreMaskedSecret(value, s.Effective.Channels.QQ.AppSecret)
 		}
 	}
 
@@ -392,6 +398,20 @@ func applyEffectiveChannelPatch(cfg *Config, platform string, patch map[string]a
 		}
 		if value, ok := stringValue("workDir"); ok {
 			cfg.Channels.Feishu.WorkDir = value
+		}
+	case "qq":
+		if value, ok := patch["enabled"].(bool); ok {
+			cfg.Channels.QQ.Enabled = value
+			cfg.Features.QQ = value
+		}
+		if value, ok := stringValue("appId"); ok {
+			cfg.Channels.QQ.AppID = value
+		}
+		if value, ok := stringValue("appSecret"); ok {
+			cfg.Channels.QQ.AppSecret = value
+		}
+		if value, ok := stringValue("workDir"); ok {
+			cfg.Channels.QQ.WorkDir = value
 		}
 	default:
 		return fmt.Errorf("unsupported channel %q", platform)

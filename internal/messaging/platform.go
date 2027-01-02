@@ -42,6 +42,9 @@ type MessageHandler func(ctx context.Context, msg InboundMessage) (MessageRespon
 // Text remains available to every platform; Attachments carry no local path or
 // provider reference and can only be opened through Runtime-supplied closures.
 type MessageResponse struct {
+	// Pending marks an acknowledgement while execution continues. Transports
+	// account for it as progress and preserve the final reply budget.
+	Pending      bool
 	Text         string
 	TextDelivery *OutboundText
 	// TextDeliveries is the ordered Runtime projection for caption and
@@ -63,9 +66,13 @@ type OutboundText struct {
 	// Text is the exact payload for this durable operation. It lets a
 	// transport preserve operation boundaries when MessageResponse.Text is a
 	// compatibility summary containing more than one text operation.
-	Text     string
-	Prepare  func(context.Context) error
-	Complete func(context.Context, string, string, string)
+	Text string
+	// State reads the checkpoint of the claim acquired by Prepare. Checkpoint
+	// persists provider progress under the same lease before the next send.
+	State      func() []byte
+	Checkpoint func(context.Context, []byte) error
+	Prepare    func(context.Context) error
+	Complete   func(context.Context, string, string, string)
 }
 
 // OutboundAttachment is an already-authorized media delivery operation. The
@@ -101,6 +108,7 @@ type OutboundAttachment struct {
 // operation. The platform receives only the frozen target/context and an
 // authorized artifact reader; it never opens the session database itself.
 type DurableDeliveryRequest struct {
+	Checkpoint        func(context.Context, []byte) error
 	Intent            session.DeliveryIntent
 	Operation         session.DeliveryOperation
 	Dependency        *session.DeliveryOperation
@@ -139,9 +147,17 @@ type StatusCallbackSetter interface {
 
 // InboundMessage represents a message received from a messaging platform.
 type InboundMessage struct {
-	Platform string // "wechat", "feishu", etc.
-	ChatID   string // Conversation/chat identifier
-	UserID   string // Sender user ID
+	// FinalReplyBudget reserves provider sends for detached final delivery.
+	// Zero uses the transport default.
+	FinalReplyBudget int
+	// Accepted acknowledges durable admission before a long-running handler
+	// returns. A transport may also acknowledge a successful handler return.
+	Accepted func()
+	// QueueNotice bypasses batching while a message waits for admission.
+	QueueNotice func(string)
+	Platform    string // "wechat", "feishu", etc.
+	ChatID      string // Conversation/chat identifier
+	UserID      string // Sender user ID
 	// MessageID is an optional provider-native event/message identifier. It is
 	// used only for durable background idempotency when a platform supplies one.
 	MessageID string

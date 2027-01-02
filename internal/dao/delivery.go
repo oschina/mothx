@@ -121,17 +121,21 @@ func (d *DeliveryDAO) DependencyStatus(ctx context.Context, executor bun.IDB, op
 	return row.IntentStatus, row.DependsOn, err
 }
 
-func (d *DeliveryDAO) Claim(ctx context.Context, executor bun.IDB, operationID, owner string, now, expires int64) (int64, error) {
+func (d *DeliveryDAO) Claim(ctx context.Context, executor bun.IDB, operationID, owner, platform, resumeTarget string, now, expires int64) (int64, error) {
 	result, err := executor.NewRaw(`UPDATE delivery_operations SET lease_owner = ?, lease_epoch = lease_epoch + 1,
 		lease_expires_at = ?, attempt_count = attempt_count + 1, updated_at = ?
-		WHERE id = ? AND status IN ('pending', 'uploading', 'sending', 'retry_wait')
+		WHERE id = ? AND (
+			(? = '' AND status IN ('pending', 'uploading', 'sending', 'retry_wait'))
+			OR (? <> '' AND status = 'waiting_more' AND operation_kind IN ('send_text','send_fallback_text')
+				AND EXISTS (SELECT 1 FROM delivery_intents i WHERE i.id = delivery_operations.intent_id AND i.platform = ? AND i.target_id = ?)))
+		AND (? = '' OR EXISTS (SELECT 1 FROM delivery_intents i WHERE i.id = delivery_operations.intent_id AND i.platform = ?))
 		AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
 		AND (lease_owner = '' OR lease_expires_at IS NULL OR lease_expires_at <= ?)
 		AND (depends_on IS NULL OR depends_on = '' OR EXISTS (SELECT 1 FROM delivery_operations dependency
 			WHERE dependency.id = delivery_operations.depends_on
 			AND dependency.intent_id = delivery_operations.intent_id
 			AND dependency.status IN ('uploaded', 'delivered', 'unsupported')))`, owner, expires,
-		time.UnixMilli(now).UTC().Format(time.RFC3339Nano), operationID, now, now).Exec(ctx)
+		time.UnixMilli(now).UTC().Format(time.RFC3339Nano), operationID, resumeTarget, resumeTarget, platform, resumeTarget, platform, platform, now, now).Exec(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -290,9 +294,27 @@ func (d *DeliveryDAO) ReopenDependentFailures(ctx context.Context, executor bun.
 	return result.RowsAffected()
 }
 
-func (d *DeliveryDAO) DueIDs(ctx context.Context, now int64) ([]string, error) {
+// WaitingTextID returns only operations paused for an explicit continuation.
+func (d *DeliveryDAO) WaitingTextID(ctx context.Context, platform, targetID string) (string, error) {
+	var id string
+	err := d.db.NewSelect().TableExpr("delivery_operations AS o").Column("o.id").
+		Join("JOIN delivery_intents AS i ON i.id = o.intent_id").
+		Where("i.platform = ? AND i.target_id = ?", platform, targetID).
+		Where("o.status = 'waiting_more' AND o.operation_kind IN ('send_text', 'send_fallback_text')").
+		OrderExpr("o.created_at ASC, o.sequence ASC, o.id ASC").Limit(1).Scan(ctx, &id)
+	return id, err
+}
+
+func (d *DeliveryDAO) DueIDs(ctx context.Context, platform string, now int64) ([]string, error) {
 	var ids []string
-	err := d.db.NewSelect().Table("delivery_operations").Column("id").Where("status IN (?)", bun.In([]string{"pending", "uploading", "sending", "retry_wait"})).Where("(next_attempt_at IS NULL OR next_attempt_at <= ?)", now).Where("(lease_owner = '' OR lease_expires_at IS NULL OR lease_expires_at <= ?)", now).OrderExpr("sequence ASC, created_at ASC").Scan(ctx, &ids)
+	query := d.db.NewSelect().TableExpr("delivery_operations AS o").Column("o.id").
+		Where("o.status IN (?)", bun.In([]string{"pending", "uploading", "sending", "retry_wait"})).
+		Where("(o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)", now).
+		Where("(o.lease_owner = '' OR o.lease_expires_at IS NULL OR o.lease_expires_at <= ?)", now)
+	if platform != "" {
+		query.Join("JOIN delivery_intents AS i ON i.id = o.intent_id").Where("i.platform = ?", platform)
+	}
+	err := query.OrderExpr("o.sequence ASC, o.created_at ASC").Scan(ctx, &ids)
 	return ids, err
 }
 

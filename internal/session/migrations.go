@@ -14,7 +14,7 @@ import (
 
 // Version 59 was assigned to the removed session file-effect ledger migration
 // and may still be recorded in existing databases. Do not reuse it.
-const currentSchemaVersion = 61
+const currentSchemaVersion = 62
 
 // isSchemaMigrationIncompatibility reports whether a migration error describes
 // an incompatible existing schema shape rather than an I/O, lock, or code
@@ -976,6 +976,10 @@ var schemaMigrations = []schemaMigration{
 	}},
 	{version: 61, name: "add_response_state_compaction_id", apply: func(tx *sql.Tx) error {
 		return addColumnIfMissing(tx, "response_session_state", "compaction_id", "TEXT NOT NULL DEFAULT ''")
+	}},
+	{version: 62, name: "add_qq_channel_binding", apply: func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_qq_binding ON sessions(channel_type, channel_id) WHERE channel_type = 'qq' AND channel_id <> ''`)
+		return err
 	}},
 }
 

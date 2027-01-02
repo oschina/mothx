@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
+	"sync"
 	"time"
+
+	"github.com/oschina/mothx/internal/config"
 )
 
 const (
@@ -30,19 +32,41 @@ func LoadCredentials(path string) (*Credentials, error) {
 	return &creds, nil
 }
 
-// SaveCredentials persists credentials to disk.
+// Serialize account replacement and the read/compare/write of a poll cursor.
+var credentialsMu sync.Mutex
+
 func SaveCredentials(creds *Credentials, path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
+	return saveCredentialsLocked(creds, path)
+}
+
+func saveCredentialsLocked(creds *Credentials, path string) error {
+	data, err := json.MarshalIndent(creds, "", "  ")
+	if err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent(creds, "", "  ")
-	return os.WriteFile(path, append(data, '\n'), 0600)
+	return config.WritePrivateFileAtomic(path, append(data, '\n'))
 }
 
 // ClearCredentials removes stored credentials.
 func ClearCredentials(path string) error {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
 	return os.Remove(path)
+}
+
+func updateCurrentCredentials(path string, current Credentials, next *Credentials) (bool, error) {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
+	disk, err := LoadCredentials(path)
+	if err != nil || disk == nil || *disk != current {
+		return false, err
+	}
+	if next == nil {
+		return true, os.Remove(path)
+	}
+	return true, saveCredentialsLocked(next, path)
 }
 
 // LoginOptions configures the login flow.
@@ -129,10 +153,10 @@ func Login(ctx context.Context, client *Client, opts LoginOptions) (*Credentials
 					BaseURL:   resolvedBase,
 					AccountID: status.BotID,
 					UserID:    status.UserID,
-					SavedAt:   time.Now().UTC().Format(time.RFC3339),
+					SavedAt:   time.Now().UTC().Format(time.RFC3339Nano),
 				}
 				if err := SaveCredentials(creds, opts.CredPath); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: could not save credentials: %v\n", err)
+					return nil, fmt.Errorf("save wechat credentials: %w", err)
 				}
 				return creds, nil
 			}

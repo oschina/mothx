@@ -221,7 +221,7 @@ func (s *SessionLifecycleService) Rotate(ctx context.Context, platform, userID s
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if platform != "wechat" && platform != "feishu" {
+	if platform != "wechat" && platform != "feishu" && platform != "qq" {
 		if s.dispatcher != nil {
 			s.dispatcher.RemoveSession("channels/" + platform + "/" + userID)
 		}
