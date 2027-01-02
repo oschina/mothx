@@ -248,6 +248,7 @@ func TestResponseSessionStateCompareAndSwap(t *testing.T) {
 		SessionID:          sessionID,
 		StateMode:          "previous_response_id",
 		PreviousResponseID: "resp-1",
+		CompactionID:       "checkpoint-1",
 		Provider:           "openai",
 		API:                "openai-responses",
 		Model:              "gpt-test",
@@ -257,16 +258,21 @@ func TestResponseSessionStateCompareAndSwap(t *testing.T) {
 		t.Fatalf("create response state: created=%v err=%v", created, err)
 	}
 	stored, err := GetResponseSessionState(sessionDir, sessionID)
-	if err != nil || stored == nil || stored.Version != 1 || stored.PreviousResponseID != "resp-1" {
+	if err != nil || stored == nil || stored.Version != 1 || stored.PreviousResponseID != "resp-1" || stored.CompactionID != "checkpoint-1" {
 		t.Fatalf("stored response state = %#v, err=%v", stored, err)
 	}
 	state.PreviousResponseID = "resp-2"
+	state.CompactionID = "checkpoint-2"
 	updated, err := CompareAndSwapResponseSessionState(sessionDir, state, stored.Version)
 	if err != nil || !updated {
 		t.Fatalf("advance response state: updated=%v err=%v", updated, err)
 	}
-	updated, err = CompareAndSwapResponseSessionState(sessionDir, state, stored.Version)
+	updated, err = CompareAndSwapResponseSessionState(sessionDir, *stored, stored.Version)
 	if err != nil || updated {
 		t.Fatalf("stale response state update: updated=%v err=%v", updated, err)
+	}
+	stored, err = GetResponseSessionState(sessionDir, sessionID)
+	if err != nil || stored == nil || stored.Version != 2 || stored.PreviousResponseID != "resp-2" || stored.CompactionID != "checkpoint-2" {
+		t.Fatalf("advanced response state = %#v, err=%v", stored, err)
 	}
 }

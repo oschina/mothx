@@ -210,10 +210,10 @@ func TestResponseArchiveSinkRecordsLineageConflict(t *testing.T) {
 		UnknownEventTypes: []string{"response.future_event"},
 	}
 	archive.ResponseID = "resp-active"
-	agent.responseArchiveSink("turn-active", 0)(archive)
+	agent.responseArchiveSink("turn-active", responsesStateSnapshot{})(archive)
 
 	archive.ResponseID = "resp-branch"
-	agent.responseArchiveSink("turn-branch", 0)(archive)
+	agent.responseArchiveSink("turn-branch", responsesStateSnapshot{})(archive)
 
 	state, err := session.GetResponseSessionState(sessionDir, manager.GetHeader().ID)
 	if err != nil || state == nil || state.PreviousResponseID != "resp-active" || state.Version != 1 {
@@ -1175,6 +1175,15 @@ func TestNativeResponsesReplayInterleavesArchivedAssistantItems(t *testing.T) {
 	items, err = a.nativeResponsesReplayItems(append(messages, provider.NewAssistantMessage(nil)))
 	if err != nil || items != nil {
 		t.Fatalf("mismatched replay = %#v, err=%v; want fallback", items, err)
+	}
+	if _, err := sess.AppendCompaction("summary", "", 1000); err != nil {
+		t.Fatal(err)
+	}
+	items, err = a.nativeResponsesReplayItems([]provider.Message{
+		provider.NewSystemInjectedUserMessage("summary"), provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "new answer"}}),
+	})
+	if err != nil || items != nil {
+		t.Fatalf("old archive matched a different assistant after compaction, err=%v", err)
 	}
 }
 

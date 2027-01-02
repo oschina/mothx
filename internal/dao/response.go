@@ -91,6 +91,7 @@ type ResponseSessionStateRecord struct {
 	StateMode          string  `bun:"state_mode"`
 	PreviousResponseID *string `bun:"previous_response_id,nullzero"`
 	ConversationID     *string `bun:"conversation_id,nullzero"`
+	CompactionID       string  `bun:"compaction_id"`
 	Provider           string  `bun:"provider"`
 	API                string  `bun:"api"`
 	Model              string  `bun:"model"`
@@ -317,7 +318,17 @@ func (d *ResponseDAO) InsertSessionState(ctx context.Context, executor bun.IDB, 
 }
 
 func (d *ResponseDAO) UpdateSessionStateCAS(ctx context.Context, executor bun.IDB, record *ResponseSessionStateRecord, expectedVersion int64) (int64, error) {
-	result, err := executor.NewUpdate().Model((*ResponseSessionStateRecord)(nil)).Set("state_mode = ?", record.StateMode).Set("previous_response_id = ?", record.PreviousResponseID).Set("conversation_id = ?", record.ConversationID).Set("provider = ?", record.Provider).Set("api = ?", record.API).Set("model = ?", record.Model).Set("version = version + 1").Set("updated_at = ?", record.UpdatedAt).Where("session_id = ? AND version = ?", record.SessionID, expectedVersion).Exec(ctx)
+	result, err := executor.NewUpdate().Model((*ResponseSessionStateRecord)(nil)).
+		Set("state_mode = ?", record.StateMode).
+		Set("previous_response_id = ?", record.PreviousResponseID).
+		Set("conversation_id = ?", record.ConversationID).
+		Set("compaction_id = ?", record.CompactionID).
+		Set("provider = ?", record.Provider).
+		Set("api = ?", record.API).
+		Set("model = ?", record.Model).
+		Set("version = version + 1").
+		Set("updated_at = ?", record.UpdatedAt).
+		Where("session_id = ? AND version = ?", record.SessionID, expectedVersion).Exec(ctx)
 	if err != nil {
 		return 0, err
 	}

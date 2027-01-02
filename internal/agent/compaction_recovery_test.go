@@ -161,3 +161,99 @@ func TestCompactionPagesByteLimitedUserMessage(t *testing.T) {
 		t.Fatalf("expected full user message within the reading budget, calls=%d", len(p.calls))
 	}
 }
+
+type checkpointResponsesProvider struct {
+	*provider.MockProvider
+	mode  string
+	calls []provider.ChatParams
+}
+
+func (p *checkpointResponsesProvider) ResponseStateMode() string { return p.mode }
+
+func (p *checkpointResponsesProvider) Chat(ctx context.Context, params provider.ChatParams) <-chan provider.StreamEvent {
+	p.calls = append(p.calls, params)
+	ch := make(chan provider.StreamEvent, 2)
+	opts := params.ResponseOptions
+	switch {
+	case opts.PreviousResponseID == "old":
+		ch <- provider.StreamEvent{Type: provider.StreamError, Error: errors.New("maximum context length exceeded")}
+	case opts.IsolatedTools:
+		ch <- checkpointSubmission("short checkpoint")
+		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "tool_calls"}
+	default:
+		opts.ResponseArchive(provider.ResponseArchive{Status: "completed", StateMode: p.mode, ResponseID: "new"})
+		ch <- provider.StreamEvent{Type: provider.StreamTextDelta, TextDelta: "success"}
+		ch <- provider.StreamEvent{Type: provider.StreamDone, StopReason: "stop"}
+	}
+	close(ch)
+	return ch
+}
+
+func TestCompactionRestartsResponsesLineageAfterOverflow(t *testing.T) {
+	model := &provider.Model{ID: "test", ContextWindow: 32768}
+	p := &checkpointResponsesProvider{MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil), mode: "previous_response_id"}
+	p.SetAPI("openai-responses")
+	store := session.New(t.TempDir(), t.TempDir())
+	if err := store.Init(); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []provider.Message{
+		provider.NewUserMessage(strings.Repeat(" earlier", 60)),
+		provider.NewAssistantMessage([]provider.ContentBlock{{Type: "text", Text: "answer"}}),
+	} {
+		if _, err := store.AppendMessage(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(store *session.Manager) *Agent {
+		runner := New(Config{Provider: p, Model: model, Session: store, CompactionSettings: ctxpkg.DefaultCompactionSettings()}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+		replay := store.GetReplayState()
+		runner.LoadHistoryState(replay.Messages, replay.EntryIDs)
+		return runner
+	}
+	runner := load(store)
+	runner.responseArchiveSink("old-turn", responsesStateSnapshot{})(provider.ResponseArchive{Status: "completed", StateMode: p.mode, ResponseID: "old"})
+	var terminal Event
+	for ev := range runner.Run(context.Background(), "continue") {
+		if ev.Type == EventRunFinished {
+			terminal = ev
+		}
+	}
+	checkpoint, ok := store.GetLatestCompaction()
+	if !ok || !terminal.Status.IsSuccessful() || len(p.calls) != 3 {
+		t.Fatalf("committed=%v status=%v calls=%d err=%v", ok, terminal.Status, len(p.calls), terminal.Error)
+	}
+	if p.calls[0].ResponseOptions.PreviousResponseID != "old" || !p.calls[1].ResponseOptions.IsolatedTools ||
+		p.calls[2].ResponseOptions.PreviousResponseID != "" || len(p.calls[2].ResponseOptions.ReplayItems) != 0 {
+		t.Fatal("expected local recovery after the overflowing remote request")
+	}
+	state, err := session.GetResponseSessionState(store.GetSessionDir(), store.GetHeader().ID)
+	if err != nil || state == nil || state.Version != 2 || state.PreviousResponseID != "new" || state.CompactionID != checkpoint.ID {
+		t.Fatalf("new remote lineage=%+v err=%v", state, err)
+	}
+	reopened, err := session.Open(store.GetFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner = load(reopened)
+	params, err := runner.BuildBackgroundContinuationParams("resume")
+	if err != nil || params.ResponseOptions.PreviousResponseID != "new" {
+		t.Fatalf("expected new lineage after reopen, err=%v", err)
+	}
+	forced, err := runner.prepareResponsesState("replay", runner.GetMessages(), true)
+	if err != nil || forced.remoteStateActive || forced.previousResponseID != "" || forced.version != 2 {
+		t.Fatalf("replay lost the version of the active chain: %+v err=%v", forced, err)
+	}
+	if err := runner.CompactForced(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	params, err = runner.BuildBackgroundContinuationParams("after-manual")
+	if err != nil || params.ResponseOptions.PreviousResponseID != "" {
+		t.Fatalf("manual compaction reused an earlier chain, err=%v", err)
+	}
+	p.mode = "conversation"
+	params, err = runner.BuildBackgroundContinuationParams("conversation")
+	if err != nil || !params.ResponseOptions.SuppressConversation {
+		t.Fatalf("expected local replay instead of the configured conversation, err=%v", err)
+	}
+}

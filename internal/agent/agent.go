@@ -1928,7 +1928,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 				PreviousResponseID:   state.previousResponseID,
 				ReplayItems:          state.replayItems,
 				SuppressConversation: state.suppressConversation,
-				ResponseArchive:      a.responseArchiveSink(responseTurnID, state.version),
+				ResponseArchive:      a.responseArchiveSink(responseTurnID, state),
 			}
 		}
 		streamStart := time.Now()
@@ -2690,6 +2690,7 @@ func (a *Agent) injectFollowUpMessages(ctx context.Context, ch chan<- Event) boo
 
 type responsesStateSnapshot struct {
 	previousResponseID   string
+	compactionID         string
 	replayItems          []json.RawMessage
 	suppressConversation bool
 	remoteStateActive    bool
@@ -2708,32 +2709,37 @@ func (a *Agent) prepareResponsesState(localTurnID string, messages []provider.Me
 	if !ok {
 		return responsesStateSnapshot{}, nil
 	}
-	if forceReplay || modeProvider.ResponseStateMode() == "replay" {
+	mode := modeProvider.ResponseStateMode()
+	checkpoint, compacted := a.config.Session.GetLatestCompaction()
+	snapshot := responsesStateSnapshot{compactionID: checkpoint.ID}
+	switch mode {
+	case "conversation":
+		// A fixed remote conversation still contains the pre-compaction history.
+		snapshot.suppressConversation = forceReplay || compacted
+		snapshot.remoteStateActive = !snapshot.suppressConversation
+	case "previous_response_id":
+		state, err := session.GetResponseSessionState(a.config.Session.GetSessionDir(), header.ID)
+		if err != nil {
+			return responsesStateSnapshot{}, fmt.Errorf("load Responses state: %w", err)
+		}
+		if state != nil {
+			// Retain the CAS version even when local replay must start a new
+			// chain. Only a completed response can advance the durable tip.
+			snapshot.version = state.Version
+			if !forceReplay && state.CompactionID == checkpoint.ID && state.PreviousResponseID != "" {
+				snapshot.previousResponseID = state.PreviousResponseID
+				snapshot.remoteStateActive = true
+			}
+		}
+	}
+	if forceReplay || mode == "replay" {
 		items, err := a.nativeResponsesReplayItems(messages)
 		if err != nil {
 			return responsesStateSnapshot{}, fmt.Errorf("load Responses replay items: %w", err)
 		}
-		return responsesStateSnapshot{
-			replayItems:          items,
-			suppressConversation: forceReplay && modeProvider.ResponseStateMode() == "conversation",
-		}, nil
+		snapshot.replayItems = items
 	}
-	if modeProvider.ResponseStateMode() == "conversation" {
-		return responsesStateSnapshot{remoteStateActive: true}, nil
-	}
-	if modeProvider.ResponseStateMode() != "previous_response_id" {
-		return responsesStateSnapshot{}, nil
-	}
-	state, err := session.GetResponseSessionState(a.config.Session.GetSessionDir(), header.ID)
-	if err != nil {
-		return responsesStateSnapshot{}, fmt.Errorf("load Responses state: %w", err)
-	}
-	if state == nil || state.PreviousResponseID == "" {
-		// A new session has no remote lineage yet. Its first request is a normal
-		// replay turn; the archive callback creates the lineage after completion.
-		return responsesStateSnapshot{}, nil
-	}
-	return responsesStateSnapshot{previousResponseID: state.PreviousResponseID, remoteStateActive: true, version: state.Version}, nil
+	return snapshot, nil
 }
 
 // nativeResponsesReplayItems interleaves canonical response output with the
@@ -2746,6 +2752,11 @@ func (a *Agent) nativeResponsesReplayItems(messages []provider.Message) ([]json.
 	// ordinary transcript conversion instead of making the whole turn fail.
 	const maxNativeReplayItemBytes = 128 * 1024
 	if a.config.Session == nil {
+		return nil, nil
+	}
+	// Archive turns predate the checkpoint and can match the number of
+	// remaining assistant messages by coincidence. Replay the local transcript.
+	if _, compacted := a.config.Session.GetLatestCompaction(); compacted {
 		return nil, nil
 	}
 	header := a.config.Session.GetHeader()
@@ -2834,7 +2845,7 @@ func replayTextContent(message provider.Message) (string, bool) {
 	return strings.Join(parts, "\n"), true
 }
 
-func (a *Agent) responseArchiveSink(localTurnID string, expectedStateVersion int64) func(provider.ResponseArchive) {
+func (a *Agent) responseArchiveSink(localTurnID string, state responsesStateSnapshot) func(provider.ResponseArchive) {
 	return func(archive provider.ResponseArchive) {
 		if a.config.Session == nil {
 			return
@@ -2852,11 +2863,11 @@ func (a *Agent) responseArchiveSink(localTurnID string, expectedStateVersion int
 			responseSummaryFields["unknownEventTypes"] = append([]string(nil), archive.UnknownEventTypes...)
 		}
 		if archive.Status == "completed" && archive.ResponseID != "" && archive.StateMode == "previous_response_id" {
-			responseSummaryFields["lineageExpectedVersion"] = expectedStateVersion
+			responseSummaryFields["lineageExpectedVersion"] = state.version
 			advanced, err := session.CompareAndSwapResponseSessionState(a.config.Session.GetSessionDir(), session.ResponseSessionState{
-				SessionID: header.ID, StateMode: archive.StateMode, PreviousResponseID: archive.ResponseID,
+				SessionID: header.ID, StateMode: archive.StateMode, PreviousResponseID: archive.ResponseID, CompactionID: state.compactionID,
 				ConversationID: archive.ConversationID, Provider: a.config.Provider.Name(), API: a.config.Provider.API(), Model: a.config.Model.ID,
-			}, expectedStateVersion)
+			}, state.version)
 			switch {
 			case err != nil:
 				responseSummaryFields["lineageUpdate"] = "error"

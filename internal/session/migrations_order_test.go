@@ -161,6 +161,29 @@ func TestSchemaMigrationVersionsAreUnique(t *testing.T) {
 	}
 }
 
+func TestSchemaMigrationPreservesExistingResponseLineage(t *testing.T) {
+	db := fullyMigratedTestDatabase(t)
+	// Recreate the v60 state of this table in a temporary database.
+	if _, err := db.Exec(`ALTER TABLE response_session_state DROP COLUMN compaction_id;
+		DELETE FROM schema_migrations WHERE version = 61;
+		INSERT INTO response_session_state(session_id, state_mode, previous_response_id, version, updated_at)
+		VALUES ('local', 'previous_response_id', 'remote', 7, CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureCurrentSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	var tip, checkpoint string
+	var version int
+	if err := db.QueryRow(`SELECT previous_response_id, compaction_id, version FROM response_session_state WHERE session_id = 'local'`).
+		Scan(&tip, &checkpoint, &version); err != nil {
+		t.Fatal(err)
+	}
+	if tip != "remote" || checkpoint != "" || version != 7 {
+		t.Fatalf("migrated lineage tip=%q checkpoint=%q version=%d", tip, checkpoint, version)
+	}
+}
+
 func TestSchemaMigrationAppliesAfterHistoricalVersionCollision(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {

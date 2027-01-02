@@ -99,6 +99,7 @@ type ResponseSessionState struct {
 	StateMode          string
 	PreviousResponseID string
 	ConversationID     string
+	CompactionID       string // Local checkpoint used to build this remote lineage.
 	Provider           string
 	API                string
 	Model              string
@@ -768,25 +769,20 @@ func CompareAndSwapResponseSessionState(sessionDir string, state ResponseSession
 	if err := validateRuntimeLeaseTx(tx, sessionDir, state.SessionID); err != nil {
 		return false, err
 	}
-	if expectedVersion == 0 {
-		changed, err := dao.NewResponseDAO(db.Bun()).InsertSessionState(context.Background(), tx, &dao.ResponseSessionStateRecord{
-			SessionID: state.SessionID, StateMode: state.StateMode, PreviousResponseID: nullableStringPtr(state.PreviousResponseID),
-			ConversationID: nullableStringPtr(state.ConversationID), Provider: state.Provider, API: state.API, Model: state.Model,
-			Version: 1, UpdatedAt: state.UpdatedAt.Format(time.RFC3339Nano),
-		})
-		if err != nil {
-			return false, err
-		}
-		if err := tx.Commit(); err != nil {
-			return false, err
-		}
-		return changed == 1, nil
-	}
-	changed, err := dao.NewResponseDAO(db.Bun()).UpdateSessionStateCAS(context.Background(), tx, &dao.ResponseSessionStateRecord{
+	record := &dao.ResponseSessionStateRecord{
 		SessionID: state.SessionID, StateMode: state.StateMode, PreviousResponseID: nullableStringPtr(state.PreviousResponseID),
-		ConversationID: nullableStringPtr(state.ConversationID), Provider: state.Provider, API: state.API, Model: state.Model,
+		ConversationID: nullableStringPtr(state.ConversationID), CompactionID: state.CompactionID,
+		Provider: state.Provider, API: state.API, Model: state.Model,
 		UpdatedAt: state.UpdatedAt.Format(time.RFC3339Nano),
-	}, expectedVersion)
+	}
+	responses := dao.NewResponseDAO(db.Bun())
+	var changed int64
+	if expectedVersion == 0 {
+		record.Version = 1
+		changed, err = responses.InsertSessionState(context.Background(), tx, record)
+	} else {
+		changed, err = responses.UpdateSessionStateCAS(context.Background(), tx, record, expectedVersion)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -844,7 +840,7 @@ func responseRunFromRecord(record *dao.ResponseRunRecord) ResponseRun {
 
 func responseSessionStateFromRecord(record *dao.ResponseSessionStateRecord) ResponseSessionState {
 	result := ResponseSessionState{SessionID: record.SessionID, StateMode: record.StateMode, Provider: record.Provider, API: record.API,
-		Model: record.Model, Version: record.Version, UpdatedAt: parseSessionTimestamp(record.UpdatedAt)}
+		Model: record.Model, CompactionID: record.CompactionID, Version: record.Version, UpdatedAt: parseSessionTimestamp(record.UpdatedAt)}
 	if record.PreviousResponseID != nil {
 		result.PreviousResponseID = *record.PreviousResponseID
 	}

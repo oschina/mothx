@@ -14,7 +14,7 @@ import (
 
 // Version 59 was assigned to the removed session file-effect ledger migration
 // and may still be recorded in existing databases. Do not reuse it.
-const currentSchemaVersion = 60
+const currentSchemaVersion = 61
 
 // isSchemaMigrationIncompatibility reports whether a migration error describes
 // an incompatible existing schema shape rather than an I/O, lock, or code
@@ -973,6 +973,9 @@ var schemaMigrations = []schemaMigration{
 			return err
 		}
 		return addColumnIfMissing(tx, "session_esm_objectives", "revision", "INTEGER NOT NULL DEFAULT 1")
+	}},
+	{version: 61, name: "add_response_state_compaction_id", apply: func(tx *sql.Tx) error {
+		return addColumnIfMissing(tx, "response_session_state", "compaction_id", "TEXT NOT NULL DEFAULT ''")
 	}},
 }
 
