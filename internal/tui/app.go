@@ -224,6 +224,8 @@ type App struct {
 	hiddenEventIdx      map[int]bool // full-only event rows hidden by compact mode
 	auth                authDialogState
 	authFetchGeneration int // invalidates in-flight online-model discovery results
+	providerOAuth       oauthFlow
+	oauthOpenBrowser    func(string) bool
 	envDialog           envDialogState
 	thinkDialog         thinkDialogState
 	// thinkPersistScope is the settings scope a chained /think confirmation
@@ -457,8 +459,13 @@ type App struct {
 	// Spinner state
 	spinnerIndex int
 	title        terminalTitle
-	requestStart time.Time
-	lastDuration time.Duration
+	// Task-notification hooks are nil in production; tests inject deterministic
+	// system-command lookup/execution and fallback capture.
+	taskNotificationLookup   func(string) (taskNotificationCommand, bool)
+	taskNotificationRun      func(context.Context, taskNotificationCommand) error
+	taskNotificationFallback func(string)
+	requestStart             time.Time
+	lastDuration             time.Duration
 	// Live output throughput projected in the status bar while a run streams.
 	streamRate tokenRateTracker
 
@@ -1124,6 +1131,10 @@ func (a *App) Update(msg mothxui.Msg) (mothxui.Model, mothxui.Cmd) {
 	case noticeMsg:
 		a.addCommandStatus(string(msg))
 		a.updateViewportContent()
+		return a, nil
+
+	case taskNotificationFallbackMsg:
+		a.writeTerminalTaskNotification(msg.label)
 		return a, nil
 
 	case backgroundSubmittedMsg:
@@ -2166,6 +2177,9 @@ func (a *App) prepareShutdown() {
 	}
 	a.shuttingDown = true
 	a.cancelOAuth()
+	if a.providerOAuth != nil {
+		a.providerOAuth.Close()
+	}
 	a.invalidateStatusLineRequests()
 	a.finalizeForShutdown()
 	if a.reloadRequested {

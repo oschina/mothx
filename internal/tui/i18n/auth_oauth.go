@@ -23,6 +23,13 @@ const (
 	MsgOAuthCheck        MessageID = "auth.oauth.check"
 	MsgOAuthCost         MessageID = "auth.oauth.cost"
 	MsgOAuthOrgsFailed   MessageID = "auth.oauth.orgs_failed"
+	MsgOAuthKeysFailed   MessageID = "auth.oauth.keys_failed"
+	MsgOAuthRecover      MessageID = "auth.oauth.recover"
+	MsgOAuthDismiss      MessageID = "auth.oauth.dismiss"
+	MsgOAuthDismissHint  MessageID = "auth.oauth.dismiss_hint"
+	MsgOAuthExpired      MessageID = "auth.oauth.expired"
+	MsgOAuthPaste        MessageID = "auth.oauth.paste"
+	MsgOAuthPasteInvalid MessageID = "auth.oauth.paste_invalid"
 )
 
 func init() {
@@ -49,6 +56,13 @@ func init() {
 		MsgOAuthCheck:        {"Check for %s in the key list before creating another key.", "请先在密钥列表中核对 %s，避免重复创建。"},
 		MsgOAuthCost:         {"Replaces the global credential. Usage may incur charges in this space.", "将替换全局凭据。模型调用可能消耗该空间的付费额度。"},
 		MsgOAuthOrgsFailed:   {"Organizations unavailable · %v", "无法获取组织列表 · %v"},
+		MsgOAuthKeysFailed:   {"API keys unavailable · %v", "无法获取 API Key 列表 · %v"},
+		MsgOAuthRecover:      {"Restore existing key", "恢复已有密钥"},
+		MsgOAuthDismiss:      {"Dismiss pending record", "忽略待确认记录"},
+		MsgOAuthDismissHint:  {"Use only after checking Moark; this does not delete any remote key.", "仅在核对 Moark 后使用；不会删除远端密钥。"},
+		MsgOAuthExpired:      {"Sign in again", "需要重新登录"},
+		MsgOAuthPaste:        {"Paste local callback link", "粘贴本机回调链接"},
+		MsgOAuthPasteInvalid: {"Paste the full localhost callback URL", "请粘贴完整的本机回调地址"},
 	} {
 		catalogs[LanguageEN][id] = pair[0]
 		catalogs[LanguageZH][id] = pair[1]

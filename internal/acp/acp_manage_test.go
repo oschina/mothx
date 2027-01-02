@@ -20,6 +20,7 @@ import (
 	"github.com/oschina/mothx/internal/cron"
 	"github.com/oschina/mothx/internal/mcp"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/provider/auth"
 	"github.com/oschina/mothx/internal/sandbox"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/skills"
@@ -283,6 +284,32 @@ func TestManageSecretUsableAndRedaction(t *testing.T) {
 	}
 	if !strings.Contains(message, "***") {
 		t.Fatalf("redaction should mask, got %q", message)
+	}
+}
+
+func TestManageRedactionIncludesActiveOAuthCredential(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	reg, ok := provider.ProviderOAuth("moark")
+	if !ok {
+		t.Fatal("missing Moark OAuth registration")
+	}
+	ref, err := (auth.Binding{Provider: "moark", ClientID: reg.ClientID, AccountID: 1, Account: "personal", SpaceID: 1, Namespace: "personal", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}).Store("sk-oauth-PLAINTEXT-abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.DefaultSettings()
+	settings.Providers["moark"] = &config.ProviderConfig{CredentialRef: ref}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := manageRedactSecrets("upstream rejected sk-oauth-PLAINTEXT-abc", loaded)
+	if strings.Contains(message, "PLAINTEXT") {
+		t.Fatalf("OAuth redaction failed: %q", message)
 	}
 }
 
@@ -951,6 +978,36 @@ func TestManageProvidersConfigSaveDeleteAndDiscover(t *testing.T) {
 	encodedDiscovery, _ := json.Marshal(discovered)
 	if strings.Contains(string(encodedDiscovery), "discover-SECRET") {
 		t.Fatalf("discovery response leaked a key: %s", encodedDiscovery)
+	}
+}
+
+func TestManageProviderSaveReplacesOAuthCredential(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("MOTHX_DIR", configDir)
+	reg, ok := provider.ProviderOAuth("moark")
+	if !ok {
+		t.Fatal("missing Moark OAuth registration")
+	}
+	ref, err := (auth.Binding{Provider: "moark", ClientID: reg.ClientID, AccountID: 1, Account: "personal", SpaceID: 1, Namespace: "personal"}).Store("oauth-secret-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeManageSettings(t, configDir, func(s *config.Settings) {
+		s.Providers["moark"] = &config.ProviderConfig{CredentialRef: ref}
+	})
+	output := &syncedBuffer{}
+	srv := newManageFixtureServer(output, configDir)
+	manageFixtureResult(t, callManageFixture(t, srv, output, 1, "mothx/manage/providers/save", map[string]any{
+		"id":     "moark",
+		"apiKey": "manual-secret-key",
+		"provider": map[string]any{
+			"vendor":  "moark",
+			"api":     "openai-chat",
+			"baseUrl": "https://api.moark.com/v1",
+		},
+	}))
+	if _, err := auth.Describe(ref); err == nil {
+		t.Fatal("manual provider save left the OAuth credential on disk")
 	}
 }
 
@@ -2177,5 +2234,37 @@ func TestManageKnowledgeBaseRPCErrorMapsModelUnavailable(t *testing.T) {
 	data, _ := rpcErr.Data.(map[string]any)
 	if data["code"] != "knowledge_base_model_unavailable" {
 		t.Fatalf("error data = %#v, want knowledge_base_model_unavailable", rpcErr.Data)
+	}
+}
+
+func TestManageApplicationTaskNotificationsProjectionAndPatch(t *testing.T) {
+	configDir := t.TempDir()
+	writeManageSettings(t, configDir, nil)
+	output := &syncedBuffer{}
+	srv := newManageFixtureServer(output, configDir)
+
+	view := manageFixtureResult(t, callManageFixture(t, srv, output, 1, "mothx/manage/application/get", map[string]any{}))
+	defaults, _ := view["defaults"].(map[string]any)
+	if defaults["taskNotifications"] != true {
+		t.Fatalf("taskNotifications default = %#v, want true", defaults["taskNotifications"])
+	}
+
+	updated := manageFixtureResult(t, callManageFixture(t, srv, output, 2, "mothx/manage/application/patch", map[string]any{
+		"patch": map[string]any{"defaults": map[string]any{"taskNotifications": false}},
+	}))
+	defaults, _ = updated["defaults"].(map[string]any)
+	if defaults["taskNotifications"] != false {
+		t.Fatalf("taskNotifications after patch = %#v, want false", defaults["taskNotifications"])
+	}
+	raw := readManageRawFile(t, config.GlobalSettingsPath())
+	if !bytes.Contains(raw["taskNotifications"], []byte("false")) {
+		t.Fatalf("taskNotifications was not persisted: %s", raw["taskNotifications"])
+	}
+	loaded, err := config.LoadSettings()
+	if err != nil {
+		t.Fatalf("load settings: %v", err)
+	}
+	if loaded.IsTaskNotificationsEnabled() {
+		t.Fatal("disabled taskNotifications reloaded as enabled")
 	}
 }

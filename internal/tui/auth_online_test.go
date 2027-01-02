@@ -54,6 +54,15 @@ func TestStartFetchOnlineModelsRequiresBaseURLAndAPI(t *testing.T) {
 	}
 }
 
+func TestOnlineModelsOptionsCarryProviderID(t *testing.T) {
+	a := newOnlineModelsTestApp()
+	a.auth.ProviderID = "moark"
+	opts, providerID := a.onlineModelsOptions()
+	if providerID != "moark" || opts.ProviderID != "moark" {
+		t.Fatalf("online model options lost provider ID: %q, %#v", providerID, opts)
+	}
+}
+
 func TestStartFetchOnlineModelsDiscoversFromModelsEndpoint(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {

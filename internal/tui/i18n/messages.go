@@ -48,6 +48,9 @@ const (
 	MsgBTWStatus                          MessageID = "btw.status"
 	MsgBackgroundRunStatus                MessageID = "background.run.status"
 	MsgBackgroundReplayUnavailable        MessageID = "background.replay.unavailable"
+	MsgTaskNotificationCompleted          MessageID = "task.notification.completed"
+	MsgTaskNotificationFailed             MessageID = "task.notification.failed"
+	MsgTaskNotificationIncomplete         MessageID = "task.notification.incomplete"
 	MsgSettingsDone                       MessageID = "settings.done"
 	MsgSettingsReturn                     MessageID = "settings.return"
 	MsgEnterSelect                        MessageID = "dialog.enter_select"
@@ -781,6 +784,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgBTWStatus:                          "[%s] lines %d-%d/%d  Up/Down:scroll  Esc:close (not saved to main task)",
 		MsgBackgroundRunStatus:                "Background run %s %s%s",
 		MsgBackgroundReplayUnavailable:        "Background run %s finished; its output cannot be replayed",
+		MsgTaskNotificationCompleted:          "Task completed",
+		MsgTaskNotificationFailed:             "Task failed",
+		MsgTaskNotificationIncomplete:         "Task incomplete",
 		MsgSettingsDone:                       "Done",
 		MsgSettingsReturn:                     "Return to Settings",
 		MsgEnterSelect:                        "Enter to select, ↑↓ to navigate, Esc to go back",
@@ -1316,6 +1322,9 @@ var catalogs = map[Language]map[MessageID]string{
 		MsgBTWStatus:                          "[%s] 第 %d-%d/%d 行  ↑/↓：滚动  Esc：关闭（不会保存到主任务）",
 		MsgBackgroundRunStatus:                "后台任务 %s 状态：%s%s",
 		MsgBackgroundReplayUnavailable:        "后台任务 %s 已结束；无法回放其输出",
+		MsgTaskNotificationCompleted:          "任务已完成",
+		MsgTaskNotificationFailed:             "任务失败",
+		MsgTaskNotificationIncomplete:         "任务未完成",
 		MsgSettingsDone:                       "完成",
 		MsgSettingsReturn:                     "返回设置",
 		MsgEnterSelect:                        "Enter 选择，↑↓ 移动，Esc 返回",

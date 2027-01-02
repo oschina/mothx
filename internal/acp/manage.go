@@ -20,6 +20,7 @@ import (
 	"github.com/oschina/mothx/internal/mcp"
 	"github.com/oschina/mothx/internal/memory"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/provider/auth"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/serve"
 	"github.com/oschina/mothx/internal/session"
@@ -283,6 +284,13 @@ func manageRedactSecrets(message string, settings *config.Settings) string {
 		return message
 	}
 	for name := range settings.Providers {
+		if pc := settings.Providers[name]; pc != nil && pc.CredentialRef != "" {
+			if reg, err := provider.LoginRegistration(name, config.ResolveProviderConfig(name, settings)); err == nil {
+				if resolved, err := auth.Resolve(name, reg.ClientID, pc.CredentialRef); err == nil && manageSecretUsable(resolved) && len(resolved) >= 4 {
+					message = strings.ReplaceAll(message, resolved, "***")
+				}
+			}
+		}
 		resolved := settings.ResolveKey(name)
 		if !manageSecretUsable(resolved) || len(resolved) < 4 {
 			continue
@@ -839,6 +847,11 @@ func (s *server) handleManageSettingsPatch(req rpcRequest) {
 			manageRedactSecrets(err.Error(), settings), nil))
 		return
 	}
+	if updated, loadErr := s.manageSettings(); loadErr == nil {
+		if err := auth.ForgetRemoved(settings, updated); err != nil {
+			provider.DebugLogf("ACP remove replaced OAuth credentials: %v", err)
+		}
+	}
 	if providersTouched || updates["defaultProvider"] != nil || updates["defaultModel"] != nil {
 		s.refreshProviderCatalog()
 	}
@@ -1054,6 +1067,11 @@ func (s *server) handleManageProvidersSave(req rpcRequest) {
 		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "settings_save_failed", manageRedactSecrets(err.Error(), settings), nil))
 		return
 	}
+	if updated, loadErr := s.manageSettings(); loadErr == nil {
+		if err := auth.ForgetRemoved(settings, updated); err != nil {
+			provider.DebugLogf("ACP remove replaced OAuth credentials: %v", err)
+		}
+	}
 	s.refreshProviderCatalog()
 	refreshed, err := s.manageSettings()
 	if err != nil {
@@ -1116,6 +1134,11 @@ func (s *server) handleManageProvidersDelete(req rpcRequest) {
 	if err := config.SaveGlobalSettingsPatch(map[string]any{"providers": raw["providers"]}); err != nil {
 		s.writeResponse(req.ID, nil, acpStructuredRPCError(-32000, "settings_save_failed", manageRedactSecrets(err.Error(), settings), nil))
 		return
+	}
+	if updated, loadErr := s.manageSettings(); loadErr == nil {
+		if err := auth.ForgetRemoved(settings, updated); err != nil {
+			provider.DebugLogf("ACP remove replaced OAuth credentials: %v", err)
+		}
 	}
 	s.refreshProviderCatalog()
 	refreshed, err := s.manageSettings()

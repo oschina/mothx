@@ -1,228 +1,308 @@
 package tui
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
-	"os"
-	"path/filepath"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
-	"time"
+
+	mothxui "github.com/startvibecoding/mothx-tui"
 
 	"github.com/oschina/mothx/internal/config"
-	"github.com/oschina/mothx/internal/provider"
-	"github.com/oschina/mothx/internal/provider/auth"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
+	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
-func TestOAuthMoarkWizard(t *testing.T) {
+type fakeOAuthFlow struct {
+	mu       sync.Mutex
+	handler  func(providerfactory.OAuthRequest, func(*config.Settings) error, providerfactory.OAuthOptions) (providerfactory.OAuthView, error)
+	requests []providerfactory.OAuthRequest
+	options  []providerfactory.OAuthOptions
+	pastes   []string
+	cancels  int
+	closes   int
+}
+
+func (f *fakeOAuthFlow) HandleWithOptions(req providerfactory.OAuthRequest, apply func(*config.Settings) error, opts providerfactory.OAuthOptions) (providerfactory.OAuthView, error) {
+	f.mu.Lock()
+	f.requests = append(f.requests, req)
+	f.options = append(f.options, opts)
+	f.mu.Unlock()
+	return f.handler(req, apply, opts)
+}
+
+func (f *fakeOAuthFlow) Cancel() {
+	f.mu.Lock()
+	f.cancels++
+	f.mu.Unlock()
+}
+
+func (f *fakeOAuthFlow) PasteAuthorization(_ string, rawURL string) error {
+	f.mu.Lock()
+	f.pastes = append(f.pastes, rawURL)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeOAuthFlow) Close() {
+	f.mu.Lock()
+	f.closes++
+	f.mu.Unlock()
+}
+
+func (f *fakeOAuthFlow) lastRequest(t *testing.T) (providerfactory.OAuthRequest, providerfactory.OAuthOptions) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) == 0 {
+		t.Fatal("shared OAuth flow was not called")
+	}
+	return f.requests[len(f.requests)-1], f.options[len(f.options)-1]
+}
+
+func newOAuthTestApp(fake *fakeOAuthFlow) *App {
+	settings := config.DefaultSettings()
+	settings.DefaultProvider = "moark"
+	settings.DefaultModel = "model-x"
+	settings.Providers["moark"] = &config.ProviderConfig{
+		API: "openai-chat", BaseURL: "https://api.moark.com/v1", APIKey: "manual",
+		Models: []config.ModelConfig{{ID: "model-x", Name: "Model X"}},
+	}
+	a := &App{
+		settings:         settings,
+		translator:       i18n.New(i18n.LanguageEN),
+		providerOAuth:    fake,
+		oauthOpenBrowser: func(string) bool { return false },
+	}
+	a.openAuthDialog()
+	a.initAuthForProvider("moark")
+	a.pushAuthView(authViewProviderGroupList)
+	return a
+}
+
+func runOAuthCmd(t *testing.T, cmd mothxui.Cmd) oauthMsg {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("expected OAuth command")
+	}
+	msg, ok := cmd().(oauthMsg)
+	if !ok {
+		t.Fatalf("unexpected OAuth message type %T", cmd())
+	}
+	return msg
+}
+
+func pollOAuthNow(t *testing.T, a *App, d *oauthDialog) providerfactory.OAuthView {
+	t.Helper()
+	cmd := a.handleOAuth(oauthMsg{dialog: d, poll: true})
+	msg := runOAuthCmd(t, cmd)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	if msg.poll {
+		t.Fatal("poll request returned another poll tick")
+	}
+	return msg.view
+}
+
+func TestOAuthMoarkWizardUsesSharedFlow(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	var pollCount int
+	fake := &fakeOAuthFlow{}
+	fake.handler = func(req providerfactory.OAuthRequest, apply func(*config.Settings) error, opts providerfactory.OAuthOptions) (providerfactory.OAuthView, error) {
+		switch req.Action {
+		case "begin":
+			return providerfactory.OAuthView{Attempt: "attempt-1", Stage: "browser", URL: "https://moark.test/authorize"}, nil
+		case "poll":
+			pollCount++
+			switch pollCount {
+			case 1:
+				return providerfactory.OAuthView{
+					Attempt: "attempt-1", Stage: "spaces", Account: "personal",
+					Choices: []providerfactory.OAuthChoice{
+						{ID: "personal", Label: "personal"},
+						{ID: "inactive", Label: "inactive", Disabled: true},
+						{ID: "team", Label: "team · Team"},
+					},
+				}, nil
+			case 2:
+				return providerfactory.OAuthView{
+					Attempt: "attempt-1", Stage: "keys", Account: "personal", Space: "team · Team",
+					Choices:     []providerfactory.OAuthChoice{{ID: "key-1", Label: "existing · #4"}},
+					PendingName: "existing",
+				}, nil
+			default:
+				return providerfactory.OAuthView{Attempt: "attempt-1", Stage: "ready"}, nil
+			}
+		case "space":
+			if req.Choice != "team" {
+				t.Errorf("space choice = %q, want team", req.Choice)
+			}
+			return providerfactory.OAuthView{Attempt: "attempt-1", Stage: "loading"}, nil
+		case "recover":
+			return providerfactory.OAuthView{Attempt: "attempt-1", Stage: "loading"}, nil
+		case "finish":
+			if opts.DefaultModel != "model-x" || !opts.SetDefault {
+				t.Errorf("finish options = %#v", opts)
+			}
+			applied := config.DefaultSettings()
+			applied.Providers["moark"] = &config.ProviderConfig{
+				API: "openai-chat", BaseURL: "https://api.moark.com/v1", APIKey: "inference-key",
+				Models: []config.ModelConfig{{ID: "model-x", Name: "Model X"}},
+			}
+			if err := apply(applied); err != nil {
+				t.Fatal(err)
+			}
+			return providerfactory.OAuthView{Stage: "done"}, nil
+		default:
+			return providerfactory.OAuthView{}, errors.New("unexpected action " + req.Action)
+		}
+	}
+	a := newOAuthTestApp(fake)
+	a.handleOAuth(runOAuthCmd(t, a.startOAuth()))
+	d := a.auth.OAuth
+	if d == nil || d.step != oauthBrowser || !d.showURL || d.link != "https://moark.test/authorize" {
+		t.Fatalf("browser dialog = %#v, error = %q", d, a.auth.Error)
+	}
+	a.auth.Cursor = 1
+	a.selectAuthOption()
+	if !d.pasteInput {
+		t.Fatal("paste option did not open input")
+	}
+	a.authInput = a.authInput.SetValue("http://127.0.0.1:17872/oauth/callback/moark?code=x&state=y")
+	a.submitOAuthPaste()
+	if d.pasteInput || len(fake.pastes) != 1 {
+		t.Fatal("pasted callback was not delegated to the shared flow")
+	}
+
+	a.handleOAuth(oauthMsg{dialog: d, view: pollOAuthNow(t, a, d)})
+	if d.step != oauthSpaces || len(a.oauthOptions()) != 4 || a.oauthOptions()[1].Value != "disabled" {
+		t.Fatalf("spaces options = %#v, error = %q", a.oauthOptions(), a.auth.Error)
+	}
+
+	a.auth.Cursor = 2
+	a.handleOAuth(runOAuthCmd(t, a.selectAuthOption()))
+	a.handleOAuth(oauthMsg{dialog: d, view: pollOAuthNow(t, a, d)})
+	if d.step != oauthKeys || d.view.PendingName != "existing" {
+		t.Fatalf("keys state = %#v, error = %q", d, a.auth.Error)
+	}
+	if a.auth.Cursor != len(d.view.Choices) || a.oauthOptions()[a.auth.Cursor].Value != "recover" {
+		t.Fatalf("pending cursor = %d, options = %#v, want recover", a.auth.Cursor, a.oauthOptions())
+	}
+	if opts := a.oauthOptions(); len(opts) < 3 || opts[1].Value != "recover" || opts[2].Value != "dismiss" {
+		t.Fatalf("pending options = %#v", opts)
+	}
+
+	a.auth.Cursor = 1
+	if cmd := a.selectAuthOption(); cmd != nil {
+		t.Fatal("pending recovery review unexpectedly started a request")
+	}
+	if d.step != oauthReview || !strings.Contains(a.renderAuthDialog(), "Restore existing key") {
+		t.Fatalf("review = %#v", d)
+	}
+	a.auth.Cursor = 0
+	a.handleOAuth(runOAuthCmd(t, a.selectAuthOption()))
+	ready := pollOAuthNow(t, a, d)
+	finishCmd := a.handleOAuth(oauthMsg{dialog: d, view: ready})
+	if finishCmd == nil {
+		t.Fatal("ready state did not request finish")
+	}
+	a.handleOAuth(runOAuthCmd(t, finishCmd))
+	if a.auth.Open || a.providerName != "moark" || a.settings.Providers["moark"].APIKey != "inference-key" {
+		t.Fatalf("activation failed: open=%v provider=%q err=%q", a.auth.Open, a.providerName, a.auth.Error)
+	}
+	last, opts := fake.lastRequest(t)
+	if last.Action != "finish" || last.Attempt != "attempt-1" || opts.DefaultModel != "model-x" || !opts.SetDefault {
+		t.Fatalf("last shared flow call = %#v, %#v", last, opts)
+	}
+}
+
+func TestOAuthDisconnectUsesSharedFlow(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("MOTHX_DIR", t.TempDir())
 	t.Setenv("MOARK_API_KEY", "fallback")
-	if err := config.WritePrivateFileAtomic(config.GlobalSettingsPath(), []byte(`{"providers":{"moark":{"vendor":"gitee","apiKey":"old","extra":123}},"other":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := config.LoadSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &App{settings: settings, width: 100}
-	a.openAuthDialog()
-	a.initAuthForProvider("moark")
-	a.pushAuthView(authViewProviderGroupList)
-	if a.authOptions()[0].Value != "oauth" {
-		t.Fatal("missing browser login")
-	}
-	reg, err := provider.LoginRegistration(a.auth.ProviderID, config.ResolveProviderConfig(a.auth.ProviderID, a.settings))
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg.RedirectURI = "http://127.0.0.1:0/callback"
-	type expectedRequest struct{ challenge, redirect string }
-	expected := make(chan expectedRequest, 1)
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
-		want := <-expected
-		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-		if base64.RawURLEncoding.EncodeToString(sum[:]) != want.challenge || r.FormValue("code") != "test-code" || r.FormValue("redirect_uri") != want.redirect || r.FormValue("client_id") != reg.ClientID || r.Form.Has("client_secret") {
-			t.Error("invalid code exchange")
+	fake := &fakeOAuthFlow{}
+	fake.handler = func(req providerfactory.OAuthRequest, apply func(*config.Settings) error, opts providerfactory.OAuthOptions) (providerfactory.OAuthView, error) {
+		if req.Action != "disconnect" {
+			return providerfactory.OAuthView{}, errors.New("unexpected action " + req.Action)
 		}
-		fmt.Fprint(w, `{"token_type":"Bearer","expires_in":3600,"access_token":"management-grant"}`)
-	})
-	mux.HandleFunc("GET /userinfo", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"id":1,"login":"personal"}`) })
-	mux.HandleFunc("GET /organizations", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("page") == "1" {
-			fmt.Fprint(w, `{"total":2,"items":[{"id":2,"login":"inactive","status":"disable"}]}`)
-			return
-		}
-		fmt.Fprint(w, `{"total":2,"items":[{"id":3,"login":"team","status":"enable"}]}`)
-	})
-	mux.HandleFunc("GET /team/tokens", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `[{"id":4,"name":"existing"},{"id":5,"name":"expired","expired_at":1}]`)
-	})
-	mux.HandleFunc("GET /team/tokens/4", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"id":4,"api_key":"inference-key"}`) })
-	mux.HandleFunc("GET /personal/tokens", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) })
-	mux.HandleFunc("POST /personal/tokens", func(w http.ResponseWriter, r *http.Request) {
-		var fields struct {
-			Name      string
-			Expiry    string `json:"expired_at"`
-			Grant     string `json:"resources_grant_type"`
-			Resources []int64
-		}
-		if json.NewDecoder(r.Body).Decode(&fields) != nil || !strings.HasPrefix(fields.Name, "MothX-") || fields.Grant != "all" || fields.Resources == nil || len(fields.Resources) != 0 {
-			t.Error("invalid key creation")
-		}
-		if _, err := time.Parse(time.DateTime, fields.Expiry); err != nil {
-			t.Error("invalid expiry format")
-		}
-		if fields.Name == "MothX-rejected" {
-			http.Error(w, "invalid expired_at confidential-value", 400)
-			return
-		}
-		fmt.Fprint(w, `{"id":6,"api_key":"personal-key"}`)
-	})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/token" && r.Header.Get("Authorization") != "Bearer management-grant" {
-			t.Error("wrong management authorization")
-		}
-		mux.ServeHTTP(w, r)
-	}))
-	defer srv.Close()
-	reg.TokenURL = srv.URL + "/token"
-	reg.ManagementURL = srv.URL
-	d := a.newOAuthDialog(oauthBrowser)
-	if d == nil {
-		t.Fatal(a.auth.Error)
-	}
-	d.attempt, err = auth.Begin(d.ctx, reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.cancel()
-	u, err := url.Parse(d.attempt.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	redirect := u.Query().Get("redirect_uri")
-	expected <- expectedRequest{u.Query().Get("code_challenge"), redirect}
-	state := u.Query().Get("state")
-	for _, tc := range []struct {
-		query string
-		code  int
-	}{{"state=bad&code=x", 400}, {"state=" + state + "&code=x&code=y", 400}, {"state=" + state + "&code=test-code", 200}, {"state=" + state + "&code=repeat", 410}} {
-		resp, err := http.Get(redirect + "?" + tc.query)
-		if err != nil {
+		if err := apply(config.DefaultSettings()); err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
-		if resp.StatusCode != tc.code {
-			t.Fatalf("callback status %d", resp.StatusCode)
-		}
+		return providerfactory.OAuthView{Stage: "done"}, nil
 	}
-	a.handleOAuth(d.wait().(oauthMsg))
-	if d.step != oauthSpaces || len(d.spaces) != 3 || a.oauthOptions()[1].Value != "disabled" {
-		t.Fatalf("spaces: %s", a.auth.Error)
-	}
-	if _, err := d.login.Keys(d.ctx, 1); err == nil {
-		t.Fatal("accepted inactive organization")
-	}
-	personal, err := d.login.Keys(d.ctx, 0)
-	if err != nil || len(personal) != 0 {
-		t.Fatal("unexpected personal keys")
-	}
-	d.step = oauthSaving
-	d.createName = "MothX-rejected"
-	_, rejection := d.login.Connect(d.ctx, -1, d.createName)
-	if rejection == nil {
-		t.Fatal("expected validation failure")
-	}
-	a.handleOAuth(oauthMsg{dialog: d, err: rejection})
-	if d.step != oauthKeys || !strings.Contains(a.auth.Error, "400 · expired_at") || strings.Contains(a.auth.Error, "confidential-value") || strings.Contains(a.auth.Error, "MothX-rejected") {
-		t.Fatal("expected safe validation error on key selection page")
-	}
-	a.backOAuth()
-	personalRef, err := d.login.Connect(d.ctx, -1, provider.NewKeyName())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, err := auth.Describe(personalRef); err != nil || b.Organization || b.Namespace != "personal" || b.ExpiresAt == 0 {
-		t.Fatal("incorrect personal binding")
-	}
-	a.auth.Cursor = 2
-	cmd := a.selectAuthOption()
-	a.handleOAuth(cmd().(oauthMsg))
-	if d.step != oauthKeys || len(d.keys) != 1 {
-		t.Fatalf("keys: %s", a.auth.Error)
-	}
-	a.selectAuthOption()
-	if d.step != oauthReview || !strings.Contains(a.renderAuthDialog(), "team") {
-		t.Fatal("review must identify organization")
-	}
-	cmd = a.selectAuthOption()
-	if a.selectAuthOption() != nil {
-		t.Fatal("duplicate submission")
-	}
-	a.handleOAuth(cmd().(oauthMsg))
-	if a.auth.Open || a.providerName != "moark" {
-		t.Fatalf("activation: %s", a.auth.Error)
-	}
-	data, err := os.ReadFile(config.GlobalSettingsPath())
-	if err != nil || strings.Contains(string(data), "inference-key") || strings.Contains(string(data), "management-grant") || !strings.Contains(string(data), "extra") || !strings.Contains(string(data), "other") {
-		t.Fatal("unsafe settings patch")
-	}
-	if a.settings.Providers["moark"].APIKey != "" {
-		t.Fatal("browser login did not replace the manual key")
-	}
-	ref := a.settings.Providers["moark"].CredentialRef
-	if b, err := auth.Describe(ref); err != nil || b.Namespace != "team" || !b.Organization || b.KeyID != 4 {
-		t.Fatal("incorrect team binding")
-	}
-	if _, err := auth.Resolve("moark", reg.ClientID, personalRef); err == nil {
-		t.Fatal("inactive reference usable")
-	}
-	if err := config.WritePrivateFileAtomic(config.ProjectSettingsPath(), []byte(`{"providers":{"moark":{"baseUrl":"https://example.invalid"}}}`)); err != nil {
-		t.Fatal(err)
-	}
-	override, err := config.LoadSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := providerfactory.Create(override, "moark", ""); err == nil {
-		t.Fatal("accepted project endpoint override")
-	}
-	t.Chdir(t.TempDir())
-	a.openAuthDialog()
+	a := newOAuthTestApp(fake)
+	a.settings.Providers["moark"].CredentialRef = "ref"
 	a.initAuthForProvider("moark")
 	a.pushAuthView(authViewProviderGroupList)
 	a.startDisconnect()
-	a.selectAuthOption()
+	a.handleOAuth(runOAuthCmd(t, a.selectAuthOption()))
 	if a.auth.Open || a.settings.ResolveKey("moark") != "fallback" {
-		t.Fatalf("disconnect: %s", a.auth.Error)
-	}
-	if _, err := os.Stat(filepath.Join(config.ConfigDir(), "credentials", ref+".json")); !os.IsNotExist(err) {
-		t.Fatal("credential still present")
+		t.Fatalf("disconnect failed: open=%v key=%q err=%q", a.auth.Open, a.settings.ResolveKey("moark"), a.auth.Error)
 	}
 }
 
 func TestOAuthCancelIgnoresLateResult(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("MOTHX_DIR", t.TempDir())
-	a := &App{settings: config.DefaultSettings()}
-	a.openAuthDialog()
-	a.initAuthForProvider("moark")
-	a.pushAuthView(authViewProviderGroupList)
-	d := a.newOAuthDialog(oauthBrowser)
-	if d == nil {
-		t.Fatal(a.auth.Error)
+	fake := &fakeOAuthFlow{handler: func(req providerfactory.OAuthRequest, _ func(*config.Settings) error, _ providerfactory.OAuthOptions) (providerfactory.OAuthView, error) {
+		return providerfactory.OAuthView{Attempt: "attempt-1", Stage: "browser", URL: "https://moark.test/authorize"}, nil
+	}}
+	a := newOAuthTestApp(fake)
+	a.handleOAuth(runOAuthCmd(t, a.startOAuth()))
+	d := a.auth.OAuth
+	a.backOAuth()
+	a.handleOAuth(oauthMsg{dialog: d, view: providerfactory.OAuthView{Stage: "done"}})
+	fake.mu.Lock()
+	cancels := fake.cancels
+	fake.mu.Unlock()
+	if cancels == 0 || a.auth.View != authViewProviderGroupList || a.auth.OAuth != nil || a.auth.Provider.CredentialRef != "" {
+		t.Fatal("canceled OAuth flow was not isolated")
+	}
+}
+
+func TestOAuthWarningShowsServerMessage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	a := newOAuthTestApp(&fakeOAuthFlow{})
+	d := a.newOAuthDialog(oauthKeys)
+	a.handleOAuth(oauthMsg{dialog: d, view: providerfactory.OAuthView{
+		Stage:   "keys",
+		Warning: "OAuth HTTP 400 · 已超过最大生成数",
+	}})
+	if !strings.Contains(a.auth.Error, "已超过最大生成数") {
+		t.Fatalf("auth error = %q, want server message", a.auth.Error)
+	}
+	if !strings.Contains(a.renderAuthDialog(), "已超过最大生成数") {
+		t.Fatal("rendered dialog did not show server message")
+	}
+}
+
+func TestOAuthKeysCursorDefaultsToNewToken(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	a := newOAuthTestApp(&fakeOAuthFlow{})
+	d := a.newOAuthDialog(oauthKeys)
+	view := providerfactory.OAuthView{
+		Attempt: "attempt-1", Stage: "keys", Account: "personal", Space: "team",
+		Choices: []providerfactory.OAuthChoice{{ID: "key-1", Label: "existing"}},
+		NewKey:  "MothX-new",
+	}
+	a.auth.Cursor = 0
+	a.handleOAuth(oauthMsg{dialog: d, view: view})
+	opts := a.oauthOptions()
+	if a.auth.Cursor != len(view.Choices) || opts[a.auth.Cursor].Value != "new" {
+		t.Fatalf("cursor = %d, options = %#v, want new token", a.auth.Cursor, opts)
+	}
+	if cmd := a.selectAuthOption(); cmd != nil {
+		t.Fatal("selecting new token should open review without a command")
+	}
+	if d.step != oauthReview {
+		t.Fatalf("step = %v, want review", d.step)
 	}
 	a.backOAuth()
-	a.handleOAuth(oauthMsg{dialog: d, ref: "stale"})
-	if d.ctx.Err() == nil || a.auth.View != authViewProviderGroupList || a.auth.OAuth != nil || a.auth.Provider.CredentialRef != "" {
-		t.Fatal("canceled result applied")
+	if d.step != oauthKeys || a.auth.Cursor != len(view.Choices) {
+		t.Fatalf("back cursor = %d, step = %v, want new token row", a.auth.Cursor, d.step)
 	}
 }

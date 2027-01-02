@@ -20,7 +20,7 @@ import (
 var manageApplicationSections = map[string]map[string]bool{
 	"defaults": {
 		"defaultMode": true, "enablePlanTool": true, "enableArtifact": true, "enableACPArtifact": true,
-		"authored": true, "updateCheck": true,
+		"authored": true, "updateCheck": true, "taskNotifications": true,
 	},
 	"contextFiles": {
 		"enabled": true, "extraFiles": true,
@@ -86,6 +86,7 @@ func manageApplicationView(settings *config.Settings) map[string]any {
 			"defaultMode": defaultMode, "enablePlanTool": manageOptionalBool(settings.EnablePlanTool),
 			"enableArtifact": settings.IsArtifactEnabled(), "enableACPArtifact": settings.IsACPArtifactEnabled(),
 			"authored": settings.Authored, "updateCheck": settings.UpdateCheck == nil || *settings.UpdateCheck,
+			"taskNotifications": settings.IsTaskNotificationsEnabled(),
 		},
 		"contextFiles": map[string]any{
 			"enabled": settings.ContextFiles.Enabled, "extraFiles": append([]string(nil), settings.ContextFiles.ExtraFiles...),

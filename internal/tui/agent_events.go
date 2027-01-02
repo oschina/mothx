@@ -291,6 +291,7 @@ func (a *App) handleAgentEvent(event agent.Event) mothxui.Cmd {
 
 	case agent.EventRunFinished:
 		a.runTerminalHandled = true
+		a.maybeNotifyTaskCompletion(string(event.Status))
 		completedRun := a.run
 		if a.run != nil {
 			state := agentruntime.RunStateCompleted
@@ -420,6 +421,7 @@ func (a *App) handleAgentEvent(event agent.Event) mothxui.Cmd {
 		if a.runTerminalHandled {
 			return a.listenAgentEvents()
 		}
+		a.maybeNotifyTaskCompletion("completed")
 		a.finalizeInterruptedTools()
 		if isOutputTruncationStopReason(event.StopReason) {
 			a.addMessage(warningStyle.Render(a.translator.Text(i18n.MsgOutputTruncated)))
@@ -461,6 +463,7 @@ func (a *App) handleAgentEvent(event agent.Event) mothxui.Cmd {
 		if a.runTerminalHandled {
 			return a.listenAgentEvents()
 		}
+		a.maybeNotifyTaskCompletion("failed")
 		a.finalizeInterruptedTools()
 		a.commitActiveStream()
 		if a.managesTUILeadAgent() {

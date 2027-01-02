@@ -165,6 +165,16 @@ func TestValidateProviderReportsMissingModelWhenNoModelCanBeSelected(t *testing.
 	}
 }
 
+func TestCheckConfiguredProvidersIncludesOAuthCredential(t *testing.T) {
+	settings := &config.Settings{Providers: map[string]*config.ProviderConfig{
+		"moark": {CredentialRef: "abc", APIKey: ""},
+	}}
+	checks := checkConfiguredProviders(settings)
+	if len(checks) != 1 || checks[0].ID != "provider.moark" || checks[0].Status != StatusOK {
+		t.Fatalf("checks = %#v, want configured OAuth provider", checks)
+	}
+}
+
 func TestRunNeverSerializesAPIKey(t *testing.T) {
 	configDir := t.TempDir()
 	workDir := t.TempDir()

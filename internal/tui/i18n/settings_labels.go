@@ -44,6 +44,7 @@ const (
 	MsgSettingsFieldAuthored           MessageID = "settings.field.authored"
 	MsgSettingsFieldMaxContextTokens   MessageID = "settings.field.max_context_tokens"
 	MsgSettingsFieldUpdateCheck        MessageID = "settings.field.update_check"
+	MsgSettingsFieldTaskNotifications  MessageID = "settings.field.task_notifications"
 	MsgSettingsFieldProvider           MessageID = "settings.field.provider"
 	MsgSettingsFieldProviderType       MessageID = "settings.field.provider_type"
 	MsgSettingsFieldModel              MessageID = "settings.field.model"
@@ -140,6 +141,7 @@ func init() {
 		MsgSettingsFieldAuthored:           {"Add MothX co-author to commits", "提交时添加 MothX 署名"},
 		MsgSettingsFieldMaxContextTokens:   {"Max Context Tokens", "最大上下文 Token"},
 		MsgSettingsFieldUpdateCheck:        {"Update Check", "更新检查"},
+		MsgSettingsFieldTaskNotifications:  {"Task Completion Notifications", "任务完成系统提醒"},
 		MsgSettingsFieldProvider:           {"Provider", "Provider"},
 		MsgSettingsFieldProviderType:       {"Provider Type", "Provider 类型"},
 		MsgSettingsFieldModel:              {"Model", "模型"},

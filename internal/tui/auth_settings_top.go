@@ -142,6 +142,7 @@ func (a *App) authSettingsTopLevelOptions(v authView) []authOption {
 			{Title: tr(i18n.MsgSettingsFieldAuthored), Description: a.boolYesNo(s.Authored), Value: "authored"},
 			{Title: tr(i18n.MsgSettingsFieldMaxContextTokens), Description: a.zeroAsUnset(s.MaxContextTokens), Value: "maxContextTokens"},
 			{Title: tr(i18n.MsgSettingsFieldUpdateCheck), Description: a.boolPtrSummary(s.UpdateCheck, true), Value: "updateCheck"},
+			{Title: tr(i18n.MsgSettingsFieldTaskNotifications), Description: a.boolPtrSummary(s.TaskNotifications, true), Value: "taskNotifications"},
 			{Title: tr(i18n.MsgSettingsFieldToolExecutionMode), Description: fmt.Sprintf("%s (%s)", toolExecution.Mode, tr(i18n.MsgSettingsToolExecutionLocalOnly)), Value: "toolExecution.mode"},
 			{Title: tr(i18n.MsgSettingsFieldToolMaxConcurrency), Description: authItoa(toolExecution.MaxConcurrency), Value: "toolExecution.maxConcurrency"},
 		}
@@ -270,6 +271,9 @@ func (a *App) selectSettingsFieldValue(value string) {
 	case "updateCheck":
 		next.UpdateCheck = toggleSettingsBoolPtr(next.UpdateCheck, true)
 		a.saveAuthSettingsPatch("updateCheck", map[string]any{"updateCheck": next.UpdateCheck})
+	case "taskNotifications":
+		next.TaskNotifications = toggleSettingsBoolPtr(next.TaskNotifications, true)
+		a.saveAuthSettingsPatch("taskNotifications", map[string]any{"taskNotifications": next.TaskNotifications})
 	case "webSearch.enabled":
 		next.WebSearch.Enabled = toggleSettingsBoolPtr(next.WebSearch.Enabled, false)
 		a.saveAuthSettingsPatch("webSearch.enabled", map[string]any{"webSearch": next.WebSearch})

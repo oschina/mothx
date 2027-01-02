@@ -74,8 +74,24 @@ func readCredential(ref string) (credential, error) {
 	return c, nil
 }
 
+func readValidCredential(ref, providerID, clientID string) (credential, error) {
+	c, err := readCredential(ref)
+	if err != nil {
+		return credential{}, err
+	}
+	if c.Provider != providerID || c.ClientID != clientID || !validKey(c.Key, c.ExpiresAt) {
+		return credential{}, errors.New("invalid or expired browser credential, sign in again")
+	}
+	return c, nil
+}
+
 func Describe(ref string) (Binding, error) {
 	c, err := readCredential(ref)
+	return c.Binding, err
+}
+
+func DescribeValid(ref, providerID, clientID string) (Binding, error) {
+	c, err := readValidCredential(ref, providerID, clientID)
 	return c.Binding, err
 }
 
@@ -90,12 +106,9 @@ func Resolve(providerID, clientID, ref string) (string, error) {
 	if pc == nil || pc.CredentialRef != ref {
 		return "", errors.New("browser credential is not active in global settings")
 	}
-	c, err := readCredential(ref)
+	c, err := readValidCredential(ref, providerID, clientID)
 	if err != nil {
 		return "", err
-	}
-	if c.Provider != providerID || c.ClientID != clientID || !validKey(c.Key, c.ExpiresAt) {
-		return "", errors.New("invalid or expired browser credential, sign in again")
 	}
 	return c.Key, nil
 }
@@ -109,4 +122,31 @@ func Forget(ref string) error {
 		return err
 	}
 	return nil
+}
+
+// ForgetRemoved deletes credential files that are no longer referenced by the
+// global provider settings after a successful settings update.
+func ForgetRemoved(before, after *config.Settings) error {
+	live := map[string]bool{}
+	if after != nil {
+		for _, pc := range after.Providers {
+			if pc != nil && pc.CredentialRef != "" {
+				live[pc.CredentialRef] = true
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var errs []error
+	if before != nil {
+		for _, pc := range before.Providers {
+			if pc == nil || pc.CredentialRef == "" || live[pc.CredentialRef] || seen[pc.CredentialRef] {
+				continue
+			}
+			seen[pc.CredentialRef] = true
+			if err := Forget(pc.CredentialRef); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

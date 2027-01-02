@@ -30,6 +30,7 @@ import {
 	reduceTranscriptEvent
 } from "./session-view.js";
 import { normalizeErrorInfo } from "./run-error.js";
+import { handleTaskRunEvent, observeTaskRuntimeSnapshot } from "./task-notifications.js";
 
 let cursor = 0;
 let unsubscribe = null;
@@ -396,12 +397,14 @@ function applySessionStreamEvent(item) {
 			if (!isTerminalFailure(runEvent) || !error) return next;
 			return reduceStreamError(next, error, get(t));
 		}, { errorNotice: error });
+		handleTaskRunEvent(sessionId, runEvent);
 		return;
 	}
 	if (event === "runtime_event") {
 		const payload = parsePayload(item.data);
 		if (!payload || !belongsToSession(sessionId, payload) || !belongs(state, payload?.activeRun || payload?.responsesRun || payload)) return;
 		reduce(sessionId, (view) => ({ view: reduceRuntimeSnapshot(view, payload) }));
+		observeTaskRuntimeSnapshot(sessionId, payload);
 		return;
 	}
 	if (event === "capability_event") {

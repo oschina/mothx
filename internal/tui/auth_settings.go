@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/oschina/mothx/internal/config"
-	"github.com/oschina/mothx/internal/provider/auth"
+	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
 
@@ -44,8 +44,10 @@ func (a *App) initAuthForProvider(providerID string) {
 	a.auth.Provider = providerEditStateFrom(resolved)
 	a.auth.bindingLabel = ""
 	if resolved.CredentialRef != "" {
-		if b, err := auth.Describe(resolved.CredentialRef); err == nil {
-			a.auth.bindingLabel = b.Account + " / " + b.Namespace
+		if view, err := a.oauthService().HandleWithOptions(providerfactory.OAuthRequest{
+			Provider: providerID, Action: "status",
+		}, nil, providerfactory.OAuthOptions{}); err == nil && view.Stage == "linked" {
+			a.auth.bindingLabel = view.Account + " / " + view.Space
 		}
 	}
 

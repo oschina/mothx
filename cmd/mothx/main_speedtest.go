@@ -212,6 +212,9 @@ func speedtestProviderConfigured(settings *config.Settings, providerName string)
 	if settings == nil {
 		return false
 	}
+	if pc := config.ResolveProviderConfig(providerName, settings); pc != nil && pc.CredentialRef != "" {
+		return true
+	}
 	if resolvedCredentialConfigured(settings.ResolveKey(providerName)) {
 		return true
 	}

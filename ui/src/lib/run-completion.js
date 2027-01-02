@@ -11,6 +11,7 @@ import { getSessionState, markCompletion } from './session-runs.js';
 import { eventBelongsToActiveRun } from './session-runs.js';
 import { reduceRunEvent } from './session-view.js';
 import { normalizeErrorInfo } from './run-error.js';
+import { completeTaskNotification } from './task-notifications.js';
 
 export function applyRunSnapshot(sessionID, snapshot, runId, applyViewReducer) {
   if (!snapshot || !runId) return false;
@@ -44,6 +45,7 @@ export function applyRunSnapshot(sessionID, snapshot, runId, applyViewReducer) {
   if (terminal) {
     const terminalError = normalizeErrorInfo(snapshot.errorInfo || snapshot.error);
     markCompletion(sessionID, status === 'completed' ? 'completed' : status, terminalError);
+    completeTaskNotification(sessionID, status, runId);
   }
   return terminal;
 }

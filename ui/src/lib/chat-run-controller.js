@@ -35,6 +35,7 @@ import {
 } from './session-view.js';
 import { normalizeErrorInfo, errorDisplayMessage } from './run-error.js';
 import { displayModeFromSnapshot } from './chat-runtime-state.js';
+import { armTaskNotification, completeTaskNotification, requestTaskNotificationPermission } from './task-notifications.js';
 
 const EXECUTION_CONFLICT_CODES = new Set([
   'session_run_active',
@@ -160,6 +161,7 @@ export function createChatRunController(deps = {}) {
     const submission = acceptedRun(result);
     if (!submission.runId) throw new Error(tr()('chat.error.runNotAccepted'));
     setCompletionRun(sessionID, controller, { ...submission, idempotencyKey });
+    armTaskNotification(sessionID, submission.runId);
     const optimisticID = getSessionState(sessionID).optimisticRunEventID || getState().optimisticRunEventID || '';
     applyViewReducer(sessionID, (view) => {
       let next = reduceRunSubmission(view, submission);
@@ -190,8 +192,10 @@ export function createChatRunController(deps = {}) {
     const error = state.lastError;
     const canceled = state.completion?.status === 'cancel_requested';
     const status = canceled ? 'canceled' : error ? 'failed' : 'completed';
+    const runId = String(state.currentRunId || state.completion?.runId || '').trim();
     finishOptimisticRunEvent(sessionID, status, error, optimisticID);
     markCompletion(sessionID, status, error);
+    completeTaskNotification(sessionID, status, runId);
     deps.setSessionCreated?.();
   }
 
@@ -228,6 +232,7 @@ export function createChatRunController(deps = {}) {
       setError(tr()('chat.error.needWorkDir'));
       return;
     }
+    requestTaskNotificationPermission();
 
     const payload = {
       message: outgoing,
@@ -353,6 +358,7 @@ export function createChatRunController(deps = {}) {
       if (!completionOwnedBy(getSessionState(runSessionID), controller)) return;
       const canceled = err?.name === 'AbortError';
       const error = normalizeErrorInfo(err);
+      const runId = String(getSessionState(runSessionID).currentRunId || getSessionState(runSessionID).completion?.runId || '').trim();
       finishOptimisticRunEvent(runSessionID, canceled ? 'canceled' : 'failed', canceled ? null : error || err, optimisticID);
       if (!canceled) {
         applyViewReducer(runSessionID, (view) => reduceStreamError(view, error || err, tr(), {
@@ -361,6 +367,7 @@ export function createChatRunController(deps = {}) {
         }));
       }
       markCompletion(runSessionID, canceled ? 'canceled' : 'failed', canceled ? '' : err);
+      completeTaskNotification(runSessionID, canceled ? 'canceled' : 'failed', runId);
       if (canceled) setNotice(tr()('chat.notice.stopped'));
       else if (!error?.runId) setError(errorDisplayMessage(error || err, tr(), tr()('chat.taskFailed')));
       // When the server reports an execution ownership/recovery conflict, fetch
@@ -414,6 +421,7 @@ export function createChatRunController(deps = {}) {
     const state = getState();
     const previousRunID = String(message?.runId || message?.error?.runId || state.runID || '').trim();
     if (!state.sessionID || !previousRunID || state.busy || state.retrySubmitting) return;
+    requestTaskNotificationPermission();
 
     deps.setRetrySubmitting?.(true);
     stopObserver(state.sessionID);
@@ -448,6 +456,7 @@ export function createChatRunController(deps = {}) {
       if (!completionOwnedBy(getSessionState(state.sessionID), controller)) return;
       const canceled = err?.name === 'AbortError';
       const error = normalizeErrorInfo(err);
+      const runId = String(getSessionState(state.sessionID).currentRunId || getSessionState(state.sessionID).completion?.runId || '').trim();
       finishOptimisticRunEvent(state.sessionID, canceled ? 'canceled' : 'failed', canceled ? null : error || err, optimisticID);
       if (!canceled) {
         applyViewReducer(state.sessionID, (view) => reduceStreamError(view, error || err, tr(), {
@@ -456,6 +465,7 @@ export function createChatRunController(deps = {}) {
         }));
       }
       markCompletion(state.sessionID, canceled ? 'canceled' : 'failed', canceled ? null : err);
+      completeTaskNotification(state.sessionID, canceled ? 'canceled' : 'failed', runId);
       if (canceled) setNotice(tr()('chat.notice.stopped'));
       else if (!error?.runId) setError(errorDisplayMessage(error || err, tr(), tr()('chat.taskFailed')));
     } finally {

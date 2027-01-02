@@ -115,6 +115,7 @@ func (a *App) pollBackgroundRuns() {
 		if !ok || !isTerminalBackgroundRun(run.Status) {
 			continue
 		}
+		a.maybeNotifyTaskCompletion(run.Status)
 		if run.Status == "completed" || run.Status == "incomplete" {
 			a.replayBackgroundRun(runID)
 		} else {

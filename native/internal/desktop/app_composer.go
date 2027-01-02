@@ -273,6 +273,7 @@ func (a *nativeApp) completePrompt(sessionID string, token int64, stopReason str
 		if stopReason != "" && stopReason != "end_turn" && stopReason != "cancelled" {
 			a.appendRunFinished(stopReason)
 		}
+		a.notifyTaskFinished(sessionID, "", stopReason)
 	}
 	if sessionID == a.currentSession {
 		apply()

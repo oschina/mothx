@@ -30,6 +30,10 @@ func TestCollectSpeedtestTargetsIncludesConfiguredTextBenchmarkModels(t *testing
 				APIKey: "${MISSING_API_KEY}",
 				Models: []config.ModelConfig{{ID: "skipped"}},
 			},
+			"oauth": {
+				CredentialRef: "0123456789abcdef0123456789abcdef",
+				Models:        []config.ModelConfig{{ID: "oauth-model"}},
+			},
 		},
 	}
 
@@ -42,6 +46,7 @@ func TestCollectSpeedtestTargetsIncludesConfiguredTextBenchmarkModels(t *testing
 		"configured/multimodal-model",
 		"configured/text-model",
 		"custom-empty/fallback-model",
+		"oauth/oauth-model",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("targets = %#v, want %#v", got, want)

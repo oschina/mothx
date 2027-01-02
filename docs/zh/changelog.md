@@ -2,9 +2,11 @@
 
 ## 未发布
 
+- TUI、Native 和 WebUI 现在会在任务完成、失败或未完成时发送系统提醒。新增全局 `taskNotifications` 开关，默认开启，可在 TUI `/settings`、Native 或 WebUI 设置中关闭。TUI 优先调用系统通知工具（`osascript`、`notify-send`、`kdialog`、`zenity` 或 PowerShell），不可用或失败时回退到终端 OSC 通知或响铃；Native 发送可点击打开会话的系统通知，WebUI 使用浏览器 Notification API。
+
 - Agent 在沙盒内用 Python、Node.js 内联脚本或静态 heredoc 做常规编辑时可直接执行。识别到删除、上传或启动子进程等风险时仍会送审。
 
-- TUI 的 `/auth`、WebUI 和 Native 的供应商设置支持 Moark 浏览器登录、选择个人或组织空间、复用或创建 API Key 及断开本机连接。使用旧版 Moark 预设保存过 API Key 的用户也可以直接切换到浏览器登录。
+- TUI 的 `/auth`、WebUI 和 Native 的供应商设置支持 Moark 浏览器登录、选择个人或组织空间、复用或创建 API Key 及断开本机连接。使用旧版 Moark 预设保存过 API Key 的用户也可以直接切换到浏览器登录。TUI 与 Web/Native 共用同一 OAuth 流程；TUI 可粘贴本机回调链接，以便在另一台电脑完成授权。登录期间的其他设置修改会保留，结果不明的密钥创建可恢复或显式忽略，切回手动 Key 时会删除本机 OAuth 凭据。
 
 - AI 代审沿用当前模型的输出预算和推理等级，最多可用 10 轮核实目标并提交结论。MCP 代审可查阅缓存的工具说明和参数类型。同一轮任务中，相同调用代审失败或超时后会跳过重复送审。TUI 会提示如何接管审批。
 

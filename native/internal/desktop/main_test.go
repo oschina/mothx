@@ -785,7 +785,7 @@ func TestSettingsPageRendersNativeApplicationForm(t *testing.T) {
 	}
 	repaintAll()
 	tt.Frame()
-	for _, text := range []string{"使用作者模式", "启动时检查更新"} {
+	for _, text := range []string{"使用作者模式", "启动时检查更新", "任务完成系统提醒"} {
 		if !tt.HasText(text) {
 			t.Fatalf("expanded other settings missing %q: %q", text, tt.Texts())
 		}

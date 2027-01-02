@@ -34,7 +34,7 @@
   async function run(action, choice) {
     if (busy) return;
     error = '';
-    if (['begin', 'disconnect', 'select', 'create'].includes(action) && hasEdits()) {
+    if (['begin', 'disconnect', 'select', 'create', 'recover'].includes(action) && hasEdits()) {
       error = $t('oauth.saveFirst');
       return;
     }
@@ -48,6 +48,7 @@
       }
       if (action === 'status') {
         linked = result.stage === 'linked' ? result : null;
+        if (result.stage === 'expired') error = $t('oauth.expired');
         return;
       }
       if (result.stage === 'done') {
@@ -95,7 +96,7 @@
   {#if error && !view}<span aria-live="polite">{error}</span>{/if}
 </div>
 
-<Modal open={Boolean(view)} title="Moark OAuth" on:close={cancel} closeOnEscape={view?.stage !== 'saving'} closeOnOverlay={false}>
+<Modal open={Boolean(view)} title="Moark OAuth" className="oauth-overlay" on:close={cancel} closeOnEscape={view?.stage !== 'saving'} closeOnOverlay={false}>
   {#if view}
     <div class="oauth-dialog">
       <strong>Moark {view.account || ''} {view.space ? ' / ' + view.space : ''}</strong>
@@ -109,13 +110,23 @@
             {i === 0 ? $t('oauth.personal') : $t('oauth.org')} · {item.label}
           </Button>
         {/each}
+        {#if view.retry}
+          <Button type="button" data-variant="outline" disabled={busy} onclick={() => run('retry')}>{$t('oauth.retry')}</Button>
+        {/if}
       {:else if view.stage === 'keys'}
         <p>{$t('oauth.cost')}</p>
         {#each view.choices || [] as item}
           <Button type="button" data-agent-confirm={$t('oauth.cost')} disabled={busy} onclick={() => run('select', item.id)}>{$t('oauth.use')} · {item.label}</Button>
         {/each}
-        <span>{view.newKey}</span>
-        <Button type="button" data-agent-confirm={$t('oauth.create')} disabled={busy} onclick={() => run('create', view.newKey)}>{$t('oauth.create')}</Button>
+        {#if view.pendingName}
+          <p>{$t('oauth.pending')} {view.pendingName}</p>
+          <Button type="button" data-agent-confirm={$t('oauth.cost')} disabled={busy} onclick={() => run('recover')}>{$t('oauth.recover')}</Button>
+          <Button type="button" data-variant="ghost" disabled={busy} onclick={() => run('dismiss')}>{$t('oauth.dismiss')}</Button>
+          <p>{$t('oauth.dismissHint')}</p>
+        {:else if view.newKey}
+          <span>{view.newKey}</span>
+          <Button type="button" data-agent-confirm={$t('oauth.create')} disabled={busy} onclick={() => run('create', view.newKey)}>{$t('oauth.create')}</Button>
+        {/if}
       {:else if view.stage === 'disconnect'}
         <p>{$t('oauth.remote')}</p>
         <Button type="button" disabled={busy} data-agent-confirm={$t('oauth.remote')} onclick={() => run('disconnect')}>{$t('common.confirm')}</Button>
@@ -132,7 +143,19 @@
 
 <style>
   .oauth-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
-  .oauth-dialog { display: grid; gap: 12px; width: min(420px, 78vw); max-height: 72dvh; overflow: auto; padding: 18px; overflow-wrap: anywhere; }
+  .oauth-dialog {
+    display: grid;
+    gap: 12px;
+    width: min(420px, 100%);
+    max-height: min(72dvh, calc(100dvh - 40px));
+    overflow: auto;
+    padding: 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--modal-shadow);
+    overflow-wrap: anywhere;
+  }
   .oauth-dialog p { margin: 0; }
   .oauth-dialog :global(button) { white-space: normal; height: auto; min-height: 36px; }
 </style>

@@ -1984,6 +1984,14 @@ label span:first-child { margin-bottom: 2px; }
   padding: 20px;
   background: rgba(0, 0, 0, .52);
 }
+.oauth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
 .provider-model-modal {
   width: min(720px, 100%);
   max-height: min(680px, calc(100vh - 40px));

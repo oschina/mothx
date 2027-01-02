@@ -157,8 +157,12 @@ func (a *App) finishMailboxWakeRun(msg mailboxWakeFinishedMsg) (mothxui.Model, m
 	a.finishRequestTimer()
 	if msg.err != nil {
 		a.addMessage(errorStyle.Render(a.translator.Text(i18n.MsgErrorPrefix)) + msg.err.Error())
+		a.maybeNotifyTaskCompletion("failed")
 	} else if msg.state != agentruntime.RunStateCompleted && msg.state != agentruntime.RunStateCancelled {
 		a.addMessage(warningStyle.Render(a.translator.Text(i18n.MsgSessionEndedPrefix)) + string(msg.state))
+		a.maybeNotifyTaskCompletion(string(msg.state))
+	} else {
+		a.maybeNotifyTaskCompletion(string(msg.state))
 	}
 	a.updateViewportContent()
 	return a, mothxui.Batch(a.timer.Stop(), a.scheduleNextQueuedPrompt())

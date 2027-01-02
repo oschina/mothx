@@ -16,6 +16,7 @@ type applicationSettingsForm struct {
 	EnableACPArtifact bool
 	Authored          bool
 	UpdateCheck       bool
+	TaskNotifications bool
 
 	// contextFiles
 	ContextEnabled bool
@@ -82,6 +83,7 @@ func newApplicationSettingsForm() applicationSettingsForm {
 		ToolConcurrency:   "1",
 		RetryEnabled:      true,
 		SandboxLevel:      "auto",
+		TaskNotifications: true,
 	}
 }
 
@@ -99,6 +101,9 @@ func applicationSettingsFormFromView(view *applicationSettingsView) applicationS
 	f.EnableACPArtifact = view.Defaults.EnableACPArtifact
 	f.Authored = view.Defaults.Authored
 	f.UpdateCheck = view.Defaults.UpdateCheck
+	if view.Defaults.TaskNotifications != nil {
+		f.TaskNotifications = *view.Defaults.TaskNotifications
+	}
 
 	f.ContextEnabled = view.ContextFiles.Enabled
 	f.ExtraFiles = strings.Join(view.ContextFiles.ExtraFiles, "\n")
@@ -194,7 +199,15 @@ func defaultsDirty(view applicationSettingsDefaults, form *applicationSettingsFo
 		view.EnableArtifact != form.EnableArtifact ||
 		view.EnableACPArtifact != form.EnableACPArtifact ||
 		view.Authored != form.Authored ||
-		view.UpdateCheck != form.UpdateCheck
+		view.UpdateCheck != form.UpdateCheck ||
+		effectiveTaskNotifications(view.TaskNotifications) != form.TaskNotifications
+}
+
+func effectiveTaskNotifications(value *bool) bool {
+	if value == nil {
+		return true
+	}
+	return *value
 }
 
 func contextFilesDirty(view applicationContextFilesView, form *applicationSettingsForm) bool {
@@ -286,7 +299,7 @@ func applicationSettingsPatch(view *applicationSettingsView, form *applicationSe
 	}
 
 	if defaultsDirty(view.Defaults, form) {
-		patch["defaults"] = map[string]any{
+		defaults := map[string]any{
 			"defaultMode":       form.DefaultMode,
 			"enablePlanTool":    form.EnablePlanTool,
 			"enableArtifact":    form.EnableArtifact,
@@ -294,6 +307,10 @@ func applicationSettingsPatch(view *applicationSettingsView, form *applicationSe
 			"authored":          form.Authored,
 			"updateCheck":       form.UpdateCheck,
 		}
+		if effectiveTaskNotifications(view.Defaults.TaskNotifications) != form.TaskNotifications {
+			defaults["taskNotifications"] = form.TaskNotifications
+		}
+		patch["defaults"] = defaults
 	}
 
 	if contextFilesDirty(view.ContextFiles, form) {

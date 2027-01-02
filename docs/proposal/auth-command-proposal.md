@@ -3,7 +3,7 @@
 > 状态: 已实现 MVP，持续增强中
 > 日期: 2026-06-16
 > 目标版本: v0.1.43
-> 最近更新: 2026-06-16 — 增加 sparse 保存、滚动列表、Review Edit、小参数调整、多 base_url 与 provider 排序
+> 最近更新: 2027-01-02 — Moark 浏览器 OAuth 登录、待确认恢复和跨入口说明见 [供应商浏览器登录方案](provider-oauth-proposal.md)
 
 ## 1. 概述
 
@@ -27,9 +27,9 @@
 
 ## 3. 非目标
 
-- 第一阶段不实现 OAuth / 浏览器登录，只支持 API token 输入。
+- 第一阶段不实现 OAuth / 浏览器登录，只支持 API token 输入；该限制已由 [供应商浏览器登录方案](provider-oauth-proposal.md) 的后续实现扩展到 Moark 浏览器登录。
 - 不改变 provider factory 的字段含义和现有 provider 创建逻辑。
-- 不实现跨平台系统 keychain 存储；token 仍写入 `settings.json` 或以 `${ENV}` 引用形式保存。
+- 不实现跨平台系统 keychain 存储；token 仍写入 `settings.json` 或以 `${ENV}` 引用形式保存；Moark OAuth 的本机凭据文件例外见 [供应商浏览器登录方案](provider-oauth-proposal.md)。
 - 不强制 Serve / ACP 暴露 `/auth`。第一阶段仅 TUI。
 - 不自动联网拉取模型列表。推荐模型可以来自内置配置，用户也可手动输入。
 

@@ -154,10 +154,15 @@ type nativeApp struct {
 	tmDigestHover  bool
 	md             markdown.Options
 
-	running            bool
-	creatingSession    bool
-	endlessPending     bool
-	status             string
+	running         bool
+	creatingSession bool
+	endlessPending  bool
+	status          string
+	// taskNotifications mirrors the global taskNotifications setting so task
+	// completion reminders follow the same preference as TUI and WebUI.
+	taskNotifications  bool
+	taskNotifyHook     func(nativeTaskNotification)
+	taskNotifyStates   map[string]nativeTaskNotifyState
 	awaitingUserEcho   bool
 	localUserMessageID string
 	// sendSeq numbers sends; promptToken is the send the visible task is
@@ -343,40 +348,41 @@ func newNativeApp() *nativeApp {
 	}
 	cwd, _ = filepath.Abs(cwd)
 	a := &nativeApp{
-		digestReply:      ui.NewSignal[*chatMessage](nil),
-		conn:             connIdle,
-		cwd:              cwd,
-		workspace:        cwd,
-		draftCwd:         cwd,
-		draftSource:      "quick-start",
-		sidebar:          true,
-		taskMonitor:      true,
-		surfaceKey:       "chat",
-		surfaceRow:       nativeSurfaceOrder["chat"],
-		expandedProjects: make(map[string]bool),
-		sessionStates:    make(map[string]sessionSnapshot),
-		draftConfig:      make(map[string]string),
-		messageIndex:     make(map[string]*chatMessage),
-		dark:             true,
-		themeMode:        "system",
-		home:             defaultHomeAppearance(),
-		fonts:            fontPreferences{}.normalized(),
-		providers:        providers.NewPanel(),
-		mcp:              mcp.NewPanel(),
-		knowledge:        knowledge.NewPanel(),
-		skills:           skills.NewPanel(),
-		skillhub:         skillhub.NewPanel(),
-		experts:          experts.NewPanel(),
-		env:              env.NewPanel(),
-		stats:            stats.NewPanel(),
-		memory:           memory.NewPanel(),
-		cron:             cron.NewPanel(),
-		channels:         channels.NewPanel(),
-		serve:            serve.NewPanel(),
-		sessionPages:     make(map[string]sessionPage),
-		historyPanel:     newHistoryState(),
-		worktree:         newWorktreePanelState(),
-		subagentRosters:  make(map[string][]subagentInfoView),
+		digestReply:       ui.NewSignal[*chatMessage](nil),
+		conn:              connIdle,
+		cwd:               cwd,
+		workspace:         cwd,
+		draftCwd:          cwd,
+		draftSource:       "quick-start",
+		sidebar:           true,
+		taskMonitor:       true,
+		taskNotifications: true,
+		surfaceKey:        "chat",
+		surfaceRow:        nativeSurfaceOrder["chat"],
+		expandedProjects:  make(map[string]bool),
+		sessionStates:     make(map[string]sessionSnapshot),
+		draftConfig:       make(map[string]string),
+		messageIndex:      make(map[string]*chatMessage),
+		dark:              true,
+		themeMode:         "system",
+		home:              defaultHomeAppearance(),
+		fonts:             fontPreferences{}.normalized(),
+		providers:         providers.NewPanel(),
+		mcp:               mcp.NewPanel(),
+		knowledge:         knowledge.NewPanel(),
+		skills:            skills.NewPanel(),
+		skillhub:          skillhub.NewPanel(),
+		experts:           experts.NewPanel(),
+		env:               env.NewPanel(),
+		stats:             stats.NewPanel(),
+		memory:            memory.NewPanel(),
+		cron:              cron.NewPanel(),
+		channels:          channels.NewPanel(),
+		serve:             serve.NewPanel(),
+		sessionPages:      make(map[string]sessionPage),
+		historyPanel:      newHistoryState(),
+		worktree:          newWorktreePanelState(),
+		subagentRosters:   make(map[string][]subagentInfoView),
 	}
 	a.md = markdown.Options{
 		Theme:              &markdown.Theme{LinkUnderline: true, InlineCodePadding: 0.2},

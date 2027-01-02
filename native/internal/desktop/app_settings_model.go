@@ -38,6 +38,7 @@ func (a *nativeApp) loadApplicationSettings(seq int64) {
 		}
 		a.settingsView = &view
 		a.settingsForm = applicationSettingsFormFromView(&view)
+		a.taskNotifications = effectiveTaskNotifications(view.Defaults.TaskNotifications)
 		a.settingsErr = ""
 	})
 }
@@ -85,6 +86,7 @@ func (a *nativeApp) saveApplicationSettings() {
 			}
 			a.settingsView = &view
 			a.settingsForm = applicationSettingsFormFromView(&view)
+			a.taskNotifications = effectiveTaskNotifications(view.Defaults.TaskNotifications)
 			a.settingsStatus = "应用设置已保存"
 		})
 	}()

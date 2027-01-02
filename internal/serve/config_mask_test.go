@@ -54,6 +54,42 @@ func TestHandleSettingsIgnoresProjectSecrets(t *testing.T) {
 	}
 }
 
+func TestHandleSettingsExposesTaskNotificationsSwitch(t *testing.T) {
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	handler := (&channelRuntime{}).handleSettings(nil)
+
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/api/settings", nil))
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d: %s", getRec.Code, getRec.Body.String())
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(getRec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["taskNotifications"] != true {
+		t.Fatalf("default taskNotifications = %#v, want true", doc["taskNotifications"])
+	}
+
+	doc["taskNotifications"] = false
+	payload, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putRec := httptest.NewRecorder()
+	handler.ServeHTTP(putRec, httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(payload)))
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", putRec.Code, putRec.Body.String())
+	}
+	saved, err := config.LoadGlobalSettingsOrDefault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.TaskNotifications == nil || *saved.TaskNotifications {
+		t.Fatalf("saved taskNotifications = %#v, want explicit false", saved.TaskNotifications)
+	}
+}
+
 func TestHandleSettingsMasksSecretsAndPreservesOnSave(t *testing.T) {
 	t.Setenv("MOTHX_DIR", t.TempDir())
 	settings := config.DefaultSettings()

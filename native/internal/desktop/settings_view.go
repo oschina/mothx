@@ -217,7 +217,7 @@ func (a *nativeApp) settingsBackendSelect(p palette) {
 }
 
 func (a *nativeApp) settingsOtherGroup(p palette) {
-	a.settingsCollapsibleGroup(p, "settings-group-other", "其他", "提交署名与启动时更新检查。", &a.settingsOtherOpen, func() {
+	a.settingsCollapsibleGroup(p, "settings-group-other", "其他", "提交署名、启动时更新检查与任务完成提醒。", &a.settingsOtherOpen, func() {
 		groupRows(p,
 			func() {
 				settingRow(p, iconSpark, "使用作者模式", "", func() {
@@ -227,6 +227,11 @@ func (a *nativeApp) settingsOtherGroup(p palette) {
 			func() {
 				settingRow(p, iconRefresh, "启动时检查更新", "", func() {
 					kit.BoolSwitch(&a.settingsForm.UpdateCheck, "").Key("def-update")
+				})
+			},
+			func() {
+				settingRow(p, iconAlert, "任务完成系统提醒", "任务完成、失败或未完成时发送系统通知；默认开启。", func() {
+					kit.BoolSwitch(&a.settingsForm.TaskNotifications, "").Key("def-task-notifications")
 				})
 			},
 		)

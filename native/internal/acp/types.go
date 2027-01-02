@@ -293,6 +293,9 @@ type ApplicationSettingsDefaults struct {
 	EnableACPArtifact bool   `json:"enableACPArtifact"`
 	Authored          bool   `json:"authored"`
 	UpdateCheck       bool   `json:"updateCheck"`
+	// TaskNotifications stays optional so an older runtime without the
+	// projection still defaults to enabled.
+	TaskNotifications *bool `json:"taskNotifications,omitempty"`
 }
 
 type ApplicationContextFilesView struct {

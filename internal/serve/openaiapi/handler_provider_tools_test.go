@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/provider/auth"
 )
 
 func TestHandleProviderModelsProxiesCredentialsAndNormalizesResponse(t *testing.T) {
@@ -187,6 +189,46 @@ func TestHandleProviderModelTestCompletesOpenAIStreamingProbe(t *testing.T) {
 	message, ok := messages[0].(map[string]any)
 	if !ok || message["role"] != "user" || message["content"] != "ping" {
 		t.Fatalf("unexpected probe message: %#v", messages[0])
+	}
+}
+
+func TestHandleProviderModelTestKeepsExplicitEnvReferenceOverOAuth(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MOTHX_DIR", t.TempDir())
+	t.Setenv("MOTHX_PROBE_MISSING", "")
+	reg, ok := provider.ProviderOAuth("moark")
+	if !ok {
+		t.Fatal("missing Moark OAuth registration")
+	}
+	ref, err := (auth.Binding{Provider: "moark", ClientID: reg.ClientID, AccountID: 1, Account: "personal", SpaceID: 1, Namespace: "personal"}).Store("oauth-secret-value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.DefaultSettings()
+	settings.Providers["moark"] = &config.ProviderConfig{CredentialRef: ref}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	body, err := json.Marshal(providerProbeRequest{
+		ProviderID: "moark", API: "openai-chat", BaseURL: upstream.URL + "/v1",
+		APIKey: "${MOTHX_PROBE_MISSING}", Model: "gpt-probe",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/provider/test", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	(&Server{}).handleProviderModelTest(rec, req)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "OPENAI_API_KEY not set") {
+		t.Fatalf("provider test status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "oauth-secret-value") {
+		t.Fatalf("explicit env reference fell back to OAuth: %s", rec.Body.String())
 	}
 }
 

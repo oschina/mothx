@@ -485,6 +485,29 @@ try {
     await evaluate(cdp, `(${button}).click()`);
   };
   await pressOAuth('浏览器登录');
+  await waitFor(cdp, `document.querySelector('.oauth-overlay') !== null && document.querySelector('.oauth-dialog') !== null`);
+  const oauthLayout = await evaluate(cdp, `(() => {
+    const overlay = document.querySelector('.oauth-overlay');
+    const dialog = document.querySelector('.oauth-dialog');
+    const outer = overlay.getBoundingClientRect();
+    const rect = dialog.getBoundingClientRect();
+    return {
+      overlayLeft: outer.left,
+      overlayTop: outer.top,
+      overlayWidth: outer.width,
+      overlayHeight: outer.height,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight
+    };
+  })()`);
+  assert.ok(oauthLayout.overlayLeft <= 1 && oauthLayout.overlayTop <= 1, 'oauth overlay should cover the viewport');
+  assert.ok(oauthLayout.overlayWidth >= oauthLayout.viewportWidth - 1 && oauthLayout.overlayHeight >= oauthLayout.viewportHeight - 1, 'oauth overlay should fill the viewport');
+  assert.ok(Math.abs(oauthLayout.left + oauthLayout.width / 2 - oauthLayout.viewportWidth / 2) <= 2, 'oauth dialog should be horizontally centered');
+  assert.ok(Math.abs(oauthLayout.top + oauthLayout.height / 2 - oauthLayout.viewportHeight / 2) <= 2, 'oauth dialog should be vertically centered');
   await pressOAuth('组织 · team');
   await pressOAuth('使用此密钥');
   await waitFor(cdp, `document.body.innerText.includes('tester / team')`);

@@ -3,6 +3,7 @@
   import { postJSON, putJSON } from '../../lib/api.js';
   import { get } from 'svelte/store';
   import { t } from '../../lib/preferences.js';
+  import { requestTaskNotificationPermission } from '../../lib/task-notifications.js';
   import { Button } from '@ui-sdk/svelte/button';
   import { Input } from '@ui-sdk/svelte/input';
 
@@ -80,6 +81,7 @@
         enableACPArtifact: false,
         authored: false,
         updateCheck: '',
+        taskNotifications: true,
         skillsDir: '',
         sessionDir: '',
         shellPath: ''
@@ -150,6 +152,7 @@
         enableACPArtifact: cfg.enableACPArtifact === true,
         authored: Boolean(cfg.authored),
         updateCheck: triBool(cfg.updateCheck),
+        taskNotifications: cfg.taskNotifications !== false,
         skillsDir: stringValue(cfg.skillsDir, ''),
         sessionDir: stringValue(cfg.sessionDir, ''),
         shellPath: stringValue(cfg.shellPath, '')
@@ -279,6 +282,7 @@
       enableACPArtifact: (key) => (patch[key] = Boolean(form.defaults.enableACPArtifact)),
       authored: (key) => (patch[key] = Boolean(form.defaults.authored)),
       updateCheck: (key) => writeTopTriBool(patch, key, form.defaults.updateCheck),
+      taskNotifications: (key) => (patch[key] = Boolean(form.defaults.taskNotifications)),
       skillsDir: (key) => writeTopString(patch, key, form.defaults.skillsDir),
       sessionDir: (key) => writeTopString(patch, key, form.defaults.sessionDir),
       shellPath: (key) => writeTopString(patch, key, form.defaults.shellPath)
@@ -451,6 +455,7 @@
     clearBanners();
     try {
       if (!loaded || parseError) throw new Error($t('settings.app.notLoaded'));
+      if (form.defaults.taskNotifications) requestTaskNotificationPermission();
       const next = buildConfigForSave();
       if (Object.keys(next).length === 0) return;
       const saved = await putJSON('/api/settings', next);
@@ -951,6 +956,11 @@
           hint={$t('settings.app.aiAutoReviewUnavailable')}
         />
       {/if}
+      <SettingsSwitch
+        title={$t('settings.app.taskNotifications')}
+        description={$t('settings.app.taskNotificationsHint')}
+        bind:checked={form.defaults.taskNotifications}
+      />
     </div>
   </SettingsSection>
 

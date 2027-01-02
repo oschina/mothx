@@ -770,6 +770,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 	case "run_status":
 		switch ev.Status {
 		case "running":
+			a.markTaskRunActive(ev.SessionID, ev.RunID)
 			a.projectRunPermissionsEvent(ev)
 			a.running = true
 			a.status = "正在生成…"
@@ -777,9 +778,11 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 			a.setStatusLine("正在生成…")
 		case "completed", "failed", "cancelled", "incomplete", "idle":
 			a.markRunDone(ev.Status)
+			a.notifyTaskFinished(ev.SessionID, ev.RunID, ev.Status)
 		}
 	case "terminal":
 		a.markRunDone(ev.Status)
+		a.notifyTaskFinished(ev.SessionID, ev.RunID, ev.Status)
 		if ev.Error != "" {
 			code, retryable, detail := errorInfoFields(ev.ErrorInfo)
 			text := ev.Error
@@ -797,6 +800,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 			a.refreshTaskMonitorCatalogs()
 		}
 	case "retrying":
+		a.markTaskRunActive(ev.SessionID, ev.RunID)
 		a.status = "模型连接中断，正在重试…"
 		if ev.Message != "" {
 			a.status = ev.Message
@@ -808,6 +812,7 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 			a.setStatusLine(ev.Message)
 		}
 	case "turn_started":
+		a.markTaskRunActive(ev.SessionID, ev.RunID)
 		a.running = true
 		a.status = "正在生成…"
 		a.resetGenSpeed()

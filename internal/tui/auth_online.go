@@ -48,21 +48,27 @@ func (a *App) startFetchOnlineModels() mothxui.Cmd {
 	a.authFetchGeneration++
 	generation := a.authFetchGeneration
 	a.scheduleRender()
-	opts := provider.DiscoverModelsOptions{
-		API:         pe.API,
-		BaseURL:     pe.BaseURL,
-		APIKey:      pe.APIKey,
-		HTTPProxy:   pe.HTTPProxy,
-		ForceHTTP11: pe.ForceHTTP11,
-		Headers:     config.CloneStringMap(pe.Headers),
-	}
-	providerID := a.auth.ProviderID
+	opts, providerID := a.onlineModelsOptions()
 	return func() mothxui.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		models, err := provider.DiscoverModels(ctx, opts)
 		return onlineModelsLoadedMsg{providerID: providerID, generation: generation, models: models, err: err}
 	}
+}
+
+func (a *App) onlineModelsOptions() (provider.DiscoverModelsOptions, string) {
+	pe := &a.auth.Provider
+	providerID := a.auth.ProviderID
+	return provider.DiscoverModelsOptions{
+		ProviderID:  providerID,
+		API:         pe.API,
+		BaseURL:     pe.BaseURL,
+		APIKey:      pe.APIKey,
+		HTTPProxy:   pe.HTTPProxy,
+		ForceHTTP11: pe.ForceHTTP11,
+		Headers:     config.CloneStringMap(pe.Headers),
+	}, providerID
 }
 
 // handleOnlineModelsLoaded applies a discovery result to the open auth dialog.

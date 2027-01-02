@@ -54,6 +54,9 @@ type Settings struct {
 	Worktree             WorktreeSettings           `json:"worktree,omitempty"`
 	Maintenance          *MaintenanceSettings       `json:"maintenance,omitempty"`
 	UpdateCheck          *bool                      `json:"updateCheck,omitempty"` // nil/true = check npm for updates on startup, false = disabled
+	// TaskNotifications controls system reminders when a task completes.
+	// nil/true = enabled, false = disabled.
+	TaskNotifications *bool `json:"taskNotifications,omitempty"`
 }
 
 // MaintenanceSettings configures Runtime-owned housekeeping that is scheduled
@@ -1219,6 +1222,7 @@ func DefaultSettings() *Settings {
 			AIAutoReview:       true,
 			ConfirmBeforeWrite: boolPtr(false),
 		},
+		TaskNotifications: boolPtr(true),
 	}
 }
 
@@ -2277,6 +2281,15 @@ func (s *Settings) IsUpdateCheckEnabled() bool {
 		return true
 	}
 	return *s.UpdateCheck
+}
+
+// IsTaskNotificationsEnabled reports whether task-completion system reminders
+// are enabled. Defaults to true when unset.
+func (s *Settings) IsTaskNotificationsEnabled() bool {
+	if s == nil || s.TaskNotifications == nil {
+		return true
+	}
+	return *s.TaskNotifications
 }
 
 // IsAttachmentStorageReclaimEnabled reports whether the Runtime-owned

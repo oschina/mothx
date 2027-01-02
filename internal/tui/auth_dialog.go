@@ -13,6 +13,7 @@ import (
 
 	"github.com/oschina/mothx/internal/config"
 	"github.com/oschina/mothx/internal/provider"
+	"github.com/oschina/mothx/internal/provider/auth"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/tui/i18n"
 )
@@ -194,6 +195,12 @@ func (a *App) handleAuthKey(msg mothxui.KeyMsg) (bool, mothxui.Cmd) {
 		return true, nil
 	case mothxui.KeyEsc:
 		if a.auth.View == authViewOAuth {
+			if a.auth.OAuth != nil && a.auth.OAuth.pasteInput {
+				a.auth.OAuth.pasteInput = false
+				a.authInput = a.newAuthInput("")
+				a.scheduleRender()
+				return true, nil
+			}
 			a.backOAuth()
 			return true, nil
 		}
@@ -325,6 +332,8 @@ func (a *App) authInputActive() bool {
 		authViewSettingsContextFiles, authViewSettingsStatusLine, authViewSettingsCompaction,
 		authViewSettingsSandbox, authViewSettingsPaths, authViewSettingsRetry:
 		return a.auth.ParamField != ""
+	case authViewOAuth:
+		return a.auth.OAuth != nil && a.auth.OAuth.pasteInput
 	default:
 		return false
 	}
@@ -371,6 +380,10 @@ func (a *App) selectAuthOption() mothxui.Cmd {
 		a.pushAuthView(authViewProviderGroupList)
 		return nil
 	case authViewOAuth:
+		if a.auth.OAuth != nil && a.auth.OAuth.pasteInput {
+			a.submitOAuthPaste()
+			return nil
+		}
 		return a.selectOAuth(opt.Value)
 	case authViewProviderGroupList:
 		switch opt.Value {
@@ -614,7 +627,14 @@ func (a *App) authOptions() []authOption {
 		opts = append(opts, authOption{Title: a.translator.Text(i18n.MsgAuthBack), Description: a.translator.Text(i18n.MsgAuthBackDescription), Value: "back"})
 		return opts
 	case authViewOAuth:
-		return a.oauthOptions()
+		opts := a.oauthOptions()
+		if a.auth.OAuth != nil && a.auth.OAuth.step == oauthBrowser && a.auth.OAuth.showURL {
+			opts = append(opts, authOption{
+				Title: a.translator.Text(i18n.MsgOAuthPaste),
+				Value: "paste",
+			})
+		}
+		return opts
 	case authViewProviderGroupList:
 		return a.authProviderGroupOptions()
 	case authViewProviderCredentials:
@@ -883,6 +903,11 @@ func (a *App) saveAuthProvider() {
 	if err := config.SaveGlobalSettingsPatch(updates); err != nil {
 		a.auth.Error = a.translator.Text(i18n.MsgAuthSaveFailed, err)
 		return
+	}
+	if savedGlobal, loadErr := config.LoadGlobalSettingsSparse(); loadErr == nil {
+		if err := auth.ForgetRemoved(globalSparse, savedGlobal); err != nil {
+			a.addCommandError(a.translator.Text(i18n.MsgOAuthFailed, err))
+		}
 	}
 	effective, err := config.LoadSettings()
 	if err != nil {

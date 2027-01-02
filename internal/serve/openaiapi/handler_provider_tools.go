@@ -84,8 +84,12 @@ func (s *Server) handleProviderModelTest(w http.ResponseWriter, r *http.Request)
 		}},
 	}
 	draft := settings.Providers[providerID]
-	if req.APIKey == "" && req.ProviderID != "" {
-		ref, err := provider.ProbeLogin(req.ProviderID, draft)
+	if req.ProviderID != "" {
+		probeDraft := &config.ProviderConfig{
+			API: req.API, BaseURL: req.BaseURL, APIKey: req.APIKey,
+			HTTPProxy: req.HTTPProxy, Headers: req.Headers,
+		}
+		ref, err := provider.ProbeLogin(req.ProviderID, probeDraft)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "invalid_request_error")
 			return

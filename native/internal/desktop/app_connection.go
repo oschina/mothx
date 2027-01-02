@@ -372,6 +372,9 @@ func (a *nativeApp) connect() {
 	go a.refreshDraftConfig(client, a.cwd, features)
 	go a.refreshSessions(client, a.cwd, features)
 	go a.refreshModelCatalog(client, features)
+	if features["manageApplicationSettings"] {
+		go a.loadTaskNotificationPreference(client)
+	}
 }
 
 func (a *nativeApp) setFeatures(features map[string]bool) {

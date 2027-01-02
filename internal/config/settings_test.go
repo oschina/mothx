@@ -2579,3 +2579,19 @@ func TestResolveProviderConfigMergesRequestDefaults(t *testing.T) {
 		t.Fatalf("UserID=%q SafetyCheck=%q, want request defaults", pc.UserID, pc.SafetyCheck)
 	}
 }
+
+func TestTaskNotificationsDefaultEnabledAndHonorFalse(t *testing.T) {
+	if !DefaultSettings().IsTaskNotificationsEnabled() {
+		t.Fatal("task notifications must default to enabled")
+	}
+	if !(&Settings{}).IsTaskNotificationsEnabled() {
+		t.Fatal("unset task notifications must default to enabled")
+	}
+	off := false
+	if (&Settings{TaskNotifications: &off}).IsTaskNotificationsEnabled() {
+		t.Fatal("explicit false must disable task notifications")
+	}
+	if !IsKnownSettingsKey("taskNotifications") {
+		t.Fatal("taskNotifications must be a known settings.json key")
+	}
+}

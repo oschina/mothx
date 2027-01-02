@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- TUI, Native and WebUI now send a system reminder when a task completes, fails, or is incomplete. The new global `taskNotifications` setting is on by default and can be disabled in TUI `/settings`, Native, or WebUI settings. TUI prefers system notification utilities (`osascript`, `notify-send`, `kdialog`, `zenity`, or PowerShell) and falls back to terminal OSC notifications or the bell, Native uses OS notifications with click-to-open, and WebUI uses the browser Notification API.
+
 - Sandboxed Agent runs skip review for routine inline Python and Node.js edits and literal here-documents. Commands with signs of deletion, uploads or subprocess execution still go to review.
 
-- TUI `/auth` and the WebUI and Native provider settings support Moark browser sign-in, personal and organization spaces, existing or new API keys, and local disconnect. Users who saved an API key with the previous Moark preset can switch directly to browser sign-in.
+- TUI `/auth` and the WebUI and Native provider settings support Moark browser sign-in, personal and organization spaces, existing or new API keys, and local disconnect. Users who saved an API key with the previous Moark preset can switch directly to browser sign-in. TUI and Web/Native share one OAuth flow; the TUI can paste the final localhost callback link for authorization on another machine. Concurrent settings edits are preserved during sign-in, uncertain key creation can be restored or explicitly dismissed, and replacing OAuth with a manual key removes the local OAuth credential.
 
 - AI review inherits the active output budget and reasoning level and can take up to 10 turns. Reviewers can check cached MCP tool descriptions and parameter types. An identical MCP call skips repeat review after a failed or timed-out review within the same task until new user input. The TUI explains how to take over.
 

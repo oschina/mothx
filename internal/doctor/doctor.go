@@ -344,6 +344,11 @@ func checkConfiguredProviders(settings *config.Settings) []Check {
 		if pc == nil {
 			continue
 		}
+		if pc.CredentialRef != "" {
+			configured++
+			checks = append(checks, Check{ID: "provider." + stableID(name), Status: StatusOK, Title: "Provider", Detail: name})
+			continue
+		}
 		key := strings.TrimSpace(settings.ResolveKey(name))
 		if key == "" || strings.HasPrefix(key, "${") || strings.HasPrefix(key, "!") {
 			continue

@@ -191,6 +191,7 @@ The top-level `tuilang` setting accepts `"auto"` (the default), `"zh"`, or `"en"
 | `maintenance` | object | *(see below)* | Runtime-owned background housekeeping (attachment and session storage maintenance) |
 | `webSearch` | object | *(see below)* | DeepSeek web search/fetch tool settings |
 | `updateCheck` | bool | `true` | Enable npm-based update notifications |
+| `taskNotifications` | bool | `true` | Send a system reminder when a task completes, fails, or is incomplete (TUI system notification utility with terminal fallback, Native OS notification, WebUI browser notification) |
 
 ---
 
@@ -1372,11 +1373,13 @@ MothX supports multiple ways to provide API keys, with flexible resolution logic
 
 In WebUI or Native, open **Settings → Providers**, select `moark` and choose **Sign in with browser**. Switch to **All** if the list only shows configured providers. Open the authorization page on the computer running Serve. Native requires an ACP version with provider OAuth support.
 
-Run `/auth` in the TUI, select `moark` from existing providers and choose **Sign in with browser**. Authorize on the same computer running MothX. Select **Show sign-in link** if the browser did not open. The callback listens on `127.0.0.1:17872` for up to five minutes.
+Run `/auth` in the TUI, select `moark` from existing providers and choose **Sign in with browser**. Select **Show sign-in link** if the browser did not open. You can authorize on another computer with that link, then use **Paste local callback link** in the TUI to submit the final localhost callback URL; only the current login's loopback callback and state are accepted. The callback listens on `127.0.0.1:17872` for up to five minutes.
 
-Select your personal space or an enabled organization. Choose a key created by MothX in that space or confirm creation of a 90-day key covering all resources. Model usage may incur charges in the selected space. If creation times out, check the key list by name before trying again.
+Select your personal space or an enabled organization. Choose a key created by MothX in that space or confirm creation of a 90-day key covering all resources. Model usage may incur charges in the selected space. If creation times out or is cancelled, MothX keeps a local pending record with the key name so you can restore that existing key, or dismiss the record after checking Moark. It never resends an unconfirmed creation automatically.
 
 The global `providers.moark.credentialRef` points to a local plaintext key file under `credentials/` in the configuration directory. Sign in again to switch spaces. Disconnecting removes the local binding and its file. The remote key stays active until it expires or you revoke it in Moark. Manual setup supports `apiKey` and `MOARK_API_KEY`.
+
+Set `OAUTH_DEBUG=1` to record OAuth step-by-step diagnostics in `oauth/oauth.log` under the MothX configuration directory. Each JSON line has a timestamp plus the method, URL, step, redacted request/response parameters and status. Tokens, API keys, authorization codes, state, PKCE verifiers and credential values are redacted.
 
 ### Key Resolution Order
 

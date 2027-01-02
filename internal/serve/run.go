@@ -28,6 +28,7 @@ import (
 	"github.com/oschina/mothx/internal/messaging"
 	"github.com/oschina/mothx/internal/messaging/feishu"
 	"github.com/oschina/mothx/internal/messaging/wechat"
+	"github.com/oschina/mothx/internal/provider/auth"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	channels "github.com/oschina/mothx/internal/serve/channels"
 	openaiapi "github.com/oschina/mothx/internal/serve/openaiapi"
@@ -2930,6 +2931,9 @@ func (rt *channelRuntime) handleSettings(srv *openaiapi.Server) http.HandlerFunc
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
+			}
+			if err := auth.ForgetRemoved(global, saved); err != nil {
+				log.Printf("serve: remove replaced OAuth credentials: %v", err)
 			}
 			writeJSON(w, http.StatusOK, config.MaskedSettingsForAPI(saved))
 		default:

@@ -21,8 +21,9 @@ type oauthChoice struct {
 	Disabled  bool
 }
 type oauthView struct {
-	Attempt, Stage, URL, Account, Space, NewKey, Warning string
-	Choices                                              []oauthChoice
+	Attempt, Stage, URL, Account, Space, NewKey, Warning, PendingName string
+	Retry                                                             bool
+	Choices                                                           []oauthChoice
 }
 type oauthDialog struct {
 	view   oauthView
@@ -165,14 +166,24 @@ func (p *Panel) oauthControls(h host.Base, pal kit.Palette) {
 			}
 			button(item.ID, i18n.T(kind)+" · "+item.Label, item.Disabled || d.busy, func() { p.oauthAction(h, "space", item.ID) })
 		}
+		if v.Retry {
+			button("retry", i18n.T("重新加载组织"), d.busy, func() { p.oauthAction(h, "retry", "") })
+		}
 	case "keys":
 		note(v.Account + " / " + v.Space)
 		note(i18n.T("连接会替换全局凭据，模型调用可能消耗该空间的付费额度。"))
 		for _, item := range v.Choices {
 			button(item.ID, i18n.T("使用密钥")+" · "+item.Label, d.busy, func() { p.oauthAction(h, "select", item.ID) })
 		}
-		note(v.NewKey)
-		button("create", i18n.T("创建并连接 · 全部资源 · 90 天"), d.busy, func() { p.oauthAction(h, "create", v.NewKey) })
+		if v.PendingName != "" {
+			note(i18n.T("上次创建结果待确认：") + v.PendingName)
+			button("recover", i18n.T("恢复已有密钥"), d.busy, func() { p.oauthAction(h, "recover", "") })
+			button("dismiss", i18n.T("忽略待确认记录"), d.busy, func() { p.oauthAction(h, "dismiss", "") })
+			note(i18n.T("仅在核对 Moark 后使用；不会删除远端密钥。"))
+		} else if v.NewKey != "" {
+			note(v.NewKey)
+			button("create", i18n.T("创建并连接 · 全部资源 · 90 天"), d.busy, func() { p.oauthAction(h, "create", v.NewKey) })
+		}
 	default:
 		note(i18n.T("正在处理…"))
 	}
