@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 上下文压缩和 AI 代审现在仅使用各自的私有工具，等模型完整响应后才接受提交。压缩支持分页读取长摘要和大量重复文本、中断后续读，以及在只读规划期间运行。压缩后，Responses 从已保存的检查点重新开始，避免旧会话再次超出上下文窗口。
+
 - 新增 `make native-install`，可将 `mothx-native` 和配套运行时一起安装到 Go 可执行文件目录下。
 
 - TUI、Native 和 WebUI 现在会在任务完成、失败或未完成时发送系统提醒。新增全局 `taskNotifications` 开关，默认开启，可在 TUI `/settings`、Native 或 WebUI 设置中关闭。TUI 优先调用系统通知工具（`osascript`、`notify-send`、`kdialog`、`zenity` 或 PowerShell），不可用或失败时回退到终端 OSC 通知或响铃；Native 发送可点击打开会话的系统通知，WebUI 使用浏览器 Notification API。

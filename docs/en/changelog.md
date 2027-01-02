@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Context compaction and AI approval review now use only their private tools and require a completed model response before accepting a submission. Compaction can page through long checkpoints and repetitive user messages, resume interrupted reads, and run during read-only planning. After compaction, Responses starts from the saved checkpoint to avoid repeating a context overflow.
+
 - Run `make native-install` to install `mothx-native` and its matching runtime under Go's binary directory.
 
 - TUI, Native and WebUI now send a system reminder when a task completes, fails, or is incomplete. The new global `taskNotifications` setting is on by default and can be disabled in TUI `/settings`, Native, or WebUI settings. TUI prefers system notification utilities (`osascript`, `notify-send`, `kdialog`, `zenity`, or PowerShell) and falls back to terminal OSC notifications or the bell, Native uses OS notifications with click-to-open, and WebUI uses the browser Notification API.
