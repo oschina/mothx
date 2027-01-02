@@ -19,20 +19,26 @@ Runtime 持有；Native 只做投影。
 - **Windows amd64：** 便携 `.exe` 或 `-setup.exe` 安装包。
 
 Native 需要一个 `mothx` 运行时二进制。解析顺序：启动参数 `--mothx-bin`、
-设置 → 运行时中持久化的选择、`MOTHX_BIN`、`PATH`、仓库 `../bin/mothx`
+设置 → 运行时中持久化的选择、`MOTHX_BIN`、内置运行时、`PATH`、仓库 `../bin/mothx`
 开发回退。持久化选择只是客户端外壳的启动状态，绝不写入
 `settings.json`/`serve.json`。所选二进制启动或初始化失败时，Native 会自动
 回退到之前的选择。
 
-也可以从源码构建：
+首次检出仓库后，在仓库根目录依次运行 `make ui-install` 和 `make ui-build`，
+构建运行时内嵌的 Web UI。
 
 ```sh
+make native-install      # 安装客户端和配套运行时
 make native-build        # native/build/ 下的 stripped 二进制
 make native-dist         # 当前平台打包
 make native-dist-linux   # linux/amd64（deb、tar.gz、PKGBUILD）
 make native-dist-darwin  # darwin/universal
 make native-dist-windows # windows/amd64
 ```
+
+`make native-install` 将 `mothx-native` 安装到 `go env GOBIN` 返回的目录
+（默认 `$GOPATH/bin`），将配套运行时安装到该目录下的 `<os>-<arch>/bin/`。
+将 Go 可执行文件目录加入 `PATH` 后，运行 `mothx-native` 即可启动。
 
 ## 功能一览
 

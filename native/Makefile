@@ -13,12 +13,17 @@ NATIVE_LDFLAGS ?= -s -w -X github.com/egoist/mygo.production=1 -X main.NativeBui
 RUNTIME_LDFLAGS ?= -s -w -X main.version=$(VERSION) -X github.com/oschina/mothx/internal/version.Version=$(VERSION) -X github.com/oschina/mothx/internal/ua.Version=$(VERSION)
 HOST_OS ?= $(shell $(GO) env GOOS)
 HOST_ARCH ?= $(shell $(GO) env GOARCH)
+RUNTIME_SUBDIR = $(HOST_OS)-$(HOST_ARCH)/bin
 RUNTIME_EXE = $(if $(filter windows,$(HOST_OS)),.exe,)
+RUNTIME_FILES = resources/$(RUNTIME_SUBDIR)/mothx$(RUNTIME_EXE)
+ifeq ($(HOST_OS),windows)
+RUNTIME_FILES += resources/$(RUNTIME_SUBDIR)/mothx-runner.exe
+endif
 export CGO_ENABLED
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev run build test test-race vet fmt tidy dist dist-linux dist-linux-arm64 dist-darwin dist-windows dist-windows-arm64 runtime-helper-host runtime-helper-linux-amd64 runtime-helper-linux-arm64 runtime-helper-darwin-universal runtime-helper-windows-amd64 runtime-helper-windows-arm64 clean
+.PHONY: help dev run build install test test-race vet fmt tidy dist dist-linux dist-linux-arm64 dist-darwin dist-windows dist-windows-arm64 runtime-helper-host runtime-helper-linux-amd64 runtime-helper-linux-arm64 runtime-helper-darwin-universal runtime-helper-windows-amd64 runtime-helper-windows-arm64 clean
 
 help:
 	@echo "MothX Native"
@@ -26,6 +31,7 @@ help:
 	@echo "  make dev           Run the app with the development inspector"
 	@echo "  make run           Same as dev"
 	@echo "  make build         Build a stripped binary into $(BIN)"
+	@echo "  make install       Install mothx-native and its runtime under GOBIN"
 	@echo "  make test          Run transcript and headless UI tests"
 	@echo "  make test-race     Run tests with the race detector"
 	@echo "  make vet           Run go vet and MyGo lifetime/goroutine checks"
@@ -49,9 +55,20 @@ dev: runtime-helper-host
 run: dev
 
 build: runtime-helper-host
-	@mkdir -p $(OUT)
+	@mkdir -p "$(OUT)"
 	$(GO) build -trimpath -tags mygo_noinspector \
-		-ldflags "$(NATIVE_LDFLAGS)" -o $(BIN) .
+		-ldflags "$(NATIVE_LDFLAGS)" -o "$(BIN)" .
+
+# MyGo resolves resources relative to the executable. Preserve the platform
+# layout so the installed app can find its matching runtime.
+install: build
+	@set -eu; \
+	bindir="$$($(GO) env GOBIN)"; \
+	test -n "$$bindir" || { echo "Cannot determine GOBIN" >&2; exit 1; }; \
+	mkdir -p "$$bindir/$(RUNTIME_SUBDIR)"; \
+	install -m 755 $(RUNTIME_FILES) "$$bindir/$(RUNTIME_SUBDIR)/"; \
+	install -m 755 "$(BIN)" "$$bindir/mothx-native$(RUNTIME_EXE)"; \
+	echo "Installed $$bindir/mothx-native$(RUNTIME_EXE)"
 
 ifeq ($(shell uname -s 2>/dev/null),Linux)
 NATIVE_TEST_SCOPE := sh ./test-scope.sh
@@ -100,9 +117,9 @@ dist-windows-arm64: runtime-helper-windows-arm64
 
 runtime-helper-host:
 ifeq ($(HOST_OS),windows)
-	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=$(HOST_ARCH) $(GO) build -trimpath -o native/resources/windows-$(HOST_ARCH)/bin/mothx-runner.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
+	cd .. && CGO_ENABLED=0 GOOS=windows GOARCH=$(HOST_ARCH) $(GO) build -trimpath -o native/resources/$(RUNTIME_SUBDIR)/mothx-runner.exe github.com/startvibecoding/mothx-runner/cmd/mothx-runner
 endif
-	cd .. && CGO_ENABLED=0 GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/$(HOST_OS)-$(HOST_ARCH)/bin/mothx$(RUNTIME_EXE) ./cmd/mothx
+	cd .. && CGO_ENABLED=0 GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/$(RUNTIME_SUBDIR)/mothx$(RUNTIME_EXE) ./cmd/mothx
 
 runtime-helper-linux-amd64:
 	cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(RUNTIME_LDFLAGS)" -o native/resources/linux-amd64/bin/mothx ./cmd/mothx

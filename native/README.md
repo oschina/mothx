@@ -93,6 +93,7 @@ launch. `--mothx-bin` still outranks it.
 
 ```sh
 make dev         # or: go run .
+make install     # install mothx-native and its runtime under GOBIN
 make test        # transcript reducer and headless UI tests
 make vet         # go vet plus MyGo lifetime/goroutine checks
 make dist        # package the app for the current platform
@@ -100,7 +101,7 @@ make dist        # package the app for the current platform
 
 The same commands are available from the repository root as
 `make native-dev`, `make native-test`, `make native-vet`,
-`make native-build`, and `make native-dist*`.
+`make native-build`, `make native-install`, and `make native-dist*`.
 
 `make test` and `make test-race` run one package and one parallel test at a
 time. On Linux they require a systemd user manager and cgroup v2. The entire

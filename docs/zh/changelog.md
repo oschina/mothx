@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 新增 `make native-install`，可将 `mothx-native` 和配套运行时一起安装到 Go 可执行文件目录下。
+
 - TUI、Native 和 WebUI 现在会在任务完成、失败或未完成时发送系统提醒。新增全局 `taskNotifications` 开关，默认开启，可在 TUI `/settings`、Native 或 WebUI 设置中关闭。TUI 优先调用系统通知工具（`osascript`、`notify-send`、`kdialog`、`zenity` 或 PowerShell），不可用或失败时回退到终端 OSC 通知或响铃；Native 发送可点击打开会话的系统通知，WebUI 使用浏览器 Notification API。
 
 - Agent 在沙盒内用 Python、Node.js 内联脚本或静态 heredoc 做常规编辑时可直接执行。识别到删除、上传或启动子进程等风险时仍会送审。

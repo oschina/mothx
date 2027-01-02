@@ -1,6 +1,6 @@
 .PHONY: help build build-all install test test-all test-ui test-npm test-pypi fuzz lint fmt clean run serve docs-llms docs-models
 .PHONY: ui-install ui-build ui-dev ui-preview
-.PHONY: native-build native-dev native-test test-compat native-vet native-fmt native-dist native-dist-linux native-dist-linux-arm64 native-dist-darwin native-dist-windows native-dist-windows-arm64 native-clean
+.PHONY: native-build native-install native-dev native-test test-compat native-vet native-fmt native-dist native-dist-linux native-dist-linux-arm64 native-dist-darwin native-dist-windows native-dist-windows-arm64 native-clean
 .PHONY: build-linux build-linux-loong64 build-linux-musl build-darwin build-windows
 .PHONY: build-freebsd build-openbsd build-netbsd
 .PHONY: dist dist-linux dist-darwin dist-windows
@@ -113,6 +113,7 @@ help:
 	@echo ""
 	@echo "MothX Native targets (primary desktop app):"
 	@echo "  native-build       Build the native UI app for the current platform"
+	@echo "  native-install     Install mothx-native and its runtime under GOBIN"
 	@echo "  native-dev         Run the native UI app"
 	@echo "  native-test        Run native UI tests"
 	@echo "  test-compat        Check paths, sparse settings and Native ACP transport"
@@ -307,6 +308,9 @@ ui-dev: build
 
 native-build:
 	$(MAKE) -C native build VERSION=$(VERSION)
+
+native-install:
+	$(MAKE) -C native install VERSION=$(VERSION)
 
 native-dev:
 	$(MAKE) -C native dev VERSION=$(VERSION)

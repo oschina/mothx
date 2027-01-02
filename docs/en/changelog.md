@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run `make native-install` to install `mothx-native` and its matching runtime under Go's binary directory.
+
 - TUI, Native and WebUI now send a system reminder when a task completes, fails, or is incomplete. The new global `taskNotifications` setting is on by default and can be disabled in TUI `/settings`, Native, or WebUI settings. TUI prefers system notification utilities (`osascript`, `notify-send`, `kdialog`, `zenity`, or PowerShell) and falls back to terminal OSC notifications or the bell, Native uses OS notifications with click-to-open, and WebUI uses the browser Notification API.
 
 - Sandboxed Agent runs skip review for routine inline Python and Node.js edits and literal here-documents. Commands with signs of deletion, uploads or subprocess execution still go to review.

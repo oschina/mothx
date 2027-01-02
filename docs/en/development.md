@@ -69,6 +69,7 @@ make test-compat    # focused path, settings and Native ACP checks
 make native-test    # transcript reducer + headless page/i18n/pixel tests
 make native-vet     # go vet + MyGo lifetime/goroutine checks
 make native-build   # stripped binary into native/build/
+make native-install # install mothx-native and its runtime under GOBIN
 ```
 
 The headless tester renders every settings page and main view offline; English

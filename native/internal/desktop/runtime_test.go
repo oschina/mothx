@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -130,6 +131,50 @@ func TestBundledRuntimeFindsDevPlatformDirectory(t *testing.T) {
 	want := writeRuntimeFixture(t, filepath.Join(resources, platform, "bin"))
 	if got := bundledMothxBinary(); got != want {
 		t.Fatalf("platform resource runtime = %q, want %q", got, want)
+	}
+}
+
+func TestNativeInstallFindsBundledRuntime(t *testing.T) {
+	for _, tool := range []string{"make", "install"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is unavailable", tool)
+		}
+	}
+	makefile, err := filepath.Abs("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	bin := filepath.Join(work, "Go bin")
+	app := filepath.Join(work, "mothx-native")
+	if err := os.WriteFile(app, []byte("app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	src := filepath.Join(work, "resources", platform, "bin")
+	helper := writeRuntimeFixture(t, src)
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(src, "mothx-runner.exe"), []byte("runner"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Use fixture binaries and exercise the install recipe without rebuilding.
+	cmd := exec.CommandContext(t.Context(), "make", "-f", makefile, "-o", "build", "install", "GOBIN="+bin, "BIN="+app)
+	cmd.Dir = work
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make install: %v\n%s", err, out)
+	}
+	if repoExecutableCandidate(filepath.Join(bin, "mothx-native")) == "" {
+		t.Fatal("missing installed mothx-native executable")
+	}
+	mygo.App.SetPath(mygo.PathResources, bin)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathResources, "") })
+	want := filepath.Join(bin, platform, "bin", filepath.Base(helper))
+	if got := bundledMothxBinary(); got != want {
+		t.Fatalf("installed runtime = %q, want %q", got, want)
+	}
+	if runtime.GOOS == "windows" && repoExecutableCandidate(filepath.Join(filepath.Dir(want), "mothx-runner")) == "" {
+		t.Fatal("missing installed mothx-runner.exe")
 	}
 }
 

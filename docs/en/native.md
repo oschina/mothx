@@ -23,20 +23,26 @@ Download the asset for your platform from the release page
 
 Native needs a `mothx` runtime binary. It resolves, in order: the launch
 argument `--mothx-bin`, the binary persisted in Settings → Runtime,
-`MOTHX_BIN`, `PATH`, then the repository's `../bin/mothx` development
-fallback. The persisted choice is client-shell launch state only; it is never
+`MOTHX_BIN`, the bundled runtime, `PATH`, then the repository's `../bin/mothx`
+development fallback. The persisted choice is client-shell launch state only; it is never
 written to `settings.json`/`serve.json`. If a selected binary fails to start
 or initialize, Native rolls back to the previous choice automatically.
 
-Build from source instead:
+On a fresh checkout, run `make ui-install` and `make ui-build` from the repository
+root to build the Web UI embedded in the runtime.
 
 ```sh
+make native-install      # install the app and its matching runtime
 make native-build        # bin-style stripped binary in native/build/
 make native-dist         # package for the current platform
 make native-dist-linux   # linux/amd64 (deb, tar.gz, PKGBUILD)
 make native-dist-darwin  # darwin/universal
 make native-dist-windows # windows/amd64
 ```
+
+`make native-install` puts `mothx-native` in the directory reported by `go env GOBIN`
+(default `$GOPATH/bin`) and its runtime in `<os>-<arch>/bin/` under that directory.
+With the Go binary directory on your `PATH`, launch the app with `mothx-native`.
 
 ## What you get
 

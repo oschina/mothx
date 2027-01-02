@@ -68,6 +68,7 @@ make test-compat    # 路径、配置和 Native ACP 的轻量兼容性检查
 make native-test    # 转录 reducer + 无头页面/i18n/像素测试
 make native-vet     # go vet + MyGo 生命周期/goroutine 检查
 make native-build   # native/build/ 下的 stripped 二进制
+make native-install # 将 mothx-native 和配套运行时安装到 GOBIN 下
 ```
 
 无头 tester 离线渲染全部设置页与主视图；英文扫描对未翻译中文 UI 直接失败，
