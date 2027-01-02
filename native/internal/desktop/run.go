@@ -83,9 +83,12 @@ func Run() {
 		// directory instead of the process cwd. Every session still supplies
 		// its own cwd through ACP afterwards.
 		a.initQuickStartWorkspace()
+		applyNativeAppIcon()
 		opts := nativeWindowOptions()
 		opts.Content = ui.View(a.view)
 		a.win = mygo.NewWindow(opts)
+		applyNativeWindowIcon(a.win)
+		a.setupTray()
 		a.watchDisplay()
 		// Preference application happens before the window exists, when async
 		// image work cannot be dispatched. Start it again now that the UI loop

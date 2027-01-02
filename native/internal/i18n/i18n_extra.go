@@ -29,6 +29,7 @@ var nativeEnglishExtra = map[string]string{
 	"任务完成系统提醒": "Task completion notifications",
 	"任务完成、失败或未完成时发送系统通知；默认开启。": "Send a system notification when a task completes, fails, or is incomplete; on by default.",
 	"提交署名、启动时更新检查与任务完成提醒。":     "Commit attribution, startup update checks, and task completion notifications.",
+	"显示窗口": "Show Window",
 
 	"开启主 Agent 无限轮数":  "Enable unlimited main agent iterations",
 	"提交中…":            "Submitting…",

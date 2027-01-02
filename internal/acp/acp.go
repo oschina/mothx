@@ -32,6 +32,7 @@ import (
 	"github.com/oschina/mothx/internal/provider"
 	providerfactory "github.com/oschina/mothx/internal/provider/factory"
 	"github.com/oschina/mothx/internal/sandbox"
+	"github.com/oschina/mothx/internal/serve"
 	"github.com/oschina/mothx/internal/session"
 	"github.com/oschina/mothx/internal/skills"
 	"github.com/oschina/mothx/internal/systeminit"
@@ -115,9 +116,11 @@ func (e *startupError) Unwrap() error {
 }
 
 type server struct {
-	providerOAuth providerfactory.OAuthFlow
-	mu            sync.Mutex
-	wmu           sync.Mutex
+	channelServiceMu sync.Mutex
+	channelService   *serve.ChannelService
+	providerOAuth    providerfactory.OAuthFlow
+	mu               sync.Mutex
+	wmu              sync.Mutex
 
 	// catalogMu guards the configuration plane (settings, p, providerName,
 	// m, providers, providerStartup) which the read loop writes and the
@@ -1261,6 +1264,7 @@ func Run(opts RunOptions) (runErr error) {
 	defer stopDatabaseWatch()
 	defer srv.shutdownAllSessionRuntimes()
 	defer srv.providerOAuth.Close()
+	defer func() { srv.ops.shutdown(); srv.closeManagedChannels() }()
 	// Defers run LIFO: stop the management-plane cron scheduler before the
 	// session runtimes so in-flight job runs are cancelled first.
 	defer srv.stopManageCron()
@@ -1558,6 +1562,8 @@ func (s *server) dispatchRequest(req rpcRequest) {
 		s.handleListSessions(req)
 	case "mothx/session/listAll":
 		s.handleListAllSessions(req)
+	case "mothx/manage/channels/get", "mothx/manage/channels/patch", "mothx/manage/channels/status", "mothx/manage/channels/start", "mothx/manage/channels/stop", "mothx/manage/channels/apply", "mothx/manage/channels/login", "mothx/manage/serve/get", "mothx/manage/serve/patch":
+		s.dispatchSessionOp(req, "\x00channel-management", func() { s.handleManageRequest(req) })
 	case "session/set_config_option":
 		s.runSessionOp(req, sessionOpKey(req.Params), func() { s.handleSetConfigOption(req) })
 	case "session/set_mode":
@@ -1769,6 +1775,14 @@ func (s *server) refreshLiveSessionProviderCatalogs() {
 	snapshot := s.catalogSnapshot()
 	if snapshot.settings == nil {
 		return
+	}
+	s.channelServiceMu.Lock()
+	channelService := s.channelService
+	s.channelServiceMu.Unlock()
+	if channelService != nil {
+		if err := channelService.RefreshSettings(snapshot.settings); err != nil {
+			log.Printf("[acp] refresh channel provider catalog: %v", err)
+		}
 	}
 	catalog := agentruntime.ProviderCatalog(snapshot.providers)
 	s.mu.Lock()
@@ -2309,6 +2323,8 @@ func (s *server) handleInitialize(req rpcRequest) {
 				"manageApplicationSettings",
 				"manageServeConfig",
 				"manageChannels",
+				"manageQQChannel",
+				"manageChannelRuntime",
 				"manageProviders",
 				"manageProviderConfig",
 				"manageProviderOAuth",

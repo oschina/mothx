@@ -48,6 +48,8 @@ pypi/*.egg-info/
 !docs/assets/mothx-small.png
 !desktop/resources/mothx.png
 !internal/stats/mothx.png
+!internal/tui/assets/mothx-small.png
+!ui/public/mothx-small.png
 internal/vendored/bin/
 .vibe
 .mothx

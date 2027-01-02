@@ -46,6 +46,7 @@ const (
 
 type nativeApp struct {
 	win    *mygo.Window
+	tray   *mygo.Tray
 	acpPtr atomic.Pointer[acpClient]
 
 	// post, when set, delivers work to the UI thread in place of the window
@@ -490,6 +491,7 @@ const nativeACPInitializeTimeout = 60 * time.Second
 
 func (a *nativeApp) shutdown() {
 	a.closing.Store(true)
+	a.closeTray()
 	if client := a.client(); client != nil {
 		// Synchronously reap the child (bounded) so the app can exit without
 		// leaving an orphaned mothx acp process behind.

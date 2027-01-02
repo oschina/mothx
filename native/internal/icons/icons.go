@@ -12,6 +12,12 @@ import (
 //go:embed assets/mothx.png
 var mothxLogoPNG []byte
 
+// LogoPNG returns the transparent MothX brand mark, which the system can tint
+// as a template image for the menu bar or notification area.
+func LogoPNG() []byte {
+	return mothxLogoPNG
+}
+
 var mothxLogo = func() *ui.Bitmap {
 	b, err := ui.DecodeBitmap(mothxLogoPNG)
 	if err != nil {

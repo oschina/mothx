@@ -153,6 +153,7 @@ func (a *nativeApp) toggleLocale() {
 	} else {
 		SetNativeLocale("en")
 	}
+	a.refreshTrayMenu()
 	a.saveNativePreferences()
 }
 
