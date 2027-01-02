@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.TitleZH}} · {{.TitleEN}} | MothX × Moark</title>
+  <style>
+    /* Native settings palette (native/internal/desktop/view.go). */
+    :root {
+      color-scheme: light dark;
+      --canvas: #eef1f6;
+      --card: #ffffff;
+      --border: #e6e6ea;
+      --text: #1b1c20;
+      --muted: #6c707a;
+      --success: #14875a;
+      --success-bg: rgb(20 135 90 / 8%);
+      --danger: #d92d20;
+      --danger-bg: rgb(217 45 32 / 7%);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #15161b;
+        --card: #24262d;
+        --border: #30323b;
+        --text: #eceef4;
+        --muted: #8d929e;
+        --success: #5ad19a;
+        --success-bg: rgb(90 209 154 / 10%);
+        --danger: #ff6b6b;
+        --danger-bg: rgb(255 107 107 / 10%);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      place-items: center;
+      background: var(--canvas);
+      color: var(--text);
+      font: 15px/1.6 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    main {
+      width: min(100%, 480px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    /* The full Moark wordmark is black in both themes. */
+    .brands {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(12px, 4vw, 22px);
+      padding: 20px 12px;
+      border-bottom: 1px solid var(--border);
+      border-radius: 11px 11px 0 0;
+      background: #ffffff;
+      color: #1b1c20;
+    }
+    .brands svg { display: block; width: 100%; height: auto; }
+    .mothx {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: clamp(18px, 5vw, 22px);
+      font-weight: 650;
+      letter-spacing: -.03em;
+    }
+    .mothx-mark { width: clamp(36px, 10vw, 44px); }
+    .divider { width: 1px; height: 24px; background: #e6e6ea; }
+    .moark-mark { width: clamp(88px, 25vw, 110px); }
+    .result { padding: 32px clamp(18px, 6vw, 36px); }
+    .status {
+      display: grid;
+      place-items: center;
+      margin: 0 auto 16px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      color: var(--success);
+      background: var(--success-bg);
+    }
+    .error { color: var(--danger); background: var(--danger-bg); }
+    h1, h2 { margin: 0; font-weight: 650; line-height: 1.35; }
+    h1 { font-size: 23px; }
+    h2 { margin-top: 24px; font-size: 16px; }
+    p { margin: 6px auto 0; color: var(--muted); text-wrap: balance; }
+    [lang="en"] p { font-size: 14px; }
+    .details {
+      margin-top: 22px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: var(--danger-bg);
+      text-align: left;
+      font-size: 14px;
+    }
+    .details strong { display: block; margin-bottom: 4px; font-size: 13px; }
+    .status-code { margin-top: 20px; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="brands">
+      <span class="mothx">
+        <span class="mothx-mark" aria-hidden="true">{{template "mothx.svg"}}</span>
+        MothX
+      </span>
+      <span class="divider" aria-hidden="true"></span>
+      <span class="moark-mark" role="img" aria-label="Moark">{{template "logo-moark-full.svg"}}</span>
+    </header>
+    <div class="result">
+      <div class="status{{if not .Success}} error{{end}}" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          {{if .Success}}
+          <path d="M20 6 9 17l-5-5"/>
+          {{else}}
+          <path d="M12 5v9m0 4v.5"/>
+          {{end}}
+        </svg>
+      </div>
+      <h1>{{.TitleZH}}</h1>
+      <p>{{.BodyZH}}</p>
+      <section lang="en">
+        <h2>{{.TitleEN}}</h2>
+        <p>{{.BodyEN}}</p>
+      </section>
+      {{if .Message}}
+      <div class="details" role="alert">
+        <strong>错误信息 / <span lang="en">Error details</span></strong>
+        <bdi>{{.Message}}</bdi>
+      </div>
+      {{end}}
+      {{if .Status}}<div class="status-code" lang="en">{{.Status}}</div>{{end}}
+    </div>
+  </main>
+</body>
+</html>

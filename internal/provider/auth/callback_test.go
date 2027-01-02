@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,29 @@ func callbackPageResponse(t *testing.T, target string) (int, http.Header, string
 		t.Fatal(err)
 	}
 	return res.StatusCode, res.Header, string(body)
+}
+
+func TestCallbackPageInlineBranding(t *testing.T) {
+	// Compare against the original, not the copy bundled with the page.
+	mothx, err := os.ReadFile("../../../docs/assets/mothx.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moark, err := callbackAssets.ReadFile("callback/logo-moark-full.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	writeCallbackPage(&page, callbackPageData{Success: true})
+	body := page.String()
+	if !strings.Contains(body, string(mothx)) || !strings.Contains(body, string(moark)) {
+		t.Fatal("callback must inline both original SVGs")
+	}
+	for _, forbidden := range []string{"-gradient(", "<img", "<link", "<script", "@import"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("unexpected %q in the self-contained callback page", forbidden)
+		}
+	}
 }
 
 func TestCallbackPageSuccessPage(t *testing.T) {

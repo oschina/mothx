@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="soar" x1="0" y1="0" x2="0.85" y2="1">
+      <stop stop-color="#16DCC1"/>
+      <stop offset="1" stop-color="#008D91"/>
+    </linearGradient>
+    <linearGradient id="tail" x1="0" y1="1" x2="0.95" y2="0.25">
+      <stop stop-color="#00ADA6"/>
+      <stop offset="1" stop-color="#004059"/>
+    </linearGradient>
+    <linearGradient id="under" x1="0" y1="0" x2="1" y2="0.2">
+      <stop stop-color="#13D5BB"/>
+      <stop offset=".32" stop-color="#00ACA3"/>
+      <stop offset=".52" stop-color="#005166"/>
+      <stop offset=".78" stop-color="#00979B"/>
+      <stop offset="1" stop-color="#13D5BB"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path fill="url(#tail)" d="M19 72Q41 73 61 71L48 95C39 110 13 103 19 75Z"/>
+  </g>
+  <g transform="translate(128 0) scale(-1 1)">
+    <path fill="url(#tail)" d="M19 72Q41 73 61 71L48 95C39 110 13 103 19 75Z"/>
+  </g>
+  <path fill="url(#under)" d="M5 42C5 13 34 21 64 49C82 66 108 69 108 42V40H122.97L123 42C123 84 84 88 64 70C39 48 20 30 20 42V44H5.03Z"/>
+  <g transform="translate(128 0) scale(-1 1)">
+    <path fill="url(#soar)" d="M5 42C5 13 34 21 64 49C82 66 108 69 108 42H123C123 84 84 88 64 70C39 48 20 30 20 42Z"/>
+  </g>
+  <path fill="#006D78" d="M64 23l9 9 -9 9 -9 -9Z"/>
+</svg>

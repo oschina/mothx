@@ -10,6 +10,8 @@
 
 - TUI `/auth` and the WebUI and Native provider settings support Moark browser sign-in, personal and organization spaces, existing or new API keys, and local disconnect. Users who saved an API key with the previous Moark preset can switch directly to browser sign-in. TUI and Web/Native share one OAuth flow; the TUI can paste the final localhost callback link for authorization on another machine. Concurrent settings edits are preserved during sign-in, uncertain key creation can be restored or explicitly dismissed, and replacing OAuth with a manual key removes the local OAuth credential.
 
+- The Moark authorization result page embeds the original MothX and Moark SVG logos, uses Native’s light and dark colors, and shows Chinese and English instructions separately.
+
 - AI review inherits the active output budget and reasoning level and can take up to 10 turns. Reviewers can check cached MCP tool descriptions and parameter types. An identical MCP call skips repeat review after a failed or timed-out review within the same task until new user input. The TUI explains how to take over.
 
 - Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.6.

@@ -64,10 +64,13 @@ func Begin(parent context.Context, reg OAuthRegistration) (*Attempt, error) {
 		if err != nil || r.Method != "GET" || r.Host != redirect.Host || r.URL.EscapedPath() != redirect.EscapedPath() || len(q["state"]) != 1 || q.Get("state") != state || len(q["code"])+len(q["error"]) != 1 || (q.Get("code") == "" && q.Get("error") == "") {
 			writeOAuthCallbackDebug(r, http.StatusBadRequest, "invalid")
 			w.WriteHeader(http.StatusBadRequest)
-			writeCallbackError(w, "HTTP 400 · Bad Request",
-				"授权回调无效 · Authorization callback rejected",
-				"当前回调不匹配本次登录或缺少 state/code。请关闭页面并返回 MothX 重新登录。 This callback does not match the current MothX sign-in request.",
-				"Invalid or stale OAuth callback. 回调无效、已过期或不属于当前登录请求。")
+			writeCallbackPage(w, callbackPageData{
+				TitleZH: "授权回调无效",
+				TitleEN: "Authorization callback rejected",
+				BodyZH:  "此链接已失效或与本次登录不符。请关闭此页面，返回 MothX 重新登录。",
+				BodyEN:  "This link is invalid or belongs to another sign-in. Close this tab and sign in again from MothX.",
+				Status:  "HTTP 400 · Bad Request",
+			})
 			return
 		}
 		consumed := false
@@ -80,8 +83,10 @@ func Begin(parent context.Context, reg OAuthRegistration) (*Attempt, error) {
 					message += ": " + sanitizeOAuthMessage(description, nil, 240)
 				}
 				writeCallbackPage(w, callbackPageData{
-					Title:   "授权未完成 · Authorization not completed",
-					Body:    "授权被取消或失败，请关闭页面并返回 MothX 重试。 The authorization request was declined or failed.",
+					TitleZH: "授权未完成",
+					TitleEN: "Authorization not completed",
+					BodyZH:  "授权已取消或失败。可以关闭此页面，返回 MothX 重试。",
+					BodyEN:  "Authorization was declined or failed. You can close this tab and try again in MothX.",
 					Message: message,
 				})
 				writeOAuthCallbackDebug(r, http.StatusOK, "denied")
@@ -90,8 +95,10 @@ func Begin(parent context.Context, reg OAuthRegistration) (*Attempt, error) {
 			}
 			writeCallbackPage(w, callbackPageData{
 				Success: true,
-				Title:   "授权已完成 · Authorization received",
-				Body:    "MothX 已收到 Moark 授权。返回 MothX 继续选择空间或 API Key。 Return to MothX to continue.",
+				TitleZH: "授权已完成",
+				TitleEN: "Authorization received",
+				BodyZH:  "可以关闭此页面，返回 MothX 选择空间或 API Key。",
+				BodyEN:  "You can close this tab and return to MothX to choose a space or API key.",
 			})
 			writeOAuthCallbackDebug(r, http.StatusOK, "received")
 			a.result <- q.Get("code")
@@ -99,10 +106,13 @@ func Begin(parent context.Context, reg OAuthRegistration) (*Attempt, error) {
 		if !consumed {
 			writeOAuthCallbackDebug(r, http.StatusGone, "duplicate")
 			w.WriteHeader(http.StatusGone)
-			writeCallbackError(w, "HTTP 410 · Already handled",
-				"授权回调已处理 · Authorization already received",
-				"此回调已经处理，请关闭页面并返回 MothX 窗口。 An earlier callback already reached MothX.",
-				"This callback was already consumed. 此回调已经处理过，请勿重复提交。")
+			writeCallbackPage(w, callbackPageData{
+				TitleZH: "授权回调已处理",
+				TitleEN: "Authorization already received",
+				BodyZH:  "可以关闭此页面，返回 MothX 继续操作。",
+				BodyEN:  "You can close this tab and return to MothX to continue.",
+				Status:  "HTTP 410 · Already handled",
+			})
 		}
 	})
 	a.server = &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxHeaderBytes: 16 << 10}
