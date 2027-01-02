@@ -1022,6 +1022,7 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 		want   string
 	}{
 		{"allow", []provider.StreamEvent{valid}, "allow"},
+		{"filtered submission", []provider.StreamEvent{valid, {Type: provider.StreamDone, StopReason: "content_filter"}}, ""},
 		{"text", []provider.StreamEvent{{Type: provider.StreamTextDelta, TextDelta: `{"verdict":"allow"}`}}, ""},
 		{"no call", nil, ""},
 		{"wrong tool", []provider.StreamEvent{titleToolCall("allow")}, ""},
@@ -1040,7 +1041,9 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 			runtime, manager := nativeTitleRuntime(t)
 			before := len(manager.GetMessages())
 			events := append([]provider.StreamEvent{{Type: provider.StreamStart}}, test.events...)
-			events = append(events, provider.StreamEvent{Type: provider.StreamDone, StopReason: "toolUse"})
+			if events[len(events)-1].Type != provider.StreamDone {
+				events = append(events, provider.StreamEvent{Type: provider.StreamDone, StopReason: "toolUse"})
+			}
 			mock := &scriptedTitleProvider{models: []*provider.Model{{ID: "review-model"}}, responses: [][]provider.StreamEvent{events}}
 			request := agent.ApprovalReviewRequest{Tool: "bash", Operation: "git status", Intent: "inspect changes"}
 			result := runtime.runApprovalReview(context.Background(), AgentBuildOptions{Provider: mock, Model: mock.models[0]}, nil, request, approvalReviewScope("bash"))
@@ -1073,6 +1076,9 @@ func TestApprovalReviewRequiresOneValidPrivateTool(t *testing.T) {
 				if err != nil || strings.Contains(string(payload), "Requested inspection") || strings.Contains(string(payload), "inspect changes") {
 					t.Fatalf("unexpected audit payload %s: %v", payload, err)
 				}
+			}
+			if opts := mock.request(0).ResponseOptions; opts == nil || !opts.IsolatedTools || !opts.SuppressConversation {
+				t.Fatal("reviewer must isolate tools and conversation")
 			}
 			if defs := mock.request(0).Tools; len(defs) != 2 || defs[0].Name != reviewToolName || defs[1].Name != reviewInspectionName {
 				t.Fatalf("unexpected reviewer tools: %v", defs)

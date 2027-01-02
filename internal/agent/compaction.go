@@ -64,7 +64,7 @@ func (tool *checkpointTool) value() string {
 }
 
 func prepareSubmission(turn *loopTurn, model *provider.Model) {
-	turn.options = &provider.ResponseOptions{SuppressConversation: true}
+	turn.options = &provider.ResponseOptions{SuppressConversation: true, IsolatedTools: true}
 	if compat := model.Compat; compat == nil || compat.SupportsToolChoice == nil || *compat.SupportsToolChoice {
 		turn.options.ToolChoice = &provider.ToolChoice{Type: "required"}
 	}
@@ -84,14 +84,14 @@ func (cfg *AgentLoopConfig) RequireSingleSubmission(name, inspection string) {
 			}
 			return nil
 		},
-		validate: func(turn loopTurn, calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
+		validate: func(turn loopTurn, calls []provider.ToolCallBlock, hosted bool) *turnRejection {
 			// A text-only answer has no effects. Correct it within the same
 			// budget, without replaying submitted or truncated calls.
-			if !corrected && !hosted && len(calls) == 0 && !isOutputTruncationReason(stopReason) && turn.remaining > 1 {
+			if !corrected && !hosted && len(calls) == 0 && turn.remaining > 1 {
 				corrected = true
 				return &turnRejection{feedback: "No assessment received. Call exactly one available private tool. Finish with " + name + "."}
 			}
-			if hosted || isOutputTruncationReason(stopReason) || len(calls) != 1 || !(calls[0].Name == name || turn.remaining > 1 && calls[0].Name == inspection) {
+			if hosted || len(calls) != 1 || !(calls[0].Name == name || turn.remaining > 1 && calls[0].Name == inspection) {
 				return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("expected one available private tool call")}
 			}
 			return nil
@@ -123,8 +123,8 @@ func (tool *checkpointTool) policy(model *provider.Model) *isolatedTurnPolicy {
 	}
 }
 
-func (tool *checkpointTool) validateTurn(turn loopTurn, calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
-	if !hosted && !isOutputTruncationReason(stopReason) && len(calls) == 1 && slices.ContainsFunc(turn.tools, func(def provider.ToolDefinition) bool {
+func (tool *checkpointTool) validateTurn(turn loopTurn, calls []provider.ToolCallBlock, hosted bool) *turnRejection {
+	if !hosted && len(calls) == 1 && slices.ContainsFunc(turn.tools, func(def provider.ToolDefinition) bool {
 		return def.Name == calls[0].Name
 	}) {
 		return nil
@@ -136,7 +136,7 @@ func (tool *checkpointTool) validateTurn(turn loopTurn, calls []provider.ToolCal
 		}
 		return &turnRejection{feedback: "Submit exactly one complete, concise summary using submit_checkpoint."}
 	}
-	err := fmt.Errorf("%w (last turn: calls=%d, hosted=%t, stop_reason=%q)", ctxpkg.ErrMissingCheckpoint, len(calls), hosted, stopReason)
+	err := fmt.Errorf("%w (last turn: calls=%d, hosted=%t)", ctxpkg.ErrMissingCheckpoint, len(calls), hosted)
 	if tool.reading != nil {
 		err = ctxpkg.ErrReadingBudget
 	}

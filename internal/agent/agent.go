@@ -302,7 +302,7 @@ type AgentLoopConfig struct {
 type isolatedTurnPolicy struct {
 	prompt   string
 	prepare  func(*loopTurn) []provider.Message
-	validate func(loopTurn, []provider.ToolCallBlock, bool, string) *turnRejection
+	validate func(loopTurn, []provider.ToolCallBlock, bool) *turnRejection
 }
 
 type loopTurn struct {
@@ -329,11 +329,17 @@ func (a *Agent) prepareTurn(index, limit int) loopTurn {
 	return turn
 }
 
-func (turn loopTurn) validate(calls []provider.ToolCallBlock, hosted bool, stopReason string) *turnRejection {
+func (turn loopTurn) validate(calls []provider.ToolCallBlock, hosted, streamDone bool, stopReason string) *turnRejection {
 	if turn.policy == nil {
 		return nil
 	}
-	return turn.policy.validate(turn, calls, hosted, stopReason)
+	// Providers can emit a complete-looking call before reporting a filtered
+	// or incomplete response. An empty stream without calls can still take
+	// the policy's correction path, but executing a call requires StreamDone.
+	if !provider.IsSuccessfulToolStop(stopReason) || (!streamDone && (hosted || len(calls) > 0)) {
+		return &turnRejection{reason: "invalid_submission", err: fmt.Errorf("incomplete private tool response")}
+	}
+	return turn.policy.validate(turn, calls, hosted)
 }
 
 // ShouldStopAfterTurnContext is passed to ShouldStopAfterTurn.
@@ -1675,8 +1681,10 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 		plan = PlanningTurn{ReadOnly: true, Prompt: "\n\nA replay cannot confirm execution. Ask for fresh confirmation."}
 	}
 	planning := plan.ReadOnly
-	if planning {
-		runCtx = context.WithValue(runCtx, planningContextKey{}, true)
+	if planning || a.config.isolated != nil {
+		// Isolated loops have their own private tool surface, even during a
+		// read-only parent turn. Keep cancellation and deadlines inherited.
+		runCtx = context.WithValue(runCtx, planningContextKey{}, planning)
 	}
 	// Per-run iteration budget: the loop owns the limit, the extend_budget tool
 	// (reached through the run context) may only request a clamped increase.
@@ -1906,7 +1914,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 
 		var responseState responsesStateSnapshot
 		var responseTurnID string
-		if a.config.Session != nil && a.config.Provider.API() == "openai-responses" {
+		if turn.policy == nil && a.config.Session != nil && a.config.Provider.API() == "openai-responses" {
 			responseTurnID = session.GenerateID()
 			state, err := a.prepareResponsesState(responseTurnID, allMessages, responsesReplayFallback)
 			if err != nil {
@@ -1938,6 +1946,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			usage          *provider.Usage
 			attachments    []provider.Attachment
 			stopReason     string
+			streamDone     bool
 			nativeTitle    string
 			streamErr      error
 		)
@@ -2003,6 +2012,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 			case provider.StreamUsage:
 				usage = event.Usage
 			case provider.StreamDone:
+				streamDone = true
 				stopReason = event.StopReason
 				attachments = append([]provider.Attachment(nil), event.Attachments...)
 				if event.Title != "" {
@@ -2112,7 +2122,7 @@ func (a *Agent) loop(ctx context.Context, ch chan<- Event, submitted bool) {
 		// turn; subsequent turns may use the newly archived response id again.
 		responsesReplayFallback = false
 
-		if rejected := turn.validate(toolCalls, hostedCallSeen, stopReason); rejected != nil {
+		if rejected := turn.validate(toolCalls, hostedCallSeen, streamDone, stopReason); rejected != nil {
 			if rejected.err == nil {
 				if rejected.feedback != "" {
 					a.injectTransientMessage(provider.NewSystemInjectedUserMessage(rejected.feedback))

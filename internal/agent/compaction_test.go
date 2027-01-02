@@ -193,7 +193,9 @@ func TestCompactionIsolatedSubmission(t *testing.T) {
 				t.Fatalf("summary=%q error=%v calls=%d", got, err, len(recorder.calls))
 			}
 			for _, params := range recorder.calls {
-				if params.SystemPrompt != checkpointPrompt || len(params.Tools) != 1 || params.Tools[0].Name != checkpointToolName || params.ResponseOptions == nil || !params.ResponseOptions.SuppressConversation || params.ResponseOptions.ToolChoice == nil || params.ResponseOptions.ToolChoice.Type != "required" {
+				opts := params.ResponseOptions
+				if params.SystemPrompt != checkpointPrompt || len(params.Tools) != 1 || params.Tools[0].Name != checkpointToolName ||
+					opts == nil || !opts.SuppressConversation || !opts.IsolatedTools || opts.ToolChoice == nil || opts.ToolChoice.Type != "required" {
 					t.Fatal("unexpected child prompt or capabilities")
 				}
 			}
@@ -296,7 +298,7 @@ func TestCompactionAdaptiveReading(t *testing.T) {
 	}
 	for index, call := range recorder.calls {
 		total := ctxpkg.GenericTokenEstimator{}.EstimateMessagesTokens(call.Messages) + estimateToolDefinitionTokens(call.Tools) + estimateTextTokens(call.SystemPrompt) + call.MaxTokens
-		if total >= model.ContextWindow || len(call.Tools) != 3 || call.SystemPrompt != readingPrompt || !strings.Contains(messageTextForTest(call.Messages[0]), "keep constraints") {
+		if total >= model.ContextWindow || len(call.Tools) != 3 || call.SystemPrompt != readingPrompt || call.ResponseOptions == nil || !call.ResponseOptions.IsolatedTools || !strings.Contains(messageTextForTest(call.Messages[0]), "keep constraints") {
 			t.Fatalf("request %d invalid, tokens=%d tools=%d", index, total, len(call.Tools))
 		}
 	}

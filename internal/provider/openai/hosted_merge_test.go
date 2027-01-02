@@ -25,8 +25,8 @@ func TestHostedMergePreservesSearchOptionsAndMCPServers(t *testing.T) {
 		{Type: "mcp", Extra: map[string]any{"server_label": "first"}},
 		{Type: "mcp", Extra: map[string]any{"server_label": "second"}},
 	}
-	client := Provider{responsesConfig: &responsesConfig{hostedTools: configured}}
-	tools := client.mergeResponsesTools([]responsesTool{{Type: "web_search"}})
+	client := Provider{}
+	tools := client.mergeResponsesTools([]responsesTool{{Type: "web_search"}}, configured)
 	if len(tools) != 3 || tools[0].Extra["search_context_size"] != "low" || tools[1].Extra["server_label"] != "first" || tools[2].Extra["server_label"] != "second" {
 		t.Fatalf("unexpected merged tools: %#v", tools)
 	}

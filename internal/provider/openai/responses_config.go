@@ -436,16 +436,34 @@ func (p *Provider) validateResponsesCapabilities(model *provider.Model, params p
 	return p.validateResponsesCapabilitiesForRequest(model, params, true)
 }
 
+// Use the same request-local defaults for validation and wire encoding.
+// A private tool submission may share its provider with a normal chat.
+func (p *Provider) responsesConfigForRequest(opts *provider.ResponseOptions) responsesConfig {
+	if p.responsesConfig == nil {
+		return responsesConfig{}
+	}
+	cfg := *p.responsesConfig
+	if opts != nil && opts.SuppressConversation {
+		cfg.stateMode = "replay"
+		cfg.conversation = ""
+	}
+	if opts != nil && opts.IsolatedTools {
+		cfg.hostedTools = nil
+		cfg.toolChoice = nil
+		cfg.parallelToolCalls = nil
+		cfg.maxToolCalls = 0
+		cfg.structuredOutput = nil
+	}
+	return cfg
+}
+
 // validateResponsesCapabilitiesForRequest validates the fields that the
 // current request will actually send. Synchronous Provider.Chat requests do
 // not send background=true, even when the configured durable mode is enabled;
 // the serve coordinator validates that mode separately before using the run
 // manager.
 func (p *Provider) validateResponsesCapabilitiesForRequest(model *provider.Model, params provider.ChatParams, enforceBackground bool) error {
-	cfg := p.responsesConfig
-	if cfg == nil {
-		cfg = &responsesConfig{}
-	}
+	cfg := p.responsesConfigForRequest(params.ResponseOptions)
 	caps := p.resolvedResponsesCapabilities(model)
 	if !caps.supportsResponses {
 		return fmt.Errorf("Responses capability error: model %q does not support the Responses API", modelID(model))
@@ -755,12 +773,12 @@ func hostedToolType(values map[string]any, fallback string) string {
 	return fallback
 }
 
-func (p *Provider) mergeResponsesTools(explicit []responsesTool) []responsesTool {
-	if p.responsesConfig == nil || len(p.responsesConfig.hostedTools) == 0 {
+func (p *Provider) mergeResponsesTools(explicit, configured []responsesTool) []responsesTool {
+	if len(configured) == 0 {
 		return explicit
 	}
 	result := append([]responsesTool(nil), explicit...)
-	for _, tool := range p.responsesConfig.hostedTools {
+	for _, tool := range configured {
 		tool.Type = p.responsesToolType(tool.Type)
 		index := slices.IndexFunc(result, func(existing responsesTool) bool {
 			return existing.Type == tool.Type && (tool.Type == "web_search" || tool.Type == "web_search_preview" || tool.Type == "deepseek_web_search" || tool.Type == "deepseek_read_url")

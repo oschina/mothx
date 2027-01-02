@@ -359,17 +359,18 @@ func (p *Provider) buildResponsesRequest(params provider.ChatParams, modelID str
 			return responsesRequest{}, err
 		}
 	}
+	cfg := p.responsesConfigForRequest(params.ResponseOptions)
 	reqBody := responsesRequest{
 		Model:        modelID,
 		Instructions: params.SystemPrompt,
 		Input:        input,
-		Tools:        p.mergeResponsesTools(p.convertResponsesTools(params.Tools)),
+		Tools:        p.mergeResponsesTools(p.convertResponsesTools(params.Tools), cfg.hostedTools),
 		Temperature:  params.Temperature,
 		TopP:         params.TopP,
 		Stream:       stream,
 		Background:   background,
 	}
-	p.applyResponsesConfig(&reqBody, params.ResponseOptions)
+	cfg.apply(&reqBody)
 	applyResponsesOptions(&reqBody, params.ResponseOptions)
 	if params.ResponseOptions != nil && strings.TrimSpace(params.ResponseOptions.PreviousResponseID) != "" {
 		reqBody.PreviousResponseID = strings.TrimSpace(params.ResponseOptions.PreviousResponseID)
@@ -485,23 +486,19 @@ func nativeResponsesReplayInput(items []json.RawMessage) ([]responsesInputItem, 
 	return result, nil
 }
 
-func (p *Provider) applyResponsesConfig(req *responsesRequest, opts *provider.ResponseOptions) {
-	if p.responsesConfig == nil {
-		return
-	}
-	req.Store = p.responsesConfig.store
-	req.Truncation = p.responsesConfig.truncation
-	req.Include = cloneStringSlice(p.responsesConfig.include)
-	req.ServiceTier = p.responsesConfig.serviceTier
-	req.Metadata = cloneStringMap(p.responsesConfig.metadata)
-	req.SafetyIdentifier = p.responsesConfig.safetyIdentifier
-	req.Text = responsesTextOptionFromFormat(p.responsesConfig.structuredOutput)
-	req.ToolChoice = p.responsesConfig.toolChoice
-	req.ParallelToolCalls = cloneBoolPtr(p.responsesConfig.parallelToolCalls)
-	req.MaxToolCalls = p.responsesConfig.maxToolCalls
-	if p.responsesConfig.stateMode == "conversation" && p.responsesConfig.conversation != "" &&
-		(opts == nil || !opts.SuppressConversation) {
-		req.Conversation = p.responsesConfig.conversation
+func (cfg *responsesConfig) apply(req *responsesRequest) {
+	req.Store = cfg.store
+	req.Truncation = cfg.truncation
+	req.Include = cloneStringSlice(cfg.include)
+	req.ServiceTier = cfg.serviceTier
+	req.Metadata = cloneStringMap(cfg.metadata)
+	req.SafetyIdentifier = cfg.safetyIdentifier
+	req.Text = responsesTextOptionFromFormat(cfg.structuredOutput)
+	req.ToolChoice = cfg.toolChoice
+	req.ParallelToolCalls = cloneBoolPtr(cfg.parallelToolCalls)
+	req.MaxToolCalls = cfg.maxToolCalls
+	if cfg.stateMode == "conversation" {
+		req.Conversation = cfg.conversation
 	}
 }
 

@@ -13,6 +13,73 @@ import (
 	"github.com/oschina/mothx/internal/session"
 )
 
+func TestResponsesIsolatedToolsOnWire(t *testing.T) {
+	model := &provider.Model{ID: "private", Compat: &provider.ModelCompat{
+		SupportsHostedTools:       map[string]bool{"web_search": false, "code_interpreter": false, "mcp": false},
+		SupportsParallelToolCalls: config.BoolPtr(false),
+	}}
+	bodyCh := make(chan string, 1)
+	stream := `data: {"type":"response.output_item.done","item":{"id":"item1","type":"function_call","call_id":"call_1","name":"submit_checkpoint","arguments":"{\"summary\":\"partial\"}"}}
+data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}
+data: [DONE]
+`
+	p := newMockOpenAIProvider(t, []*provider.Model{model}, stream, bodyCh, nil)
+	p.SetUseResponsesAPI(true)
+	if err := p.SetResponsesConfig(config.ResponsesConfig{
+		StateMode: "conversation", Conversation: "parent", Store: config.BoolPtr(true),
+		ToolControl: config.ResponsesToolControlConfig{Choice: "none", Parallel: config.BoolPtr(true), MaxCalls: 4},
+		HostedTools: config.ResponsesHostedToolsConfig{
+			WebSearch:       map[string]any{"type": "web_search"},
+			CodeInterpreter: map[string]any{"container": map[string]any{"type": "auto"}},
+			RemoteMCP:       []map[string]any{{"server_label": "remote", "server_url": "https://example.invalid/mcp"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	params := provider.ChatParams{
+		ModelID: model.ID, Messages: []provider.Message{provider.NewUserMessage("summarize")},
+		Tools:           []provider.ToolDefinition{{Name: "submit_checkpoint"}},
+		ResponseOptions: &provider.ResponseOptions{IsolatedTools: true, SuppressConversation: true, ToolChoice: &provider.ToolChoice{Type: "required"}},
+	}
+	var sawCall, filtered bool
+	for event := range p.Chat(context.Background(), params) {
+		switch event.Type {
+		case provider.StreamToolCall:
+			sawCall = event.ToolCall != nil && event.ToolCall.Name == "submit_checkpoint"
+		case provider.StreamDone:
+			filtered = sawCall && event.StopReason == "content_filter"
+		case provider.StreamError:
+			t.Fatal(event.Error)
+		}
+	}
+	if !filtered {
+		t.Fatal("expected incomplete terminal status after the streamed tool call")
+	}
+	var body struct {
+		Tools        []struct{ Type, Name string }
+		Conversation string
+		Choice       string `json:"tool_choice"`
+		Parallel     *bool  `json:"parallel_tool_calls"`
+		MaxCalls     *int   `json:"max_tool_calls"`
+	}
+	if err := json.Unmarshal([]byte(capturedRequestBody(t, bodyCh)), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Tools) != 1 || body.Tools[0].Type != "function" || body.Tools[0].Name != "submit_checkpoint" ||
+		body.Conversation != "" || body.Choice != "required" || body.Parallel != nil || body.MaxCalls != nil {
+		t.Fatalf("unexpected private request: %+v", body)
+	}
+	// Local replay alone should still use the parent's configured tools.
+	params.ResponseOptions = &provider.ResponseOptions{SuppressConversation: true}
+	if err := p.validateResponsesCapabilitiesForRequest(model, params, false); err == nil {
+		t.Fatal("ordinary replay skipped validation of unsupported hosted tools")
+	}
+	ordinary, err := p.buildResponsesRequest(params, model.ID, model, true, false)
+	if err != nil || len(ordinary.Tools) != 4 || ordinary.ToolChoice != "none" {
+		t.Fatalf("ordinary replay tools=%d choice=%v err=%v", len(ordinary.Tools), ordinary.ToolChoice, err)
+	}
+}
+
 func TestResponsesChatFallsBackToSynchronousWhenBackgroundCoordinatorIsUnavailable(t *testing.T) {
 	bodyCh := make(chan string, 1)
 	p := newMockOpenAIProvider(t, []*provider.Model{{ID: "responses-test"}}, "data: [DONE]\n", bodyCh, nil)

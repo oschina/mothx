@@ -422,6 +422,17 @@ func isDefiniteStopReason(reason string) bool {
 	}
 }
 
+// IsSuccessfulToolStop recognizes completed tool turns on a StreamDone event.
+// Some providers omit the reason even when they signal completion.
+func IsSuccessfulToolStop(reason string) bool {
+	switch strings.ToLower(strings.TrimSpace(reason)) {
+	case "", "tool_calls", "function_call", "tool_use", "tooluse":
+		return true
+	default:
+		return isDefiniteStopReason(reason)
+	}
+}
+
 // Cost represents the monetary cost of a request.
 type Cost struct {
 	Input      float64 `json:"input"`
@@ -739,10 +750,11 @@ type ResponseOptions struct {
 	// providers that support native item replay use it instead of rebuilding
 	// the same history from role messages.
 	ReplayItems []json.RawMessage `json:"-"`
-	// SuppressConversation requests a local replay without the configured
-	// remote conversation, used only after a provider reports that the remote
-	// conversation is unavailable.
+	// SuppressConversation requests a local replay without the configured remote conversation.
 	SuppressConversation bool `json:"-"`
+	// IsolatedTools restricts private submissions to the request's own tools
+	// and output options, excluding provider-configured defaults.
+	IsolatedTools bool `json:"-"`
 	// ResponseArchive receives a provider-neutral, sanitized representation of
 	// a completed Responses turn. It is runtime-only and is never serialized.
 	ResponseArchive func(ResponseArchive) `json:"-"`
