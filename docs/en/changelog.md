@@ -14,6 +14,8 @@
 
 - The Moark authorization result page embeds the original MothX and Moark SVG logos, uses Native’s light and dark colors, and shows Chinese and English instructions separately.
 
+- Added the built-in `aiapi-network` provider preset for AI API (aiapi.network), an OpenAI-compatible endpoint at `https://api.aiapi.network/v1` (API key `${AIAPI_NETWORK_API_KEY}`), with base-URL vendor detection. It lists `glm-5.3-flash`, `glm-5.4`, and `gpt-6.1-terra`.
+
 - AI review inherits the active output budget and reasoning level and can take up to 10 turns. Reviewers can check cached MCP tool descriptions and parameter types. An identical MCP call skips repeat review after a failed or timed-out review within the same task until new user input. The TUI explains how to take over.
 
 - Fixed IME candidate window positioning in the TUI prompt, including wrapped lines and wide characters. Updated the terminal dependency to `github.com/startvibecoding/mothx-tui` v0.0.6.

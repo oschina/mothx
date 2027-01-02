@@ -1168,6 +1168,11 @@ var defaultProviderConfigs = map[string]*ProviderConfig{
 		{ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Reasoning: true, ContextWindow: 1000000, MaxTokens: 384000, Input: []string{"text"}},
 		{ID: "gemini-3.5-flash", Name: "Gemini 3.5 Flash", Reasoning: true, ContextWindow: 1048576, MaxTokens: 65536, Input: []string{"text", "image"}},
 	}},
+	"aiapi-network": {Vendor: "aiapi-network", BaseURL: "https://api.aiapi.network/v1", APIKey: "${AIAPI_NETWORK_API_KEY}", API: "openai-chat", Models: []ModelConfig{
+		{ID: "glm-5.3-flash", Name: "GLM 5.3 Flash", Reasoning: true, ContextWindow: 1048576, MaxTokens: 131072, Input: []string{"text", "image"}},
+		{ID: "glm-5.4", Name: "GLM 5.4", Reasoning: true, ContextWindow: 1000000, MaxTokens: 131072, Input: []string{"text", "image"}},
+		{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", Reasoning: true, ContextWindow: 1050000, MaxTokens: 128000, Input: []string{"text", "image"}},
+	}},
 }
 
 func DefaultSettings() *Settings {

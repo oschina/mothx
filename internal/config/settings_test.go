@@ -205,6 +205,29 @@ func assertDeepSeekOfficialModelCatalog(t *testing.T, pc *ProviderConfig, provid
 	}
 }
 
+func TestAIAPINetworkProviderPreset(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "openai-key")
+	t.Setenv("AIAPI_NETWORK_API_KEY", "aiapi-key")
+
+	s := DefaultSettings()
+	pc := s.GetProviderConfig("aiapi-network")
+	if pc == nil {
+		t.Fatal("expected default aiapi-network provider")
+	}
+	if pc.BaseURL != "https://api.aiapi.network/v1" || pc.API != "openai-chat" {
+		t.Fatalf("endpoint = (%q, %q)", pc.BaseURL, pc.API)
+	}
+	if got := s.ResolveKey("aiapi-network"); got != "aiapi-key" {
+		t.Fatalf("ResolveKey = %q, want the AIAPI_NETWORK_API_KEY value", got)
+	}
+	if len(pc.Models) == 0 || pc.Models[0].ID != "glm-5.3-flash" {
+		t.Fatalf("models = %#v, want glm-5.3-flash first", pc.Models)
+	}
+	if s.DefaultProvider == "aiapi-network" {
+		t.Fatal("aiapi-network must not become the default provider")
+	}
+}
+
 func TestGetProviderConfig(t *testing.T) {
 	s := DefaultSettings()
 

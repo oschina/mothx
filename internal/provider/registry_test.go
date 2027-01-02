@@ -92,6 +92,7 @@ func TestVendorFromBaseURL(t *testing.T) {
 		{"https://co.yes.vg/v1", "yescode"},
 		{"https://apihub.agnes-ai.com/v1", "agnes"},
 		{"https://api.agnes-ai.cn/v1", "agnes"},
+		{"https://api.aiapi.network/v1", "aiapi-network"},
 		{"https://unknown.example.com/v1", ""},
 		{"", ""},
 	}
