@@ -7,6 +7,7 @@ import { settings, sessions } from './stores.js';
 import { t } from './preferences.js';
 
 const MAX_REMEMBERED = 200;
+const TASK_NOTIFICATION_ICON = '/mothx-small.png';
 const armedRuns = new Map(); // sessionId -> runId ('' means armed without a run id)
 const lastNotified = new Map(); // sessionId -> { runId, status }
 
@@ -184,8 +185,10 @@ function deliverTaskNotification(sessionId, status, runId) {
 	lastNotified.set(sessionId, { runId, status });
 	trimRemembered();
 	const translate = get(t);
-	const note = new NotificationCtor(translate(taskNotificationTitleKey(status)), {
-		body: taskNotificationSessionTitle(sessionId),
+	const note = new NotificationCtor(taskNotificationSessionTitle(sessionId), {
+		body: translate(taskNotificationTitleKey(status)),
+		icon: TASK_NOTIFICATION_ICON,
+		badge: TASK_NOTIFICATION_ICON,
 		tag: `mothx-task:${sessionId}`,
 		renotify: false
 	});

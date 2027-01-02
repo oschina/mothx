@@ -9,7 +9,10 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const taskNotificationGroup = "mothx-tasks"
+const (
+	taskNotificationGroup = "mothx-tasks"
+	taskNotificationBrand = "MothX"
+)
 
 // nativeTaskNotification is the presentation-only payload handed to the
 // system notification backend. It never carries transcript content or secrets.
@@ -18,8 +21,8 @@ type nativeTaskNotification struct {
 	RunID     string
 	Cwd       string
 	Status    string
-	Title     string
-	Body      string
+	Title     string // session title
+	Body      string // localized outcome
 }
 
 type nativeTaskNotifyState struct {
@@ -166,8 +169,8 @@ func (a *nativeApp) notifyTaskFinished(sessionID, runID, status string) {
 		RunID:     state.runID,
 		Cwd:       a.taskNotificationSessionCwd(sessionID),
 		Status:    normalized,
-		Title:     T(taskNotificationTitleKey(normalized)),
-		Body:      a.taskNotificationSessionTitle(sessionID),
+		Title:     a.taskNotificationSessionTitle(sessionID),
+		Body:      T(taskNotificationTitleKey(normalized)),
 	}
 	if a.taskNotifyHook != nil {
 		a.taskNotifyHook(notification)
@@ -179,17 +182,22 @@ func (a *nativeApp) notifyTaskFinished(sessionID, runID, status string) {
 	go a.showTaskNotification(notification)
 }
 
-func (a *nativeApp) showTaskNotification(notification nativeTaskNotification) {
-	note := mygo.NewNotification(mygo.NotificationOptions{
+func taskNotificationOptions(notification nativeTaskNotification) mygo.NotificationOptions {
+	return mygo.NotificationOptions{
 		ID:       "mothx-task:" + notification.SessionID,
 		Title:    notification.Title,
-		Subtitle: "MothX",
+		Subtitle: taskNotificationBrand,
 		Body:     notification.Body,
+		Image:    nativeAppIcon(),
 		Group:    taskNotificationGroup,
-	})
+	}
+}
+
+func (a *nativeApp) showTaskNotification(notification nativeTaskNotification) {
+	note := mygo.NewNotification(taskNotificationOptions(notification))
 	note.OnClick(func() {
 		mygo.App.Focus()
-		a.dispatch(func() { a.openTaskNotificationSession(notification.SessionID, notification.Cwd, notification.Body) })
+		a.dispatch(func() { a.openTaskNotificationSession(notification.SessionID, notification.Cwd, notification.Title) })
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

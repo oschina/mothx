@@ -461,9 +461,9 @@ type App struct {
 	title        terminalTitle
 	// Task-notification hooks are nil in production; tests inject deterministic
 	// system-command lookup/execution and fallback capture.
-	taskNotificationLookup   func(string) (taskNotificationCommand, bool)
+	taskNotificationLookup   func(taskNotificationMessage) (taskNotificationCommand, bool)
 	taskNotificationRun      func(context.Context, taskNotificationCommand) error
-	taskNotificationFallback func(string)
+	taskNotificationFallback func(taskNotificationMessage)
 	requestStart             time.Time
 	lastDuration             time.Duration
 	// Live output throughput projected in the status bar while a run streams.
@@ -1134,7 +1134,7 @@ func (a *App) Update(msg mothxui.Msg) (mothxui.Model, mothxui.Cmd) {
 		return a, nil
 
 	case taskNotificationFallbackMsg:
-		a.writeTerminalTaskNotification(msg.label)
+		a.writeTerminalTaskNotification(msg.message)
 		return a, nil
 
 	case backgroundSubmittedMsg:

@@ -102,8 +102,10 @@ test('armed runs notify once and replay or mismatched runs are ignored', () => {
 		assert.equal(handleTaskRunEvent('s1', { eventType: 'finished', status: 'completed', runId: 'run-1' }), false);
 		assert.equal(completeTaskNotification('s1', 'completed', 'run-1'), false);
 		assert.equal(fake.created.length, 1);
-		assert.equal(fake.created[0].title, 'Task completed');
-		assert.equal(fake.created[0].options.body, 'Fix build');
+		assert.equal(fake.created[0].title, 'Fix build');
+		assert.equal(fake.created[0].options.body, 'Task completed');
+		assert.equal(fake.created[0].options.icon, '/mothx-small.png');
+		assert.equal(fake.created[0].options.badge, '/mothx-small.png');
 	} finally {
 		fake.restore();
 	}
@@ -118,7 +120,8 @@ test('runtime snapshot arms an active run for completion notification', () => {
 		});
 		assert.equal(completeTaskNotification('s1', 'failed', 'run-live'), true);
 		assert.equal(fake.created.length, 1);
-		assert.equal(fake.created[0].title, 'Task failed');
+		assert.equal(fake.created[0].title, 'Fix build');
+		assert.equal(fake.created[0].options.body, 'Task failed');
 	} finally {
 		fake.restore();
 	}
@@ -201,9 +204,15 @@ test('session stream arms from a live runtime snapshot and notifies on completio
 			}
 		]);
 		assert.equal(fake.created.length, 1);
-		assert.equal(fake.created[0].title, 'Task completed');
+		assert.equal(fake.created[0].title, 'Fix build');
+		assert.equal(fake.created[0].options.body, 'Task completed');
 	} finally {
 		stopSessionStreamDispatcher();
 		fake.restore();
 	}
+});
+
+test('the notification icon asset is the MothX logo PNG', async () => {
+	const icon = await readFile(new URL('../../public/mothx-small.png', import.meta.url));
+	assert.deepEqual([...icon.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
 });

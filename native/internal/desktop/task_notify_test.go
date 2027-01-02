@@ -1,6 +1,9 @@
 package desktop
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 func TestTaskNotificationSettingsFormDefaultsAndPatch(t *testing.T) {
 	if !newApplicationSettingsForm().TaskNotifications {
@@ -58,8 +61,15 @@ func TestTaskNotificationsFireOncePerRunAndHonorSetting(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("notifications = %#v, want exactly one per run", got)
 	}
-	if got[0].Title != "Task completed" || got[0].Body != "Fix build" || got[0].Status != "completed" {
+	if got[0].Title != "Fix build" || got[0].Body != "Task completed" || got[0].Status != "completed" {
 		t.Fatalf("notification = %#v", got[0])
+	}
+	options := taskNotificationOptions(got[0])
+	if options.Title != "Fix build" || options.Subtitle != "MothX" || options.Body != "Task completed" || options.Group != taskNotificationGroup {
+		t.Fatalf("notification options = %#v", options)
+	}
+	if !bytes.Equal(options.Image, nativeAppIcon()) || !bytes.HasPrefix(options.Image, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Fatal("notification options must use the MothX app icon")
 	}
 
 	a.markTaskRunActive("s1", "run-2")
@@ -68,7 +78,7 @@ func TestTaskNotificationsFireOncePerRunAndHonorSetting(t *testing.T) {
 		t.Fatalf("cancelled run notified: %#v", got)
 	}
 	a.notifyTaskFinished("s1", "run-2", "failed")
-	if len(got) != 2 || got[1].Title != "Task failed" || got[1].Status != "failed" {
+	if len(got) != 2 || got[1].Title != "Fix build" || got[1].Body != "Task failed" || got[1].Status != "failed" {
 		t.Fatalf("failed notification = %#v", got)
 	}
 
@@ -82,6 +92,8 @@ func TestTaskNotificationsFireOncePerRunAndHonorSetting(t *testing.T) {
 
 func TestHandleSessionEventNotifiesCurrentAndBackgroundSessions(t *testing.T) {
 	a := testApp()
+	SetLocale("en")
+	t.Cleanup(func() { SetLocale("zh") })
 	var got []nativeTaskNotification
 	a.taskNotifyHook = func(notification nativeTaskNotification) {
 		got = append(got, notification)
@@ -96,12 +108,12 @@ func TestHandleSessionEventNotifiesCurrentAndBackgroundSessions(t *testing.T) {
 	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "run_status", Status: "running", RunID: "run-1"})
 	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "terminal", Status: "completed", RunID: "run-1"})
 	a.handleSessionEvent(sessionEvent{SessionID: "s1", Event: "run_status", Status: "completed", RunID: "run-1"})
-	if len(got) != 1 || got[0].Body != "Current task" || got[0].Status != "completed" {
+	if len(got) != 1 || got[0].Title != "Current task" || got[0].Body != "Task completed" || got[0].Status != "completed" {
 		t.Fatalf("current session notifications = %#v", got)
 	}
 
 	a.handleSessionEvent(sessionEvent{SessionID: "s2", Event: "run_status", Status: "failed", RunID: "run-bg"})
-	if len(got) != 2 || got[1].Body != "Background task" || got[1].Status != "failed" {
+	if len(got) != 2 || got[1].Title != "Background task" || got[1].Body != "Task failed" || got[1].Status != "failed" {
 		t.Fatalf("background session notifications = %#v", got)
 	}
 }

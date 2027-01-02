@@ -3,6 +3,7 @@ package desktop
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oschina/mothx/native/internal/kit"
 )
@@ -26,7 +27,11 @@ func TestFailedSidebarPageRequestDisarmsAutomaticFill(t *testing.T) {
 	tt := newTestWindow(t, a.view, 1180, 760)
 	tt.SetSystemMenus(true)
 	tt.Frame()
-	queue.drain()
+	if !queue.runUntil(t, 5*time.Second, func() bool {
+		return a.sessionPageByKey(sessionPageUngrouped).Loaded
+	}) {
+		t.Fatal("sidebar page request did not finish")
+	}
 
 	page := a.sessionPageByKey(sessionPageUngrouped)
 	if !page.Loaded || page.Err == "" {
