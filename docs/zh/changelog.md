@@ -14,6 +14,8 @@
 
 - Moark 浏览器授权结果页内嵌 MothX 和模力方舟的原版 SVG，采用 Native 的浅色和深色配色，并分行显示中英文操作提示。
 
+- 新增内置供应商预设 `aiapi-network`，对应 AI API (aiapi.network) 的 OpenAI 兼容接口 `https://api.aiapi.network/v1`（API Key `${AIAPI_NETWORK_API_KEY}`），并支持按 baseUrl 自动识别。内置模型为 `glm-5.3-flash`、`glm-5.4` 和 `gpt-6.1-terra`。
+
 - AI 代审沿用当前模型的输出预算和推理等级，最多可用 10 轮核实目标并提交结论。MCP 代审可查阅缓存的工具说明和参数类型。同一轮任务中，相同调用代审失败或超时后会跳过重复送审。TUI 会提示如何接管审批。
 
 - 修复 TUI 输入框中输入法候选窗偏离光标的问题，支持自动折行和中文宽字符。终端依赖已切换到 `github.com/startvibecoding/mothx-tui` v0.0.6。
