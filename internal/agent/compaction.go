@@ -104,6 +104,7 @@ func (cfg *AgentLoopConfig) RequireSingleSubmission(name, inspection string) {
 
 func (tool *checkpointTool) policy(model *provider.Model) *isolatedTurnPolicy {
 	prompt := checkpointPrompt
+	preparedIndex := 0 // runCheckpoint supplies the first page.
 	if tool.reading != nil {
 		prompt = readingPrompt
 	}
@@ -111,12 +112,18 @@ func (tool *checkpointTool) policy(model *provider.Model) *isolatedTurnPolicy {
 		prompt: prompt,
 		prepare: func(turn *loopTurn) []provider.Message {
 			prepareSubmission(turn, model)
-			if tool.reading == nil || turn.index == 0 {
+			if tool.reading == nil {
 				return nil
 			}
 			if turn.remaining == 1 {
 				turn.tools = []provider.ToolDefinition{tools.ToolDefinition(tool)}
 			}
+			// A transport retry resumes the same logical turn with its partial
+			// response and continuation instructions already in the transcript.
+			if turn.index == preparedIndex {
+				return nil
+			}
+			preparedIndex = turn.index
 			return tool.reading.messages(turn.remaining)
 		},
 		validate: tool.validateTurn,
@@ -205,6 +212,10 @@ func (a *Agent) runCheckpoint(ctx context.Context, messages []provider.Message, 
 	completed := false
 	for event := range child.RunWithMessages(ctx, messages) {
 		switch event.Type {
+		case EventRetry:
+			if sink, ok := eventSinkFromContext(ctx); ok {
+				sink.send(ctx, event)
+			}
 		case EventError, EventRunFinished:
 			if event.Error != nil && runErr == nil {
 				runErr = event.Error

@@ -30,6 +30,7 @@ func TestIsRetryable_NetworkErrors(t *testing.T) {
 		{"DeepSeek reserved tool name not retryable", errors.New("API error 400: tools[3]: the name `find` is reserved when `deepseek_web_search` is used"), http.StatusBadRequest, false},
 		{"DeepSeek conflicting tools not retryable", errors.New("API error 400: tools: other tools cannot be used together with `deepseek_web_search`"), http.StatusBadRequest, false},
 		{"DeepSeek forced web tool not retryable", errors.New("API error 400: tool_choice: `deepseek_web_search` cannot be forced"), http.StatusBadRequest, false},
+		{"wrapped deterministic tool error without status", fmt.Errorf("stream failed: %w", errors.New("API error 400: tool_choice: this tool cannot be forced")), 0, false},
 		{"401 retryable", nil, http.StatusUnauthorized, true},
 		{"499 retryable", nil, 499, true},
 		{"599 retryable", nil, 599, true},

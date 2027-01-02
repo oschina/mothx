@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -48,6 +50,18 @@ func TestCompactionRequiresSuccessfulStreamTerminal(t *testing.T) {
 	}
 }
 
+func TestCompactionPermanentRequestFailure(t *testing.T) {
+	disableStreamRecoveryBackoff(t)
+	const rejection = "API error 400: tool_choice: this tool cannot be forced"
+	p := newOverflowThenRecoverProvider(map[int]string{1: rejection})
+	runner := New(Config{Provider: p, Model: p.models[0]}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	runner.LoadHistoryMessages([]provider.Message{provider.NewUserMessage("older context")})
+	err := runner.CompactForced(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), rejection) || len(p.calls) != 1 {
+		t.Fatalf("permanent request error=%v calls=%d", err, len(p.calls))
+	}
+}
+
 func TestCompactionDuringReadOnlyPlanning(t *testing.T) {
 	p := newOverflowThenRecoverProvider(nil)
 	p.models[0].ContextWindow = 8192
@@ -74,5 +88,38 @@ func TestCompactionDuringReadOnlyPlanning(t *testing.T) {
 	}
 	if !compacted || len(p.calls) != 2 || len(p.calls[0].Tools) != 1 || p.calls[0].Tools[0].Name != checkpointToolName || len(p.calls[1].Tools) != 0 {
 		t.Fatalf("unexpected planning or private tool surface, compacted=%v calls=%d", compacted, len(p.calls))
+	}
+}
+
+func TestCompactionAdaptiveStreamContinuation(t *testing.T) {
+	disableStreamRecoveryBackoff(t)
+	model := &provider.Model{ID: "test", ContextWindow: 8192}
+	const fragment = "partial checkpoint fragment"
+	recorder := &summaryRecorder{
+		MockProvider: provider.NewMockProvider("test", []*provider.Model{model}, nil),
+		responses: [][]provider.StreamEvent{
+			{{Type: provider.StreamToolCall, ToolCall: &provider.ToolCallBlock{ID: "page", Name: "context_read", Arguments: json.RawMessage(`{"start":1}`)}}},
+			{{Type: provider.StreamTextDelta, TextDelta: fragment}, {Type: provider.StreamError, Error: io.ErrUnexpectedEOF}},
+			{checkpointSubmission("done")},
+		},
+	}
+	runner := New(Config{Provider: recorder, Model: model}, tools.NewRegistry(t.TempDir(), sandbox.NewNoneSandbox()))
+	messages := []provider.Message{provider.NewUserMessage("old"), provider.NewSystemInjectedUserMessage("summarize")}
+	events := make(chan Event, 16)
+	ctx := contextWithEventSink(context.Background(), newEventSink(events))
+	summary, err := runner.runCheckpoint(ctx, messages, 512, true)
+	if err != nil || summary != "done" || len(recorder.calls) != 3 {
+		t.Fatalf("summary=%q err=%v calls=%d", summary, err, len(recorder.calls))
+	}
+	before, retry := recorder.calls[1].Messages, recorder.calls[2].Messages
+	if len(retry) != len(before)+2 || retry[2].Content != before[2].Content || retry[3].Role != "assistant" ||
+		messageTextForTest(retry[3]) != fragment || !retry[4].SystemInjected || retry[4].Content != buildStreamRecoveryMessage(fragment) {
+		t.Fatal("retry lost the reading page, remaining turn budget or continuation")
+	}
+	if len(events) != 1 {
+		t.Fatalf("parent received %d events, want just the retry", len(events))
+	}
+	if ev := <-events; ev.Type != EventRetry || ev.RetryReason != "stream_interrupted" || !ev.RetryContinue {
+		t.Fatal("expected a continuation retry event")
 	}
 }
