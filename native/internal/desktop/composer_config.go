@@ -27,6 +27,7 @@ var draftConfigOrder = []string{
 	"expert",
 	"browser",
 	"web_search",
+	"subagent",
 	"endless",
 }
 
@@ -505,6 +506,7 @@ func (a *nativeApp) capabilitiesMenu(p palette) {
 	for _, candidate := range []capability{
 		{id: "browser", name: "浏览器"},
 		{id: "web_search", name: "Web 搜索"},
+		{id: "subagent", name: "子代理"},
 	} {
 		if option := a.configOptionByID(candidate.id); option != nil {
 			available = append(available, candidate)
@@ -533,7 +535,7 @@ func (a *nativeApp) capabilitiesMenu(p palette) {
 		}
 	}, composerMenuOptions()...).Key("capabilities-menu").
 		Style(composerButtonStyle(p)...).Disabled(a.running || a.creatingSession)
-	btn.Tooltip(T("切换浏览器与 Web 搜索能力"))
+	btn.Tooltip(T("切换浏览器、Web 搜索与子代理能力"))
 }
 
 // attachmentMenu keeps file intake and slash-command insertion in one compact
@@ -557,7 +559,9 @@ func (a *nativeApp) attachmentMenu(p palette) {
 		m.Separator()
 		for _, command := range a.commands {
 			command := command
-			name := strings.TrimSpace(command.Name)
+			// available_commands_update carries canonical names with a leading
+			// slash; normalize once so the menu never renders "//name".
+			name := strings.TrimPrefix(strings.TrimSpace(command.Name), "/")
 			if name == "" {
 				continue
 			}

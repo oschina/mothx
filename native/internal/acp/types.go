@@ -227,6 +227,24 @@ type SessionEvent struct {
 	MemberDisplayName string `json:"memberDisplayName,omitempty"`
 	MemberEmoji       string `json:"memberEmoji,omitempty"`
 	MemberRole        string `json:"memberRole,omitempty"`
+
+	// ESM objective projection (_mothx/session_event event=esm). The Runtime
+	// owns objective state; the shell only renders this snapshot.
+	ESMID            string   `json:"esmId,omitempty"`
+	Revision         int64    `json:"revision,omitempty"`
+	Objective        string   `json:"objective,omitempty"`
+	Phase            string   `json:"phase,omitempty"`
+	TokensUsed       int64    `json:"tokensUsed,omitempty"`
+	TimeUsedMS       int64    `json:"timeUsedMs,omitempty"`
+	ProgressSummary  string   `json:"progressSummary,omitempty"`
+	RemainingWork    []string `json:"remainingWork,omitempty"`
+	BlockedCount     int      `json:"blockedCount,omitempty"`
+	BlockedReason    string   `json:"blockedReason,omitempty"`
+	RejectionCount   int      `json:"rejectionCount,omitempty"`
+	RecoveryCount    int      `json:"recoveryCount,omitempty"`
+	RecoveryReason   string   `json:"recoveryReason,omitempty"`
+	CompletionReason string   `json:"completionReason,omitempty"`
+	CompletionReview string   `json:"completionReview,omitempty"`
 }
 
 type PermissionToolCall struct {

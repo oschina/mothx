@@ -73,6 +73,13 @@ With the Go binary directory on your `PATH`, launch the app with `mothx-native`.
   embedded), slash commands, and a workspace menu backed by recent-directory
   history. Drag a file over the composer to see **Release to attach**. Drop it
   to add it to the draft. Hover over a clipped attachment name to read it in full.
+  Slash commands can be typed in the conversation: `/browser [on|off|status]`
+  and `/subagent [on|off|status]` toggle session capabilities, and `/esm`
+  creates, inspects or controls an ESM objective (`/esm <objective>`,
+  `/esm edit <objective>`, `/esm pause`, `/esm resume`, `/esm clear`,
+  `/esm guide <text>`). The Runtime and the shared ESM core execute them and
+  Native only renders the result; pause, resume and clear are refused while a
+  run is active.
 - **Pages:** Skills (command cards + SkillHub marketplace), Automation (cron),
   Library (knowledge-base status), each with page-level management dialogs.
 - **Settings:** the full management surface — application defaults,

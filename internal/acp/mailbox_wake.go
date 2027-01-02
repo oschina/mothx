@@ -19,7 +19,7 @@ func (s *server) enableSessionMailboxWake(rt *sessionRuntime) {
 	err := rt.runtime.EnableMailboxWake(context.Background(), agentruntime.MailboxWakeOptions{
 		Build: agentruntime.AgentBuildOptions{
 			Allow:      s.allow,
-			MultiAgent: s.multiAgent,
+			MultiAgent: s.sessionSubAgentEnabled(rt.runtime),
 			Workflows:  s.workflows,
 		},
 		OnStarted: func(run agentruntime.MailboxWakeRun) {
@@ -43,7 +43,7 @@ func (s *server) enableSessionMailboxWake(rt *sessionRuntime) {
 			_ = s.notify(rt.id, artifactSessionUpdate(record.ID, record.Filename, string(record.Kind), record.MediaType, record.Bytes, run.RunID))
 		},
 		ConfigureBuild: func(build *agentruntime.AgentBuildOptions) {
-			build.MultiAgent = s.multiAgent
+			build.MultiAgent = s.sessionSubAgentEnabled(rt.runtime)
 			build.Workflows = s.workflows
 			build.Allow = s.allow
 			build.ApprovalForAgent = func(callCtx context.Context, owner *agent.Agent, toolCallID, toolName string, args map[string]any) bool {

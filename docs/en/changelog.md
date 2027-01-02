@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Native now supports `/browser`, `/subagent` and `/esm`, so browser and sub-agent capabilities can be toggled from the conversation and an ESM objective can be created, edited, paused, resumed, cleared or guided. The sub-agent capability is persisted per session and a bound expert team still forces it on. ESM reuses the same core as TUI and WebUI, records a durable Run for every role, and refuses pause, resume and clear while a run is active.
+
 - Context compaction and AI approval review now use only their private tools and require a completed model response before accepting a submission. Compaction can page through long checkpoints and repetitive user messages, resume interrupted reads, and run during read-only planning. After compaction, Responses starts from the saved checkpoint to avoid repeating a context overflow.
 
 - Run `make native-install` to install `mothx-native` and its matching runtime under Go's binary directory.

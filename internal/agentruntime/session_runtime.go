@@ -86,6 +86,11 @@ type SessionRuntime struct {
 	BrowserEnabled        bool
 	WebSearchEnabled      bool
 	ArtifactEnabled       bool
+	// SubAgentEnabled is the session-scoped sub-agent capability. Adapters read
+	// it through SubAgentCapabilitySnapshot and pass it as the requested value
+	// to SubAgentToolsEnabled/ReconcileManagerBackedTools, so a bound team
+	// expert still forces the tool set on and no adapter re-derives the state.
+	SubAgentEnabled bool
 	// Expert is the resolved expert binding (nil when the session has no
 	// expert identity). Mailbox is the runtime-owned member completion queue
 	// drained into steering at run input boundaries. ExpertCenter resolves
@@ -690,6 +695,19 @@ func (r *SessionRuntime) CapabilitySnapshot() (sandboxEnabled, browserEnabled, w
 	return r.SandboxEnabled, r.BrowserEnabled, r.WebSearchEnabled
 }
 
+// SubAgentCapabilitySnapshot returns the session-scoped sub-agent capability
+// the Runtime replayed or persisted. Adapters pass it as the requested value
+// to SubAgentToolsEnabled/ReconcileManagerBackedTools so a bound team expert
+// still forces the tool set on and every entry point resolves one state.
+func (r *SessionRuntime) SubAgentCapabilitySnapshot() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.SubAgentEnabled
+}
+
 // ArtifactCapabilitySnapshot reports whether this entry point permits agents
 // to publish generated files for the current session.
 func (r *SessionRuntime) ArtifactCapabilitySnapshot() bool {
@@ -718,8 +736,11 @@ func (r *SessionRuntime) SetArtifactEnabled(enabled bool) error {
 }
 
 // ConfigureCapabilities applies adapter-selected defaults and replays the
-// persisted browser/web-search capability state when a session has one.
-func (r *SessionRuntime) ConfigureCapabilities(sandboxEnabled, browserEnabled, webSearchEnabled bool) error {
+// persisted browser/web-search/sub-agent capability state when a session has
+// one. The sub-agent value stays the *requested* capability: a bound team
+// expert still forces the tool set on through SubAgentToolsEnabled, so no
+// adapter has to re-derive it.
+func (r *SessionRuntime) ConfigureCapabilities(sandboxEnabled, browserEnabled, webSearchEnabled, subAgentEnabled bool) error {
 	if err := r.ensureOpen(); err != nil {
 		return err
 	}
@@ -732,12 +753,14 @@ func (r *SessionRuntime) ConfigureCapabilities(sandboxEnabled, browserEnabled, w
 		} else if ok {
 			browserEnabled = caps.Browser
 			webSearchEnabled = caps.WebSearch
+			subAgentEnabled = caps.MultiAgent
 		}
 	}
 	r.mu.Lock()
 	r.SandboxEnabled = sandboxEnabled
 	r.BrowserEnabled = browserEnabled
 	r.WebSearchEnabled = webSearchEnabled
+	r.SubAgentEnabled = subAgentEnabled
 	r.resourceBrowser = browserEnabled
 	r.syncSandboxLocked()
 	r.synchronizeCoreToolsLocked(browserEnabled, webSearchEnabled, r.resourceSettings)
@@ -762,6 +785,7 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	sessionID := r.ID
 	closed := r.closed
 	sandboxEnabled, browserEnabled, webSearchEnabled := r.SandboxEnabled, r.BrowserEnabled, r.WebSearchEnabled
+	subAgentEnabled := r.SubAgentEnabled
 	r.mu.RUnlock()
 	if closed {
 		return fmt.Errorf("agent runtime is closed")
@@ -773,6 +797,8 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 		browserEnabled = enabled
 	case ConfigOptionWebSearch:
 		webSearchEnabled = enabled
+	case ConfigOptionSubAgent:
+		subAgentEnabled = enabled
 	default:
 		return fmt.Errorf("unknown capability config option %q", id)
 	}
@@ -798,6 +824,7 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 		persisted.SessionID = sessionID
 		persisted.Browser = browserEnabled
 		persisted.WebSearch = webSearchEnabled
+		persisted.MultiAgent = subAgentEnabled
 		if err := session.SaveSessionCapabilities(sessionDir, persisted); err != nil {
 			return err
 		}
@@ -814,6 +841,7 @@ func (r *SessionRuntime) SetCapabilityOption(id string, enabled bool) error {
 	r.SandboxEnabled = sandboxEnabled
 	r.BrowserEnabled = browserEnabled
 	r.WebSearchEnabled = webSearchEnabled
+	r.SubAgentEnabled = subAgentEnabled
 	r.resourceBrowser = browserEnabled
 	r.syncSandboxLocked()
 	r.synchronizeCoreToolsLocked(browserEnabled, webSearchEnabled, r.resourceSettings)
@@ -898,7 +926,7 @@ func (r *SessionRuntime) ConfigOptions() []SessionConfigOption {
 	options := SessionConfigOptionsWithProviders(providerName, providers, p.Models(), model, mode, thinking)
 	options = append(options, r.expertConfigOption())
 	r.mu.RLock()
-	browserEnabled, webSearchEnabled := r.BrowserEnabled, r.WebSearchEnabled
+	browserEnabled, webSearchEnabled, subAgentEnabled := r.BrowserEnabled, r.WebSearchEnabled, r.SubAgentEnabled
 	r.mu.RUnlock()
 	// Sandbox remains process-policy-owned until session_capabilities gains a
 	// durable sandbox column; do not advertise a toggle whose state would be
@@ -907,6 +935,7 @@ func (r *SessionRuntime) ConfigOptions() []SessionConfigOption {
 		SessionConfigOption{Type: "boolean", ID: ConfigOptionEndless, Name: "Endless", Category: "endless", CurrentValue: strconv.FormatBool(r.EndlessEnabled())},
 		SessionConfigOption{Type: "boolean", ID: ConfigOptionBrowser, Name: "Browser", Category: "browser", CurrentValue: strconv.FormatBool(browserEnabled)},
 		SessionConfigOption{Type: "boolean", ID: ConfigOptionWebSearch, Name: "Web search", Category: "web_search", CurrentValue: strconv.FormatBool(webSearchEnabled)},
+		SessionConfigOption{Type: "boolean", ID: ConfigOptionSubAgent, Name: "Sub-agent", Category: "subagent", CurrentValue: strconv.FormatBool(subAgentEnabled)},
 	)
 	return options
 }

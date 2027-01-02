@@ -828,6 +828,8 @@ func (a *nativeApp) handleSessionEvent(ev sessionEvent) {
 		a.setStatusLine("正在生成…")
 	case "subagent":
 		a.applySubagentEvent(ev)
+	case "esm":
+		a.applyESMEvent(ev)
 	}
 }
 

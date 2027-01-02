@@ -167,7 +167,7 @@ func TestSessionRuntimeRefreshResourceSettingsUpdatesCoreTools(t *testing.T) {
 	}
 	defer runtime.Close()
 
-	if err := runtime.ConfigureCapabilities(false, false, true); err != nil {
+	if err := runtime.ConfigureCapabilities(false, false, true, false); err != nil {
 		t.Fatalf("ConfigureCapabilities: %v", err)
 	}
 	if _, ok := runtime.Registry.Get("web_fetch"); !ok {

@@ -219,7 +219,11 @@ type nativeApp struct {
 	// mothx/subagent/list and never becomes canonical state.
 	subagentRosters   map[string][]subagentInfoView
 	subagentRosterSeq map[string]int64
-	sidebar           bool
+	// esmObjectives is the per-session projection of the Runtime-owned Enable
+	// Supervisor Mode objective, keyed by session ID. It is rendered from the
+	// canonical event=esm projection and never becomes a second store.
+	esmObjectives map[string]esmObjective
+	sidebar       bool
 	// sidebarAnim springs the column between the full sidebar and the rail.
 	// It is made by the root view for the window's lifetime, and is
 	// presentation state only: sidebar remains the authority.
@@ -383,6 +387,7 @@ func newNativeApp() *nativeApp {
 		historyPanel:      newHistoryState(),
 		worktree:          newWorktreePanelState(),
 		subagentRosters:   make(map[string][]subagentInfoView),
+		esmObjectives:     make(map[string]esmObjective),
 	}
 	a.md = markdown.Options{
 		Theme:              &markdown.Theme{LinkUnderline: true, InlineCodePadding: 0.2},

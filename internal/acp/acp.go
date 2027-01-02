@@ -238,6 +238,12 @@ type server struct {
 	// requests converge on the single running job.
 	knowledgeMu      sync.Mutex
 	knowledgeService *agentruntime.KnowledgeBaseService
+
+	// esmMu guards the ESM continuation coordinator of this process. The
+	// coordinator only schedules; durable objective state and role policy stay
+	// in internal/esm.
+	esmMu          sync.Mutex
+	esmCoordinator *esmCoordinator
 }
 
 type sessionRuntime struct {
@@ -383,7 +389,7 @@ func (s *server) applyApplicationSettings(settings *config.Settings) {
 		// reaches sessions opened before the change. ConfigureCapabilities
 		// still honors persisted per-session overrides, so explicit session
 		// toggles are never downgraded to the global default.
-		if err := item.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(&updated), s.browser, updated.IsWebSearchEnabled()); err != nil {
+		if err := item.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(&updated), s.browser, updated.IsWebSearchEnabled(), s.multiAgent); err != nil {
 			log.Printf("[acp] refresh session capabilities: %v", err)
 		}
 	}
@@ -1857,34 +1863,28 @@ func (s *server) registerTeamExpertTools(runtime *agentruntime.SessionRuntime, r
 	// never owns a shared resource that another session can mutate.
 	rebuild := runtime.TeamExpertActive()
 	var sessionManager *agent.AgentManager
+	factory := s.sessionManagerFactory(runtime)
 	opts := agentruntime.ManagerBackedToolsOptions{
 		Registry: registry,
-		Policy:   s.managerToolGroupPolicy(),
+		Policy:   s.managerToolGroupPolicyFor(runtime),
 		Manager:  s.agentMgr,
 		Rebuild:  rebuild,
-	}
-	if rebuild {
-		opts.Build = func() (*agent.AgentManager, error) {
-			p, providerName, model, _, _ := runtime.ConfigSnapshot()
-			if p == nil || model == nil {
-				return nil, fmt.Errorf("session provider and model are required")
-			}
-			created, err := agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
-				Runtime: runtime, Provider: p, ProviderName: providerName, Model: model,
-				Settings: s.currentSettings(), Allow: s.allow, MultiAgentEnabled: true,
-				Worktree: s.worktrees, WorktreePerChild: s.currentSettings().WorktreePerChildSubagents(),
-			})
+		// A session-scoped sub-agent capability may be enabled on a process
+		// started without --subagent, so a construction path must exist even
+		// when no shared manager was created at startup.
+		Build: func() (*agent.AgentManager, error) {
+			created, err := factory()
 			if err != nil {
 				return nil, err
 			}
 			sessionManager = created
 			return created, nil
-		}
+		},
 	}
 	if _, err := runtime.ReconcileManagerBackedTools(opts); err != nil {
 		return nil, err
 	}
-	if rebuild {
+	if sessionManager != nil {
 		return sessionManager, nil
 	}
 	return nil, nil
@@ -1894,13 +1894,35 @@ func (s *server) registerTeamExpertTools(runtime *agentruntime.SessionRuntime, r
 // shared Runtime reconciliation. The Runtime resolves the effective mode and
 // any forced team capability itself.
 func (s *server) managerToolGroupPolicy() agentruntime.ToolGroupPolicy {
+	return s.managerToolGroupPolicyFor(nil)
+}
+
+// managerToolGroupPolicyFor projects the session's resolved capabilities for
+// the shared Runtime reconciliation. The sub-agent value comes from the
+// Runtime-owned session capability (process default, then persisted session
+// state); the Runtime still resolves the effective mode and any forced team
+// capability itself.
+func (s *server) managerToolGroupPolicyFor(runtime *agentruntime.SessionRuntime) agentruntime.ToolGroupPolicy {
 	if s == nil {
 		return agentruntime.ToolGroupPolicy{}
 	}
 	return agentruntime.ToolGroupPolicy{
-		MultiAgent: s.multiAgent,
+		MultiAgent: s.sessionSubAgentEnabled(runtime),
 		Workflows:  s.workflows,
 	}
+}
+
+// sessionSubAgentEnabled resolves the requested sub-agent capability for one
+// session: the Runtime-owned session state when a runtime exists, otherwise
+// the process-level flag.
+func (s *server) sessionSubAgentEnabled(runtime *agentruntime.SessionRuntime) bool {
+	if runtime != nil {
+		return runtime.SubAgentCapabilitySnapshot()
+	}
+	if s == nil {
+		return false
+	}
+	return s.multiAgent
 }
 
 // refreshSessionExpertTools updates only the adapter projection of the
@@ -1919,6 +1941,62 @@ func (s *server) refreshSessionExpertTools(rt *sessionRuntime) error {
 	}
 	rt.setAgentMgr(teamManager)
 	return nil
+}
+
+// refreshSessionManagerTools re-reconciles the manager-backed tool groups after
+// a session-scoped capability changed (sub-agent toggle, expert binding). It
+// keeps the current session manager so a live child is never orphaned, and lets
+// the Runtime decide whether a manager is required at all. A manager this call
+// had to build is session-scoped and therefore installed on the session; the
+// process-wide manager stays out of sessionRuntime.agentMgr.
+func (s *server) refreshSessionManagerTools(rt *sessionRuntime) error {
+	if rt == nil || rt.runtime == nil || rt.registry == nil {
+		return fmt.Errorf("session runtime is unavailable")
+	}
+	manager := rt.getAgentMgr()
+	if manager == nil {
+		manager = s.agentMgr
+	}
+	built := false
+	factory := s.sessionManagerFactory(rt.runtime)
+	build := func() (*agent.AgentManager, error) {
+		created, err := factory()
+		if err != nil {
+			return nil, err
+		}
+		built = true
+		return created, nil
+	}
+	reconciled, err := rt.runtime.ReconcileManagerBackedTools(agentruntime.ManagerBackedToolsOptions{
+		Registry: rt.registry,
+		Policy:   s.managerToolGroupPolicyFor(rt.runtime),
+		Manager:  manager,
+		Build:    build,
+	})
+	if err != nil {
+		return err
+	}
+	if built || rt.runtime.TeamExpertActive() {
+		rt.setAgentMgr(reconciled)
+	}
+	return nil
+}
+
+// sessionManagerFactory builds a session-scoped AgentManager for the shared
+// Runtime reconciliation. It is only invoked when the Runtime resolves that a
+// manager-backed capability is active and the caller has no usable handle.
+func (s *server) sessionManagerFactory(runtime *agentruntime.SessionRuntime) agentruntime.ManagerFactory {
+	return func() (*agent.AgentManager, error) {
+		p, providerName, model, _, _ := runtime.ConfigSnapshot()
+		if p == nil || model == nil {
+			return nil, fmt.Errorf("session provider and model are required")
+		}
+		return agentruntime.NewAgentManager(agentruntime.AgentManagerOptions{
+			Runtime: runtime, Provider: p, ProviderName: providerName, Model: model,
+			Settings: s.currentSettings(), Allow: s.allow, MultiAgentEnabled: true,
+			Worktree: s.worktrees, WorktreePerChild: s.currentSettings().WorktreePerChildSubagents(),
+		})
+	}
 }
 
 // getAgentMgr returns the session-scoped manager under its own lock.
@@ -2090,15 +2168,17 @@ func (s *server) configureSessionCapabilities(runtime *agentruntime.SessionRunti
 	sandboxEnabled := false
 	browserEnabled := false
 	webSearchEnabled := false
+	subAgentEnabled := false
 	if s != nil {
 		browserEnabled = s.browser
+		subAgentEnabled = s.multiAgent
 		settings := s.currentSettings()
 		sandboxEnabled = s.effectiveSandboxEnabled(settings)
 		if settings != nil {
 			webSearchEnabled = settings.IsWebSearchEnabled()
 		}
 	}
-	return runtime.ConfigureCapabilities(sandboxEnabled, browserEnabled, webSearchEnabled)
+	return runtime.ConfigureCapabilities(sandboxEnabled, browserEnabled, webSearchEnabled, subAgentEnabled)
 }
 
 func (s *server) sessionConfigOptions(sessionID string) []agentruntime.SessionConfigOption {
@@ -2210,6 +2290,12 @@ func (s *server) handleInitialize(req rpcRequest) {
 				// subagentPanel advertises the read-only child-agent list and
 				// transcript projections (mothx/subagent/list|messages).
 				"subagentPanel",
+				// sessionCommands advertises the slash commands ACP answers
+				// itself (/browser, /subagent, /esm) through session/prompt.
+				"sessionCommands",
+				// esmMode advertises the additive _mothx/session_event
+				// event=esm objective projection.
+				"esmMode",
 				// databaseIntegrity advertises the additive mothx/database/integrity
 				// notification: the outcome of a startup database integrity check
 				// that finished after the handshake.
@@ -2792,6 +2878,13 @@ func (s *server) handleDraftConfigOptions(req rpcRequest) {
 	}
 	options := agentruntime.SessionConfigOptionsWithProviders(snapshot.providerName, snapshot.providers, snapshot.p.Models(), snapshot.m, s.mode, s.thinkingLevel)
 	options = append(options, agentruntime.ExpertConfigOption(cwd, ""))
+	// A draft shell has no session to read capabilities from, so the pre-session
+	// projection carries the process defaults for the session-scoped toggles a
+	// client can pick before session/new.
+	options = append(options,
+		agentruntime.SessionConfigOption{Type: "boolean", ID: agentruntime.ConfigOptionBrowser, Name: "Browser", Category: "browser", CurrentValue: strconv.FormatBool(s.browser)},
+		agentruntime.SessionConfigOption{Type: "boolean", ID: agentruntime.ConfigOptionSubAgent, Name: "Sub-agent", Category: "subagent", CurrentValue: strconv.FormatBool(s.multiAgent)},
+	)
 	if s.isV2() {
 		s.writeResponse(req.ID, map[string]any{"configOptions": v2ConfigOptions(options)}, nil)
 	} else {
@@ -3129,7 +3222,7 @@ func (s *server) handleSetConfigOption(req rpcRequest) {
 		return
 	}
 	var mutationErr error
-	if configID == agentruntime.ConfigOptionSandbox || configID == agentruntime.ConfigOptionBrowser || configID == agentruntime.ConfigOptionWebSearch {
+	if configID == agentruntime.ConfigOptionSandbox || configID == agentruntime.ConfigOptionBrowser || configID == agentruntime.ConfigOptionWebSearch || configID == agentruntime.ConfigOptionSubAgent {
 		enabled, parseErr := strconv.ParseBool(strings.TrimSpace(value))
 		if parseErr != nil {
 			s.writeResponse(req.ID, nil, &mcp.RPCError{Code: -32602, Message: "boolean config value is required"})
@@ -3155,7 +3248,16 @@ func (s *server) handleSetConfigOption(req rpcRequest) {
 			}
 		}
 		mutationErr = s.withSessionMutationLease(in.SessionID, func() error {
-			return rt.runtime.SetCapabilityOption(configID, enabled)
+			if err := rt.runtime.SetCapabilityOption(configID, enabled); err != nil {
+				return err
+			}
+			if configID == agentruntime.ConfigOptionSubAgent {
+				// The sub-agent capability owns manager-backed tool groups, so a
+				// change must re-reconcile them through the shared Runtime entry
+				// point instead of leaving the registry one toggle behind.
+				return s.refreshSessionManagerTools(rt)
+			}
+			return nil
 		})
 	} else if configID == agentruntime.ConfigOptionExpert {
 		mutationErr = s.withSessionMutationLease(in.SessionID, func() error {
@@ -3351,7 +3453,14 @@ func (s *server) availableCommandsFor(manager *skills.Manager) []availableComman
 	if manager == nil {
 		return nil
 	}
-	commands := []availableCommand{{Name: systeminit.Command, Description: "Initialize project guidance", Meta: map[string]any{mothxExtensionNamespace: map[string]any{"kind": "command"}}}}
+	commands := make([]availableCommand, 0, len(acpBuiltinCommands)+len(manager.List()))
+	for _, builtin := range acpBuiltinCommands {
+		commands = append(commands, availableCommand{
+			Name:        builtin.name,
+			Description: builtin.description,
+			Meta:        map[string]any{mothxExtensionNamespace: map[string]any{"kind": "command"}},
+		})
+	}
 	for _, skill := range manager.List() {
 		if skill == nil || strings.TrimSpace(skill.Name) == "" {
 			continue
@@ -3527,6 +3636,10 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		return
 	}
 	if len(promptIngresses) == 0 {
+		if command := s.handleLocalCommand(rt, userText); command.handled {
+			s.respondLocalCommand(rt, userText, command, respondPrompt)
+			return
+		}
 		activated, activateErr := s.activateSkillPrompt(rt, userText)
 		if activateErr != nil {
 			respondPrompt(nil, acpFailureRPCError(activateErr, nil, agentruntime.PhaseAdmission))
@@ -3607,12 +3720,13 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	settingsSnapshot := s.currentSettings()
 	if settingsSnapshot != nil {
 		rt.runtime.RefreshResourceSettings(settingsSnapshot)
-		if err := rt.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(settingsSnapshot), s.browser, settingsSnapshot.IsWebSearchEnabled()); err != nil {
+		if err := rt.runtime.ConfigureCapabilities(s.effectiveSandboxEnabled(settingsSnapshot), s.browser, settingsSnapshot.IsWebSearchEnabled(), s.sessionSubAgentEnabled(rt.runtime)); err != nil {
 			log.Printf("[acp] refresh session capabilities before prompt: %v", err)
 		}
 	}
 	startedAt := time.Now()
 	sandboxEnabled, browserEnabled, webSearchEnabled := rt.runtime.CapabilitySnapshot()
+	sessionSubAgent := s.sessionSubAgentEnabled(rt.runtime)
 	workDir := rt.runtime.WorkDir
 	if workDir == "" {
 		workDir = workspaceCwd
@@ -3632,7 +3746,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	resolvedSnapshot, snapshotResolveErr := rt.runtime.ResolvePolicySnapshot(agentruntime.PolicySnapshotOptions{
 		SessionMode: effectiveMode, DefaultMode: s.mode, WorkDir: workDir, Settings: runSettings,
 		Registry:   rt.runtime.Registry,
-		Submission: &agentruntime.PolicySubmission{RunID: runID, Text: userText, Input: runInput, Model: sessionModel, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: s.multiAgent, Workflows: s.workflows},
+		Submission: &agentruntime.PolicySubmission{RunID: runID, Text: userText, Input: runInput, Model: sessionModel, Runtime: rt.runtime, Execution: rt.execution, Allow: s.allow, MultiAgent: sessionSubAgent, Workflows: s.workflows},
 	})
 	if snapshotResolveErr != nil {
 		rt.runtime.DiscardInput(context.Background(), runInput)
@@ -3641,7 +3755,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	}
 	policySnapshotMap := resolvedSnapshot.IntentFields()
 	policySnapshotMap["surface"] = in.Meta.surface()
-	policySnapshotMap["capabilities"] = map[string]any{"multiAgent": s.multiAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled}
+	policySnapshotMap["capabilities"] = map[string]any{"multiAgent": sessionSubAgent, "workflows": s.workflows, "browser": browserEnabled, "webSearch": webSearchEnabled}
 	policySnapshot, snapshotErr := json.Marshal(policySnapshotMap)
 	if snapshotErr != nil {
 		rt.runtime.DiscardInput(context.Background(), runInput)
@@ -3812,7 +3926,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 		AdmittedPolicy: &resolvedSnapshot, Mode: effectiveMode, ThinkingLevel: sessionThinking,
 		ExtraContext:   extraContext,
 		SandboxEnabled: &sandboxEnabled,
-		MultiAgent:     s.multiAgent, Workflows: s.workflows,
+		MultiAgent:     sessionSubAgent, Workflows: s.workflows,
 		GetSteeringMessages: esmSteeringMessages(runSettings, rt.id),
 		ConversationTurnID:  "turn-" + intent.ID, IntentID: intent.ID, RunID: runID,
 		ConversationTurn: true, RuntimeOwnsTurnEnd: true,
@@ -3874,7 +3988,7 @@ func (s *server) handlePromptContext(admissionCtx context.Context, req rpcReques
 	// The lead must be registered whenever the session exposes a manager-backed
 	// delegation tool. An unregistered lead makes every sub-agent spawn fail
 	// with "parent agent <id> not found".
-	if agentruntime.ManagerBackedToolsEnabled(rt.runtime, s.multiAgent, s.workflows) && agentMgr != nil {
+	if agentruntime.ManagerBackedToolsEnabled(rt.runtime, sessionSubAgent, s.workflows) && agentMgr != nil {
 		agentMgr.Register(agent.NewAgentAdapter(a))
 	}
 	rt.agent = agent.NewAgentAdapter(a)
@@ -4255,6 +4369,9 @@ func (s *server) shutdownSessionRuntime(rt *sessionRuntime) error {
 	rt.cancelMu.Unlock()
 	s.clearSessionDecisionsForRuntime(rt)
 	s.clearSubagentProjections(rt.id)
+	// An ESM continuation owns an execution lease and a role sub-agent for this
+	// session; it must release both before the Runtime shuts down.
+	s.stopSessionESM(rt.id)
 	if rt.runtime != nil {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := rt.runtime.Shutdown(shutdownCtx)

@@ -61,6 +61,11 @@ make native-dist-windows # windows/amd64
   link，工作区外文件与剪贴板图片内嵌）、斜杠指令、带最近目录历史的工作区菜单。
   将文件拖到输入框上方，看到「松开以添加附件」后松手，文件就会加入草稿。
   附件名显示不全时，悬停可查看完整名称。
+  斜杠指令可在对话中直接输入：`/browser [on|off|status]` 与
+  `/subagent [on|off|status]` 开关会话能力，`/esm` 创建、查看或控制 ESM 目标
+  （`/esm <目标>`、`/esm edit <目标>`、`/esm pause`、`/esm resume`、
+  `/esm clear`、`/esm guide <文本>`）。指令由 Runtime 与共享 ESM 核心执行，
+  Native 只渲染结果；运行中的会话不允许暂停、恢复或清除 ESM 目标。
 - **页面：** 技能（指令卡 + SkillHub 市场）、自动化（cron）、资料库（知识库
   状态），均带页面级管理对话框。
 - **设置：** 完整的管理面——应用默认、供应商、MCP、技能、

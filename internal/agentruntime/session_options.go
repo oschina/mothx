@@ -62,6 +62,12 @@ const (
 	ConfigOptionSandbox       = "sandbox"
 	ConfigOptionBrowser       = "browser"
 	ConfigOptionWebSearch     = "web_search"
+	// ConfigOptionSubAgent toggles the session-scoped sub-agent tool set. It is
+	// a Runtime-owned capability like browser/web search: adapters select the
+	// requested value, the Runtime persists it and reconciles the
+	// manager-backed tool groups, and SubAgentToolsEnabled remains the single
+	// predicate (a bound team expert still forces it on).
+	ConfigOptionSubAgent = "subagent"
 	// ConfigOptionExpert selects the Runtime-owned expert bundle for a
 	// session. Replacing one non-empty value is deliberately rejected by
 	// SetExpert; adapters must create a fork with ForkWithExpert instead.

@@ -202,6 +202,9 @@ func (a *nativeApp) composerStatusHint() string {
 	if a.status != "" {
 		return a.status
 	}
+	if line := a.esmSummaryLine(); line != "" {
+		return line
+	}
 	if a.currentSession != "" || a.running || a.creatingSession || len(a.messages) > 0 {
 		return ""
 	}
