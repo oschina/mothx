@@ -4,11 +4,18 @@
 
 - Native 现在支持 `/browser`、`/subagent` 和 `/esm` 指令，可在对话中开关浏览器与子代理能力，并创建、编辑、暂停、恢复、清除或补充 ESM 目标。子代理能力按会话持久化，绑定主角团时仍然强制开启；ESM 沿用 TUI 与 WebUI 的同一套核心，角色运行会记录 durable Run，运行中不允许暂停、恢复或清除目标。
 
+- 新增 QQ 机器人私聊、群内 @消息、扫码接入、共享附件入库及持久化文本和媒体投递。Native「消息通道」增加 QQ 配置，并通过 ACP 支持渠道服务启停、应用配置、查看连接状态和微信/QQ 扫码登录。
+
+- 修复微信和飞书渠道的跨平台误投、恢复时重复发送、跨进程切换会话后路由失效、长历史漏发和排队提醒中断。微信在消息可靠接收后保存轮询游标，同路径重新登录会替换接收实例，飞书在连接握手完成后报告在线。
+- 渠道长回复使用持久化分片进度和稳定消息 ID，微信为最终回复保留发送额度，耗尽额度后可通过 `/more` 在重启后继续接收。Responses 后台任务将结果投递计划与运行终态一起保存，重启恢复沿用原会话目标和回复上下文，并修复空 EventStore 恢复结果写入旧存储的问题。
+
 - 上下文压缩和 AI 代审现在仅使用各自的私有工具，等模型完整响应后才接受提交。压缩支持分页读取长摘要和大量重复文本、中断后续读，以及在只读规划期间运行。压缩后，Responses 从已保存的检查点重新开始，避免旧会话再次超出上下文窗口。
 
 - 新增 `make native-install`，可将 `mothx-native` 和配套运行时一起安装到 Go 可执行文件目录下。
 
-- TUI、Native 和 WebUI 现在会在任务完成、失败或未完成时发送系统提醒。新增全局 `taskNotifications` 开关，默认开启，可在 TUI `/settings`、Native 或 WebUI 设置中关闭。TUI 优先调用系统通知工具（`osascript`、`notify-send`、`kdialog`、`zenity` 或 PowerShell），不可用或失败时回退到终端 OSC 通知或响铃；Native 发送可点击打开会话的系统通知，WebUI 使用浏览器 Notification API。
+- MothX Native 现在会在 Dock、任务栏和窗口切换器中显示白底原色的 MothX 应用图标，并在右上角系统托盘（macOS 菜单栏）显示同款白底原色标志；点击托盘图标会把主窗口带到前台，菜单提供「显示窗口」和「退出」。启动时会把 `resources/icon.png`（白底圆角 + 原色标志）设为应用与主窗口图标；Linux 上如果没有已安装的 desktop entry（例如源码运行或 `make native-install`），会在用户数据目录写入一个隐藏条目，让 Xfce docklike 等按 `StartupWMClass` 匹配图标的任务栏也能显示。任务完成提醒也改用该应用图标。
+
+- TUI、Native 和 WebUI 现在会在任务完成、失败或未完成时发送系统提醒，提醒中显示任务标题、MothX 标志和任务结果。新增全局 `taskNotifications` 开关，默认开启，可在 TUI `/settings`、Native 或 WebUI 设置中关闭。TUI 优先调用系统通知工具（`osascript`、`notify-send`、`kdialog`、`zenity` 或 PowerShell），不可用或失败时回退到终端 OSC 通知或响铃；Native 发送可点击打开会话的系统通知，WebUI 使用浏览器 Notification API。
 
 - Agent 在沙盒内用 Python、Node.js 内联脚本或静态 heredoc 做常规编辑时可直接执行。识别到删除、上传或启动子进程等风险时仍会送审。
 

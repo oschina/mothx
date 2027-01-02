@@ -12,6 +12,15 @@ every management surface stay Runtime-owned; Native only projects them.
 > **Status:** Native is the primary desktop client. Release pages publish
 > Native desktop artifacts automatically on version tags.
 
+
+## Messaging channels
+
+Open Settings → Channels to configure WeChat, Feishu or QQ. Configure a model first, then save the channel's working directory and credentials. Choose **Apply saved config** to start the channel service with those settings. **Start service**, **Stop service** and **Refresh status** control and inspect the service hosted by the ACP child. Closing Native stops this service.
+
+For WeChat or QQ, choose **Scan to connect** to display the QR code. Use **Refresh scan status** to check confirmation from your phone. Successful login saves credentials on the host and enables the channel. Use **Refresh status** to check the transport connection. Stored credentials appear as configured flags. The delivery list shows failed operations and supports retrying eligible transient failures.
+
+The runtime advertises `manageChannels` for configuration, `manageQQChannel` for QQ configuration and `manageChannelRuntime` for live controls. All operations use `mothx/manage/channels/*` over the existing ACP connection.
+
 ## Install
 
 Download the asset for your platform from the release page
